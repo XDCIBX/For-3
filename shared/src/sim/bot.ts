@@ -1,6 +1,6 @@
 import { CLASSES } from '../data/classes';
 import { itemScore } from '../data/items';
-import { upgradeCost, type BuildingId } from '../data/town';
+import { BUILDINGS, BUILDING_DEFS, upgradeCost, type BuildingId } from '../data/town';
 import type { Game, Player } from './game';
 import { isCombatPhase } from './game';
 
@@ -26,6 +26,33 @@ export function updateBot(g: Game, p: Player, dt: number) {
     if (options.length > 0) {
       g.buy(p, options[0].id);
       p.ai.tavernT = 1 + Math.random() * 2;
+    } else p.ready = true;
+    return;
+  }
+  if (g.phase === 'siege_prep') {
+    p.ai.tavernT -= dt;
+    if (p.ai.tavernT > 0 || p.ready) return;
+    // Цель — город с самыми слабыми укреплениями
+    if (!g.siegeTargets.has(p.id)) {
+      const others = g.active().filter((q) => q.id !== p.id);
+      const fort = (q: typeof p) => q.town.walls * 2 + q.town.towers + q.town.trebuchet;
+      others.sort((a, b) => fort(a) - fort(b) + (Math.random() - 0.5));
+      if (others[0]) g.handle(p.id, { t: 'target', id: others[0].id });
+    }
+    // Последнее золото — на армию и укрепления, всегда в самое дешёвое
+    let best: BuildingId | null = null;
+    let bestCost = Infinity;
+    for (const b of BUILDINGS) {
+      if (BUILDING_DEFS[b].group === 'house') continue;
+      const c = upgradeCost(b, p.town[b]);
+      if (c !== null && c < bestCost) {
+        best = b;
+        bestCost = c;
+      }
+    }
+    if (best && bestCost <= p.gold) {
+      g.upgrade(p, best);
+      p.ai.tavernT = 0.4 + Math.random() * 0.6;
     } else p.ready = true;
     return;
   }
@@ -64,7 +91,8 @@ export function updateBot(g: Game, p: Player, dt: number) {
     return;
   }
 
-  const target = g.nearestTarget(p, 60);
+  // В открытом мире мобы в лагерях по всей карте — ищем дальше
+  const target = g.nearestTarget(p, g.phase === 'world' ? 250 : 60);
   if (!target) {
     const d = Math.hypot(p.x, p.z);
     p.input = d > 5 ? { mx: -p.x / d, mz: -p.z / d } : { mx: 0, mz: 0 };

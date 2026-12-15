@@ -15,14 +15,14 @@ import {
 } from '../constants';
 import { CLASSES } from '../data/classes';
 import { computeStats, emptyEquip, generateShop, sellValue } from '../data/items';
-import { BUILDINGS, TOWN_TIME, emptyTown, goldMult, respawnMult, upgradeCost, type BuildingId, type Town } from '../data/town';
+import { BUILDINGS, GATE_POS, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
 import { Rng } from '../rng';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from '../types';
 import { HERO_CLASSES } from '../types';
-import { ARENA_OBSTACLES, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Obstacle, type WorldData } from '../world';
+import { ARENA_OBSTACLES, SIEGE_CAMP, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
 import { updateBot } from './bot';
 
 export interface Player {
@@ -108,6 +108,8 @@ export interface Mob {
   throwDist: number;
   hammer: number;
   lastHit: string | null;
+  /** Лагерь открытого мира: моб держится рядом и возвращается, потеряв героя. */
+  home?: { x: number; z: number };
   /** Дракон: текущее умение и перезарядки умений. */
   skill: { k: 'breath' | 'lob' | 'sweep' | 'roar'; t: number; fired?: boolean } | null;
   dcd: { breath: number; lob: number; sweep: number; roar: number; step: number };
@@ -132,6 +134,8 @@ export interface Proj {
   bounces?: number;
   /** Выпущен помощником (тотемом). */
   fromMinion?: boolean;
+  /** Стрела отряда или башни: урон без силы героя и без вампиризма. */
+  unit?: boolean;
   /** Молот босса: летит к цели и возвращается к хозяину. */
   boomerang?: { mob: number; back: boolean; t: number };
 }
@@ -192,6 +196,8 @@ export interface Minion {
   pulse: number;
   retarget: number;
   target: number | string | null;
+  /** Отряд или сооружение осады (армия поселения). */
+  u?: { kind: UnitKind; side: 'a' | 'd'; home: { x: number; z: number } };
 }
 
 export interface Zone {
@@ -244,10 +250,40 @@ function randToken(): string {
 }
 
 export function isCombatPhase(ph: Phase) {
-  return ph === 'battle' || ph === 'duel';
+  return ph === 'battle' || ph === 'duel' || ph === 'world' || ph === 'siege';
 }
 export function canMovePhase(ph: Phase) {
-  return ph === 'intro' || ph === 'battle' || ph === 'clear' || ph === 'duel';
+  return ph === 'intro' || ph === 'battle' || ph === 'clear' || ph === 'duel' || ph === 'world' || ph === 'siege';
+}
+/** Эндгейм после дракона: открытый мир и осады. */
+export function isSiegePhase(ph: Phase) {
+  return ph === 'siege_intro' || ph === 'siege' || ph === 'siege_end';
+}
+
+/** Моб лагеря замечает героя на этом расстоянии и не уходит от лагеря дальше поводка. */
+const WORLD_AGGRO = 13;
+const WORLD_LEASH = 24;
+/** Золото с мобов открытого мира (от обычного за моба такой силы) — чтобы на всё сразу не хватало. */
+const WORLD_GOLD = 0.3;
+/** Подкрепления штурмующих: павшие отряды возвращаются из лагеря раз в столько секунд. */
+export const REINFORCE_T = 45;
+/** Урон героя по сооружениям осады. */
+const HERO_VS_BUILD = 0.35;
+/** Длительность открытого мира и одной осады, с. */
+export const WORLD_TIME = 15 * 60;
+export const SIEGE_TIME = 150;
+export const SIEGE_INTRO = 4;
+export const SIEGE_END = 4.5;
+
+/** Лагерь открытого мира: кто в нём живёт и когда заселится снова. */
+interface CampState extends Camp {
+  ids: number[];
+  respawnT: number;
+}
+export interface SiegeResult {
+  a: string;
+  d: string;
+  win: boolean | null;
 }
 export function isArenaPhase(ph: Phase) {
   return ph === 'duel_intro' || ph === 'duel' || ph === 'duel_end';
@@ -277,7 +313,20 @@ export class Game {
   mobsTotal = 0;
   duels: [string, string][] = [];
   duelIdx = 0;
-  result: { win: boolean; round: number } | null = null;
+  result: { win: boolean; round: number; sieges?: SiegeResult[] } | null = null;
+  /** Открытый мир: лагеря. Можно укоротить для тестов. */
+  camps: CampState[] = [];
+  worldTime = WORLD_TIME;
+  siegeTime = SIEGE_TIME;
+  /** Осады: кто кого штурмует, по очереди. */
+  sieges: SiegeResult[] = [];
+  siegeIdx = 0;
+  /** Захват площади осаждаемого города: 0…1. */
+  siegeCap = 0;
+  /** Выбор цели осады в стадии подготовки. */
+  siegeTargets = new Map<string, string>();
+  /** До подкрепления штурмующим, с. */
+  reinforceT = 0;
   /** С какого раунда начинать (для тренировки/отладки в одиночной игре). */
   startRound = 1;
   /** Сложность комнаты (выбирает хост в лобби). */
@@ -423,7 +472,7 @@ export class Game {
         break;
       }
       case 'ready':
-        if (this.phase === 'lobby' || this.phase === 'tavern' || this.phase === 'town') {
+        if (this.phase === 'lobby' || this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep') {
           p.ready = !!msg.v;
           this.dirty = true;
         }
@@ -485,6 +534,14 @@ export class Game {
       case 'upgrade':
         this.upgrade(p, msg.b);
         break;
+      case 'target': {
+        const q = this.players.get(String(msg.id));
+        if (this.phase === 'siege_prep' && q && q.id !== p.id) {
+          this.siegeTargets.set(p.id, q.id);
+          this.dirty = true;
+        }
+        break;
+      }
     }
   }
 
@@ -598,7 +655,8 @@ export class Game {
 
   private enterTavern() {
     if (this.round >= MAX_ROUNDS) {
-      this.endGame(true);
+      // Дракон повержен — героев переносит в открытый мир с их городами
+      this.enterWorld();
       return;
     }
     this.mobs.clear();
@@ -631,7 +689,7 @@ export class Game {
   }
 
   private endGame(win: boolean) {
-    this.result = { win, round: this.round };
+    this.result = { win, round: this.round, ...(this.sieges.length ? { sieges: this.sieges } : {}) };
     for (const p of this.players.values()) this.clearStatus(p);
     this.mobs.clear();
     this.projs.clear();
@@ -699,6 +757,364 @@ export class Game {
     this.setPhase('duel_end', DUEL_END_TIME);
   }
 
+  // ------------------------------------------------------------------ после дракона: открытый мир
+
+  /** Дракон повержен: героев переносит на большую карту с их городами; 15 минут на охоту за золотом. */
+  private enterWorld() {
+    this.world = generateOpenWorld(this.seed);
+    this.mobs.clear();
+    this.projs.clear();
+    this.zones.clear();
+    this.minions.clear();
+    this.shop = [];
+    this.camps = (this.world.camps ?? []).map((c) => ({ ...c, ids: [], respawnT: 0 }));
+    const ps = this.active();
+    ps.forEach((p, i) => {
+      const a = (i / Math.max(1, ps.length)) * Math.PI * 2;
+      this.resetHero(p, Math.cos(a) * 3, Math.sin(a) * 3, a);
+      p.ready = false;
+    });
+    this.msg('m.world', null, 'good');
+    this.setPhase('world', this.worldTime);
+  }
+
+  /** Лагеря: зачищенный лагерь через время заселяется снова (стая — 35 с, логово босса — 90 с). */
+  private updateCamps(dt: number) {
+    for (const c of this.camps) {
+      c.ids = c.ids.filter((id) => this.mobs.has(id));
+      if (c.ids.length > 0) continue;
+      c.respawnT -= dt;
+      if (c.respawnT > 0) continue;
+      c.respawnT = c.boss ? 90 : 35;
+      c.pack.forEach((k, i) => {
+        const a = (i / c.pack.length) * Math.PI * 2;
+        const r = c.boss ? 0 : 1.8;
+        const m = this.spawnMob(k, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r);
+        m.home = { x: c.x, z: c.z };
+        m.gold *= WORLD_GOLD;
+        c.ids.push(m.id);
+      });
+      if (c.boss) this.msg('m.bossCamp', { mob: c.pack[0] }, 'bad');
+    }
+  }
+
+  /** Где воскресает герой: в мире — в центре, в осаде — в лагере штурмующих или на площади своего города. */
+  private respawnPoint(p: Player): { x: number; z: number; rot: number } {
+    if (this.phase === 'siege') {
+      const s = this.sieges[this.siegeIdx];
+      if (s && p.id === s.a) return { x: SIEGE_CAMP.x, z: SIEGE_CAMP.z, rot: Math.PI };
+      if (s && p.id === s.d) return { x: PLAZA.x, z: PLAZA.z, rot: 0 };
+    }
+    return { x: 0, z: 1, rot: 0 };
+  }
+
+  // ------------------------------------------------------------------ осада
+
+  /** Время вышло: последние улучшения поселения и выбор, чей город штурмовать. */
+  private enterSiegePrep() {
+    this.mobs.clear();
+    this.projs.clear();
+    this.zones.clear();
+    this.minions.clear();
+    this.siegeTargets.clear();
+    for (const p of this.players.values()) {
+      p.ready = false;
+      p.ai.tavernT = 1.5 + Math.random() * 4;
+      this.clearStatus(p);
+    }
+    this.msg('m.siegePrep', null, 'info');
+    this.setPhase('siege_prep', TOWN_TIME);
+  }
+
+  /** Список осад: каждый штурмует выбранный город (не выбрал — следующего по кругу). */
+  private startSieges() {
+    const act = this.active();
+    this.sieges = [];
+    act.forEach((p, i) => {
+      if (act.length < 2) return;
+      const want = this.siegeTargets.get(p.id);
+      const d = want && act.some((q) => q.id === want) ? want : act[(i + 1) % act.length].id;
+      this.sieges.push({ a: p.id, d, win: null });
+    });
+    this.siegeIdx = 0;
+    if (this.sieges.length === 0) {
+      this.endGame(true);
+      return;
+    }
+    this.startSiegeIntro();
+  }
+
+  private startSiegeIntro() {
+    const s = this.sieges[this.siegeIdx];
+    const att = this.players.get(s.a);
+    const def = this.players.get(s.d);
+    if (!att || !def) {
+      s.win = null;
+      this.setPhase('siege_end', 0.1);
+      return;
+    }
+    const t = def.town;
+    this.world = generateSiegeMap(this.seed, t.walls, t.towers, t.trebuchet);
+    this.mobs.clear();
+    this.projs.clear();
+    this.zones.clear();
+    this.minions.clear();
+    this.siegeCap = 0;
+    for (const p of this.players.values()) {
+      if (p.id === s.a) this.resetHero(p, SIEGE_CAMP.x, SIEGE_CAMP.z - 2, Math.PI);
+      else if (p.id === s.d) this.resetHero(p, PLAZA.x, PLAZA.z - 1, 0);
+      else {
+        this.resetHero(p, 0, SIEGE_CAMP.z + 4, Math.PI);
+        p.spectator = true;
+      }
+    }
+    // Сооружения защитника: ворота, башни лучников на стене, требушеты во дворе
+    const wm = wallMult(t.walls);
+    if (t.walls > 0) this.spawnUnit(def, 'gate', 'd', GATE_POS.x, GATE_POS.z, wm);
+    for (let i = 0; i < Math.min(t.towers, TOWER_ANGLES.length); i++) this.spawnUnit(def, 'tower', 'd', WALL_C.x + Math.cos(TOWER_ANGLES[i]) * WALL_R, WALL_C.z + Math.sin(TOWER_ANGLES[i]) * WALL_R, wm);
+    for (let i = 0; i < trebCount(t.trebuchet); i++) this.spawnUnit(def, 'treb', 'd', TREB_SPOTS[i].x, TREB_SPOTS[i].z, 1);
+    // Войска: защитники — кольцом у площади, штурмующие — строем перед воротами
+    const place = (p: Player, side: 'a' | 'd') => {
+      let k = 0;
+      for (const { kind, n } of armyOf(p.town)) {
+        for (let i = 0; i < n; i++, k++) {
+          if (side === 'd') {
+            const a = k * 2.4;
+            const r = kind === 'catapult' ? 8.5 : 5 + (k % 3) * 1.2;
+            this.spawnUnit(p, kind, side, PLAZA.x + Math.cos(a) * r, PLAZA.z - 2 + Math.sin(a) * r * 0.7, 1);
+          } else {
+            const row = kind === 'knight' ? 0 : kind === 'spearman' ? 1 : kind === 'bowman' ? 2 : 3;
+            const col = i - (n - 1) / 2;
+            this.spawnUnit(p, kind, side, SIEGE_CAMP.x + col * 1.6, SIEGE_CAMP.z - 5 + row * 2, 1);
+          }
+        }
+      }
+    };
+    place(def, 'd');
+    place(att, 'a');
+    this.reinforceT = REINFORCE_T;
+    this.msg('m.siege', { a: att.name, d: def.name }, 'info');
+    this.setPhase('siege_intro', SIEGE_INTRO);
+  }
+
+  private spawnUnit(owner: Player, kind: UnitKind, side: 'a' | 'd', x: number, z: number, hpMult: number): Minion {
+    const d = UNITS[kind];
+    const hp = Math.round(d.hp * hpMult);
+    const n: Minion = {
+      id: this.nextId++,
+      kind,
+      owner: owner.id,
+      x,
+      z,
+      rot: side === 'a' ? Math.PI : 0,
+      hp,
+      maxHp: hp,
+      armor: d.armor,
+      speed: d.speed,
+      radius: d.radius,
+      life: 9999,
+      atkCd: 0.5 + this.rng.range(0, d.cd),
+      pulse: 0,
+      retarget: 0,
+      target: null,
+      u: { kind, side, home: { x, z } },
+    };
+    this.minions.set(n.id, n);
+    return n;
+  }
+
+  /** Враги стороны осады: герой и все отряды и сооружения противника (живы ли сами хозяева — неважно). */
+  siegeEnemies(pid: string): Target[] {
+    const out: Target[] = [];
+    const s = this.sieges[this.siegeIdx];
+    if (!s || this.phase !== 'siege') return out;
+    const enemy = pid === s.a ? s.d : pid === s.d ? s.a : null;
+    if (!enemy) return out;
+    const o = this.players.get(enemy);
+    if (o && o.alive && !o.spectator) out.push({ kind: 'p', p: o, x: o.x, z: o.z, rad: PLAYER_RADIUS });
+    for (const n of this.minions.values()) if (n.owner === enemy && n.kind !== 'totem') out.push({ kind: 'n', n, x: n.x, z: n.z, rad: n.radius });
+    return out;
+  }
+
+  /** Удар отряда, башни или камня: урон без силы героя, броня цели учитывается. */
+  private unitStrike(t: Target, v: number) {
+    if (t.kind === 'p') this.damagePlayer(t.p, v, false, null);
+    else if (t.kind === 'n') this.damageMinion(t.n, v, false);
+    else this.damageMob(t.m, v, false, null);
+  }
+
+  /** Поведение отряда или сооружения в осаде. */
+  private updateUnit(n: Minion, dt: number) {
+    const u = n.u!;
+    const def = UNITS[u.kind];
+    n.atkCd -= dt;
+    n.retarget -= dt;
+    if (this.phase !== 'siege') return;
+    const enemies = this.siegeEnemies(n.owner);
+    const build = (t: Target) => t.kind === 'n' && !!t.n.u && STRUCTURES.includes(t.n.u.kind);
+    const gap = (t: Target) => Math.hypot(t.x - n.x, t.z - n.z) - t.rad - n.radius;
+    const ranged = def.range > 3;
+    let tgt: Target | undefined = n.target !== null ? enemies.find((t) => this.targetId(t) === n.target) : undefined;
+    if (!tgt || n.retarget <= 0) {
+      n.retarget = 0.4;
+      tgt = undefined;
+      let bd = Infinity;
+      const aggro = n.speed === 0 ? def.range : u.side === 'd' ? 11 : 9;
+      for (const t of enemies) {
+        let g = gap(t);
+        if (def.minRange && g < def.minRange) continue;
+        // Катапульты бьют по стенам и башням, солдаты сначала дерутся с солдатами и героем
+        if (u.kind === 'catapult') g += build(t) ? -6 : 4;
+        else if (build(t) && t.kind === 'n' && t.n.u?.kind !== 'gate') g += 3;
+        if (g < aggro && g < bd) {
+          bd = g;
+          tgt = t;
+        }
+      }
+      n.target = tgt ? this.targetId(tgt) : null;
+    }
+    if (n.speed === 0) {
+      // Башня или требушет: стреляет по ближайшему в досягаемости
+      if (tgt && n.atkCd <= 0) this.unitAttack(n, tgt, def);
+      return;
+    }
+    let goal: { x: number; z: number } | null = null;
+    if (tgt) {
+      const g = gap(tgt);
+      // Защитник далеко от своего поста не уходит
+      if (u.side === 'd' && Math.hypot(n.x - u.home.x, n.z - u.home.z) > 14 && g > def.range) goal = u.home;
+      else if (g > def.range) goal = tgt;
+      else if (n.atkCd <= 0) this.unitAttack(n, tgt, def);
+      n.rot = Math.atan2(tgt.x - n.x, tgt.z - n.z);
+    } else if (u.side === 'a') {
+      // Штурм: к воротам, а за ними — на площадь; катапульты встают на расстоянии выстрела
+      const gate = [...this.minions.values()].find((m) => m.owner !== n.owner && m.u?.kind === 'gate');
+      if (gate) goal = u.kind === 'catapult' && Math.hypot(gate.x - n.x, gate.z - n.z) < def.range - 1 ? null : gate;
+      else goal = PLAZA;
+    } else if (Math.hypot(n.x - u.home.x, n.z - u.home.z) > 1.5) goal = u.home;
+    if (goal) {
+      let mx = goal.x - n.x;
+      let mz = goal.z - n.z;
+      const l0 = Math.hypot(mx, mz) || 1;
+      mx /= l0;
+      mz /= l0;
+      if (!tgt || !ranged) n.rot = Math.atan2(mx, mz);
+      // Обход препятствий, как у мобов
+      for (const o of obstaclesNear(this.obstacles, n.x, n.z)) {
+        if (o.kind === 'gate' && tgt === undefined) continue;
+        const ox = o.x - n.x;
+        const oz = o.z - n.z;
+        const along = ox * mx + oz * mz;
+        if (along <= 0 || along > 2.2 + o.r) continue;
+        const lat = ox * mz - oz * mx;
+        const clear = o.r + n.radius + 0.25;
+        if (Math.abs(lat) < clear) {
+          const side = lat > 0 ? -1 : 1;
+          const w = (1 - Math.abs(lat) / clear) * 1.4;
+          const px = mz * side;
+          const pz = -mx * side;
+          mx += px * w;
+          mz += pz * w;
+        }
+      }
+      const l = Math.hypot(mx, mz) || 1;
+      n.x += (mx / l) * n.speed * dt;
+      n.z += (mz / l) * n.speed * dt;
+    }
+    // Не стоим друг в друге
+    for (const m of this.minions.values()) {
+      if (m === n || !m.u || m.speed === 0) continue;
+      const dx = n.x - m.x;
+      const dz = n.z - m.z;
+      const min = n.radius + m.radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < min * min && d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        n.x += (dx / d) * (min - d) * 0.5;
+        n.z += (dz / d) * (min - d) * 0.5;
+      }
+    }
+    const pos = { x: n.x, z: n.z };
+    resolveCollision(pos, n.radius, this.obstacles, this.bound);
+    n.x = pos.x;
+    n.z = pos.z;
+  }
+
+  private unitAttack(n: Minion, t: Target, def: (typeof UNITS)[UnitKind]) {
+    n.atkCd = def.cd * this.rng.range(0.9, 1.1);
+    n.rot = Math.atan2(t.x - n.x, t.z - n.z);
+    this.events.push({ e: 'natk', id: n.id });
+    let v = def.dmg * this.rng.range(0.9, 1.1);
+    if (def.vsKnight && t.kind === 'n' && t.n.u?.kind === 'knight') v *= def.vsKnight;
+    if (def.aoe) {
+      // Камень летит по дуге: место падения видно заранее
+      const d = Math.hypot(t.x - n.x, t.z - n.z);
+      const zn = this.addZone('boulder', n.owner, t.x + this.rng.range(-0.8, 0.8), t.z + this.rng.range(-0.8, 0.8), def.aoe, 0, 0.6 + d / 14, v);
+      zn.a = def.vsBuild ?? 1;
+      return;
+    }
+    if (def.range > 3) {
+      const dx = t.x - n.x;
+      const dz = t.z - n.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const sp = 24;
+      const pr: Proj = { id: this.nextId++, kind: 'arrow', owner: n.owner, team: 'p', x: n.x + (dx / l) * (n.radius + 0.3), z: n.z + (dz / l) * (n.radius + 0.3), vx: (dx / l) * sp, vz: (dz / l) * sp, life: (def.range + 3) / sp, dmg: v, crit: false, r: 0.3, explodeR: 0, hit: new Set(), unit: true };
+      this.projs.set(pr.id, pr);
+      return;
+    }
+    this.unitStrike(t, v);
+  }
+
+  /** Павшие отряды штурмующих возвращаются из лагеря перед воротами. */
+  private reinforce() {
+    this.reinforceT = REINFORCE_T;
+    const s = this.sieges[this.siegeIdx];
+    const att = s && this.players.get(s.a);
+    if (!att) return;
+    let k = 0;
+    for (const { kind, n } of armyOf(att.town)) {
+      const alive = [...this.minions.values()].filter((m) => m.owner === att.id && m.u?.kind === kind).length;
+      // Возвращается половина павших
+      for (let i = alive; i < alive + Math.ceil((n - alive) / 2); i++, k++) this.spawnUnit(att, kind, 'a', SIEGE_CAMP.x + ((k % 7) - 3) * 1.5, SIEGE_CAMP.z + 2 + Math.floor(k / 7) * 1.6, 1);
+    }
+    if (k > 0) this.msg('m.reinforce', { name: att.name, n: k }, 'info');
+  }
+
+  /** Площадь: штурмующие стоят на ней без защитников — флаг переходит к ним; защитники отбивают обратно. */
+  private updateCapture(dt: number) {
+    const s = this.sieges[this.siegeIdx];
+    if (!s) return;
+    const inside = (x: number, z: number) => Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.6;
+    let att = 0;
+    let def = 0;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.spectator || !inside(p.x, p.z)) continue;
+      if (p.id === s.a) att += 2;
+      else if (p.id === s.d) def++;
+    }
+    for (const n of this.minions.values()) {
+      if (!n.u || n.speed === 0 || !inside(n.x, n.z)) continue;
+      if (n.owner === s.a) att++;
+      else if (n.owner === s.d) def++;
+    }
+    if (att > 0 && def === 0) this.siegeCap = Math.min(1, this.siegeCap + dt * (0.06 + 0.02 * Math.min(att, 6)));
+    else if (def > 0 && att === 0) this.siegeCap = Math.max(0, this.siegeCap - dt * 0.12);
+    if (this.siegeCap >= 1) this.endSiege(true);
+  }
+
+  private endSiege(win: boolean) {
+    const s = this.sieges[this.siegeIdx];
+    if (!s || this.phase !== 'siege') return;
+    s.win = win;
+    const a = this.players.get(s.a);
+    const d = this.players.get(s.d);
+    this.msg(win ? 'm.siegeWin' : 'm.siegeHeld', { a: a?.name ?? '', d: d?.name ?? '' }, win ? 'good' : 'info');
+    this.events.push({ e: 'siege', a: s.a, d: s.d, win });
+    this.projs.clear();
+    this.zones.clear();
+    this.setPhase('siege_end', SIEGE_END);
+  }
+
   // ------------------------------------------------------------------ таверна
 
   buy(p: Player, id: string) {
@@ -722,7 +1138,7 @@ export class Game {
   // ------------------------------------------------------------------ поселение
 
   upgrade(p: Player, b: BuildingId) {
-    if (this.phase !== 'town' || !BUILDINGS.includes(b)) return;
+    if ((this.phase !== 'town' && this.phase !== 'siege_prep') || !BUILDINGS.includes(b)) return;
     const lvl = p.town[b];
     const cost = upgradeCost(b, lvl);
     if (cost === null || p.gold < cost) return;
@@ -784,6 +1200,31 @@ export class Game {
         }
         break;
       }
+      case 'world':
+        this.updateCamps(dt);
+        if (this.timer <= 0) this.enterSiegePrep();
+        break;
+      case 'siege_prep': {
+        const act = this.active();
+        if (this.timer <= 0 || (act.length > 0 && act.every((p) => p.ready))) this.startSieges();
+        break;
+      }
+      case 'siege_intro':
+        if (this.timer <= 0) this.setPhase('siege', this.siegeTime);
+        break;
+      case 'siege':
+        this.updateCapture(dt);
+        this.reinforceT -= dt;
+        if (this.reinforceT <= 0) this.reinforce();
+        if (this.phase === 'siege' && this.timer <= 0) this.endSiege(false);
+        break;
+      case 'siege_end':
+        if (this.timer <= 0) {
+          this.siegeIdx++;
+          if (this.siegeIdx < this.sieges.length) this.startSiegeIntro();
+          else this.endGame(true);
+        }
+        break;
       case 'duel_intro':
         if (this.timer <= 0) this.setPhase('duel', DUEL_TIME);
         break;
@@ -908,8 +1349,10 @@ export class Game {
 
   targetsFor(p: Player): Target[] {
     const out: Target[] = [];
-    if (this.phase === 'battle' || this.phase === 'clear' || this.phase === 'intro') {
+    if (this.phase === 'battle' || this.phase === 'clear' || this.phase === 'intro' || this.phase === 'world') {
       for (const m of this.mobs.values()) if (m.spawnT <= 0) out.push({ kind: 'm', m, x: m.x, z: m.z, rad: m.radius });
+    } else if (this.phase === 'siege') {
+      return this.siegeEnemies(p.id);
     } else if (this.phase === 'duel') {
       const [a, b] = this.duels[this.duelIdx];
       const o = this.players.get(p.id === a ? b : p.id === b ? a : '');
@@ -967,7 +1410,9 @@ export class Game {
       }
       dealt = this.damageMob(m, v, crit, p.id);
     } else if (t.kind === 'n') {
-      dealt = this.damageMinion(t.n, v * 0.75, crit);
+      // Стены, ворота и башни герою не по зубам — их ломают катапульты
+      const build = t.n.u && STRUCTURES.includes(t.n.u.kind) ? HERO_VS_BUILD : 1;
+      dealt = this.damageMinion(t.n, v * 0.75 * build, crit);
     } else {
       const o = t.p;
       // В ПвП контроль слабее
@@ -981,7 +1426,7 @@ export class Game {
         o.slowT = Math.max(o.slowT, fx.slowT ?? 1);
         o.slowAmt = Math.max(o.slowAmt, fx.slow);
       }
-      dealt = this.damagePlayer(o, v * 0.75 * (this.phase === 'duel' ? duelPower(p.cls, this.round) : 1), crit, p.id);
+      dealt = this.damagePlayer(o, v * 0.75 * (this.phase === 'duel' || this.phase === 'siege' ? duelPower(p.cls, this.round) : 1), crit, p.id);
     }
     p.dmgDealt += dealt;
     const ls = (p.stats.lifesteal + (p.demonT > 0 ? 0.15 : 0)) * (this.phase === 'duel' ? 0.5 : 1);
@@ -1066,6 +1511,15 @@ export class Game {
   private killMinion(n: Minion, slain: boolean) {
     this.minions.delete(n.id);
     this.events.push({ e: 'ndie', id: n.id, x: r2(n.x), z: r2(n.z) });
+    if (n.u) {
+      // Ворота пали — путь к площади открыт
+      if (n.u.kind === 'gate') {
+        this.world = { ...this.world, obstacles: this.world.obstacles.filter((o) => o.kind !== 'gate') };
+        this.msg('m.gateDown', { name: this.players.get(n.owner)?.name ?? '' }, 'bad');
+        this.events.push({ e: 'fx', k: 'gatefall', x: r2(n.x), z: r2(n.z), r: 4 });
+      } else if (n.u.kind === 'tower' || n.u.kind === 'treb') this.events.push({ e: 'fx', k: 'collapse', x: r2(n.x), z: r2(n.z), r: 3 });
+      return;
+    }
     // Пассивка призывателя: гибель помощника лечит хозяина
     const o = this.players.get(n.owner);
     if (slain && o && o.alive && o.cls === 'summoner') o.hp = Math.min(o.stats.maxHp, o.hp + o.stats.maxHp * 0.1);
@@ -1080,7 +1534,7 @@ export class Game {
     p.beastT = 0;
     p.input = { mx: 0, mz: 0 };
     this.events.push({ e: 'pdie', pid: p.id });
-    for (const n of [...this.minions.values()]) if (n.owner === p.id) this.killMinion(n, false);
+    for (const n of [...this.minions.values()]) if (n.owner === p.id && !n.u) this.killMinion(n, false);
     if (this.phase === 'duel') {
       const [a, b] = this.duels[this.duelIdx];
       this.endDuel(p.id === a ? b : a);
@@ -1372,7 +1826,7 @@ export class Game {
   }
 
   /** Характеристики помощников растут вместе со снаряжением призывателя. */
-  private summon(p: Player, kind: MinionKind, x: number, z: number): Minion {
+  private summon(p: Player, kind: 'wolf' | 'golem' | 'totem' | 'turret', x: number, z: number): Minion {
     const st = p.stats;
     // В дуэли помощники хрупче, чтобы бой шёл между героями
     const hpm = this.phase === 'duel' ? 0.75 : 1;
@@ -1415,6 +1869,10 @@ export class Game {
     const obs = this.obstacles;
     const bound = this.bound;
     for (const n of [...this.minions.values()]) {
+      if (n.u) {
+        if (this.minions.has(n.id)) this.updateUnit(n, dt);
+        continue;
+      }
       const owner = this.players.get(n.owner);
       n.life -= dt;
       if (!owner || n.life <= 0) {
@@ -1457,7 +1915,7 @@ export class Game {
         // Лечение союзников рядом
         for (const q of this.players.values()) {
           if (!q.alive || q.spectator) continue;
-          if (this.phase === 'duel' && q.id !== owner.id) continue;
+          if ((this.phase === 'duel' || this.phase === 'siege') && q.id !== owner.id) continue;
           if (Math.hypot(q.x - n.x, q.z - n.z) < 5.5) q.hp = Math.min(q.stats.maxHp, q.hp + q.stats.maxHp * (this.phase === 'duel' ? 0.012 : 0.025) * dt);
         }
         // Волна духов: каждые полсекунды ранит всех врагов в круге тотема
@@ -1633,10 +2091,11 @@ export class Game {
       p.lastHurt += dt;
 
       if (!p.alive) {
-        if (this.phase === 'battle' && (p.connected || p.bot) && p.respawn > 0) {
+        if ((this.phase === 'battle' || this.phase === 'world' || this.phase === 'siege') && (p.connected || p.bot) && p.respawn > 0) {
           p.respawn -= dt;
           if (p.respawn <= 0) {
-            this.resetHero(p, this.rng.range(-2, 2), this.rng.range(-1, 3), 0);
+            const at = this.respawnPoint(p);
+            this.resetHero(p, at.x + this.rng.range(-2, 2), at.z + this.rng.range(-1, 3), at.rot);
             p.hp = p.stats.maxHp * 0.6;
             p.invulnT = 2;
             this.events.push({ e: 'respawn', pid: p.id });
@@ -1776,6 +2235,12 @@ export class Game {
 
       m.retarget -= dt;
       let tgt = this.validTarget(m.target);
+      // Моб лагеря далеко не уходит: потеряв героя за поводком, возвращается домой
+      if (m.home && tgt && (Math.hypot(m.x - m.home.x, m.z - m.home.z) > WORLD_LEASH || Math.hypot(tgt.x - m.x, tgt.z - m.z) > WORLD_AGGRO + 4)) {
+        tgt = null;
+        m.target = null;
+        m.retarget = 1.2;
+      }
       if (m.tauntT > 0 && this.validTarget(m.tauntBy)) tgt = this.validTarget(m.tauntBy);
       else if (!tgt || m.retarget <= 0) {
         m.retarget = 0.7;
@@ -1784,6 +2249,7 @@ export class Game {
         for (const p of this.players.values()) {
           const v = this.validTarget(p.id);
           if (!v) continue;
+          if (m.home && (Math.hypot(p.x - m.x, p.z - m.z) > WORLD_AGGRO || Math.hypot(p.x - m.home.x, p.z - m.home.z) > WORLD_LEASH)) continue;
           const d = Math.hypot(p.x - m.x, p.z - m.z) * (p.cls === 'warrior' ? 0.85 : 1);
           if (d < bd) {
             bd = d;
@@ -1792,6 +2258,7 @@ export class Game {
         }
         for (const n of this.minions.values()) {
           if (n.kind === 'totem') continue;
+          if (m.home && Math.hypot(n.x - m.x, n.z - m.z) > WORLD_AGGRO) continue;
           const d = Math.hypot(n.x - m.x, n.z - m.z) * (n.kind === 'golem' ? 0.6 : 1);
           if (d < bd) {
             bd = d;
@@ -1832,10 +2299,11 @@ export class Game {
           this.events.push({ e: 'fx', k: 'hwind', x: r2(m.x), z: r2(m.z), rot: r2(m.rot), r: r2(m.throwDist), id: m.id });
           continue;
         }
-        if (m.kind === 'troll' && m.slamCd <= 0 && dist < 6) {
-          m.slamCd = 7;
+        const slam = m.kind === 'troll' ? { r: 4.6, mult: 1.5, cd: 7 } : def.slam;
+        if (slam && m.slamCd <= 0 && dist < slam.r + 1.4) {
+          m.slamCd = slam.cd;
           m.windup = 1.15;
-          this.addZone('slam', null, m.x, m.z, 4.6, 0, 1.1, m.dmg * 1.5);
+          this.addZone('slam', null, m.x, m.z, slam.r, 0, 1.1, m.dmg * slam.mult);
           this.events.push({ e: 'matk', id: m.id });
           continue;
         }
@@ -1865,6 +2333,15 @@ export class Game {
           m.windup = def.windup;
           this.events.push({ e: 'matk', id: m.id });
           continue;
+        }
+      } else if (m.home) {
+        const hx = m.home.x - m.x;
+        const hz = m.home.z - m.z;
+        const d = Math.hypot(hx, hz);
+        if (d > 2.5) {
+          mx = hx / d;
+          mz = hz / d;
+          m.rot = Math.atan2(mx, mz);
         }
       } else {
         const d = Math.hypot(m.x, m.z);
@@ -2093,9 +2570,12 @@ export class Game {
             pr.hit.add(tid);
             if (pr.explodeR > 0) this.explode(pr, owner);
             else {
-              this.minionStrike = !!pr.fromMinion;
-              this.hit(owner, t, 0, undefined, { v: pr.dmg, crit: pr.crit });
-              this.minionStrike = false;
+              if (pr.unit) this.unitStrike(t, pr.dmg);
+              else {
+                this.minionStrike = !!pr.fromMinion;
+                this.hit(owner, t, 0, undefined, { v: pr.dmg, crit: pr.crit });
+                this.minionStrike = false;
+              }
               this.events.push({ e: 'hit', x: r2(pr.x), z: r2(pr.z), k: pr.kind });
             }
             done = true;
@@ -2203,6 +2683,16 @@ export class Game {
               if (n.kind !== 'totem' && Math.hypot(n.x - zn.x, n.z - zn.z) < zn.r + n.radius) this.damageMinion(n, zn.dmg, false);
             }
             this.events.push({ e: 'fx', k: 'slam', x: r2(zn.x), z: r2(zn.z), r: zn.r });
+          }
+          this.zones.delete(zn.id);
+          break;
+        case 'boulder':
+          // Камень катапульты или требушета: урон врагам владельца вокруг, сооружениям — больше
+          if (!zn.fired) {
+            zn.fired = true;
+            const vsBuild = zn.a ?? 1;
+            if (zn.owner) for (const t of this.siegeEnemies(zn.owner)) if (Math.hypot(t.x - zn.x, t.z - zn.z) - t.rad < zn.r) this.unitStrike(t, zn.dmg * (t.kind === 'n' && t.n.u && STRUCTURES.includes(t.n.u.kind) ? vsBuild : 1));
+            this.events.push({ e: 'fx', k: 'explode', x: r2(zn.x), z: r2(zn.z), r: zn.r });
           }
           this.zones.delete(zn.id);
           break;
@@ -2497,6 +2987,11 @@ export class Game {
     };
     if (full && this.phase === 'tavern') snap.shop = this.shop;
     if (full) snap.df = this.difficulty;
+    if (isSiegePhase(this.phase) && this.sieges[this.siegeIdx]) {
+      const s = this.sieges[this.siegeIdx];
+      snap.sg = { a: s.a, d: s.d, cap: r2(this.siegeCap), i: this.siegeIdx, n: this.sieges.length };
+    }
+    if (this.phase === 'siege_prep') snap.tg = Object.fromEntries(this.siegeTargets);
     if (this.result) snap.result = this.result;
     if (this.paused) snap.pz = true;
     this.events = [];

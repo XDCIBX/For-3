@@ -1,8 +1,10 @@
 import { Rng } from './rng';
 import { ARENA_RADIUS, LAIR_ROUND, WORLD_RADIUS } from './constants';
+import type { MobKind } from './types';
+import { GATE_ARC, GATE_POS, TOWN_SPOTS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
 
 /** stalagmite, lava, hoard — препятствия логова дракона. */
-export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'campfire' | 'tent' | 'stump' | 'stalagmite' | 'lava' | 'hoard';
+export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'campfire' | 'tent' | 'stump' | 'stalagmite' | 'lava' | 'hoard' | 'city' | 'wall' | 'gate' | 'house';
 
 export interface Obstacle {
   x: number;
@@ -16,6 +18,14 @@ export interface Obstacle {
   rot: number;
 }
 
+/** Лагерь открытого мира: стая одного вида или логово босса; после зачистки через время заселяется снова. */
+export interface Camp {
+  x: number;
+  z: number;
+  pack: MobKind[];
+  boss: boolean;
+}
+
 export interface Vec2 {
   x: number;
   z: number;
@@ -23,8 +33,11 @@ export interface Vec2 {
 
 export interface WorldData {
   seed: number;
-  /** Остров (волны 1–20) или логово дракона (21–25). */
-  kind?: 'island' | 'lair';
+  /** Остров (волны 1–20), логово дракона (21–25), открытый мир после дракона или поле осады города. */
+  kind?: 'island' | 'lair' | 'open' | 'siege';
+  /** Открытый мир: города игроков (по порядку игроков) и лагеря мобов. */
+  cities?: Vec2[];
+  camps?: Camp[];
   radius: number;
   obstacles: Obstacle[];
   spawns: Vec2[];
@@ -141,6 +154,13 @@ export function generateWorld(seed: number): WorldData {
 /** Карта для волны: с 21-й бой идёт в логове дракона. */
 export function worldFor(seed: number, round: number): WorldData {
   return round >= LAIR_ROUND ? generateLair(seed) : generateWorld(seed);
+}
+
+/** Карта для фазы: открытый мир после дракона, поле осады (по укреплениям защитника) или карта волны. */
+export function worldForPhase(seed: number, round: number, phase: string, def?: { walls: number; towers: number; trebuchet: number } | null): WorldData {
+  if (phase === 'world') return generateOpenWorld(seed);
+  if ((phase === 'siege_intro' || phase === 'siege' || phase === 'siege_end') && def) return generateSiegeMap(seed, def.walls, def.towers, def.trebuchet);
+  return worldFor(seed, round);
 }
 
 /**
@@ -364,4 +384,107 @@ export function shotBlocked(x0: number, z0: number, x1: number, z1: number, r: n
     if (px * px + pz * pz < min * min) return true;
   }
   return false;
+}
+
+// ------------------------------------------------------------------ после дракона: открытый мир и осада
+
+export const OPEN_RADIUS = 80;
+/** Расстояние от центра мира до городов игроков. */
+export const CITY_DIST = 47;
+/** Круг, которым город загораживает путь в открытом мире. */
+export const CITY_R = 15.5;
+
+/**
+ * Открытый мир: в центре — перекрёсток, где появляются герои, по кругу — три города игроков, между ними леса,
+ * лагеря волков, разбойников и вепрей и два логова боссов (огр-вожак и древень).
+ */
+export function generateOpenWorld(seed: number): WorldData {
+  const rng = new Rng(seed * 31 + 7);
+  const R = OPEN_RADIUS;
+  const obstacles: Obstacle[] = [];
+  const a0 = rng.range(0, Math.PI * 2);
+  const cities: Vec2[] = [0, 1, 2].map((i) => {
+    const a = a0 + (i / 3) * Math.PI * 2;
+    return { x: Math.cos(a) * CITY_DIST, z: Math.sin(a) * CITY_DIST };
+  });
+  cities.forEach((c, i) => obstacles.push({ x: c.x, z: c.z, r: CITY_R, kind: 'city', variant: i, scale: 1, rot: Math.atan2(-c.x, -c.z) }));
+  const camps: Camp[] = [];
+  // Логова боссов — между городами, подальше от центра
+  for (let i = 0; i < 2; i++) {
+    const a = a0 + Math.PI / 3 + (i / 3) * Math.PI * 2 + Math.PI * (i === 1 ? 2 / 3 : 0);
+    camps.push({ x: Math.cos(a) * 52, z: Math.sin(a) * 52, pack: [i === 0 ? 'ogre' : 'treant'], boss: true });
+  }
+  const packs: MobKind[][] = [
+    ['direwolf', 'direwolf', 'direwolf', 'direwolf'],
+    ['bandit', 'bandit', 'bandit'],
+    ['boar', 'boar', 'boar'],
+    ['bandit', 'bandit', 'direwolf', 'direwolf'],
+  ];
+  for (let tries = 0; tries < 600 && camps.length < 16; tries++) {
+    const a = rng.range(0, Math.PI * 2);
+    const d = rng.range(16, R - 8);
+    const p = { x: Math.cos(a) * d, z: Math.sin(a) * d };
+    if (cities.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < CITY_R + 9)) continue;
+    if (camps.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 14)) continue;
+    camps.push({ ...p, pack: packs[camps.length % packs.length], boss: false });
+  }
+  const free = (x: number, z: number, r: number) => {
+    if (Math.hypot(x, z) < 9) return false;
+    if (cities.some((c) => Math.hypot(c.x - x, c.z - z) < CITY_R + r + 2.5)) return false;
+    if (camps.some((c) => Math.hypot(c.x - x, c.z - z) < (c.boss ? 9 : 6) + r)) return false;
+    // Дороги от центра к городам свободны
+    if (cities.some((c) => distToSeg({ x, z }, { x: 0, z: 0 }, c) < 3.2 + r)) return false;
+    for (const o of obstacles) if (Math.hypot(o.x - x, o.z - z) < o.r + r + 0.8) return false;
+    return true;
+  };
+  // Рощи: деревья кучками
+  for (let g = 0; g < 26; g++) {
+    const a = rng.range(0, Math.PI * 2);
+    const d = Math.sqrt(rng.range(0.05, 1)) * (R - 4);
+    const gx = Math.cos(a) * d, gz = Math.sin(a) * d;
+    const n = rng.int(4, 9);
+    for (let k = 0; k < n; k++) {
+      const x = gx + rng.range(-6, 6), z = gz + rng.range(-6, 6);
+      const r = rng.range(0.6, 0.9);
+      if (Math.hypot(x, z) > R - 2 || !free(x, z, r)) continue;
+      const roll = rng.next();
+      obstacles.push({ x, z, r, kind: 'tree', variant: roll < 0.45 ? 0 : roll < 0.85 ? 1 : 2, scale: rng.range(0.95, 1.5), rot: rng.range(0, Math.PI * 2) });
+    }
+  }
+  for (let k = 0, tries = 0; k < 40 && tries < 800; tries++) {
+    const a = rng.range(0, Math.PI * 2);
+    const d = rng.range(10, R - 3);
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const r = rng.range(0.6, 1.6);
+    if (!free(x, z, r)) continue;
+    obstacles.push({ x, z, r, kind: 'rock', variant: rng.int(0, 2), scale: 1, rot: rng.range(0, Math.PI * 2) });
+    k++;
+  }
+  return { seed, radius: R, obstacles, spawns: camps.map((c) => ({ x: c.x, z: c.z })), pond: { x: 0, z: 0, r: 0 }, ruins: { x: 0, z: 0 }, kind: 'open', cities, camps };
+}
+
+/** Где ставят лагерь штурмующие — перед воротами, за пределом выстрела башен. */
+export const SIEGE_CAMP = { x: 0, z: 27 };
+
+/**
+ * Поле осады: город защитника (дома, стены по кругу с воротами, башни и требушеты на своих местах) и луг перед
+ * воротами. Ворота — отдельное препятствие: пока целы, в город не пройти; разбиты — путь к площади открыт.
+ */
+export function generateSiegeMap(seed: number, walls: number, towers: number, trebs: number): WorldData {
+  const obstacles: Obstacle[] = [];
+  const o = (x: number, z: number, r: number, kind: ObstacleKind, low = false) => obstacles.push({ x, z, r, kind, low, variant: 0, scale: 1, rot: 0 });
+  for (const [b, s] of Object.entries(TOWN_SPOTS)) o(s.x, s.z, b === 'temple' ? 2.4 : b === 'shrine' ? 2.2 : 1.9, 'house');
+  o(1.9, -0.4, 0.85, 'house', true);
+  if (walls > 0) {
+    const span = Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0]);
+    const n = Math.ceil((span * WALL_R) / 1.15);
+    for (let i = 0; i <= n; i++) {
+      const a = GATE_ARC[1] + (i / n) * span;
+      o(WALL_C.x + Math.cos(a) * WALL_R, WALL_C.z + Math.sin(a) * WALL_R, 0.75, 'wall');
+    }
+    obstacles.push({ x: GATE_POS.x, z: GATE_POS.z, r: 2.1, kind: 'gate', variant: 0, scale: 1, rot: 0 });
+  }
+  for (let i = 0; i < Math.min(towers, TOWER_ANGLES.length); i++) o(WALL_C.x + Math.cos(TOWER_ANGLES[i]) * WALL_R, WALL_C.z + Math.sin(TOWER_ANGLES[i]) * WALL_R, 1.3, 'wall');
+  for (let i = 0; i < trebCount(trebs); i++) o(TREB_SPOTS[i].x, TREB_SPOTS[i].z, 1.1, 'house', true);
+  return { seed, radius: 34, obstacles, spawns: [SIEGE_CAMP], pond: { x: 0, z: 0, r: 0 }, ruins: { x: 0, z: 0 }, kind: 'siege' };
 }

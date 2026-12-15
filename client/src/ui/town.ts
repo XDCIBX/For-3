@@ -1,16 +1,15 @@
-import { BUILDINGS, BUILDING_DEFS, TOWN_MAX, TOWN_PER_LEVEL, upgradeCost, type BuildingId } from '@game/shared';
-import { t, type UiKey } from '../i18n';
+import { BUILDINGS, BUILDING_DEFS, TOWN_MAX, TOWN_PER_LEVEL, armyOf, trebCount, upgradeCost, type BuildingId } from '@game/shared';
+import { playerName, t, type UiKey } from '../i18n';
+import { HERO_COLORS } from '../render/heroes';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
 import { el, onTap } from './dom';
 import { COIN } from './icons';
 
-const ICON: Record<BuildingId, string> = { forge: '⚒️', armory: '🛡️', temple: '⛪', shrine: '🔮', bank: '💰', walls: '🧱', towers: '🏹', trebuchet: '🪨' };
-const HOUSES = BUILDINGS.filter((b) => !BUILDING_DEFS[b].fort);
-const FORTS = BUILDINGS.filter((b) => BUILDING_DEFS[b].fort);
-
-/** Сколько требушетов стоит на уровне (как в сцене). */
-const trebs = (l: number) => (l >= 5 ? 3 : l >= 3 ? 2 : l >= 1 ? 1 : 0);
+const ICON: Record<BuildingId, string> = { forge: '⚒️', armory: '🛡️', temple: '⛪', shrine: '🔮', bank: '💰', walls: '🧱', towers: '🏹', trebuchet: '🪨', spearmen: '🔱', bowmen: '🎯', knights: '🐎', catapults: '☄️' };
+const HOUSES = BUILDINGS.filter((b) => BUILDING_DEFS[b].group === 'house');
+const FORTS = BUILDINGS.filter((b) => BUILDING_DEFS[b].group === 'fort');
+const ARMY = BUILDINGS.filter((b) => BUILDING_DEFS[b].group === 'army');
 
 /** Описание действия дома на уровне l (для «сейчас» и «дальше»). */
 function effect(b: BuildingId, l: number): string {
@@ -32,41 +31,59 @@ function effect(b: BuildingId, l: number): string {
     case 'towers':
       return t(fx, { n: l });
     case 'trebuchet':
-      return t(fx, { n: trebs(l) });
+      return t(fx, { n: trebCount(l) });
     case 'walls':
-      return t(`b.walls.l${Math.min(5, l)}` as UiKey);
+      return t(`b.walls.l${Math.min(5, l)}` as UiKey) + (l > 1 ? ` · ${t('b.walls.gate', { n: Math.round(30 * (l - 1)) })}` : '');
+    case 'spearmen':
+    case 'bowmen':
+      return t(fx, { n: l * 2 });
+    case 'knights':
+      return t(fx, { n: l });
+    case 'catapults':
+      return t(fx, { n: trebCount(l) });
     default:
       return t(fx);
   }
 }
 
-/** Поселение: минута на улучшение домов и укреплений после таверны. */
+/**
+ * Поселение: минута на улучшение домов, укреплений и войск после таверны.
+ * Перед осадой (prep) — то же плюс выбор, чей город штурмовать.
+ */
 export class TownUi {
   readonly el: HTMLElement;
   private onUpgrade: (b: BuildingId) => void;
   private onReady: (v: boolean) => void;
   private onHover: (b: BuildingId | null) => void;
+  private onTarget: (id: string) => void;
+  private prep: boolean;
   private cards = new Map<BuildingId, HTMLElement>();
   private lastKey = '';
+  private lastTargets = '';
   private st: ClientState | null = null;
 
-  constructor(onUpgrade: (b: BuildingId) => void, onReady: (v: boolean) => void, onHover: (b: BuildingId | null) => void) {
+  constructor(onUpgrade: (b: BuildingId) => void, onReady: (v: boolean) => void, onHover: (b: BuildingId | null) => void, prep = false, onTarget: (id: string) => void = () => {}) {
     this.onUpgrade = onUpgrade;
     this.onReady = onReady;
     this.onHover = onHover;
+    this.onTarget = onTarget;
+    this.prep = prep;
     this.el = el(`
-      <div class="screen town">
+      <div class="screen town${prep ? ' prep' : ''}">
         <div class="town-panel">
           <div class="shop-head">
-            <div class="shop-title">🏰 ${t('town.title')}</div>
+            <div class="shop-title">${prep ? `⚔️ ${t('prep.title')}` : `🏰 ${t('town.title')}`}</div>
             <div class="timer">60</div>
           </div>
           <div class="town-gold"><span class="coin">${COIN}</span><b>0</b></div>
           <div class="town-list">
-            <div class="town-sec">${t('town.houses')}</div>
-            ${HOUSES.map((b) => this.cardHtml(b)).join('')}
+            ${prep ? `<div class="town-sec">${t('prep.pick')}<small class="threat"></small></div><div class="targets"></div>` : ''}
+            <div class="town-sec">${t('town.army')}<small>${t('town.armySub')}</small></div>
+            ${ARMY.map((b) => this.cardHtml(b)).join('')}
             <div class="town-sec">${t('town.forts')}<small>${t('town.soon')}</small></div>
             ${FORTS.map((b) => this.cardHtml(b)).join('')}
+            <div class="town-sec">${t('town.houses')}</div>
+            ${HOUSES.map((b) => this.cardHtml(b)).join('')}
           </div>
           <button class="btn green" id="townready">${t('town.ready')}</button>
         </div>
@@ -91,7 +108,7 @@ export class TownUi {
   }
 
   private cardHtml(b: BuildingId): string {
-    return `<div class="bcard ${BUILDING_DEFS[b].fort ? 'fort' : ''}" data-b="${b}">
+    return `<div class="bcard ${BUILDING_DEFS[b].group === 'house' ? '' : BUILDING_DEFS[b].group}" data-b="${b}">
       <div class="bi">${ICON[b]}</div>
       <div class="bt">
         <div class="bn">${t(`b.${b}` as UiKey)} <span class="lv"></span></div>
@@ -133,14 +150,51 @@ export class TownUi {
         this.setText(card.querySelector<HTMLElement>('.nx')!, cost === null ? '' : t('town.next', { v: effect(b, l + 1) }));
         this.setText(card.querySelector<HTMLElement>('.ul')!, cost === null ? t('town.max') : l === 0 ? t('town.build') : t('town.upgrade'));
         this.setText(card.querySelector<HTMLElement>('.uc b')!, cost === null ? '' : String(cost));
-        const cls = `bcard${BUILDING_DEFS[b].fort ? ' fort' : ''}${cost === null ? ' max' : me.g < cost ? ' cant' : ''}`;
+        const grp = BUILDING_DEFS[b].group;
+        const cls = `bcard${grp === 'house' ? '' : ` ${grp}`}${cost === null ? ' max' : me.g < cost ? ' cant' : ''}`;
         if (card.className !== cls) card.className = cls;
       }
     }
+    if (this.prep) this.updateTargets(st);
     const rb = this.el.querySelector<HTMLElement>('#townready')!;
     this.setText(rb, me.rdy ? t('town.stillBuilding') : t('town.ready'));
     const rc = `btn ${me.rdy ? 'ghost' : 'green'}`;
     if (rb.className !== rc) rb.className = rc;
+  }
+
+  /** Выбор цели осады: города других героев с их укреплениями и войском. */
+  private updateTargets(st: ClientState) {
+    const me = st.me!;
+    const tg = st.snap?.tg ?? {};
+    const others = [...st.players.values()].filter((p) => p.id !== me.id);
+    const key = JSON.stringify([tg, others.map((p) => [p.id, p.n, p.c, p.town])]);
+    if (key === this.lastTargets) return;
+    this.lastTargets = key;
+    const box = this.el.querySelector<HTMLElement>('.targets')!;
+    box.innerHTML = others
+      .map((p) => {
+        const tw = p.town;
+        const army = armyOf(tw ?? undefined).reduce((s, a) => s + a.n, 0);
+        const on = tg[me.id] === p.id;
+        const col = `#${HERO_COLORS[p.c].toString(16).padStart(6, '0')}`;
+        return `<div class="tcard${on ? ' on' : ''}" data-id="${p.id}">
+          <div class="tc-flag" style="background:${col}"></div>
+          <div class="bt"><div class="bn">${playerName(p.n)}</div>
+            <div class="fx">${t('prep.forts', { w: tw?.walls ?? 0, t: tw?.towers ?? 0, b: tw?.trebuchet ?? 0 })} · ${t('prep.army', { n: army })}</div></div>
+          <button class="up">${on ? t('prep.chosen') : t('prep.choose')}</button>
+        </div>`;
+      })
+      .join('');
+    for (const c of box.querySelectorAll<HTMLElement>('.tcard')) {
+      onTap(c.querySelector<HTMLElement>('.up')!, () => {
+        sfx.click();
+        this.onTarget(c.dataset.id!);
+      });
+    }
+    const threats = Object.entries(tg)
+      .filter(([, d]) => d === me.id)
+      .map(([a]) => playerName(st.players.get(a)?.n ?? '?'));
+    this.el.querySelector<HTMLElement>('.threat')!.textContent = threats.length ? t('prep.threat', { names: threats.join(', ') }) : t('prep.nobody');
   }
 
   /** Дом только что улучшен: карточка вспыхивает. */

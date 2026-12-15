@@ -46,14 +46,22 @@ export type Phase =
   | 'duel_intro'
   | 'duel'
   | 'duel_end'
+  /** После дракона: открытый мир на 15 минут — фарм мобов и боссов. */
+  | 'world'
+  /** Последние улучшения поселения и выбор, чей город штурмовать. */
+  | 'siege_prep'
+  | 'siege_intro'
+  | 'siege'
+  | 'siege_end'
   | 'gameover';
 
 /** Мобы острова, обитатели логова (21–23 волны) и финальный босс — дракон. */
-export type MobKind = 'slime' | 'goblin' | 'skeleton' | 'orc' | 'troll' | 'ember' | 'drake' | 'spitter' | 'dragon';
+export type MobKind = 'slime' | 'goblin' | 'skeleton' | 'orc' | 'troll' | 'ember' | 'drake' | 'spitter' | 'dragon' | 'direwolf' | 'bandit' | 'boar' | 'ogre' | 'treant';
 
 export type ProjKind = 'arrow' | 'bolt' | 'fireball' | 'earrow' | 'rock' | 'glaive' | 'spirit' | 'hammer' | 'pellet' | 'flame';
 
 /** Призванные помощники: призывателя (волк, голем, тотем) и гнома (турель). */
-export type MinionKind = 'wolf' | 'golem' | 'totem' | 'turret';
+export type MinionKind = 'wolf' | 'golem' | 'totem' | 'turret' | 'spearman' | 'bowman' | 'knight' | 'catapult' | 'tower' | 'gate' | 'treb';
 /** dball — огненный шар дракона (падает с неба), dfire — горящий след, breath — конус дыхания. */
-export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 'dfire' | 'breath';
+/** boulder — камень катапульты или требушета в осаде. */
+export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 'dfire' | 'breath' | 'boulder';

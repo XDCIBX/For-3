@@ -1683,6 +1683,41 @@ input.field:focus {
   border: 2px solid var(--ink);
 }
 .bcard.fort .bi { background: radial-gradient(circle, #ffffff, #b8c0cc); }
+.bcard.army { background: linear-gradient(180deg, #fff0ee, #ecd2cc); }
+.bcard.army .bi { background: radial-gradient(circle, #fff, #e8a090); }
+.bcard.army .fx { color: #8a2a1a; }
+/* Выбор цели осады */
+.targets { display: flex; flex-direction: column; gap: 6px; }
+.tcard {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  border: 3px solid var(--ink);
+  background: linear-gradient(180deg, #fff8ec, #f0e0c0);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.22);
+}
+.tcard .tc-flag { width: 14px; height: 36px; border-radius: 4px; border: 2px solid var(--ink); }
+.tcard .bn { font-weight: 900; font-size: 15px; }
+.tcard .fx { font-size: 11px; font-weight: 700; color: #4a5a6a; }
+.tcard .up {
+  min-width: 90px;
+  padding: 8px 8px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #ff9a7a, #d8452a);
+  color: #fff;
+  font-weight: 900;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3);
+}
+.tcard.on { background: linear-gradient(180deg, #fff2c0, #ffd36a); box-shadow: 0 0 0 3px #ff7a3a, 0 3px 0 rgba(0, 0, 0, 0.22); }
+.tcard.on .up { background: linear-gradient(180deg, #ffe07a, #ffb321); color: var(--ink); }
+.town-sec small.threat { color: #b03a1a; }
 .bcard .bt { min-width: 0; }
 .bcard .bn { font-weight: 900; font-size: 14px; line-height: 1.1; }
 .bcard .bn .lv { font-size: 11px; color: #8a5a2a; margin-left: 4px; }

@@ -330,6 +330,8 @@ export function unbake(root: THREE.Object3D) {
  */
 export function bakeStatic(root: THREE.Object3D, chunk = 12) {
   root.updateWorldMatrix(true, true);
+  // Склейка добавляется в сам root — матрицы деталей считаем относительно него (root может быть сдвинут)
+  const inv = root.matrixWorld.clone().invert();
   const groups = new Map<string, Part[]>();
   const pos = new THREE.Vector3();
   const victims: THREE.Mesh[] = [];
@@ -347,7 +349,7 @@ export function bakeStatic(root: THREE.Object3D, chunk = 12) {
     const key = `${cx},${cz}|${map?.uuid ?? '-'}|${ol > 0}|${m.castShadow}|${m.receiveShadow}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = []));
-    g.push({ mesh: m, matrix: m.matrixWorld.clone(), outline: ol });
+    g.push({ mesh: m, matrix: inv.clone().multiply(m.matrixWorld), outline: ol });
     victims.push(m);
   });
   for (const parts of groups.values()) {

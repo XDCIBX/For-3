@@ -106,7 +106,7 @@ export function tServer(key: string, p?: Params): string {
   const params: Params = { ...p };
   // Моб передаётся видом — подставляем название
   if (typeof params.mob === 'string') params.mob = mobName(params.mob as MobKind);
-  for (const k of ['name', 'a', 'b', 'killer']) if (typeof params[k] === 'string') params[k] = playerName(params[k] as string);
+  for (const k of ['name', 'a', 'b', 'd', 'killer']) if (typeof params[k] === 'string') params[k] = playerName(params[k] as string);
   return t(key as UiKey, params);
 }
 

@@ -335,7 +335,7 @@ test('огненный сгусток взрывается рядом с гер�
   assert.ok([...g.zones.values()].some((z) => z.kind === 'dfire'));
 });
 
-test('дракон: укус, конус дыхания, удар по кругу, огненные шары с горящим следом; победа над ним завершает игру', () => {
+test('дракон: укус, конус дыхания, удар по кругу, огненные шары с горящим следом; после него — открытый мир', () => {
   const g = new Game(9);
   const p = g.addPlayer('Аня') as Player;
   g.startRound = 25;
@@ -380,11 +380,12 @@ test('дракон: укус, конус дыхания, удар по круг�
     if ([...g.zones.values()].some((z) => z.kind === 'slam')) slam = true;
   }
   assert.ok(slam, 'удар хвостом и крыльями по кругу');
-  // Победа
+  // Победа: дракон и его подмога повержены — героев переносит в открытый мир
   g.damageMob(d, 1e9, false, p.id);
-  run(g, 10, () => g.phase === 'gameover');
-  assert.equal(g.phase, 'gameover');
-  assert.equal(g.result?.win, true);
+  for (const m of [...g.mobs.values()]) g.damageMob(m, 1e9, false, p.id);
+  run(g, 10, () => g.phase === 'world');
+  assert.equal(g.phase, 'world');
+  assert.equal(g.result, null);
 });
 
 test('раненый дракон зовёт больше подмоги и ревёт внеочередно', () => {
@@ -638,4 +639,76 @@ test('сложность: выбирает только хост в лобби, 
   g.handle(a.id, { t: 'difficulty', v: 'easy' });
   g.handle(a.id, { t: 'difficulty', v: 'hardcore' });
   assert.equal(g.difficulty, 'easy', 'после старта менять нельзя');
+});
+
+test('после дракона: открытый мир с лагерями, подготовка, осады с армиями и захватом площади', () => {
+  const g = new Game(41);
+  const ps = [0, 1, 2].map(() => g.addBot() as Player);
+  ps.forEach((p, i) => (p.cls = (['warrior', 'mage', 'archer'] as const)[i]));
+  g.worldTime = 20;
+  g.siegeTime = 60;
+  g.startRound = 25;
+  g.startGame();
+  g['enterWorld']();
+  assert.equal(g.phase, 'world');
+  assert.equal(g.world.kind, 'open');
+  assert.equal(g.world.cities?.length, 3);
+  run(g, 2);
+  assert.ok(g.mobs.size > 20, 'лагеря заселены');
+  assert.ok([...g.mobs.values()].every((m) => m.home), 'у мобов есть лагерь');
+  assert.ok([...g.mobs.values()].some((m) => m.kind === 'ogre') && [...g.mobs.values()].some((m) => m.kind === 'treant'), 'оба босса');
+  // Мобы лагеря не бегут через всю карту к героям
+  const far = [...g.mobs.values()].filter((m) => Math.hypot(m.x, m.z) > 30);
+  run(g, 4);
+  assert.ok(far.every((m) => !g.mobs.has(m.id) || Math.hypot(m.x - m.home!.x, m.z - m.home!.z) < 26));
+  // Армия и укрепления: у первого сильное войско, у второго — крепость
+  Object.assign(ps[0].town, { knights: 5, spearmen: 5, bowmen: 5, catapults: 5 });
+  Object.assign(ps[1].town, { walls: 5, towers: 5, trebuchet: 5, spearmen: 2 });
+  run(g, 20, () => g.phase === 'siege_prep');
+  assert.equal(g.phase, 'siege_prep');
+  assert.equal(g.mobs.size, 0);
+  // Ботов заменяем ручным выбором цели: первый штурмует второго
+  for (const p of ps) p.bot = false, (p.connected = true);
+  g.handle(ps[0].id, { t: 'target', id: ps[1].id });
+  g.handle(ps[0].id, { t: 'target', id: ps[0].id });
+  g.handle(ps[0].id, { t: 'upgrade', b: 'knights' });
+  for (const p of ps) g.handle(p.id, { t: 'ready', v: true });
+  run(g, 0.2);
+  assert.equal(g.phase, 'siege_intro');
+  assert.deepEqual(g.sieges[0], { a: ps[0].id, d: ps[1].id, win: null });
+  assert.equal(g.sieges.length, 3);
+  const units = [...g.minions.values()];
+  assert.equal(units.filter((n) => n.owner === ps[0].id && n.u?.kind === 'knight').length, 5);
+  assert.equal(units.filter((n) => n.owner === ps[1].id && n.u?.kind === 'tower').length, 5);
+  assert.equal(units.filter((n) => n.u?.kind === 'gate').length, 1);
+  assert.equal(units.filter((n) => n.u?.kind === 'treb').length, 3);
+  assert.ok(g.world.obstacles.some((o) => o.kind === 'gate'), 'ворота закрывают проход');
+  assert.ok(ps[2].spectator, 'третий смотрит');
+  const sn = g.snapshot();
+  assert.equal(sn.sg?.a, ps[0].id);
+  // Осада идёт: ворота разбиты — препятствие исчезает
+  run(g, 4.5);
+  assert.equal(g.phase, 'siege');
+  const gate = [...g.minions.values()].find((n) => n.u?.kind === 'gate')!;
+  g.damageMinion(gate, 1e9, false);
+  assert.ok(!g.world.obstacles.some((o) => o.kind === 'gate'));
+  // Гибель героя не уничтожает его армию
+  g.damagePlayer(ps[0], 1e9, false, null);
+  assert.ok([...g.minions.values()].some((n) => n.owner === ps[0].id));
+  // Площадь без защитников захватывается
+  for (const n of [...g.minions.values()]) if (n.owner === ps[1].id && n.speed > 0) g.damageMinion(n, 1e9, false);
+  ps[1].alive = false;
+  ps[1].respawn = 999;
+  const k = [...g.minions.values()].find((n) => n.owner === ps[0].id && n.u?.kind === 'knight')!;
+  k.x = 0;
+  k.z = 1;
+  run(g, 25, () => g.phase === 'siege_end');
+  assert.equal(g.phase, 'siege_end');
+  assert.equal(g.sieges[0].win, true);
+  // Остальные осады доигрываются, игра заканчивается итогами
+  run(g, 400, () => g.phase === 'gameover');
+  assert.equal(g.phase, 'gameover');
+  assert.equal(g.result?.win, true);
+  assert.equal(g.result?.sieges?.length, 3);
+  assert.ok(g.result!.sieges!.every((s) => s.win !== null));
 });

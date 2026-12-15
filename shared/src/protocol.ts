@@ -18,6 +18,8 @@ export type GameMsg =
   | { t: 'buy'; id: string }
   /** Улучшить дом своего поселения (только в стадии поселения). */
   | { t: 'upgrade'; b: BuildingId }
+  /** Подготовка к осаде: чей город штурмовать. */
+  | { t: 'target'; id: string }
   /** Пауза: ставит и снимает только хост. */
   | { t: 'pause'; v: boolean };
 
@@ -131,6 +133,7 @@ export type GameEvent =
   | { e: 'msg'; k: string; p?: Record<string, string | number>; kind?: 'info' | 'good' | 'bad' | 'gold' }
   | { e: 'buy'; pid: string; name: string; tpl: string; rarity: string }
   | { e: 'upgrade'; pid: string; b: BuildingId; lvl: number }
+  | { e: 'siege'; a: string; d: string; win: boolean }
   | { e: 'duel'; a: string; b: string; winner: string | null; win: number; lose: number }
   | { e: 'hit'; x: number; z: number; k: string };
 
@@ -158,8 +161,12 @@ export interface Snapshot {
   E: GameEvent[];
   duel: DuelInfo | null;
   shop?: Item[];
-  /** Победитель/итог в конце игры. */
-  result?: { win: boolean; round: number };
+  /** Победитель/итог в конце игры; после дракона — итоги осад. */
+  result?: { win: boolean; round: number; sieges?: { a: string; d: string; win: boolean | null }[] };
+  /** Осада: кто штурмует (a) чей город (d), захват площади 0…1, номер осады и сколько их; в подготовке — выбор целей. */
+  sg?: { a: string; d: string; cap: number; i: number; n: number } | null;
+  /** Подготовка к осаде: кто чей город выбрал. */
+  tg?: Record<string, string>;
   full: boolean;
   /** Игра на паузе у хоста: всё замерло. */
   pz?: boolean;

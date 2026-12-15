@@ -1,40 +1,37 @@
 import * as THREE from 'three';
-import { BUILDINGS, emptyTown, type BuildingId, type HeroClass, type Town } from '@game/shared';
+import { BUILDINGS, GATE_ARC, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
 import { clothTex, grassTex, leafTex, metalTex, repeated, rockTex, sandTex, stoneTex, woodTex } from './textures';
-import { bakeStatic, releaseBaked } from './bake';
 import { fine } from './details';
+import { bakeStatic, releaseBaked } from './bake';
 import { Flame, makeSun, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
+import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, gateModel, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 
 /**
- * Поселение героя — диорама после таверны. Пять домов (кузница, оружейная, храм, алтарь возрождения, банк)
- * и укрепления (стены, башни лучников, требушеты). Каждый дом перестраивается при улучшении: уровень 0 —
- * стройплощадка, 1 — хижина, дальше растут размер, камень, фахверк, пристройка, золото и флаги.
+ * Поселение героя. Пять домов (кузница, оружейная, храм, алтарь возрождения, банк), укрепления (стены,
+ * башни лучников, требушеты) и войска (копейщики, лучники, рыцари, катапульты строем на плацу).
+ * Каждый дом перестраивается при улучшении: уровень 0 — стройплощадка, 1 — хижина, дальше растут размер,
+ * камень, фахверк, пристройка, золото и флаги.
+ *
+ * CityModel — сам город (его ставят и сцена поселения, и открытый мир, и поле осады), TownStage — диорама
+ * после таверны, SiegeStage — город защитника с лагерем штурмующих перед воротами.
  */
 
-type V3 = [number, number, number];
-
-/** Где стоит каждый дом (x, z) и куда смотрит фасад (угол поворота). */
+/** Где стоит каждый дом, отряд или укрепление (x, z) и куда смотрит фасад. */
 const SPOTS: Record<BuildingId, { x: number; z: number; rot: number }> = {
-  forge: { x: -8.6, z: -0.6, rot: 0.75 },
-  armory: { x: -5.2, z: -6.6, rot: 0.35 },
-  temple: { x: 0, z: -9, rot: 0 },
-  shrine: { x: 5.2, z: -6.6, rot: -0.35 },
-  bank: { x: 8.6, z: -0.6, rot: -0.75 },
+  ...TOWN_SPOTS,
   // Укрепления: точка для подсветки и эффектов
   walls: { x: 0, z: -15.6, rot: 0 },
   towers: { x: -11, z: -10, rot: 0 },
   trebuchet: { x: 0, z: -13.2, rot: 0 },
+  // Войска строем на плацу у ворот
+  spearmen: { x: -5.4, z: 6.6, rot: 0 },
+  bowmen: { x: -7.8, z: 3.4, rot: 0.5 },
+  knights: { x: 5.4, z: 6.6, rot: 0 },
+  catapults: { x: 7.9, z: 3.3, rot: -0.5 },
 };
-/** Центр кольца стен и его радиус. */
-const WC = { x: 0, z: -3 };
-const WR = 13;
-/** Ворота — разрыв стены спереди (к камере). */
-const GATE = [Math.PI * 0.36, Math.PI * 0.64];
-/** Места башен в порядке постройки. */
-const TOWER_ANGLES = [Math.PI * 1.15, Math.PI * 1.85, Math.PI * 1.5, Math.PI * 0.06, Math.PI * 0.94];
-const TREB_SPOTS: V3[] = [[-6.8, 0, -12.6], [6.8, 0, -12.6], [-3.2, 0, -14.0]];
+const ARMY = new Set<BuildingId>(['spearmen', 'bowmen', 'knights', 'catapults']);
 
 /** Двускатная крыша: треугольник шириной w и высотой h, вытянутый на длину len (конёк вдоль z). */
 const roofCache = new Map<string, THREE.BufferGeometry>();
@@ -60,31 +57,73 @@ function roofGeo(w: number, h: number, len: number): THREE.BufferGeometry {
 }
 
 const ROOF: Record<string, number> = { forge: 0x5a4f4a, armory: 0x9a3a2a, temple: 0x3a62a8, bank: 0x2f7a4a };
-const WOOD = 0x8a5a2b;
-const DARK_WOOD = 0x5a3a22;
-const STONE = 0x9a9088;
 const PLASTER = 0xeadcc0;
-const GOLD = 0xffc93c;
 const THATCH = 0xc8a04a;
 
-interface Anim {
-  spin: THREE.Object3D[];
-  bob: THREE.Object3D[];
-  flags: THREE.Object3D[];
-  archers: THREE.Object3D[];
-  arms: THREE.Object3D[];
-  smoke: THREE.Vector3[];
-  sparks: THREE.Vector3[];
-  flames: Flame[];
+/** Дерево для окрестностей города. */
+export function addTree(parent: THREE.Object3D, x: number, z: number, k: number, pine: boolean) {
+  const g = new THREE.Group();
+  g.add(part(G.cyl(0.18 * k, 0.28 * k, 1.6 * k, 7), 0x6a4428, { pos: [0, 0.8 * k, 0] }));
+  const leaf = leafTex();
+  if (pine) {
+    for (let i = 0; i < 3; i++) g.add(part(G.cone((1.5 - i * 0.35) * k, (1.7 - i * 0.2) * k, 8), i % 2 ? 0x3a7a3a : 0x2f6a34, { pos: [0, (1.6 + i * 0.9) * k, 0], map: leaf }));
+  } else {
+    for (const [dx, dy, dz, r] of [[0, 2.2, 0, 1.3], [0.6, 1.8, 0.3, 0.9], [-0.6, 1.9, -0.2, 0.95], [0.1, 2.9, -0.1, 0.85]] as const) g.add(part(G.ico(r * k, 1), 0x5a9a3a, { pos: [dx * k, dy * k, dz * k], map: leaf }));
+  }
+  g.position.set(x, 0, z);
+  g.rotation.y = x * 1.7 + z;
+  g.traverse((o) => (o.castShadow = true));
+  parent.add(g);
 }
 
-export class TownStage implements Stage {
-  readonly name = 'town';
-  readonly scene = new THREE.Scene();
-  readonly sun: THREE.DirectionalLight;
-  shadowsDirty = true;
-  /** Куда встаёт свой герой. */
-  readonly heroSpot = new THREE.Vector3(0, 0, 2.4);
+/** Небо, свет, луг, холмы и лес вокруг города (сцены поселения и осады). */
+function countryside(s: THREE.Scene, openFront: boolean, seed: number): THREE.DirectionalLight {
+  s.background = skyTexture('#5a9ad8', '#cfe6f2', '#f6e2b8');
+  s.fog = new THREE.Fog(0xcfe0e8, 60, 120);
+  s.add(new THREE.HemisphereLight(0xdcecff, 0x5a6a3a, 0.55));
+  const sun = makeSun(2.3, 0xfff0d0, [14, 24, 12], openFront ? 36 : 22, 2048);
+  s.add(sun, sun.target);
+  const grass = new THREE.Mesh(new THREE.CircleGeometry(70, 64).rotateX(-Math.PI / 2), toon(0x7aa84a, { map: repeated(grassTex(), 16, 16) }));
+  grass.receiveShadow = true;
+  s.add(grass);
+  const deco = new THREE.Group();
+  let r0 = seed;
+  const rnd = () => ((r0 = (r0 * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 46; i++) {
+    const a = rnd() * Math.PI * 2;
+    if (Math.sin(a) > 0.55) continue; // не загораживаем вид спереди
+    const r = WALL_R + 3.5 + rnd() * 12;
+    addTree(deco, WALL_C.x + Math.cos(a) * r, WALL_C.z + Math.sin(a) * r, 0.9 + rnd() * 0.7, rnd() < 0.5);
+  }
+  if (openFront) {
+    // Поле боя перед воротами открыто, по бокам — перелески
+    for (let i = 0; i < 18; i++) {
+      const side = i % 2 ? 1 : -1;
+      addTree(deco, side * (16 + rnd() * 14), 8 + rnd() * 26, 0.9 + rnd() * 0.6, rnd() < 0.6);
+    }
+  }
+  for (const [x, z, sx, sy] of [[-40, -40, 22, 7], [-8, -52, 30, 10], [30, -44, 24, 8], [52, -16, 18, 6], [-55, -8, 16, 6]] as const) {
+    const hill = new THREE.Mesh(G.sphere(1, 20, 10), toon(0x6a9a4a, { map: repeated(grassTex(), 4, 2) }));
+    hill.scale.set(sx, sy, sx * 0.7);
+    hill.position.set(x, -1, z);
+    deco.add(hill);
+  }
+  s.add(deco);
+  bakeStatic(deco, 12);
+  return sun;
+}
+
+export interface CityOpts {
+  /** Башни, требушеты и створки ворот (при осаде их показывают отряды-сооружения). */
+  structures: boolean;
+  /** Войска строем на плацу. */
+  army: boolean;
+}
+
+export class CityModel {
+  readonly root = new THREE.Group();
+  private opts: CityOpts;
+  private base = new THREE.Group();
   private levels: Town = emptyTown();
   private groups = new Map<BuildingId, THREE.Group>();
   /** Анимируемые детали каждого здания (пересоздаются вместе с ним). */
@@ -96,16 +135,16 @@ export class TownStage implements Stage {
   private ring: THREE.Mesh;
   private t = 0;
   private emitT = 0;
+  private tmp = new THREE.Vector3();
+  /** Сцена должна перерисовать тени (город перестроился). */
+  dirty = true;
 
-  constructor() {
-    const s = this.scene;
-    s.background = skyTexture('#5a9ad8', '#cfe6f2', '#f6e2b8');
-    s.fog = new THREE.Fog(0xcfe0e8, 60, 120);
-    s.add(new THREE.HemisphereLight(0xdcecff, 0x5a6a3a, 0.55));
-    this.sun = makeSun(2.3, 0xfff0d0, [14, 24, 12], 22, 2048);
-    s.add(this.sun, this.sun.target);
+  constructor(opts: CityOpts) {
+    this.opts = opts;
+    this.root.add(this.base);
     this.buildGround();
     this.buildDecor();
+    bakeStatic(this.base, 12);
     // Знамя героя на площади — цвет класса
     this.banner.add(part(G.cyl(0.07, 0.09, 4.2, 8), DARK_WOOD, { pos: [0, 2.1, 0], map: woodTex() }));
     this.banner.add(part(G.sphere(0.13, 10, 8), GOLD, { pos: [0, 4.25, 0], metal: 0.9 }));
@@ -114,23 +153,22 @@ export class TownStage implements Stage {
     this.banner.add(this.bannerCloth);
     this.banner.position.set(-1.7, 0, 0.6);
     this.banner.userData.dynamic = true;
-    s.add(this.banner);
+    this.root.add(this.banner);
     // Кольцо подсветки под выбранным домом
     this.ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.0, 48).rotateX(-Math.PI / 2), glow(0xffe07a, 0.55));
     this.ring.position.y = 0.06;
     this.ring.visible = false;
-    s.add(this.ring);
+    this.root.add(this.ring);
     for (const b of BUILDINGS) this.rebuild(b);
   }
 
-  /** Уровни домов своего поселения и цвет класса героя (для знамён). */
-  setTown(town: Town | undefined, cls: HeroClass, color: number) {
-    void cls;
+  /** Уровни домов и цвет класса хозяина (для знамён и войск). */
+  setTown(town: Town | undefined, color: number) {
     if (color !== this.classColor) {
       this.classColor = color;
       this.bannerCloth.material = toon(color, { map: clothTex() });
-      // Знамёна на стенах, башнях и крышах тоже в цвет класса
-      for (const b of BUILDINGS) if (this.levels[b] >= 5) this.rebuild(b);
+      // Знамёна на стенах, башнях и крышах и ткани войск тоже в цвет класса
+      for (const b of BUILDINGS) if (this.levels[b] >= 5 || ARMY.has(b) || b === 'walls') this.rebuild(b);
     }
     if (!town) return;
     for (const b of BUILDINGS) {
@@ -153,39 +191,37 @@ export class TownStage implements Stage {
     this.ring.scale.setScalar(big ? 1.6 : b === 'temple' ? 1.25 : 1);
   }
 
-  /** Точка дома — для эффектов улучшения. */
+  /** Точка дома в мире — для эффектов улучшения. */
   spot(b: BuildingId): THREE.Vector3 {
     const sp = SPOTS[b];
-    return new THREE.Vector3(sp.x, 0, sp.z);
+    this.root.updateWorldMatrix(true, false);
+    return new THREE.Vector3(sp.x, 0, sp.z).applyMatrix4(this.root.matrixWorld);
   }
 
-  // ------------------------------------------------------------------ земля и окрестности
+  // ------------------------------------------------------------------ площадь, дорожки, мелочи
 
   private buildGround() {
-    const s = this.scene;
-    const grass = new THREE.Mesh(new THREE.CircleGeometry(60, 64).rotateX(-Math.PI / 2), toon(0x7aa84a, { map: repeated(grassTex(), 14, 14) }));
-    grass.receiveShadow = true;
-    s.add(grass);
+    const s = this.base;
     // Утоптанная площадь и дорожки к домам
     const dirt = toon(0xb89a6a, { map: repeated(sandTex(), 3, 3) });
-    const plaza = new THREE.Mesh(new THREE.CircleGeometry(3.6, 40).rotateX(-Math.PI / 2), dirt);
-    plaza.position.set(0, 0.02, 1.2);
+    const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA.r, 40).rotateX(-Math.PI / 2), dirt);
+    plaza.position.set(PLAZA.x, 0.03, PLAZA.z);
     plaza.receiveShadow = true;
     s.add(plaza);
     // Каменное кольцо площади
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
-      s.add(part(G.box(0.7, 0.12, 0.35), i % 2 ? 0x9a9088 : 0x8a8078, { pos: [Math.cos(a) * 3.7, 0.06, 1.2 + Math.sin(a) * 3.7], rot: [0, -a, 0], outline: false, map: stoneTex() }));
+      s.add(part(G.box(0.7, 0.12, 0.35), i % 2 ? 0x9a9088 : 0x8a8078, { pos: [PLAZA.x + Math.cos(a) * 3.7, 0.06, PLAZA.z + Math.sin(a) * 3.7], rot: [0, -a, 0], outline: false, map: stoneTex() }));
     }
     const path = (x0: number, z0: number, x1: number, z1: number, w: number) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), dirt);
-      m.position.set((x0 + x1) / 2, 0.015, (z0 + z1) / 2);
+      m.position.set((x0 + x1) / 2, 0.025, (z0 + z1) / 2);
       m.rotation.y = Math.atan2(x1 - x0, z1 - z0);
       m.receiveShadow = true;
       s.add(m);
     };
-    for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as BuildingId[]) path(0, 1.2, SPOTS[b].x * 0.82, SPOTS[b].z * 0.82, 1.3);
+    for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) path(PLAZA.x, PLAZA.z, SPOTS[b].x * 0.82, SPOTS[b].z * 0.82, 1.3);
     // Дорога от ворот наружу
     path(0, 4.5, 0, 30, 2.2);
     // Колодец на площади
@@ -200,37 +236,9 @@ export class TownStage implements Stage {
     s.add(well);
   }
 
-  private tree(x: number, z: number, k: number, pine: boolean) {
-    const g = new THREE.Group();
-    g.add(part(G.cyl(0.18 * k, 0.28 * k, 1.6 * k, 7), 0x6a4428, { pos: [0, 0.8 * k, 0] }));
-    const leaf = leafTex();
-    if (pine) {
-      for (let i = 0; i < 3; i++) g.add(part(G.cone((1.5 - i * 0.35) * k, (1.7 - i * 0.2) * k, 8), i % 2 ? 0x3a7a3a : 0x2f6a34, { pos: [0, (1.6 + i * 0.9) * k, 0], map: leaf }));
-    } else {
-      for (const [dx, dy, dz, r] of [[0, 2.2, 0, 1.3], [0.6, 1.8, 0.3, 0.9], [-0.6, 1.9, -0.2, 0.95], [0.1, 2.9, -0.1, 0.85]] as const) g.add(part(G.ico(r * k, 1), 0x5a9a3a, { pos: [dx * k, dy * k, dz * k], map: leaf }));
-    }
-    g.position.set(x, 0, z);
-    g.rotation.y = x * 1.7 + z;
-    g.traverse((o) => (o.castShadow = true));
-    this.scene.add(g);
-  }
-
   private buildDecor() {
-    // Лес за стенами и холмы на горизонте
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 46; i++) {
-      const a = rnd() * Math.PI * 2;
-      if (Math.sin(a) > 0.55) continue; // не загораживаем вид спереди
-      const r = WR + 3.5 + rnd() * 12;
-      this.tree(WC.x + Math.cos(a) * r, WC.z + Math.sin(a) * r, 0.9 + rnd() * 0.7, rnd() < 0.5);
-    }
-    for (const [x, z, sx, sy] of [[-40, -40, 22, 7], [-8, -52, 30, 10], [30, -44, 24, 8], [52, -16, 18, 6], [-55, -8, 16, 6]] as const) {
-      const hill = new THREE.Mesh(G.sphere(1, 20, 10), toon(0x6a9a4a, { map: repeated(grassTex(), 4, 2) }));
-      hill.scale.set(sx, sy, sx * 0.7);
-      hill.position.set(x, -1, z);
-      this.scene.add(hill);
-    }
     // Камни и кусты у площади
     for (let i = 0; i < 14; i++) {
       const a = rnd() * Math.PI * 2;
@@ -238,8 +246,8 @@ export class TownStage implements Stage {
       const x = Math.cos(a) * r, z = 1.2 + Math.sin(a) * r * 0.8;
       if (Math.abs(x) < 2.5 && z > 2) continue;
       if (BUILDINGS.some((b) => Math.hypot(SPOTS[b].x - x, SPOTS[b].z - z) < 3.4)) continue;
-      if (i % 3 === 0) this.scene.add(part(G.dodeca(0.35 + rnd() * 0.3), 0x8a8a84, { pos: [x, 0.2, z], rot: [rnd(), rnd() * 3, 0], map: rockTex() }));
-      else this.scene.add(part(G.ico(0.5 + rnd() * 0.3, 1), 0x4a8a3a, { pos: [x, 0.35, z], scale: [1, 0.7, 1], map: leafTex() }));
+      if (i % 3 === 0) this.base.add(part(G.dodeca(0.35 + rnd() * 0.3), 0x8a8a84, { pos: [x, 0.2, z], rot: [rnd(), rnd() * 3, 0], map: rockTex() }));
+      else this.base.add(part(G.ico(0.5 + rnd() * 0.3, 1), 0x4a8a3a, { pos: [x, 0.35, z], scale: [1, 0.7, 1], map: leafTex() }));
     }
     // Фонари вдоль главной дороги
     for (const x of [-1.6, 1.6]) {
@@ -250,9 +258,8 @@ export class TownStage implements Stage {
       l.position.y = 2.35;
       lamp.add(l);
       lamp.position.set(x, 0, 6.5);
-      this.scene.add(lamp);
+      this.base.add(lamp);
     }
-    bakeStatic(this.scene, 12);
   }
 
   // ------------------------------------------------------------------ здания
@@ -263,13 +270,15 @@ export class TownStage implements Stage {
       releaseBaked(old);
       old.removeFromParent();
     }
-    const a: Anim = { spin: [], bob: [], flags: [], archers: [], arms: [], smoke: [], sparks: [], flames: [] };
+    const a = newAnim();
     this.anim.set(b, a);
     const g = new THREE.Group();
+    this.root.add(g);
     const lvl = this.levels[b];
     if (b === 'walls') this.buildWalls(g, lvl, a);
-    else if (b === 'towers') this.buildTowers(g, lvl, a);
-    else if (b === 'trebuchet') this.buildTrebuchets(g, lvl, a);
+    else if (b === 'towers') this.opts.structures && this.buildTowers(g, lvl, a);
+    else if (b === 'trebuchet') this.opts.structures && this.buildTrebuchets(g, lvl, a);
+    else if (ARMY.has(b)) this.opts.army && this.buildSquad(g, b, lvl);
     else {
       const sp = SPOTS[b];
       const inner = new THREE.Group();
@@ -280,19 +289,49 @@ export class TownStage implements Stage {
       inner.rotation.y = sp.rot;
       inner.userData.pop = true;
       g.add(inner);
-      // Точки дыма и искр — в мировых координатах
-      inner.updateMatrixWorld(true);
-      for (const v of [...a.smoke, ...a.sparks]) v.applyMatrix4(inner.matrixWorld);
+      // Точки дыма и искр — в координатах города
+      inner.updateMatrix();
+      for (const v of [...a.smoke, ...a.sparks]) v.applyMatrix4(inner.matrix);
     }
     g.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
     for (const o of [...a.spin, ...a.bob, ...a.flags, ...a.archers, ...a.arms]) o.userData.dynamic = true;
     for (const f of a.flames) f.group.userData.dynamic = true;
-    this.scene.add(g);
     bakeStatic(g, 40);
     this.groups.set(b, g);
-    this.shadowsDirty = true;
+    this.dirty = true;
+  }
+
+  /** Отряд строем: фигур тем больше, чем выше уровень (до шести). */
+  private buildSquad(g: THREE.Group, b: BuildingId, lvl: number) {
+    if (lvl === 0) return;
+    const kind = b === 'spearmen' ? 'spearman' : b === 'bowmen' ? 'bowman' : b === 'knights' ? 'knight' : 'catapult';
+    const n = kind === 'catapult' ? trebCount(lvl) : Math.min(6, kind === 'knight' ? lvl + 1 : lvl * 2);
+    const cols = kind === 'catapult' ? 3 : kind === 'knight' ? 2 : 3;
+    const dx = kind === 'catapult' ? 2.3 : kind === 'knight' ? 1.4 : 0.85;
+    const dz = kind === 'knight' ? 2.2 : 1.0;
+    const sp = SPOTS[b];
+    const sq = new THREE.Group();
+    for (let i = 0; i < n; i++) {
+      const c = i % cols;
+      const r = Math.floor(i / cols);
+      const f = soldierFigure(kind, this.classColor);
+      f.position.set((c - (Math.min(n, cols) - 1) / 2) * dx, 0, -r * dz);
+      if (kind === 'catapult') f.rotation.y = Math.PI;
+      sq.add(f);
+    }
+    if (kind !== 'catapult' && lvl >= 3) {
+      // Знаменосец отряда
+      const pole = new THREE.Group();
+      pole.add(part(G.cyl(0.04, 0.04, 2.6, 5), DARK_WOOD, { pos: [0, 1.3, 0], outline: false }));
+      pole.add(part(G.box(0.03, 0.6, 0.8), this.classColor, { pos: [0, 2.25, 0.42], map: clothTex(), outline: false }));
+      pole.position.set(((Math.min(n, cols) - 1) / 2) * dx + 0.7, 0, 0.2);
+      sq.add(pole);
+    }
+    sq.position.set(sp.x, 0, sp.z);
+    sq.rotation.y = sp.rot;
+    g.add(sq);
   }
 
   /** Стройплощадка: фундамент из камней, колышки с верёвкой, доски и табличка. */
@@ -524,11 +563,11 @@ export class TownStage implements Stage {
   private buildWalls(g: THREE.Group, lvl: number, a: Anim) {
     const wood = woodTex();
     const stone = stoneTex();
-    const arcLen = (Math.PI * 2 - (GATE[1] - GATE[0])) * WR;
-    const at = (ang: number, r = WR): [number, number] => [WC.x + Math.cos(ang) * r, WC.z + Math.sin(ang) * r];
+    const arcLen = (Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0])) * WALL_R;
+    const at = (ang: number, r = WALL_R): [number, number] => [WALL_C.x + Math.cos(ang) * r, WALL_C.z + Math.sin(ang) * r];
     const each = (step: number, fn: (ang: number, i: number) => void) => {
       const n = Math.floor(arcLen / step);
-      for (let i = 0; i <= n; i++) fn(GATE[1] + (i / n) * (Math.PI * 2 - (GATE[1] - GATE[0])), i);
+      for (let i = 0; i <= n; i++) fn(GATE_ARC[1] + (i / n) * (Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0])), i);
     };
     if (lvl === 0) {
       // Разметка будущих стен: колышки
@@ -550,7 +589,7 @@ export class TownStage implements Stage {
       if (lvl === 2) {
         // Настил для стрелков изнутри
         each(2.2, (ang) => {
-          const [x, z] = at(ang, WR - 0.55);
+          const [x, z] = at(ang, WALL_R - 0.55);
           g.add(part(G.box(0.9, 0.1, 2.3), 0xa8743f, { pos: [x, 1.45, z], rot: [0, -ang, 0], map: wood, outline: false }));
           g.add(part(G.box(0.12, 1.45, 0.12), DARK_WOOD, { pos: [x, 0.72, z], outline: false }));
         });
@@ -574,12 +613,12 @@ export class TownStage implements Stage {
           const fl = new THREE.Group();
           fl.add(part(G.box(0.7, 1.3, 0.04), this.classColor, { pos: [0, -0.65, 0], map: clothTex() }));
           fl.add(part(G.box(0.8, 0.08, 0.08), GOLD, { metal: 0.9, outline: false }));
-          const [bx, bz] = at(ang, WR + 0.52);
+          const [bx, bz] = at(ang, WALL_R + 0.52);
           fl.position.set(bx, hgt - 0.1, bz);
           fl.rotation.y = -ang + Math.PI / 2;
           g.add(fl);
           a.flags.push(fl);
-          const [tx, tz] = at(ang + 0.08, WR - 0.6);
+          const [tx, tz] = at(ang + 0.08, WALL_R - 0.6);
           g.add(part(G.cyl(0.05, 0.07, 0.8, 6), DARK_WOOD, { pos: [tx, hgt - 0.1, tz], outline: false }));
           const f = new Flame(0.28);
           f.group.position.set(tx, hgt + 0.32, tz);
@@ -589,115 +628,38 @@ export class TownStage implements Stage {
       });
     }
     // Ворота: столбы, на четвёртом уровне — надвратные башни с аркой
-    for (const ang of GATE) {
+    for (const ang of GATE_ARC) {
       const [x, z] = at(ang);
       if (lvl >= 4) {
         g.add(part(G.cyl(1.0, 1.15, 4.4, 10), 0x9a948c, { pos: [x, 2.2, z], map: stone }));
-        g.add(part(G.cone(1.3, 1.6, 10), ROOF.armory, { pos: [x, 5.2, z], map: wood }));
+        g.add(part(G.cone(1.3, 1.6, 10), ROOF_RED, { pos: [x, 5.2, z], map: wood }));
       } else g.add(part(G.cyl(0.32, 0.36, lvl >= 3 ? 3.2 : 2.6, 8), lvl >= 3 ? 0x9a948c : DARK_WOOD, { pos: [x, lvl >= 3 ? 1.6 : 1.3, z], map: lvl >= 3 ? stone : wood }));
     }
     if (lvl >= 3) {
-      const [x0, z0] = at(GATE[0]);
-      const [x1, z1] = at(GATE[1]);
+      const [x0, z0] = at(GATE_ARC[0]);
+      const [x1, z1] = at(GATE_ARC[1]);
       const len = Math.hypot(x1 - x0, z1 - z0);
       g.add(part(G.box(len, 0.6, 0.9), 0x8a847c, { pos: [(x0 + x1) / 2, lvl >= 4 ? 3.9 : 3.0, (z0 + z1) / 2], rot: [0, -Math.atan2(z1 - z0, x1 - x0), 0], map: stone }));
     }
+      if (this.opts.structures && lvl > 0) g.add(gateDoor(lvl, this.classColor));
   }
 
   /** Башни лучников: столько башен, каков уровень; лучник наверху каждой. */
   private buildTowers(g: THREE.Group, lvl: number, a: Anim) {
-    const wood = woodTex();
-    const stone = stoneTex();
-    for (let i = 0; i < lvl; i++) {
+    for (let i = 0; i < Math.min(lvl, TOWER_ANGLES.length); i++) {
       const ang = TOWER_ANGLES[i];
-      const x = WC.x + Math.cos(ang) * WR;
-      const z = WC.z + Math.sin(ang) * WR;
-      const t = new THREE.Group();
-      const hgt = 4.2 + lvl * 0.2;
-      const stoneT = lvl >= 3;
-      if (stoneT) t.add(part(G.cyl(1.05, 1.25, hgt, 12), 0x9a948c, { pos: [0, hgt / 2, 0], map: stone }));
-      else {
-        // Деревянная вышка на четырёх столбах
-        for (const [px, pz] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) t.add(part(G.cyl(0.13, 0.15, hgt, 7), DARK_WOOD, { pos: [px, hgt / 2, pz], map: wood }));
-        for (const y of [hgt * 0.35, hgt * 0.7]) t.add(part(G.box(1.6, 0.1, 0.1), WOOD, { pos: [0, y, 0.7], rot: [0, 0, 0.5], outline: false }));
-      }
-      t.add(part(G.cyl(1.35, 1.35, 0.25, 12), stoneT ? 0x8a847c : 0xa8743f, { pos: [0, hgt, 0], map: stoneT ? stone : wood }));
-      for (let k = 0; k < 8; k++) {
-        const ak = (k / 8) * Math.PI * 2;
-        t.add(part(G.box(0.38, 0.5, 0.25), stoneT ? 0x9a948c : 0x8a5a2b, { pos: [Math.cos(ak) * 1.2, hgt + 0.37, Math.sin(ak) * 1.2], rot: [0, -ak, 0], map: stoneT ? stone : wood }));
-      }
-      if (lvl >= 4) {
-        // Крыша на столбиках
-        for (const k of [0, 2, 4, 6]) {
-          const ak = (k / 8) * Math.PI * 2 + 0.4;
-          t.add(part(G.cyl(0.06, 0.06, 1.6, 6), DARK_WOOD, { pos: [Math.cos(ak) * 1.15, hgt + 0.9, Math.sin(ak) * 1.15], outline: false }));
-        }
-        t.add(part(G.cone(1.6, 1.3, 12), ROOF.armory, { pos: [0, hgt + 2.3, 0], map: wood }));
-      }
-      if (lvl >= 5) {
-        const fl = new THREE.Group();
-        fl.add(part(G.box(0.6, 0.38, 0.03), this.classColor, { pos: [0.32, 0, 0], map: clothTex() }));
-        t.add(part(G.cyl(0.04, 0.04, 1.0, 5), DARK_WOOD, { pos: [0, hgt + 3.3, 0], outline: false }));
-        fl.position.set(0, hgt + 3.6, 0);
-        t.add(fl);
-        a.flags.push(fl);
-      }
-      // Лучник: смотрит наружу, с луком
-      const ar = this.archer();
-      ar.position.set(Math.cos(ang) * 0.5, hgt + 0.12, Math.sin(ang) * 0.5);
-      ar.rotation.y = Math.atan2(Math.cos(ang), Math.sin(ang));
-      t.add(ar);
-      a.archers.push(ar);
-      t.position.set(x, 0, z);
+      const t = towerModel(lvl, this.classColor, ang, a);
+      t.position.set(WALL_C.x + Math.cos(ang) * WALL_R, 0, WALL_C.z + Math.sin(ang) * WALL_R);
       g.add(t);
     }
   }
 
-  private archer(): THREE.Group {
-    const g = new THREE.Group();
-    g.add(part(G.capsule(0.16, 0.36), 0x3f8f3a, { pos: [0, 0.55, 0], map: clothTex() }));
-    g.add(part(G.sphere(0.14, 10, 8), 0xe8b890, { pos: [0, 1.0, 0] }));
-    g.add(part(G.cone(0.17, 0.26, 8), 0x2f6a2a, { pos: [0, 1.13, -0.02], map: clothTex() }));
-    for (const s of [-1, 1]) g.add(part(G.capsule(0.06, 0.3), 0x3f8f3a, { pos: [s * 0.2, 0.62, 0.08], rot: [-0.9, 0, s * 0.25] }));
-    g.add(part(G.torus(0.38, 0.025, Math.PI * 0.9, 4, 14), 0x6a4024, { pos: [0.05, 0.7, 0.4], rot: [0, Math.PI / 2, Math.PI / 2 + 0.15], outline: false }));
-    g.add(part(G.cyl(0.08, 0.08, 0.45, 6), 0x7a4a26, { pos: [-0.12, 0.65, -0.17], rot: [0.3, 0, 0], outline: false }));
-    return g;
-  }
-
   /** Требушеты внутри стен: катапульта на первом уровне, затем больше и крупнее. */
   private buildTrebuchets(g: THREE.Group, lvl: number, a: Anim) {
-    if (lvl === 0) return;
-    const wood = woodTex();
-    const n = lvl >= 5 ? 3 : lvl >= 3 ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      const k = 0.75 + lvl * 0.1;
-      const t = new THREE.Group();
-      // Основание на колёсах
-      for (const s of [-1, 1]) t.add(part(G.box(0.18, 0.18, 2.6), DARK_WOOD, { pos: [s * 0.7, 0.35, 0], map: wood }));
-      for (const z of [-1.0, 1.0]) t.add(part(G.box(1.6, 0.16, 0.16), DARK_WOOD, { pos: [0, 0.35, z], map: wood }));
-      for (const s of [-1, 1]) for (const z of [-0.9, 0.9]) t.add(part(G.cyl(0.32, 0.32, 0.12, 12), WOOD, { pos: [s * 0.82, 0.32, z], rot: [0, 0, Math.PI / 2], map: wood }));
-      // Стойки буквой А
-      for (const s of [-1, 1]) {
-        t.add(part(G.box(0.14, 2.4, 0.14), WOOD, { pos: [s * 0.62, 1.5, -0.5], rot: [0.35, 0, 0], map: wood }));
-        t.add(part(G.box(0.14, 2.4, 0.14), WOOD, { pos: [s * 0.62, 1.5, 0.5], rot: [-0.35, 0, 0], map: wood }));
-      }
-      t.add(part(G.cyl(0.07, 0.07, 1.5, 8), 0x4a4a52, { pos: [0, 2.55, 0], rot: [0, 0, Math.PI / 2], metal: 0.8, outline: false }));
-      // Рычаг с противовесом — покачивается
-      const arm = new THREE.Group();
-      arm.add(part(G.box(0.14, 0.14, lvl >= 2 ? 3.8 : 2.6), 0x9a6a3a, { pos: [0, 0, -0.4], map: wood }));
-      if (lvl >= 2) arm.add(part(G.box(0.6, 0.6, 0.6), 0x6a6058, { pos: [0, -0.35, 1.35], map: stoneTex() }));
-      else arm.add(part(G.cyl(0.22, 0.18, 0.2, 10), 0x6a4024, { pos: [0, 0.08, -1.65], map: wood }));
-      if (lvl >= 2) arm.add(part(G.cyl(0.01, 0.01, 1.0, 4), 0xd8c8a0, { pos: [0, -0.5, -2.3], outline: false }));
-      arm.position.y = 2.55;
-      arm.rotation.x = lvl >= 2 ? 0.5 : -0.3;
-      arm.userData.base = arm.rotation.x;
-      t.add(arm);
-      a.arms.push(arm);
-      if (lvl >= 4) for (let r = 0; r < 4; r++) t.add(part(G.sphere(0.22, 8, 6), 0x7a7068, { pos: [1.0 + (r % 2) * 0.4, 0.22 + Math.floor(r / 2) * 0.35, -1.3 + (r % 2) * 0.2], map: stoneTex() }));
-      const sp = TREB_SPOTS[i];
-      t.position.set(sp[0], 0, sp[2]);
-      t.rotation.y = Math.PI + (i - 1) * 0.25;
-      t.scale.setScalar(k);
+    for (let i = 0; i < trebCount(lvl); i++) {
+      const t = trebModel(lvl, a);
+      t.position.set(TREB_SPOTS[i].x, 0, TREB_SPOTS[i].z);
+      t.rotation.y = (i - 1) * 0.25;
       g.add(t);
     }
   }
@@ -744,14 +706,159 @@ export class TownStage implements Stage {
     this.emitT -= dt;
     if (this.emitT <= 0) {
       this.emitT = 0.12;
+      const m = this.root.matrixWorld;
+      const v = this.tmp;
       for (const [b, a] of this.anim) {
-        for (const p of a.smoke) fx.puff({ x: p.x + (Math.random() - 0.5) * 0.2, y: p.y, z: p.z, vx: 0.25, vy: 1.0, vz: 0, life: 2.4, size: 0.35, grow: 1.1, color: 0x8a8480, alpha: 0.4 });
+        for (const p of a.smoke) {
+          v.copy(p).applyMatrix4(m);
+          fx.puff({ x: v.x + (Math.random() - 0.5) * 0.2, y: v.y, z: v.z, vx: 0.25, vy: 1.0, vz: 0, life: 2.4, size: 0.35, grow: 1.1, color: 0x8a8480, alpha: 0.4 });
+        }
         for (const p of a.sparks) {
           if (Math.random() > 0.5) continue;
+          v.copy(p).applyMatrix4(m);
           const col = b === 'forge' ? 0xffa030 : b === 'bank' ? 0xffe07a : 0xc8a0ff;
-          fx.glow({ x: p.x + (Math.random() - 0.5) * 0.5, y: p.y + Math.random() * 0.3, z: p.z + (Math.random() - 0.5) * 0.5, vy: b === 'forge' ? 1.6 : 0.6, life: 0.8, size: 0.09, color: col });
+          fx.glow({ x: v.x + (Math.random() - 0.5) * 0.5, y: v.y + Math.random() * 0.3, z: v.z + (Math.random() - 0.5) * 0.5, vy: b === 'forge' ? 1.6 : 0.6, life: 0.8, size: 0.09, color: col });
         }
       }
     }
   }
+}
+
+/** Диорама своего поселения после таверны. */
+export class TownStage implements Stage {
+  readonly name = 'town';
+  readonly scene = new THREE.Scene();
+  readonly sun: THREE.DirectionalLight;
+  shadowsDirty = true;
+  /** Куда встаёт свой герой. */
+  readonly heroSpot = new THREE.Vector3(0, 0, 2.4);
+  readonly city = new CityModel({ structures: true, army: true });
+
+  constructor() {
+    this.sun = countryside(this.scene, false, 7);
+    this.scene.add(this.city.root);
+  }
+
+  setTown(town: Town | undefined, cls: HeroClass, color: number) {
+    void cls;
+    this.city.setTown(town, color);
+  }
+
+  highlight(b: BuildingId | null) {
+    this.city.highlight(b);
+  }
+
+  spot(b: BuildingId): THREE.Vector3 {
+    return this.city.spot(b);
+  }
+
+  update(dt: number, fx: Particles) {
+    this.city.update(dt, fx);
+    if (this.city.dirty) {
+      this.city.dirty = false;
+      this.shadowsDirty = true;
+    }
+  }
+}
+
+/** Поле осады: город защитника (башни, требушеты и ворота — отдельные сооружения-отряды) и лагерь штурмующих. */
+export class SiegeStage implements Stage {
+  readonly name = 'siege';
+  readonly scene = new THREE.Scene();
+  readonly sun: THREE.DirectionalLight;
+  shadowsDirty = true;
+  readonly city = new CityModel({ structures: false, army: false });
+  private camp = new THREE.Group();
+  private campColor = -1;
+  private flames: Flame[] = [];
+  private flags: THREE.Object3D[] = [];
+  private t = 0;
+  private emitT = 0;
+
+  constructor() {
+    this.sun = countryside(this.scene, true, 11);
+    this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
+    this.scene.add(this.city.root, this.camp);
+    // Вытоптанное поле боя перед воротами
+    const mud = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), toon(0x9a8a5a, { map: repeated(sandTex(), 6, 4) }));
+    mud.scale.set(13, 1, 11);
+    mud.position.set(0, 0.012, 19);
+    mud.receiveShadow = true;
+    this.scene.add(mud);
+  }
+
+  /** Город защитника и цвет лагеря штурмующих. */
+  setSiege(defTown: Town | undefined, defColor: number, attColor: number) {
+    this.city.setTown(defTown, defColor);
+    if (attColor !== this.campColor) this.buildCamp(attColor);
+  }
+
+  /** Лагерь штурмующих: шатры в цвет героя, знамя и костёр. */
+  private buildCamp(color: number) {
+    this.campColor = color;
+    releaseBaked(this.camp);
+    this.camp.clear();
+    for (const f of this.flames) f.group.removeFromParent();
+    this.flames = [];
+    this.flags = [];
+    const c = SIEGE_CAMP;
+    for (const [x, z, r] of [[-6.5, 4.5, 0.5], [6.5, 4.5, -0.5], [-9.5, 1, 0.9], [9.5, 1, -0.9]] as const) {
+      const tent = new THREE.Group();
+      tent.add(part(G.cone(1.6, 2.4, 8), color, { pos: [0, 1.2, 0], map: clothTex() }));
+      tent.add(part(G.cone(1.62, 0.5, 8), 0xeadcc0, { pos: [0, 0.25, 0], scale: [1, 1, 1], map: clothTex(), outline: false }));
+      tent.add(part(G.cyl(0.04, 0.04, 0.8, 5), DARK_WOOD, { pos: [0, 2.6, 0], outline: false }));
+      const fl = part(G.box(0.5, 0.3, 0.02), color, { pos: [0.27, 2.85, 0], map: clothTex(), outline: false });
+      fl.userData.dynamic = true;
+      tent.add(fl);
+      this.flags.push(fl);
+      tent.position.set(c.x + x, 0, c.z + z);
+      tent.rotation.y = r;
+      this.camp.add(tent);
+    }
+    // Костёр и ящики со снарядами
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.camp.add(part(G.dodeca(0.18), 0x8f8a84, { pos: [c.x + 3 + Math.cos(a) * 0.55, 0.1, c.z + 5 + Math.sin(a) * 0.55], outline: 0.02 }));
+    }
+    const f = new Flame(0.9);
+    f.group.position.set(c.x + 3, 0.1, c.z + 5);
+    f.group.userData.dynamic = true;
+    this.camp.add(f.group);
+    this.flames.push(f);
+    for (const [x, z] of [[-3.5, 5.5], [-2.7, 6.1]]) this.camp.add(part(G.box(0.7, 0.6, 0.7), 0xb07a3a, { pos: [c.x + x, 0.3, c.z + z], rot: [0, x, 0], map: woodTex() }));
+    for (let r = 0; r < 5; r++) this.camp.add(part(G.sphere(0.24, 8, 6), 0x7a7068, { pos: [c.x - 3 + (r % 3) * 0.5, 0.24 + Math.floor(r / 3) * 0.38, c.z + 6.5], map: stoneTex() }));
+    // Большое знамя штурмующих
+    this.camp.add(part(G.cyl(0.08, 0.1, 5, 8), DARK_WOOD, { pos: [c.x, 2.5, c.z + 7], map: woodTex() }));
+    const big = part(G.box(1.6, 2.2, 0.05), color, { pos: [c.x + 0.85, 3.7, c.z + 7], map: clothTex() });
+    big.userData.dynamic = true;
+    this.camp.add(big);
+    this.flags.push(big);
+    this.camp.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
+    bakeStatic(this.camp, 20);
+    this.shadowsDirty = true;
+  }
+
+  update(dt: number, fx: Particles) {
+    this.t += dt;
+    this.city.update(dt, fx);
+    if (this.city.dirty) {
+      this.city.dirty = false;
+      this.shadowsDirty = true;
+    }
+    for (const f of this.flames) f.update(dt);
+    this.flags.forEach((o, i) => (o.rotation.y = Math.sin(this.t * 2.4 + i) * 0.2));
+    this.emitT -= dt;
+    if (this.emitT <= 0) {
+      this.emitT = 0.08;
+      const c = SIEGE_CAMP;
+      fx.glow({ x: c.x + 3 + (Math.random() - 0.5) * 0.4, y: 0.6, z: c.z + 5 + (Math.random() - 0.5) * 0.4, vy: 1.5 + Math.random(), life: 1.1, size: 0.11, color: 0xffa040 });
+    }
+  }
+}
+
+/** Ворота: столбы и створки стоят по краям разрыва стены. */
+export function gateDoor(lvl: number, color: number): THREE.Group {
+  const g = gateModel(lvl, color);
+  g.position.set(GATE_POS.x, 0, GATE_POS.z - 0.2);
+  return g;
 }

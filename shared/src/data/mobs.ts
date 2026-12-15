@@ -24,6 +24,8 @@ export interface MobDef {
   /** Летает: не застревает на препятствиях (визуально — парит). */
   flying?: boolean;
   minRound: number;
+  /** Удар по площади вокруг себя раз в несколько секунд (огр, древень). */
+  slam?: { r: number; mult: number; cd: number };
 }
 
 export const MOBS: Record<MobKind, MobDef> = {
@@ -36,6 +38,12 @@ export const MOBS: Record<MobKind, MobDef> = {
   ember: { kind: 'ember', name: 'Огненный сгусток', hp: 70, dmg: 26, speed: 4.6, radius: 0.55, gold: 9, range: 0.5, atkCd: 9, windup: 0.5, explode: 2.3, flying: true, minRound: 21 },
   drake: { kind: 'drake', name: 'Дракончик', hp: 125, dmg: 14, speed: 4.3, radius: 0.7, gold: 14, range: 0.7, atkCd: 0.95, windup: 0.3, flying: true, minRound: 21 },
   spitter: { kind: 'spitter', name: 'Огнеплюй', hp: 100, dmg: 16, speed: 3.3, radius: 0.65, gold: 14, range: 9.5, atkCd: 2.5, windup: 0.6, ranged: true, projSpeed: 11, keepDist: 7, flying: true, minRound: 21 },
+  // Открытый мир после дракона (minRound 99 — в волнах не появляются). Сила — под героев 25-й волны.
+  direwolf: { kind: 'direwolf', name: 'Лютый волк', hp: 70, dmg: 15, speed: 5.0, radius: 0.55, gold: 10, range: 0.6, atkCd: 0.9, windup: 0.25, minRound: 99 },
+  bandit: { kind: 'bandit', name: 'Разбойник', hp: 110, dmg: 20, speed: 3.8, radius: 0.55, gold: 14, range: 0.8, atkCd: 1.2, windup: 0.4, minRound: 99 },
+  boar: { kind: 'boar', name: 'Вепрь', hp: 150, dmg: 24, speed: 4.4, radius: 0.75, gold: 15, range: 0.7, atkCd: 1.4, windup: 0.35, minRound: 99 },
+  ogre: { kind: 'ogre', name: 'Огр-вожак', hp: 2600, dmg: 46, speed: 2.9, radius: 1.6, gold: 260, range: 1.3, atkCd: 1.9, windup: 0.75, boss: true, minRound: 99, slam: { r: 4.8, mult: 1.6, cd: 7 } },
+  treant: { kind: 'treant', name: 'Древень', hp: 3200, dmg: 40, speed: 2.2, radius: 1.8, gold: 300, range: 1.6, atkCd: 2.1, windup: 0.8, boss: true, minRound: 99, slam: { r: 5.6, mult: 1.3, cd: 6 } },
   dragon: { kind: 'dragon', name: 'Красный дракон', hp: 4700, dmg: 58, speed: 2.7, radius: 2.6, gold: 600, range: 1.6, atkCd: 1.6, windup: 0.55, boss: true, minRound: 25 },
 };
 

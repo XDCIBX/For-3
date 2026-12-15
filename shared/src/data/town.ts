@@ -1,11 +1,12 @@
 import type { Stats } from '../types';
 
 /**
- * Поселение героя: после покупок в таверне у каждого игрока есть минута, чтобы улучшить дома своего поселения.
- * Дома дают постоянные бонусы герою до конца игры (в том числе в дуэлях), укрепления пока только строятся —
- * их роль появится в следующих стадиях игры.
+ * Поселение героя: после покупок в таверне у каждого игрока есть минута, чтобы улучшить своё поселение.
+ * Дома дают постоянные бонусы герою до конца игры (в том числе в дуэлях). Укрепления (стены, башни лучников,
+ * требушеты) защищают город в осаде после 25-й волны, армия (копейщики, лучники, рыцари, катапульты) идёт
+ * на штурм чужого города.
  */
-export const BUILDINGS = ['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet'] as const;
+export const BUILDINGS = ['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet', 'spearmen', 'bowmen', 'knights', 'catapults'] as const;
 export type BuildingId = (typeof BUILDINGS)[number];
 export type Town = Record<BuildingId, number>;
 
@@ -13,9 +14,13 @@ export type Town = Record<BuildingId, number>;
 export const TOWN_TIME = 60;
 export const TOWN_MAX = 5;
 
+export type BuildingGroup = 'house' | 'fort' | 'army';
+
 export interface BuildingDef {
   id: BuildingId;
-  /** Укрепление (стены, башни, требушеты): строится, но пока ни на что не влияет. */
+  /** Дом (бонус герою), укрепление (защита города в осаде) или отряд (штурм чужого города). */
+  group: BuildingGroup;
+  /** Укрепление или армия — не даёт бонусов герою, работает в осаде. */
   fort: boolean;
   /** Цена перехода на уровень 1…5. */
   cost: readonly number[];
@@ -23,20 +28,25 @@ export interface BuildingDef {
 
 const ECON = [50, 90, 150, 230, 340] as const;
 const FORT = [70, 120, 190, 280, 400] as const;
+const ARMY = [60, 110, 170, 250, 360] as const;
 
 export const BUILDING_DEFS: Record<BuildingId, BuildingDef> = {
-  forge: { id: 'forge', fort: false, cost: ECON },
-  armory: { id: 'armory', fort: false, cost: ECON },
-  temple: { id: 'temple', fort: false, cost: ECON },
-  shrine: { id: 'shrine', fort: false, cost: ECON },
-  bank: { id: 'bank', fort: false, cost: ECON },
-  walls: { id: 'walls', fort: true, cost: FORT },
-  towers: { id: 'towers', fort: true, cost: FORT },
-  trebuchet: { id: 'trebuchet', fort: true, cost: FORT },
+  forge: { id: 'forge', group: 'house', fort: false, cost: ECON },
+  armory: { id: 'armory', group: 'house', fort: false, cost: ECON },
+  temple: { id: 'temple', group: 'house', fort: false, cost: ECON },
+  shrine: { id: 'shrine', group: 'house', fort: false, cost: ECON },
+  bank: { id: 'bank', group: 'house', fort: false, cost: ECON },
+  walls: { id: 'walls', group: 'fort', fort: true, cost: FORT },
+  towers: { id: 'towers', group: 'fort', fort: true, cost: FORT },
+  trebuchet: { id: 'trebuchet', group: 'fort', fort: true, cost: FORT },
+  spearmen: { id: 'spearmen', group: 'army', fort: true, cost: ARMY },
+  bowmen: { id: 'bowmen', group: 'army', fort: true, cost: ARMY },
+  knights: { id: 'knights', group: 'army', fort: true, cost: ARMY },
+  catapults: { id: 'catapults', group: 'army', fort: true, cost: ARMY },
 };
 
 export function emptyTown(): Town {
-  return { forge: 0, armory: 0, temple: 0, shrine: 0, bank: 0, walls: 0, towers: 0, trebuchet: 0 };
+  return { forge: 0, armory: 0, temple: 0, shrine: 0, bank: 0, walls: 0, towers: 0, trebuchet: 0, spearmen: 0, bowmen: 0, knights: 0, catapults: 0 };
 }
 
 /** Цена следующего уровня или null, если дом уже на максимуме. */
@@ -82,3 +92,82 @@ export function respawnMult(town: Town | undefined): number {
 export function goldMult(town: Town | undefined): number {
   return 1 + TOWN_PER_LEVEL.bank * (town?.bank ?? 0);
 }
+
+// ------------------------------------------------------------------ раскладка города (одна для сцены и для осады)
+
+/** Где стоит каждый дом поселения (x, z) и куда смотрит фасад. Центр площади — PLAZA. */
+export const TOWN_SPOTS: Record<'forge' | 'armory' | 'temple' | 'shrine' | 'bank', { x: number; z: number; rot: number }> = {
+  forge: { x: -8.6, z: -0.6, rot: 0.75 },
+  armory: { x: -5.2, z: -6.6, rot: 0.35 },
+  temple: { x: 0, z: -9, rot: 0 },
+  shrine: { x: 5.2, z: -6.6, rot: -0.35 },
+  bank: { x: 8.6, z: -0.6, rot: -0.75 },
+};
+/** Площадь с флагом — её захватывают штурмующие. */
+export const PLAZA = { x: 0, z: 1.2, r: 3.6 };
+/** Кольцо стен: центр, радиус и разрыв ворот спереди (углы от оси x, ворота смотрят на +z). */
+export const WALL_C = { x: 0, z: -3 };
+export const WALL_R = 13;
+export const GATE_ARC: readonly [number, number] = [Math.PI * 0.44, Math.PI * 0.56];
+/** Ворота — середина разрыва стены. */
+export const GATE_POS = { x: WALL_C.x, z: WALL_C.z + WALL_R };
+/** Места башен лучников в порядке постройки (угол на кольце стен). */
+export const TOWER_ANGLES = [Math.PI * 1.15, Math.PI * 1.85, Math.PI * 1.5, Math.PI * 0.06, Math.PI * 0.94];
+/** Места требушетов внутри стен. */
+export const TREB_SPOTS: readonly { x: number; z: number }[] = [{ x: -6.8, z: -12.6 }, { x: 6.8, z: -12.6 }, { x: -3.2, z: -14.0 }];
+
+/** Сколько требушетов на уровне. */
+export const trebCount = (l: number) => (l >= 5 ? 3 : l >= 3 ? 2 : l >= 1 ? 1 : 0);
+
+// ------------------------------------------------------------------ армия и укрепления в осаде
+
+/** Отряды и сооружения осады. tower, gate, treb — сооружения защитника, остальное — войска. */
+export type UnitKind = 'spearman' | 'bowman' | 'knight' | 'catapult' | 'tower' | 'gate' | 'treb';
+
+export interface UnitDef {
+  hp: number;
+  armor: number;
+  speed: number;
+  radius: number;
+  dmg: number;
+  /** Дальность атаки (ближний бой — около 1,5). */
+  range: number;
+  /** Ближе не стреляет (катапульта, требушет). */
+  minRange?: number;
+  cd: number;
+  /** Радиус взрыва камня. */
+  aoe?: number;
+  /** Множитель урона по сооружениям (ворота, башни, требушеты). */
+  vsBuild?: number;
+  /** Множитель урона по рыцарям (копейщики). */
+  vsKnight?: number;
+}
+
+/**
+ * Характеристики под силу героев после 25-й волны: рыцаря герой валит за несколько ударов, а отряд из десятка
+ * солдат способен его задержать. Подобраны прогонами ботов (`tools/sim/siege.ts`).
+ */
+export const UNITS: Record<UnitKind, UnitDef> = {
+  spearman: { hp: 1100, armor: 35, speed: 3.6, radius: 0.5, dmg: 70, range: 1.5, cd: 1.0, vsKnight: 2.2 },
+  bowman: { hp: 650, armor: 12, speed: 3.4, radius: 0.45, dmg: 55, range: 10, cd: 1.4 },
+  knight: { hp: 2400, armor: 55, speed: 4.2, radius: 0.6, dmg: 130, range: 1.7, cd: 1.2 },
+  catapult: { hp: 1600, armor: 30, speed: 1.7, radius: 1.0, dmg: 260, range: 17, minRange: 5, cd: 4.5, aoe: 2.6, vsBuild: 2.5 },
+  tower: { hp: 3000, armor: 70, speed: 0, radius: 1.3, dmg: 50, range: 13, cd: 1.0 },
+  gate: { hp: 7000, armor: 90, speed: 0, radius: 2.4, dmg: 0, range: 0, cd: 99 },
+  treb: { hp: 2600, armor: 45, speed: 0, radius: 1.2, dmg: 210, range: 26, minRange: 7, cd: 5.5, aoe: 3 },
+};
+export const STRUCTURES: readonly UnitKind[] = ['tower', 'gate', 'treb'];
+
+/** Состав войска по уровням казарм поселения. */
+export function armyOf(town: Town | undefined): { kind: UnitKind; n: number }[] {
+  const t = town ?? emptyTown();
+  return [
+    { kind: 'knight', n: t.knights },
+    { kind: 'spearman', n: t.spearmen * 2 },
+    { kind: 'bowman', n: t.bowmen * 2 },
+    { kind: 'catapult', n: t.catapults >= 5 ? 3 : t.catapults >= 3 ? 2 : t.catapults >= 1 ? 1 : 0 },
+  ];
+}
+
+/** Прочность ворот и башен растёт с уровнем стен. */
+export const wallMult = (walls: number) => 1 + 0.3 * Math.max(0, walls - 1);
