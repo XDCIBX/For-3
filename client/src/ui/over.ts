@@ -16,6 +16,7 @@ export function overScreen(st: ClientState, onMenu: () => void): HTMLElement {
       <div class="panel over-box">
         <div class="over-title" style="color:${win ? 'var(--gold)' : '#ff8a7a'}">${win ? t('over.win') : t('over.lose')}</div>
         <div style="font-weight:700;color:var(--muted)">${win ? t('over.winText') : t('over.loseText', { n: st.result?.round ?? st.round })}</div>
+        <div class="over-diff d-${st.difficulty}">${t('over.diff', { d: t(`diff.${st.difficulty}`) })}</div>
         <table class="score">
           <tr><th></th><th style="text-align:left">${t('over.hero')}</th><th>${t('over.kills')}</th><th>${t('over.damage')}</th><th>${t('over.pvp')}</th><th>${t('over.gold')}</th></tr>
           ${players

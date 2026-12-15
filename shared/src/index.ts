@@ -6,6 +6,7 @@ export * from './protocol';
 export * from './data/classes';
 export * from './data/items';
 export * from './data/town';
+export * from './data/difficulty';
 export * from './data/mobs';
 export * from './sim/game';
 export * from './sim/room';

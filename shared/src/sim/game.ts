@@ -17,6 +17,7 @@ import { CLASSES } from '../data/classes';
 import { computeStats, emptyEquip, generateShop, sellValue } from '../data/items';
 import { BUILDINGS, TOWN_TIME, emptyTown, goldMult, respawnMult, upgradeCost, type BuildingId, type Town } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
+import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
 import { Rng } from '../rng';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from '../types';
@@ -279,6 +280,8 @@ export class Game {
   result: { win: boolean; round: number } | null = null;
   /** С какого раунда начинать (для тренировки/отладки в одиночной игре). */
   startRound = 1;
+  /** Сложность комнаты (выбирает хост в лобби). */
+  difficulty: Difficulty = 'easy';
   private nextId = 1;
   private pidCounter = 1;
   /** Удар наносит помощник (в ПвП их урон по героям снижен). */
@@ -430,6 +433,12 @@ export class Game {
         break;
       case 'addBot':
         if (this.phase === 'lobby' && p.host) this.addBot();
+        break;
+      case 'difficulty':
+        if (this.phase === 'lobby' && p.host && DIFFICULTIES.includes(msg.v)) {
+          this.difficulty = msg.v;
+          this.dirty = true;
+        }
         break;
       case 'botcls': {
         const q = this.players.get(String(msg.id));
@@ -840,8 +849,9 @@ export class Game {
   spawnMob(kind: MobKind, x: number, z: number): Mob {
     const def = MOBS[kind];
     const sc = mobScale(this.round);
+    const df = DIFFICULTY[this.difficulty];
     const pf = 0.6 + 0.4 * (this.active().length / 3);
-    const hp = Math.round(def.hp * sc.hp * (def.boss ? pf : 1));
+    const hp = Math.round(def.hp * sc.hp * df.hp * (def.boss ? pf : 1));
     const m: Mob = {
       id: this.nextId++,
       kind,
@@ -850,7 +860,7 @@ export class Game {
       rot: Math.atan2(-x, -z),
       hp,
       maxHp: hp,
-      dmg: def.dmg * sc.dmg,
+      dmg: def.dmg * sc.dmg * df.dmg,
       speed: def.speed * this.rng.range(0.92, 1.08),
       radius: def.radius,
       // Добыча с мобов и боссов: 75% от исходной, затем +25% и +35% (≈127%); округляем при выдаче
@@ -2486,6 +2496,7 @@ export class Game {
       full,
     };
     if (full && this.phase === 'tavern') snap.shop = this.shop;
+    if (full) snap.df = this.difficulty;
     if (this.result) snap.result = this.result;
     if (this.paused) snap.pz = true;
     this.events = [];

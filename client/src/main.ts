@@ -306,6 +306,7 @@ class App {
         addBot: () => this.conn?.send({ t: 'addBot' }),
         kick: (id) => this.conn?.send({ t: 'kick', id }),
         botCls: (id, cls) => this.conn?.send({ t: 'botcls', id, cls }),
+        difficulty: (v) => this.conn?.send({ t: 'difficulty', v }),
         leave: () => this.leave(),
         invite: steam.ok ? () => steam.invite(this.st.code, this.settings.server) : undefined,
       },

@@ -1,4 +1,4 @@
-import { decodeSnapshot, type DuelInfo, type Equip, type GameEvent, type Item, type Phase, type PlayerSnap, type Snapshot, type Stats } from '@game/shared';
+import { decodeSnapshot, type DuelInfo, type Equip, type GameEvent, type Item, type Phase, type PlayerSnap, type Snapshot, type Stats, type Difficulty } from '@game/shared';
 
 export type PlayerInfo = Omit<PlayerSnap, 'eq' | 'stats'> & { eq: Equip | null; stats: Stats | null };
 
@@ -23,6 +23,8 @@ export class ClientState {
   snapTime = 0;
   /** Игра на паузе у хоста. */
   paused = false;
+  /** Сложность комнаты. */
+  difficulty: Difficulty = 'easy';
 
   get me(): PlayerInfo | undefined {
     return this.players.get(this.myId);
@@ -41,6 +43,7 @@ export class ClientState {
     this.paused = !!s.pz;
     if (s.result) this.result = s.result;
     if (s.shop) this.shop = s.shop;
+    if (s.df) this.difficulty = s.df;
     if (s.ph !== 'tavern') this.shop = [];
     const seen = new Set<string>();
     for (const p of s.P) {

@@ -1,3 +1,4 @@
+import type { Difficulty } from './data/difficulty';
 import type { BuildingId, Town } from './data/town';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from './types';
 
@@ -7,6 +8,8 @@ export type GameMsg =
   | { t: 'ready'; v: boolean }
   | { t: 'start' }
   | { t: 'addBot' }
+  /** Хост выбирает сложность (только в лобби). */
+  | { t: 'difficulty'; v: Difficulty }
   | { t: 'kick'; id: string }
   /** Хозяин меняет класс бота. */
   | { t: 'botcls'; id: string; cls: HeroClass }
@@ -160,6 +163,8 @@ export interface Snapshot {
   full: boolean;
   /** Игра на паузе у хоста: всё замерло. */
   pz?: boolean;
+  /** Сложность комнаты (в полных снимках). */
+  df?: Difficulty;
 }
 
 export type S2C =

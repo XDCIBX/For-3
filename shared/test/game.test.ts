@@ -616,3 +616,26 @@ test('поселение: после таверны минута на дома, 
   g['finishRound']();
   assert.ok(a.gold - g0a > b.gold - g0b, 'банк добавил золота');
 });
+
+test('сложность: выбирает только хост в лобби, мобы крепче и бьют сильнее', () => {
+  const [g, a, b] = threePlayers();
+  assert.equal(g.difficulty, 'easy');
+  g.handle(b.id, { t: 'difficulty', v: 'hardcore' });
+  assert.equal(g.difficulty, 'easy', 'не хост не меняет');
+  g.handle(a.id, { t: 'difficulty', v: 'nope' as never });
+  assert.equal(g.difficulty, 'easy');
+  g.handle(a.id, { t: 'difficulty', v: 'hard' });
+  assert.equal(g.difficulty, 'hard');
+  assert.equal(g.snapshot().df, 'hard');
+  const hard = g.spawnMob('orc', 0, 10);
+  g.difficulty = 'hardcore';
+  const hc = g.spawnMob('orc', 0, 12);
+  g.difficulty = 'easy';
+  const easy = g.spawnMob('orc', 0, 14);
+  assert.ok(easy.maxHp < hard.maxHp && hard.maxHp < hc.maxHp);
+  assert.ok(easy.dmg < hard.dmg && hard.dmg < hc.dmg);
+  g.startGame();
+  g.handle(a.id, { t: 'difficulty', v: 'easy' });
+  g.handle(a.id, { t: 'difficulty', v: 'hardcore' });
+  assert.equal(g.difficulty, 'easy', 'после старта менять нельзя');
+});

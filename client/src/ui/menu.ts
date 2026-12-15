@@ -1,4 +1,4 @@
-import { CLASSES, HERO_CLASSES, MAX_PLAYERS, type HeroClass } from '@game/shared';
+import { CLASSES, HERO_CLASSES, MAX_PLAYERS, type HeroClass , DIFFICULTIES, type Difficulty } from '@game/shared';
 import { LANGS, classDesc, className, classShort, classTitle, passiveDesc, passiveName, playerName, skillDesc, skillName, t, type Lang } from '../i18n';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
@@ -171,6 +171,8 @@ export interface LobbyActions {
   addBot(): void;
   kick(id: string): void;
   botCls(id: string, cls: HeroClass): void;
+  /** Хост меняет сложность. */
+  difficulty(d: Difficulty): void;
   leave(): void;
   /** Пригласить друзей через оверлей Steam (только десктопная сборка в Steam). */
   invite?: () => void;
@@ -199,6 +201,11 @@ export class LobbyScreen {
             <span class="fs-slot"></span>
           </div>
           <div class="slots"></div>
+          <div class="panel diff-box">
+            <div class="label">${t('lobby.diff')} <span class="diff-host"></span></div>
+            <div class="diff-row">${DIFFICULTIES.map((d) => `<button class="diff-btn d-${d}" data-diff="${d}">${t(`diff.${d}`)}</button>`).join('')}</div>
+            <div class="diff-desc"></div>
+          </div>
           <div class="lobby-actions">
             <button class="btn ghost" id="leave">${t('lobby.leave')}</button>
             ${!local && act.invite ? `<button class="btn" id="steamInvite">${t('lobby.steamInvite')}</button>` : ''}
@@ -228,6 +235,11 @@ export class LobbyScreen {
       sfx.click();
       act.start();
     });
+    for (const b of this.el.querySelectorAll<HTMLButtonElement>('[data-diff]'))
+      b.addEventListener('click', () => {
+        sfx.click();
+        act.difficulty(b.dataset.diff as Difficulty);
+      });
     this.el.querySelector('#share')?.addEventListener('click', () => {
       const code = this.el.querySelector('.code')!.textContent ?? '';
       void navigator.clipboard?.writeText(code).catch(() => {});
@@ -241,9 +253,16 @@ export class LobbyScreen {
     if (!me) return;
     const players = st.order.map((id) => st.players.get(id)!).filter(Boolean);
     if (this.pickFor && !players.some((p) => p.id === this.pickFor && p.bot)) this.pickFor = null;
-    const key = JSON.stringify([st.code, players.map((p) => [p.id, p.n, p.c, p.rdy, p.host, p.bot]), this.viewCls, this.pickFor, me.host]);
+    const key = JSON.stringify([st.code, players.map((p) => [p.id, p.n, p.c, p.rdy, p.host, p.bot]), this.viewCls, this.pickFor, me.host, st.difficulty]);
     if (key === this.lastKey) return;
     this.lastKey = key;
+    // Сложность: хост выбирает, остальные видят выбор
+    for (const b of this.el.querySelectorAll<HTMLButtonElement>('[data-diff]')) {
+      b.classList.toggle('sel', b.dataset.diff === st.difficulty);
+      b.disabled = !me.host;
+    }
+    this.el.querySelector('.diff-host')!.textContent = me.host ? '' : `· ${t('lobby.diffHost')}`;
+    this.el.querySelector('.diff-desc')!.textContent = t(`diff.${st.difficulty}.d`);
     const code = this.el.querySelector<HTMLElement>('.code')!;
     if (!code.dataset.local) code.textContent = st.code;
 
