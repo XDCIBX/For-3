@@ -1,5 +1,6 @@
 import { CLASSES, ITEM_TEMPLATES, MOBS, RARITY, RARITIES, SLOT_NAMES, STAT_LABELS, type HeroClass, type MobKind, type Rarity, type Slot, type Stats } from '@game/shared';
 import { BOT_NAMES_RU, ru, type UiDict, type UiKey } from './ru';
+export type { UiKey } from './ru';
 import { en, enData } from './en';
 import { es, esData } from './es';
 import { de, deData } from './de';

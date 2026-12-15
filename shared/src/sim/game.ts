@@ -15,6 +15,7 @@ import {
 } from '../constants';
 import { CLASSES } from '../data/classes';
 import { computeStats, emptyEquip, generateShop, sellValue } from '../data/items';
+import { BUILDINGS, TOWN_TIME, emptyTown, goldMult, respawnMult, upgradeCost, type BuildingId, type Town } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
 import { Rng } from '../rng';
@@ -46,6 +47,8 @@ export interface Player {
   pvpLosses: number;
   dmgDealt: number;
   equip: Equip;
+  /** Уровни домов поселения игрока. */
+  town: Town;
   stats: Stats;
   input: { mx: number; mz: number };
   cds: number[];
@@ -322,6 +325,7 @@ export class Game {
       pvpLosses: 0,
       dmgDealt: 0,
       equip: emptyEquip(),
+      town: emptyTown(),
       stats: computeStats(cls, emptyEquip()),
       input: { mx: 0, mz: 0 },
       cds: [0, 0, 0, 0],
@@ -410,13 +414,13 @@ export class Game {
         if (this.phase !== 'lobby' || !HERO_CLASSES.includes(msg.cls)) return;
         if ([...this.players.values()].some((q) => q.id !== pid && q.cls === msg.cls)) return;
         p.cls = msg.cls;
-        p.stats = computeStats(p.cls, p.equip);
+        p.stats = computeStats(p.cls, p.equip, p.town);
         p.hp = p.stats.maxHp;
         this.dirty = true;
         break;
       }
       case 'ready':
-        if (this.phase === 'lobby' || this.phase === 'tavern') {
+        if (this.phase === 'lobby' || this.phase === 'tavern' || this.phase === 'town') {
           p.ready = !!msg.v;
           this.dirty = true;
         }
@@ -432,7 +436,7 @@ export class Game {
         if (this.phase !== 'lobby' || !p.host || !q || !q.bot || !HERO_CLASSES.includes(msg.cls)) return;
         if ([...this.players.values()].some((o) => o.id !== q.id && o.cls === msg.cls)) return;
         q.cls = msg.cls;
-        q.stats = computeStats(q.cls, q.equip);
+        q.stats = computeStats(q.cls, q.equip, q.town);
         q.hp = q.stats.maxHp;
         this.dirty = true;
         break;
@@ -469,6 +473,9 @@ export class Game {
       case 'buy':
         this.buy(p, String(msg.id));
         break;
+      case 'upgrade':
+        this.upgrade(p, msg.b);
+        break;
     }
   }
 
@@ -487,6 +494,9 @@ export class Game {
     for (const p of this.players.values()) {
       p.gold = 0;
       p.ready = false;
+      p.town = emptyTown();
+      p.stats = computeStats(p.cls, p.equip, p.town);
+      p.hp = p.stats.maxHp;
     }
     this.beginRound();
   }
@@ -502,7 +512,7 @@ export class Game {
     p.alive = true;
     p.respawn = 0;
     p.spectator = false;
-    p.stats = computeStats(p.cls, p.equip);
+    p.stats = computeStats(p.cls, p.equip, p.town);
     p.hp = p.stats.maxHp;
     p.shield = p.cls === 'mage' ? this.shieldMax(p) : 0;
     p.cds = [0, 0, 0, 0];
@@ -566,8 +576,10 @@ export class Game {
   }
 
   private finishRound() {
-    const bonus = 15 + 5 * this.round;
+    const base = 15 + 5 * this.round;
     for (const p of this.active()) {
+      // Банк поселения добавляет процент ко всему добытому золоту
+      const bonus = Math.round(base * goldMult(p.town));
       p.gold += bonus;
       this.events.push({ e: 'gold', pid: p.id, v: bonus, x: p.x, z: p.z, why: 'why.round' });
     }
@@ -592,11 +604,21 @@ export class Game {
       p.spectator = false;
       // В таверне время героев стоит: снимаем всё, что «застыло» бы до следующей волны (вихрь, рывок, формы, оглушения)
       this.clearStatus(p);
-      p.stats = computeStats(p.cls, p.equip);
+      p.stats = computeStats(p.cls, p.equip, p.town);
       p.hp = p.stats.maxHp;
       p.ai.tavernT = 2 + Math.random() * 5;
     }
     this.setPhase('tavern', TAVERN_TIME);
+  }
+
+  /** После таверны — минута в своём поселении: улучшение домов и укреплений. */
+  private enterTown() {
+    this.shop = [];
+    for (const p of this.players.values()) {
+      p.ready = false;
+      p.ai.tavernT = 1.5 + Math.random() * 4;
+    }
+    this.setPhase('town', TOWN_TIME);
   }
 
   private endGame(win: boolean) {
@@ -682,9 +704,24 @@ export class Game {
     p.gold += refund - it.price;
     p.equip[it.slot] = it;
     this.shop.splice(idx, 1);
-    p.stats = computeStats(p.cls, p.equip);
+    p.stats = computeStats(p.cls, p.equip, p.town);
     p.hp = p.stats.maxHp;
     this.events.push({ e: 'buy', pid: p.id, name: it.name, tpl: it.tpl, rarity: it.rarity });
+    this.dirty = true;
+  }
+
+  // ------------------------------------------------------------------ поселение
+
+  upgrade(p: Player, b: BuildingId) {
+    if (this.phase !== 'town' || !BUILDINGS.includes(b)) return;
+    const lvl = p.town[b];
+    const cost = upgradeCost(b, lvl);
+    if (cost === null || p.gold < cost) return;
+    p.gold -= cost;
+    p.town[b] = lvl + 1;
+    p.stats = computeStats(p.cls, p.equip, p.town);
+    p.hp = p.stats.maxHp;
+    this.events.push({ e: 'upgrade', pid: p.id, b, lvl: lvl + 1 });
     this.dirty = true;
   }
 
@@ -726,6 +763,11 @@ export class Game {
         if (this.timer <= 0) this.enterTavern();
         break;
       case 'tavern': {
+        const act = this.active();
+        if (this.timer <= 0 || (act.length > 0 && act.every((p) => p.ready))) this.enterTown();
+        break;
+      }
+      case 'town': {
         const act = this.active();
         if (this.timer <= 0 || (act.length > 0 && act.every((p) => p.ready))) {
           this.round++;
@@ -955,7 +997,7 @@ export class Game {
     this.events.push({ e: 'mdie', id: m.id, k: m.kind, by: killerId, x: r2(m.x), z: r2(m.z) });
     const killer = killerId ? this.players.get(killerId) : undefined;
     if (killer) {
-      const g = Math.max(1, Math.round(m.gold * this.rng.range(0.9, 1.15)));
+      const g = Math.max(1, Math.round(m.gold * this.rng.range(0.9, 1.15) * goldMult(killer.town)));
       killer.gold += g;
       killer.kills++;
       this.events.push({ e: 'gold', pid: killer.id, v: g, x: r2(m.x), z: r2(m.z) });
@@ -1034,7 +1076,8 @@ export class Game {
       this.endDuel(p.id === a ? b : a);
       return;
     }
-    p.respawn = RESPAWN_TIME + this.round * 0.3;
+    // Алтарь возрождения поселения сокращает ожидание
+    p.respawn = (RESPAWN_TIME + this.round * 0.3) * respawnMult(p.town);
     const k = killer ? this.players.get(killer) : null;
     this.msg(k ? 'm.killedBy' : 'm.fell', k ? { name: p.name, killer: k.name } : { name: p.name }, 'bad');
   }
@@ -2404,6 +2447,7 @@ export class Game {
       if (full) {
         ps.eq = p.equip;
         ps.stats = p.stats;
+        ps.town = p.town;
       }
       P.push(ps);
     }

@@ -30,7 +30,7 @@ for (let gi = FROM; gi < FROM + N; gi++) {
     if (g.phase === 'lobby') throw new Error('не стартовала');
     let t = 0;
     let dropped: string | null = null;
-    while (g.phase !== 'gameover' && t < 60 * 60) {
+    while (g.phase !== 'gameover' && t < 2 * 60 * 60) {
       for (const id of ids) {
         const p = g.players.get(id);
         if (!p) continue;
@@ -51,6 +51,9 @@ for (let gi = FROM; gi < FROM + N; gi++) {
         else if (r < 0.2025) g.handle(id, { t: 'kick', id: ids[0] });
         if (g.phase === 'tavern' && rnd() < 0.05 && g.shop.length) g.handle(id, { t: 'buy', id: g.shop[(rnd() * g.shop.length) | 0].id });
         if (g.phase === 'tavern' && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
+        // Поселение: случайные улучшения (в том числе в чужой фазе и с мусорным id) и «готов»
+        if (rnd() < 0.03) g.handle(id, { t: 'upgrade', b: (['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet', 'nope'] as const)[(rnd() * 9) | 0] as never });
+        if (g.phase === 'town' && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
       }
       // Отключение и возврат человека посреди игры
       if (humans > 1 && !dropped && rnd() < 0.0005) {

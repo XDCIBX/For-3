@@ -157,7 +157,7 @@ export class TavernUi {
     this.prevStats = { ...cur };
     const changed = this.gain && performance.now() - this.gain.t < 2400 ? this.gain.from : null;
     const it = this.preview;
-    const pv = it && me?.eq && (!it.cls || it.cls === me.c) ? computeStats(me.c, { ...me.eq, [it.slot]: it }) : null;
+    const pv = it && me?.eq && (!it.cls || it.cls === me.c) ? computeStats(me.c, { ...me.eq, [it.slot]: it }, me.town) : null;
     box.innerHTML = MAIN_STATS.map((k) => {
       let cls = '';
       let extra = '';

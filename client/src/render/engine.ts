@@ -14,13 +14,14 @@ import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
 import { Effects, ProjView, ZoneView } from './effects';
 import { makeEnvironment, type Stage } from './env';
-import { HeroModel } from './heroes';
+import { HERO_COLORS, HeroModel } from './heroes';
 import { IslandStage } from './island';
 import { LairStage } from './lair';
 import { MinionModel } from './minions';
 import { MobModel } from './mobs';
 import { Particles } from './particles';
 import { TavernStage } from './tavern';
+import { TownStage } from './town';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
 import { LAIR_ROUND, generateLair, generateWorld } from '@game/shared';
 
@@ -142,6 +143,9 @@ export class Engine {
   stage!: Stage;
   private islands = new Map<number, IslandStage>();
   private tavernStage: TavernStage | null = null;
+  private townStage: TownStage | null = null;
+  /** Секунды с прихода в поселение — для пролёта камеры. */
+  private townT = 0;
   /** Язык, на котором подписаны герои у костра. */
   private menuLang = '';
   private lairStage: LairStage | null = null;
@@ -419,10 +423,15 @@ export class Engine {
       this.disposeStage(this.arenaStage as unknown as Stage);
       this.arenaStage = null;
     }
+    if (this.townStage && this.townStage !== (this.stage as unknown)) {
+      this.disposeStage(this.townStage as unknown as Stage);
+      this.townStage = null;
+    }
   }
 
     stageForPhase(ph: Phase, round = 1): Stage {
     if (ph === 'tavern') return (this.tavernStage ??= new TavernStage());
+    if (ph === 'town') return (this.townStage ??= new TownStage());
     if (ph === 'duel_intro' || ph === 'duel' || ph === 'duel_end') return (this.arenaStage ??= new ArenaStage());
     if (round >= LAIR_ROUND) {
       // Логово строится один раз на игру
@@ -442,8 +451,14 @@ export class Engine {
     this.lastSnap = now;
     this.phase = st.phase;
     if (this.mode !== 'game') return;
+    const prevStage = this.stage;
     this.setStage(this.stageForPhase(st.phase, st.round));
-    const inTavern = st.phase === 'tavern';
+    if (st.phase === 'town' && prevStage !== this.stage) this.townT = 0;
+    // Поселение — своё у каждого игрока: уровни домов и цвет знамён своего героя
+    const meInfo = st.players.get(this.myId);
+    if (st.phase === 'town' && this.townStage && meInfo) this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
+    // В таверне и поселении — только свой герой крупным планом
+    const inTavern = st.phase === 'tavern' || st.phase === 'town';
 
     // Герои
     for (const [id, p] of st.players) {
@@ -687,6 +702,11 @@ export class Engine {
     }
   }
 
+  /** Подсветить дом поселения (карточка под курсором). */
+  highlightBuilding(b: import('@game/shared').BuildingId | null) {
+    this.townStage?.highlight(b);
+  }
+
   heroPos(id: string): THREE.Vector3 | null {
     const v = this.heroes.get(id);
     return v ? v.model.root.position : null;
@@ -870,6 +890,11 @@ export class Engine {
         case 'duel':
           if (this.arenaStage) this.arenaStage.excitement = 2;
           break;
+        case 'upgrade': {
+          // Свой герой радуется стройке; сам дом «подпрыгивает» в TownStage.setTown
+          if (e.pid === this.myId) this.heroes.get(e.pid)?.model.cheer();
+          break;
+        }
       }
     }
   }
@@ -974,7 +999,9 @@ export class Engine {
     this.adaptResolution(now);
     TIME.value += dt;
     const k = Math.min(1, (now - this.lastSnap) / Math.max(30, this.interval));
-    const inTavern = this.mode === 'game' && this.phase === 'tavern';
+    const inTown = this.mode === 'game' && this.phase === 'town' && !!this.townStage;
+    const inTavern = (this.mode === 'game' && this.phase === 'tavern') || inTown;
+    if (inTown) this.townT += dt;
 
     if (this.mode === 'menu') {
       this.menuT += dt;
@@ -989,7 +1016,12 @@ export class Engine {
       const root = v.model.root;
       const isMe = id === this.myId;
       let speed = v.speed;
-      if (inTavern) {
+      if (inTown) {
+        // Поселение: свой герой стоит на площади у знамени и смотрит на свои дома
+        root.position.copy(this.townStage!.heroSpot);
+        v.rot = isMe ? Math.PI + Math.sin((now / 1000) * 0.35) * 0.5 : 0;
+        speed = 0;
+      } else if (inTavern) {
         const ts = (this.tavernStage as TavernStage).slots[tavernSlot(id)];
         root.position.copy(ts);
         // Медленно поворачивается, показывая экипировку с разных сторон
@@ -1300,6 +1332,29 @@ export class Engine {
         const w = window.innerWidth;
         const h = window.innerHeight;
         cam.setViewOffset(w, h, -w * this.menuShift * 0.5, 0, w, h);
+      }
+      return;
+    }
+    if (this.phase === 'town' && this.townStage) {
+      // Поселение целиком сверху-спереди; при входе — пролёт с высоты (переход из таверны)
+      const tan = Math.tan((cam.fov * Math.PI) / 360);
+      const visible = Math.max(0.3, 1 - this.tavernLeft - this.tavernRight);
+      // Должны поместиться кольцо стен по ширине и от ворот до задней стены по высоте
+      const dist = Math.max(15 / tan, 15.5 / (tan * aspect * visible)) * 0.78;
+      const fin = new THREE.Vector3(0, dist * 0.78, -3.5 + dist * 0.66);
+      const look = new THREE.Vector3(0, 0, -4.8);
+      const e = Math.min(1, this.townT / 2.4);
+      const k = e < 0.5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
+      const from = new THREE.Vector3(-10, dist * 1.35, -3 + dist * 0.25);
+      cam.position.lerpVectors(from, fin, k);
+      // Лёгкое покачивание, чтобы диорама «жила»
+      cam.position.x += Math.sin(this.townT * 0.12) * 1.2 * k;
+      cam.lookAt(look);
+      if (this.tavernLeft > 0 || this.tavernRight > 0) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const cx = (this.tavernLeft + 1 - this.tavernRight) / 2;
+        cam.setViewOffset(w, h, -w * (cx - 0.5), 0, w, h);
       }
       return;
     }

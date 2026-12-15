@@ -41,6 +41,8 @@ export type Phase =
   | 'battle'
   | 'clear'
   | 'tavern'
+  /** Поселение: минута на улучшение домов после таверны. */
+  | 'town'
   | 'duel_intro'
   | 'duel'
   | 'duel_end'

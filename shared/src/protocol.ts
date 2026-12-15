@@ -1,3 +1,4 @@
+import type { BuildingId, Town } from './data/town';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from './types';
 
 /** Сообщения клиент → сервер (внутри комнаты). */
@@ -12,6 +13,8 @@ export type GameMsg =
   | { t: 'in'; mx: number; mz: number }
   | { t: 'cast'; s: number; dx: number; dz: number; d: number }
   | { t: 'buy'; id: string }
+  /** Улучшить дом своего поселения (только в стадии поселения). */
+  | { t: 'upgrade'; b: BuildingId }
   /** Пауза: ставит и снимает только хост. */
   | { t: 'pause'; v: boolean };
 
@@ -54,6 +57,8 @@ export interface PlayerSnap {
   dmg: number;
   eq?: Equip;
   stats?: Stats;
+  /** Уровни домов поселения (в полных снимках). */
+  town?: Town;
 }
 
 export interface MobSnap {
@@ -122,6 +127,7 @@ export type GameEvent =
   /** Сообщение: k — ключ перевода, p — параметры (имена игроков, mob — вид моба). */
   | { e: 'msg'; k: string; p?: Record<string, string | number>; kind?: 'info' | 'good' | 'bad' | 'gold' }
   | { e: 'buy'; pid: string; name: string; tpl: string; rarity: string }
+  | { e: 'upgrade'; pid: string; b: BuildingId; lvl: number }
   | { e: 'duel'; a: string; b: string; winner: string | null; win: number; lose: number }
   | { e: 'hit'; x: number; z: number; k: string };
 

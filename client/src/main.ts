@@ -36,6 +36,7 @@ import { Controls } from './input/controls';
 import { Hud } from './ui/hud';
 import { LobbyScreen, menuScreen, settingsModal } from './ui/menu';
 import { TavernUi } from './ui/tavern';
+import { TownUi, townCurtain } from './ui/town';
 import { overScreen } from './ui/over';
 import { el, esc, onTap } from './ui/dom';
 import { sfx } from './audio/sfx';
@@ -43,7 +44,7 @@ import { steam, type JoinInfo } from './platform/steam';
 import { reportOnce } from './report';
 import { setDetail } from './render/detail';
 import * as Shared from '@game/shared';
-import { getLang, itemName, playerName, setLang, t, tIn, tServer } from './i18n';
+import { getLang, itemName, playerName, setLang, t, tIn, tServer, type UiKey } from './i18n';
 import { clearSession, loadSession, loadSettings, saveSession, saveSettings, type Settings } from './settings';
 
 type Screen = 'menu' | 'lobby' | 'game';
@@ -59,6 +60,7 @@ class App {
   private hud: Hud | null = null;
   private controls: Controls | null = null;
   private tavernUi: TavernUi | null = null;
+  private townUi: TownUi | null = null;
   private overEl: HTMLElement | null = null;
   private pauseEl: HTMLElement | null = null;
   /** Последняя команда паузы: пока снимок её не догнал, показываем то, что нажали. */
@@ -153,6 +155,7 @@ class App {
     this.lobby = null;
     this.hud = null;
     this.tavernUi = null;
+    this.townUi = null;
     this.overEl = null;
   }
 
@@ -198,6 +201,8 @@ class App {
         ? t('steam.lobby')
         : st.phase === 'tavern'
           ? t('steam.tavern')
+          : st.phase === 'town'
+            ? t('steam.town')
           : st.round >= DRAGON_ROUND
             ? t('steam.dragon')
             : isPvpRound(st.round)
@@ -262,7 +267,7 @@ class App {
       this.hud = new Hud(this.engine);
       this.hud.onPause = () => this.pauseButton();
       old.replaceWith(this.hud.el);
-      this.hud.el.style.display = this.st.phase === 'tavern' ? 'none' : '';
+      this.hud.el.style.display = this.st.phase === 'tavern' || this.st.phase === 'town' ? 'none' : '';
       this.controls?.relocalize();
       if (this.tavernUi) {
         const oldTav = this.tavernUi.el;
@@ -271,6 +276,12 @@ class App {
           (v) => this.conn?.send({ t: 'ready', v }),
         );
         oldTav.replaceWith(this.tavernUi.el);
+        this.updateTavernShift();
+      }
+      if (this.townUi) {
+        const old = this.townUi.el;
+        this.townUi = this.makeTownUi();
+        old.replaceWith(this.townUi.el);
         this.updateTavernShift();
       }
       this.pauseEl?.remove();
@@ -531,17 +542,23 @@ class App {
       this.tavernUi = null;
       this.engine.tavernLeft = this.engine.tavernRight = 0;
     }
+    if (ph !== 'town' && this.townUi) {
+      this.townUi.el.remove();
+      this.townUi = null;
+      this.engine.highlightBuilding(null);
+      this.engine.tavernLeft = this.engine.tavernRight = 0;
+    }
     if (this.controls) {
       // Джойстик отпускаем, только когда управление прячется; при старте волны или дуэли
       // палец, уже лежащий на джойстике, должен продолжать вести героя
-      const hide = ph === 'tavern' || ph === 'gameover';
+      const hide = ph === 'tavern' || ph === 'town' || ph === 'gameover';
       if (hide) this.controls.release();
       else this.controls.releaseSkills();
       // Сервер обнуляет ввод при расстановке героев — сразу переотправляем текущий
       this.sentInput.t = 0;
       this.controls.el.style.display = hide ? 'none' : '';
     }
-    hud.el.style.display = ph === 'tavern' ? 'none' : '';
+    hud.el.style.display = ph === 'tavern' || ph === 'town' ? 'none' : '';
     if (this.st.me && this.controls) this.controls.setClass(this.st.me.c);
     this.updatePresence();
     switch (ph) {
@@ -577,6 +594,17 @@ class App {
         sfx.music('tavern');
         sfx.bell();
         break;
+      case 'town':
+        // Переход из таверны: шторка с названием и пролёт камеры над поселением
+        this.townUi = this.makeTownUi();
+        this.ui.appendChild(this.townUi.el);
+        if (prev === 'tavern') {
+          this.ui.appendChild(townCurtain());
+          sfx.whoosh();
+        }
+        requestAnimationFrame(() => this.updateTavernShift());
+        sfx.music('calm');
+        break;
       case 'duel_intro': {
         const d = st.duel;
         const a = d ? st.players.get(d.a) : null;
@@ -602,8 +630,23 @@ class App {
     void prev;
   }
 
+  private makeTownUi(): TownUi {
+    return new TownUi(
+      (b) => this.conn?.send({ t: 'upgrade', b }),
+      (v) => this.conn?.send({ t: 'ready', v }),
+      (b) => this.engine.highlightBuilding(b),
+    );
+  }
+
   /** Сдвигаем 3D-сцену таверны так, чтобы герои были видны между лавкой и панелью героя. */
   private updateTavernShift() {
+    const panel = this.townUi?.el.querySelector('.town-panel');
+    if (panel) {
+      const w = window.innerWidth;
+      this.engine.tavernLeft = 0;
+      this.engine.tavernRight = window.innerWidth < window.innerHeight ? 0 : Math.min(0.55, 1 - panel.getBoundingClientRect().left / w);
+      return;
+    }
     const shop = this.tavernUi?.el.querySelector('.shop');
     const side = this.tavernUi?.el.querySelector('.side');
     if (!shop || !side || window.innerWidth < window.innerHeight) {
@@ -641,6 +684,13 @@ class App {
           break;
         case 'msg':
           hud.toast(tServer(e.k, e.p), e.kind);
+          break;
+        case 'upgrade':
+          if (e.pid === me) {
+            sfx.build();
+            this.townUi?.flash(e.b);
+            this.tavernToast(t('town.upgraded', { b: t(`b.${e.b}` as UiKey), n: e.lvl }));
+          }
           break;
         case 'buy': {
           const p = this.st.players.get(e.pid);
@@ -718,9 +768,10 @@ class App {
   }
 
   private tavernToast(text: string) {
-    if (!this.tavernUi) return;
+    const host = this.tavernUi?.el ?? this.townUi?.el;
+    if (!host) return;
     const t = el(`<div class="toast gold" style="position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:5">${text.replace(/</g, '&lt;')}</div>`);
-    this.tavernUi.el.appendChild(t);
+    host.appendChild(t);
     setTimeout(() => t.remove(), 3000);
   }
 
@@ -878,6 +929,7 @@ class App {
       if (me && this.controls) this.controls.setCooldowns(this.cdLeft, me.cdm);
       this.hud?.update(realDt, this.st, this.cdLeft);
       this.tavernUi?.update(this.st);
+      this.townUi?.update(this.st);
     }
     this.engine.frame(dt);
   }

@@ -4,6 +4,7 @@ import { Game, type Player } from '../src/sim/game';
 import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
 import { mobScale, roundComposition } from '../src/data/mobs';
+import { BUILDING_DEFS, TOWN_MAX, TOWN_TIME } from '../src/data/town';
 import { generateWorld, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
@@ -545,6 +546,7 @@ test('разностные снимки: клиент восстанавлива
       const o = { ...e };
       delete o.eq;
       delete o.stats;
+      delete o.town;
       return Object.keys(o).sort().map((f) => [f, o[f]]);
     })));
   for (let i = 0; i < 1200; i++) {
@@ -563,4 +565,54 @@ test('разностные снимки: клиент восстанавлива
     }
   }
   assert.ok(wireBytes < fullBytes * 0.7, `разностные снимки короче (${wireBytes} против ${fullBytes})`);
+});
+
+test('поселение: после таверны минута на дома, бонусы героя, укрепления строятся, затем следующая волна', () => {
+  const [g, a, b, c] = threePlayers();
+  g.startGame();
+  g.phase = 'clear';
+  g.timer = 0.01;
+  run(g, 0.1);
+  assert.equal(g.phase, 'tavern');
+  // В таверне улучшать нельзя
+  a.gold = 5000;
+  g.handle(a.id, { t: 'upgrade', b: 'forge' });
+  assert.equal(a.town.forge, 0);
+  for (const p of [a, b, c]) g.handle(p.id, { t: 'ready', v: true });
+  run(g, 0.1);
+  assert.equal(g.phase, 'town');
+  assert.equal(g.timer > TOWN_TIME - 1, true, 'на поселение — минута');
+  const round = g.round;
+  // Кузница: урон растёт, золото списывается
+  const dmg0 = a.stats.damage;
+  g.handle(a.id, { t: 'upgrade', b: 'forge' });
+  assert.equal(a.town.forge, 1);
+  assert.equal(a.gold, 5000 - BUILDING_DEFS.forge.cost[0]);
+  assert.ok(a.stats.damage > dmg0, 'кузница прибавила урон');
+  // Оружейная и храм
+  const arm0 = a.stats.armor, reg0 = a.stats.regen;
+  g.handle(a.id, { t: 'upgrade', b: 'armory' });
+  g.handle(a.id, { t: 'upgrade', b: 'temple' });
+  assert.ok(a.stats.armor > arm0 && a.stats.regen > reg0);
+  // Не выше максимума, не в долг
+  for (let i = 0; i < 9; i++) g.handle(a.id, { t: 'upgrade', b: 'walls' });
+  assert.equal(a.town.walls, TOWN_MAX);
+  b.gold = 10;
+  g.handle(b.id, { t: 'upgrade', b: 'bank' });
+  assert.equal(b.town.bank, 0);
+  g.handle(b.id, { t: 'upgrade', b: 'nope' as never });
+  // Снимок несёт уровни домов
+  assert.equal(g.snapshot().P.find((p) => p.id === a.id)!.town!.forge, 1);
+  // Все готовы — следующая волна, бонусы остаются
+  for (const p of [a, b, c]) g.handle(p.id, { t: 'ready', v: true });
+  run(g, 0.1);
+  assert.equal(g.phase, 'intro');
+  assert.equal(g.round, round + 1);
+  assert.ok(a.stats.damage > dmg0);
+  // Банк: больше золота за волну; алтарь: быстрее возрождение
+  a.town.bank = 5;
+  a.town.shrine = 5;
+  const g0a = a.gold, g0b = b.gold;
+  g['finishRound']();
+  assert.ok(a.gold - g0a > b.gold - g0b, 'банк добавил золота');
 });

@@ -66,7 +66,7 @@ for (let gi = 0; gi < N; gi++) {
       client = got as unknown as Snapshot;
       const want = JSON.parse(sim) as Record<string, unknown[]>;
       for (const k of ['P', 'M', 'S', 'R', 'Z']) {
-        const strip = (l: unknown[]) => JSON.stringify(l.map((e) => { const o = { ...(e as object) } as Record<string, unknown>; if (k === 'P') { delete o.eq; delete o.stats; } return Object.keys(o).sort().map((f) => [f, o[f]]); }));
+        const strip = (l: unknown[]) => JSON.stringify(l.map((e) => { const o = { ...(e as object) } as Record<string, unknown>; if (k === 'P') { delete o.eq; delete o.stats; delete o.town; } return Object.keys(o).sort().map((f) => [f, o[f]]); }));
         if (strip(got[k]) !== strip(want[k])) {
           if (mismatches++ < 3) console.log('РАСХОЖДЕНИЕ', k, 'тик', g.tick, strip(got[k]).slice(0, 300), '\n   ожидалось', strip(want[k]).slice(0, 300));
         }

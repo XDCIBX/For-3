@@ -179,6 +179,19 @@ class Sfx {
   defeat() {
     [392, 370, 349, 330].forEach((f, i) => this.tone(f, 0.5, 'sawtooth', 0.1, 1, i * 0.3));
   }
+  /** Стройка в поселении: три удара молотка по дереву и звонкий аккорд. */
+  build() {
+    for (let i = 0; i < 3; i++) {
+      this.noise(0.07, 0.45, 900, 1.5, 'bandpass', i * 0.13);
+      this.tone(190 - i * 12, 0.08, 'triangle', 0.18, 0.6, i * 0.13);
+    }
+    [659, 831, 988, 1319].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.13, 1, 0.42 + i * 0.06));
+  }
+  /** Переход в поселение: мягкий взлёт. */
+  whoosh() {
+    this.noise(1.1, 0.22, 300, 0.7, 'bandpass', 0, 6);
+    [392, 523, 659].forEach((f, i) => this.tone(f, 0.6, 'sine', 0.08, 1, 0.5 + i * 0.12));
+  }
   bell() {
     this.tone(1046, 1.2, 'sine', 0.2);
     this.tone(2093, 0.8, 'sine', 0.06);

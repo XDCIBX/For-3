@@ -1,7 +1,13 @@
 import { CLASSES } from '../data/classes';
 import { itemScore } from '../data/items';
+import { upgradeCost, type BuildingId } from '../data/town';
 import type { Game, Player } from './game';
 import { isCombatPhase } from './game';
+
+/** Порядок домов для ботов при равной цене. */
+const TOWN_PRIORITY: BuildingId[] = ['forge', 'armory', 'temple', 'bank', 'shrine'];
+/** Какую долю золота бот готов отдать за один дом. */
+const TOWN_SHARE = 0.5;
 
 /** Простой ИИ для ботов — заполняют пустые места в команде. */
 export function updateBot(g: Game, p: Player, dt: number) {
@@ -20,6 +26,26 @@ export function updateBot(g: Game, p: Player, dt: number) {
     if (options.length > 0) {
       g.buy(p, options[0].id);
       p.ai.tavernT = 1 + Math.random() * 2;
+    } else p.ready = true;
+    return;
+  }
+  if (g.phase === 'town') {
+    p.ai.tavernT -= dt;
+    if (p.ai.tavernT > 0 || p.ready) return;
+    // Улучшаем самый дешёвый полезный дом, пока он стоит не больше половины золота — остальное на вещи.
+    // Укрепления боты не строят: пока они ни на что не влияют.
+    let best: BuildingId | null = null;
+    let bestCost = Infinity;
+    for (const b of TOWN_PRIORITY) {
+      const c = upgradeCost(b, p.town[b]);
+      if (c !== null && c < bestCost) {
+        best = b;
+        bestCost = c;
+      }
+    }
+    if (best && bestCost <= p.gold * TOWN_SHARE) {
+      g.upgrade(p, best);
+      p.ai.tavernT = 0.8 + Math.random() * 1.5;
     } else p.ready = true;
     return;
   }

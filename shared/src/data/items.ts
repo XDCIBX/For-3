@@ -1,4 +1,5 @@
 import type { Equip, HeroClass, Item, Rarity, Slot, Stats } from '../types';
+import { applyTown, type Town } from './town';
 import { RARITIES, SLOTS } from '../types';
 import { CLASSES, PERCENT_STATS } from './classes';
 import type { Rng } from '../rng';
@@ -178,13 +179,15 @@ export function emptyEquip(): Equip {
   return { weapon: null, helmet: null, armor: null, boots: null, amulet: null, ring: null };
 }
 
-export function computeStats(cls: HeroClass, equip: Equip): Stats {
+export function computeStats(cls: HeroClass, equip: Equip, town?: Town): Stats {
   const s: Stats = { ...CLASSES[cls].base };
   for (const slot of SLOTS) {
     const it = equip[slot];
     if (!it) continue;
     for (const [k, v] of Object.entries(it.stats) as [keyof Stats, number][]) s[k] += v;
   }
+  // Дома поселения (кузница, оружейная, храм) — поверх вещей
+  applyTown(s, town);
   s.crit = Math.min(0.75, s.crit);
   s.cdr = Math.min(0.5, s.cdr);
   s.lifesteal = Math.min(0.35, s.lifesteal);
