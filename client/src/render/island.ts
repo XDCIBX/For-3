@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Rng, type Obstacle, type WorldData, type Vec2 } from '@game/shared';
+import { CITY_R, Rng, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
+import { CityModel } from './town';
 import { G, addOutline, faceted, glow, instancedOutline, part, swayToon, toon } from './toon';
 import { barkTex, clothTex, grassTex, leafTex, normalFor, rockTex, sandTex, stoneTex, woodTex } from './textures';
 import { bakeStatic } from './bake';
@@ -107,9 +108,21 @@ export class IslandStage implements Stage {
   private paths: Vec2[][] = [];
   readonly world: WorldData;
   private butterflies: { m: THREE.Group; cx: number; cz: number; ph: number; r: number }[] = [];
+  /** Открытый мир после дракона: та же природа, но карта больше и на ней три города героев. */
+  readonly open: boolean;
+  /** Во сколько раз карта больше острова. */
+  private k: number;
+  /** Множитель числа мелочей (трава, цветы, кусты) — плотность на большой карте чуть ниже. */
+  private dens: number;
+  readonly cities: CityModel[] = [];
+  private cityObs: Obstacle[] = [];
 
   constructor(world: WorldData) {
     this.world = world;
+    this.open = world.kind === 'open';
+    this.k = this.open ? (world.radius + 2.4) / 35.4 : 1;
+    this.dens = this.open ? Math.min(3, this.k * this.k * 0.55) : 1;
+    this.cityObs = world.obstacles.filter((o) => o.kind === 'city');
     const scene = this.scene;
     // Воздушная перспектива: даль тонет в дымке
     scene.fog = new THREE.Fog(0xc4d4dc, 55, 170);
@@ -119,7 +132,7 @@ export class IslandStage implements Stage {
     this.sun = makeSun(3.0, 0xfff0d2, [-26, 48, 22], 40, 2048);
     scene.add(this.sun, this.sun.target);
 
-    this.paths = world.spawns.map(pathPoints);
+    this.paths = this.open ? (world.cities ?? []).map(pathPoints) : world.spawns.map(pathPoints);
     this.buildGround();
     this.buildWater();
     this.foam = this.buildFoam();
@@ -128,16 +141,39 @@ export class IslandStage implements Stage {
     for (const o of world.obstacles) this.buildObstacle(o, rng);
     this.buildTrees(world.obstacles.filter((o) => o.kind === 'tree'));
     this.buildDecor(rng);
-    for (const s of world.spawns) this.buildPortal(s);
+    if (!this.open) for (const s of world.spawns) this.buildPortal(s);
     this.buildCamp(rng);
     this.buildDistant(rng);
 
     // Неподвижные декорации склеиваем по участкам карты
     bakeStatic(this.scene, 12);
+    // Города героев — у каждого своё поселение со всеми улучшениями
+    for (const o of this.cityObs) {
+      const c = new CityModel({ structures: true, army: true });
+      c.root.position.set(o.x, 0, o.z);
+      c.root.rotation.y = o.rot;
+      this.scene.add(c.root);
+      c.root.updateMatrixWorld(true);
+      this.cities.push(c);
+    }
 
     this.fireLight = new THREE.PointLight(0xff8a3a, 6, 9, 1.6);
     this.fireLight.position.set(0, 1.2, 0);
     scene.add(this.fireLight);
+  }
+
+  /** Береговая линия (на большой карте — растянутая). */
+  private shore(a: number): number {
+    return shoreRadius(a) * this.k;
+  }
+
+  /** Города героев: уровни поселений и цвета хозяев (по порядку игроков). */
+  setCities(list: { town: Town | undefined; color: number }[]) {
+    this.cities.forEach((c, i) => {
+      const it = list[i];
+      if (it) c.setTown(it.town, it.color);
+      c.root.visible = !!it;
+    });
   }
 
   private isFree(x: number, z: number, pad: number, pathW = 1.6): boolean {
@@ -154,13 +190,26 @@ export class IslandStage implements Stage {
 
   private buildGround() {
     // На высоких уровнях сетка гуще: края троп и пятна травы мягче
-    const rings = [0, 70, 92, 120][DETAIL.level];
-    const segs = [0, 160, 220, 300][DETAIL.level];
+    const rings = Math.round([0, 70, 92, 120][DETAIL.level] * (this.open ? 1.6 : 1));
+    const segs = Math.round([0, 160, 220, 300][DETAIL.level] * (this.open ? 1.5 : 1));
     // Контактные тени: под кронами, у камней, палаток и пней земля темнее (запечённое затенение)
     const occluders = this.world.obstacles
-      .filter((o) => o.kind !== 'pond' && o.kind !== 'campfire')
+      .filter((o) => o.kind !== 'pond' && o.kind !== 'campfire' && o.kind !== 'city')
       .map((o) => ({ x: o.x, z: o.z, r: o.kind === 'tree' ? 1.7 * o.scale : o.r, soft: o.kind === 'tree' ? 1.6 * o.scale : 0.9, k: o.kind === 'tree' ? 0.34 : 0.42 }));
-    const maxR = 40;
+    const maxR = 40 * this.k;
+    // Сетка тенеотбрасывателей: каждой вершине — только соседи (на большой карте их сотни)
+    const CELL = 6;
+    const occGrid = new Map<string, typeof occluders>();
+    for (const o of occluders) {
+      const ext = o.r * 0.55 + o.soft;
+      for (let gx = Math.floor((o.x - ext) / CELL); gx <= Math.floor((o.x + ext) / CELL); gx++)
+        for (let gz = Math.floor((o.z - ext) / CELL); gz <= Math.floor((o.z + ext) / CELL); gz++) {
+          const key = `${gx},${gz}`;
+          let l = occGrid.get(key);
+          if (!l) occGrid.set(key, (l = []));
+          l.push(o);
+        }
+    }
     const pos: number[] = [];
     const col: number[] = [];
     const idx: number[] = [];
@@ -190,10 +239,15 @@ export class IslandStage implements Stage {
         const r = rr + (i < rings ? jitter * 0.12 : 0);
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
-        const sr = shoreRadius(a);
+        const sr = this.shore(a);
         let y = 0;
         if (r > sr - 0.3) y = -Math.min(1.6, Math.pow((r - sr + 0.3) / 2.2, 1.4) * 1.6);
         y += noise2(x * 2, z * 2) * 0.05;
+        // Под городами земля ровная — площадь и дорожки лежат без провалов
+        for (const o of this.cityObs) {
+          const dc = Math.hypot(x - o.x, z - o.z);
+          if (dc < CITY_R + 2) y *= Math.max(0, (dc - CITY_R) / 2);
+        }
         pos.push(x, y, z);
         uvs.push(x / 3.2, z / 3.2);
         let grassy = 1;
@@ -206,11 +260,28 @@ export class IslandStage implements Stage {
         const cd = Math.hypot(x, z);
         if (cd < 3.6) c.lerp(dirt, Math.min(1, (3.6 - cd) / 0.8));
         if (cd < 3.6) grassy = Math.min(grassy, Math.max(0, (cd - 2.8) / 0.8));
-        for (const s of spawns) {
-          const d = Math.hypot(x - s.x, z - s.z);
-          if (d < 3.6) c.lerp(corrupt, Math.min(1, (3.6 - d) / 1.4) * 0.85);
+        if (!this.open) {
+          for (const s of spawns) {
+            const d = Math.hypot(x - s.x, z - s.z);
+            if (d < 3.6) c.lerp(corrupt, Math.min(1, (3.6 - d) / 1.4) * 0.85);
+          }
+        } else {
+          // Вытоптанные стоянки мобов и логова боссов
+          for (const cp of this.world.camps ?? []) {
+            const cr = cp.boss ? 6 : 3.2;
+            const d = Math.hypot(x - cp.x, z - cp.z);
+            if (d < cr) {
+              c.lerp(cp.boss ? dirtEdge : dirt, Math.min(1, (cr - d) / 1.5) * (cp.boss ? 0.9 : 0.6));
+              grassy = Math.min(grassy, Math.max(0, (d - cr + 1.5) / 1.5));
+            }
+          }
+          // Луга вокруг городов светлее и ровнее
+          for (const o of this.cityObs) {
+            const d = Math.hypot(x - o.x, z - o.z);
+            if (d < CITY_R + 1) c.lerp(grassC, 0.35);
+          }
         }
-        const rd = Math.hypot(x - ruins.x, z - ruins.z);
+        const rd = this.open ? 99 : Math.hypot(x - ruins.x, z - ruins.z);
         if (rd < 4.6) {
           c.lerp(stone, (Math.floor(x * 1.2) + Math.floor(z * 1.2)) % 2 === 0 ? 0.85 : 0.7);
           grassy = 0;
@@ -221,7 +292,7 @@ export class IslandStage implements Stage {
         if (r > sr + 0.2) c.lerp(wet, Math.min(1, (r - sr - 0.2) / 1.5));
         if (r > sr - 2.4) grassy = Math.min(grassy, Math.max(0, 1 - (r - sr + 2.4) / 1.2));
         let ao = 0;
-        for (const o of occluders) {
+        for (const o of occGrid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
           const dd = Math.hypot(x - o.x, z - o.z) - o.r * 0.55;
           if (dd < o.soft) ao = Math.max(ao, o.k * (1 - Math.max(0, dd) / o.soft) ** 1.6);
         }
@@ -270,11 +341,12 @@ export class IslandStage implements Stage {
   }
 
   private buildWater() {
-    const water = new THREE.Mesh(new THREE.CircleGeometry(220, 64).rotateX(-Math.PI / 2), waterMaterial(0x1a4560, 0x3a7f86, 34, 52));
+    const water = new THREE.Mesh(new THREE.CircleGeometry(220, 64).rotateX(-Math.PI / 2), waterMaterial(0x1a4560, 0x3a7f86, 34 * this.k, 52 * this.k));
     water.position.y = -0.45;
     this.scene.add(water);
     // Пруд
     const p = this.world.pond;
+    if (p.r <= 0) return;
     const pondM = new THREE.Mesh(new THREE.CircleGeometry(p.r, 40).rotateX(-Math.PI / 2), waterMaterial(0x24526a, 0x4a8a88, 0, p.r * 1.5));
     pondM.position.set(p.x, 0.04, p.z);
     this.scene.add(pondM);
@@ -315,7 +387,7 @@ export class IslandStage implements Stage {
     const idx: number[] = [];
     for (let j = 0; j <= segs; j++) {
       const a = (j / segs) * Math.PI * 2;
-      const r = shoreRadius(a) + 1.9;
+      const r = this.shore(a) + 1.9;
       for (const [k, dr] of [
         [0, -0.5],
         [1, 0.7],
@@ -567,7 +639,7 @@ export class IslandStage implements Stage {
       tuft.setAttribute('color', new THREE.BufferAttribute(col, 3));
     }
     // Трава — самая «дорогая» мелочь (по 6 треугольников на травинку), поэтому своя шкала
-    const grassN = [0, 2600, 3700, 6000][DETAIL.level];
+    const grassN = Math.round([0, 2600, 3700, 6000][DETAIL.level] * this.dens);
     const grass = new THREE.InstancedMesh(tuft, swayToon(0xffffff, 0.25, { vertexColors: true, side: THREE.DoubleSide }), grassN);
     const gc = new THREE.Color();
     let n = 0;
@@ -576,7 +648,7 @@ export class IslandStage implements Stage {
       const d = Math.sqrt(rng.next()) * (R + 0.5);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
-      if (d > shoreRadius(a) - 2.6) continue;
+      if (d > this.shore(a) - 2.6) continue;
       if (!this.isFree(x, z, 0.3, 1.2)) continue;
       dummy.position.set(x, 0, z);
       dummy.rotation.set(0, rng.range(0, 6.28), 0);
@@ -591,7 +663,7 @@ export class IslandStage implements Stage {
     this.scene.add(grass);
 
     // Цветы
-    const flowerN = count(420);
+    const flowerN = Math.round(count(420) * this.dens);
     const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.015, 0.02, 0.35, 4).translate(0, 0.17, 0), toon(0x4f9a3a), flowerN);
     const heads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.065, 1).translate(0, 0.37, 0), toon(0xffffff), flowerN);
     const centers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.028, 6, 4).translate(0, 0.4, 0.03), toon(0xffd54a), flowerN);
@@ -628,7 +700,7 @@ export class IslandStage implements Stage {
       new THREE.IcosahedronGeometry(0.45, 1).translate(0.5, 0.35, 0.1),
       new THREE.IcosahedronGeometry(0.42, 1).translate(-0.45, 0.32, -0.1),
     ])!;
-    const bushN = count(55);
+    const bushN = Math.round(count(55) * this.dens);
     const bushes = new THREE.InstancedMesh(bushGeo, swayToon(0xffffff, 0.04, { map: leafTex() }), bushN);
     const berries = new THREE.InstancedMesh(
       mergeGeometries([
@@ -641,12 +713,12 @@ export class IslandStage implements Stage {
     );
     n = 0;
     let nb = 0;
-    for (let tries = 0; tries < 600 && n < bushN; tries++) {
+    for (let tries = 0; tries < 600 * this.dens && n < bushN; tries++) {
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(7, R - 1);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
-      if (d > shoreRadius(a) - 2.5 || !this.isFree(x, z, 1.0, 1.8)) continue;
+      if (d > this.shore(a) - 2.5 || !this.isFree(x, z, 1.0, 1.8)) continue;
       dummy.position.set(x, 0, z);
       dummy.rotation.set(0, rng.range(0, 6.28), 0);
       dummy.scale.setScalar(rng.range(0.7, 1.2));
@@ -662,7 +734,7 @@ export class IslandStage implements Stage {
     this.scene.add(bushes, berries, instancedOutline(bushes, 0.035, 0));
 
     // Грибы и камешки
-    const mushN = count(50);
+    const mushN = Math.round(count(50) * this.dens);
     const caps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.17, 0), toon(0xffffff), mushN);
     const mstems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.07, 0.18, 6).translate(0, 0.09, 0), toon(0xfff2d6), mushN);
     n = 0;
@@ -798,7 +870,7 @@ export class IslandStage implements Stage {
         m.add(w);
       }
       const a = rng.range(0, Math.PI * 2);
-      const d = rng.range(6, 28);
+      const d = rng.range(6, 28 * this.k);
       this.butterflies.push({ m, cx: Math.cos(a) * d, cz: Math.sin(a) * d, ph: rng.range(0, 10), r: rng.range(1.5, 3.5) });
       this.scene.add(m);
     }
@@ -892,7 +964,7 @@ export class IslandStage implements Stage {
   private buildDistant(rng: Rng) {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + rng.range(-0.3, 0.3);
-      const d = rng.range(55, 75);
+      const d = rng.range(55, 75) * this.k;
       const g = new THREE.Group();
       const r = rng.range(3, 7);
       const isle = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.3, 1.6, 12), toon(0x5a8a40));
@@ -913,6 +985,14 @@ export class IslandStage implements Stage {
 
   update(dt: number, fx: Particles) {
     this.t += dt;
+    for (const c of this.cities) {
+      if (!c.root.visible) continue;
+      c.update(dt, fx);
+      if (c.dirty) {
+        c.dirty = false;
+        this.shadowsDirty = true;
+      }
+    }
     for (const f of this.flames) f.update(dt);
     this.fireLight.intensity = 6 + Math.sin(this.t * 13) * 0.8 + Math.sin(this.t * 31) * 0.5;
     (this.foam.material as THREE.ShaderMaterial).uniforms.time.value = this.t;
@@ -932,7 +1012,7 @@ export class IslandStage implements Stage {
       // Пыльца
       if (Math.random() < 0.5) {
         const a = Math.random() * Math.PI * 2;
-        const d = Math.random() * 30;
+        const d = Math.random() * 30 * this.k;
         fx.glow({ x: Math.cos(a) * d, y: 0.5 + Math.random() * 2, z: Math.sin(a) * d, vx: 0.3, vy: 0.1, vz: 0.1, life: 3, size: 0.08, color: 0xfff6b0, alpha: 0.7 });
       }
     }

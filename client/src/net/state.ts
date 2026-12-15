@@ -18,7 +18,7 @@ export class ClientState {
   shop: Item[] = [];
   players = new Map<string, PlayerInfo>();
   order: string[] = [];
-  result: { win: boolean; round: number } | null = null;
+  result: Snapshot['result'] | null = null;
   snap: Snapshot | null = null;
   snapTime = 0;
   /** Игра на паузе у хоста. */

@@ -52,8 +52,10 @@ for (let gi = FROM; gi < FROM + N; gi++) {
         if (g.phase === 'tavern' && rnd() < 0.05 && g.shop.length) g.handle(id, { t: 'buy', id: g.shop[(rnd() * g.shop.length) | 0].id });
         if (g.phase === 'tavern' && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
         // Поселение: случайные улучшения (в том числе в чужой фазе и с мусорным id) и «готов»
-        if (rnd() < 0.03) g.handle(id, { t: 'upgrade', b: (['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet', 'nope'] as const)[(rnd() * 9) | 0] as never });
-        if (g.phase === 'town' && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
+        if (rnd() < 0.03) g.handle(id, { t: 'upgrade', b: (['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet', 'spearmen', 'bowmen', 'knights', 'catapults', 'nope'] as const)[(rnd() * 13) | 0] as never });
+        if ((g.phase === 'town' || g.phase === 'siege_prep') && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
+        // Подготовка к осаде: выбор цели (в том числе себя и несуществующего)
+        if (rnd() < 0.005) g.handle(id, { t: 'target', id: rnd() < 0.2 ? 'нет' : ids[(rnd() * ids.length) | 0] } as never);
       }
       // Отключение и возврат человека посреди игры
       if (humans > 1 && !dropped && rnd() < 0.0005) {

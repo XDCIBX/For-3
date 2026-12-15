@@ -978,7 +978,7 @@ export class ZoneView {
     this.kind = z.k;
     this.data = z;
     this.localT = z.t;
-    const col = z.k === 'rain' ? 0x8ad0ff : z.k === 'burn' || z.k === 'dfire' ? 0xff6a20 : z.k === 'meteor' ? 0xff6a1a : z.k === 'bomb' ? 0xffa030 : z.k === 'dball' ? 0xff4a10 : 0xff2a2a;
+    const col = z.k === 'rain' ? 0x8ad0ff : z.k === 'burn' || z.k === 'dfire' ? 0xff6a20 : z.k === 'meteor' ? 0xff6a1a : z.k === 'bomb' ? 0xffa030 : z.k === 'dball' ? 0xff4a10 : z.k === 'boulder' ? 0xff9a40 : 0xff2a2a;
     if (z.k === 'breath') {
       // Конус дыхания: красная подсказка, потом — пламя
       const arc = z.arc ?? 0.6;
@@ -990,7 +990,7 @@ export class ZoneView {
       lines.position.y = 0.09;
       lines.scale.setScalar(z.r);
       this.arrows.push(lines as unknown as THREE.Group);
-    } else if (z.k === 'slam' || z.k === 'bomb' || z.k === 'dball') {
+    } else if (z.k === 'slam' || z.k === 'bomb' || z.k === 'dball' || z.k === 'boulder') {
       this.fill = new THREE.Mesh(flatGeo, texMat(dangerTex(), col, 0.85, false));
       this.ring = new THREE.Mesh(flatGeo, texMat(ringTex(), col, 1, false));
     } else if (z.k === 'burn' || z.k === 'dfire') {
@@ -1015,6 +1015,15 @@ export class ZoneView {
       const rock = new THREE.Mesh(G.dodeca(0.8), toon(0x5a4030, { emissive: 0xff4a10, emissiveIntensity: 0.6 }));
       addOutline(rock, 0.04);
       m.add(rock, glowSprite(0xff7020, 3.2), glowSprite(0xfff0a0, 1.6));
+      this.meteor = m;
+      this.obj.add(m);
+    }
+    if (z.k === 'boulder') {
+      // Камень катапульты или требушета
+      const m = new THREE.Group();
+      const rock = new THREE.Mesh(G.dodeca(0.45), toon(0x8a8478));
+      addOutline(rock, 0.035);
+      m.add(rock);
       this.meteor = m;
       this.obj.add(m);
     }
@@ -1084,6 +1093,15 @@ export class ZoneView {
         const p = this.meteor.position;
         fx.glow({ x: z.x + p.x, y: p.y + 0.45, z: z.z + p.z, vx: Math.random() - 0.5, vy: 1.5, vz: Math.random() - 0.5, life: 0.35, size: 0.14, color: Math.random() < 0.5 ? 0xffd060 : 0xff7a20 });
       }
+    } else if (z.k === 'boulder' && this.meteor) {
+      // Камень летит по высокой дуге и падает в отмеченное место
+      const k = Math.min(1, t / Math.max(0.01, z.delay));
+      this.fill.scale.setScalar(Math.max(0.01, z.r * (0.4 + 0.6 * k)));
+      (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.5 + Math.sin(t * 18) * 0.3;
+      const h = Math.sin(k * Math.PI * 0.5 + Math.PI * 0.5) * 12 * (1 - k * 0.15);
+      this.meteor.position.set(0, Math.max(0.4, h * (1 - k) + 0.4), (1 - k) * 9);
+      this.meteor.rotation.x += dt * 6;
+      if (Math.random() < 0.3) fx.puff({ x: z.x, y: this.meteor.position.y, z: z.z + this.meteor.position.z, vy: 0.2, life: 0.6, size: 0.4, grow: 0.6, color: 0xb0a898, alpha: 0.25 });
     } else if (z.k === 'slam' || z.k === 'meteor' || z.k === 'dball') {
       const k = Math.min(1, t / Math.max(0.01, z.delay));
       this.fill.scale.setScalar(Math.max(0.01, z.r * k));

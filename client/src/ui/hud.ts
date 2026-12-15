@@ -1,4 +1,4 @@
-import { CLASSES, DRAGON_ROUND, MAX_ROUNDS, isPvpRound, roundsToPvp, worldFor, type WorldData } from '@game/shared';
+import { CLASSES, DRAGON_ROUND, GATE_ARC, MAX_ROUNDS, PLAZA, WALL_C, WALL_R, isPvpRound, isSiegePhase, roundsToPvp, worldForPhase, type WorldData } from '@game/shared';
 import type { ClientState } from '../net/state';
 import type { Engine } from '../render/engine';
 import { CLASS_BG, el, esc } from './dom';
@@ -177,6 +177,27 @@ export class Hud {
     const rs = this.q('.rs')!;
     const mobbar = this.q('.mobbar')!;
     const pvp = isPvpRound(st.round);
+    const sg = st.snap?.sg;
+    if (st.phase === 'world' || (isSiegePhase(st.phase) && sg)) {
+      // Эндгейм: таймер открытого мира или ход осады (кто кого штурмует, захват площади, время)
+      const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+      if (st.phase === 'world') {
+        this.set('rt', t('hud.world'), (v) => (rt.textContent = v));
+        this.set('rs', t('hud.toSiege', { t: mmss(Math.max(0, st.timer)) }), (v) => (rs.textContent = v));
+        this.set('mbd', 'none', (v) => (mobbar.style.display = v));
+      } else {
+        const a = st.players.get(sg!.a);
+        const d = st.players.get(sg!.d);
+        this.set('rt', t('hud.siege', { i: sg!.i + 1, n: sg!.n }), (v) => (rt.textContent = v));
+        const role = me.id === sg!.a ? t('hud.youAttack') : me.id === sg!.d ? t('hud.youDefend') : '';
+        const names = a && d ? `${playerName(a.n)} ⚔ ${playerName(d.n)}` : '';
+        this.set('rs', `${role || names}${st.phase === 'siege' ? ` · ${mmss(Math.max(0, st.timer))}` : ''}`, (v) => (rs.textContent = v));
+        this.set('mbd', '', (v) => (mobbar.style.display = v));
+        this.set('mbw', `${(sg!.cap * 100).toFixed(1)}%`, (v) => ((mobbar.firstElementChild as HTMLElement).style.width = v));
+      }
+      this.set('mbc', st.phase === 'world' ? '' : 'cap', (v) => (mobbar.className = `mobbar ${v}`));
+    } else {
+    this.set('mbc', '', (v) => (mobbar.className = `mobbar ${v}`));
     this.set('rt', t('hud.wave', { n: st.round, max: MAX_ROUNDS }) + (pvp ? t('hud.pvp') : st.round === DRAGON_ROUND ? t('hud.dragon') : ''), (v) => (rt.textContent = v));
     // DOM трогаем только при изменениях: перерисовка каждый кадр тормозит телефон и мигает кнопками
     if (st.phase === 'battle') {
@@ -197,6 +218,7 @@ export class Hud {
                 ? ''
                 : t('hud.toPvp', { n: nextPvp });
       this.set('rs', txt, (v) => (rs.textContent = v));
+    }
     }
 
     // Команда
@@ -223,14 +245,16 @@ export class Hud {
 
     // Возрождение
     const resp = this.el.querySelector<HTMLElement>('.respawn')!;
-    if (!me.al && st.phase === 'battle') {
+    if (!me.al && (st.phase === 'battle' || st.phase === 'world' || st.phase === 'siege')) {
       this.set('respd', '', (v) => (resp.style.display = v));
       this.set('resp', String(Math.ceil(me.rs)), (v) => (resp.innerHTML = `${t('hud.dead')}<br><span style="font-size:20px">${t('hud.respawn', { n: v })}</span>`));
     } else this.set('respd', 'none', (v) => (resp.style.display = v));
 
     // Дуэль
     const spect = this.el.querySelector<HTMLElement>('.spectate')!;
-    this.set('spect', st.phase.startsWith('duel') && me.st.includes('x') ? '' : 'none', (v) => (spect.style.display = v));
+    const watching = (st.phase.startsWith('duel') || isSiegePhase(st.phase)) && me.st.includes('x');
+    this.set('spect', watching ? '' : 'none', (v) => (spect.style.display = v));
+    this.set('spectT', isSiegePhase(st.phase) ? t('hud.siegeSpectate') : t('hud.spectate'), (v) => (spect.textContent = v));
     const vs = this.el.querySelector<HTMLElement>('.duel-vs')!;
     if (st.duel && st.phase.startsWith('duel')) {
       const a = st.players.get(st.duel.a);
@@ -258,24 +282,52 @@ export class Hud {
     cv.width = cv.height = W;
     const c = cv.getContext('2d')!;
     const lair = world.kind === 'lair';
-    c.fillStyle = lair ? '#1a0e0c' : '#3a8ac0';
+    const siege = world.kind === 'siege';
+    c.fillStyle = lair ? '#1a0e0c' : siege ? '#5a9a3a' : '#3a8ac0';
     c.fillRect(0, 0, W, W);
     c.translate(W / 2, W / 2);
+    const R = world.kind === 'open' ? world.radius + 2.4 : 35.5;
     c.fillStyle = lair ? '#3a2a24' : '#f0dca0';
     c.beginPath();
-    c.arc(0, 0, 35.5 * sc, 0, Math.PI * 2);
+    c.arc(0, 0, R * sc, 0, Math.PI * 2);
     c.fill();
     c.fillStyle = lair ? '#4a3a32' : '#6fbf4a';
     c.beginPath();
-    c.arc(0, 0, 33.5 * sc, 0, Math.PI * 2);
+    c.arc(0, 0, (R - 2) * sc, 0, Math.PI * 2);
     c.fill();
+    if (siege) {
+      // Площадь и кольцо стен с воротами
+      c.fillStyle = '#d8c08a';
+      c.beginPath();
+      c.arc(PLAZA.x * sc, PLAZA.z * sc, PLAZA.r * sc, 0, Math.PI * 2);
+      c.fill();
+      if (world.obstacles.some((o) => o.kind === 'wall')) {
+        c.strokeStyle = '#8a8078';
+        c.lineWidth = 4;
+        c.beginPath();
+        c.arc(WALL_C.x * sc, WALL_C.z * sc, WALL_R * sc, GATE_ARC[1], GATE_ARC[0] + Math.PI * 2);
+        c.stroke();
+      }
+    }
     for (const o of world.obstacles) {
+      if (o.kind === 'city' || o.kind === 'wall' || o.kind === 'gate') continue;
       c.fillStyle =
         o.kind === 'tree' ? '#2f7a3a' : o.kind === 'pond' ? '#3a9ad0' : o.kind === 'tent' ? '#d05a3a' : o.kind === 'lava' ? '#ff6a1a' : o.kind === 'hoard' ? '#ffc93c' : o.kind === 'stalagmite' ? '#6a5a50' : '#9a9a9a';
       c.beginPath();
       c.arc(o.x * sc, o.z * sc, Math.max(1.5, o.r * sc), 0, Math.PI * 2);
       c.fill();
     }
+    if (world.kind === 'open') {
+      // Лагеря мобов и логова боссов
+      for (const cp of world.camps ?? []) {
+        c.fillStyle = cp.boss ? '#8a1a10' : '#a08050';
+        c.beginPath();
+        c.arc(cp.x * sc, cp.z * sc, cp.boss ? 5 : 2.5, 0, Math.PI * 2);
+        c.fill();
+      }
+      return cv;
+    }
+    if (siege) return cv;
     c.fillStyle = '#b06aff';
     for (const s of world.spawns) {
       c.beginPath();
@@ -289,11 +341,14 @@ export class Hud {
     const c = this.miniCtx;
     const W = this.mini.width;
     const arena = st.phase.startsWith('duel');
-    const R = arena ? 14 : 36;
+    const sg = st.snap?.sg;
+    const def = sg && isSiegePhase(st.phase) ? st.players.get(sg.d)?.town : null;
+    const kind = st.phase === 'world' ? 'open' : def !== null && def !== undefined ? 'siege' : st.round >= 21 ? 'lair' : 'island';
+    const R = arena ? 14 : kind === 'open' ? 84 : 36;
     const sc = W / 2 / R;
-    const wk = `${st.seed}|${st.round >= 21 ? 'lair' : 'island'}`;
+    const wk = `${st.seed}|${kind}|${kind === 'siege' ? `${sg!.d}${def!.walls}${def!.towers}${def!.trebuchet}` : ''}`;
     if (!arena && wk !== this.worldSeed) {
-      this.world = worldFor(st.seed, st.round);
+      this.world = worldForPhase(st.seed, st.round, st.phase, def);
       this.worldSeed = wk;
       this.miniBase = null;
     }
@@ -319,9 +374,39 @@ export class Hud {
       }
     }
     const snap = st.snap;
+    if (snap && this.world?.kind === 'open') {
+      // Города героев в цветах хозяев
+      const ps = [...st.players.values()];
+      (this.world.cities ?? []).forEach((cty, i) => {
+        const p = ps[i];
+        if (!p) return;
+        c.fillStyle = CLASSES[p.c].color;
+        c.strokeStyle = '#1a1210';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.rect(cty.x * sc - 6, cty.z * sc - 6, 12, 12);
+        c.fill();
+        c.stroke();
+      });
+    }
+    if (snap && !arena) {
+      // Отряды и сооружения осады — в цветах хозяев
+      for (const n of snap.S) {
+        const owner = st.players.get(n.o);
+        if (!owner || n.k === 'wolf' || n.k === 'golem' || n.k === 'totem' || n.k === 'turret') continue;
+        c.fillStyle = CLASSES[owner.c].color;
+        const big = n.k === 'tower' || n.k === 'gate' || n.k === 'treb';
+        if (big) c.fillRect(n.x * sc - 3.5, n.z * sc - 3.5, 7, 7);
+        else {
+          c.beginPath();
+          c.arc(n.x * sc, n.z * sc, 2.2, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+    }
     if (snap) {
       for (const m of snap.M) {
-        const boss = m.k === 'troll' || m.k === 'dragon';
+        const boss = m.k === 'troll' || m.k === 'dragon' || m.k === 'ogre' || m.k === 'treant';
         c.fillStyle = boss ? '#ff2a1a' : '#e8463a';
         const r = m.k === 'dragon' ? 8 : boss ? 5 : 2.5;
         c.beginPath();

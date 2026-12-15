@@ -208,8 +208,8 @@ export class TownUi {
 }
 
 /** Переход из таверны в поселение: шторка с названием поверх пролёта камеры. */
-export function townCurtain(): HTMLElement {
-  const c = el(`<div class="town-curtain"><div class="tc-title stroke">${t('town.banner')}</div><div class="tc-sub">${t('town.bannerSub')}</div></div>`);
+export function townCurtain(title = t('town.banner'), sub = t('town.bannerSub')): HTMLElement {
+  const c = el(`<div class="town-curtain"><div class="tc-title stroke">${title}</div><div class="tc-sub">${sub}</div></div>`);
   setTimeout(() => c.remove(), 2600);
   return c;
 }

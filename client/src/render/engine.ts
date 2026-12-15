@@ -8,7 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { MOBS, type GameEvent, type HeroClass, type MinionSnap, type MobSnap, type Phase } from '@game/shared';
+import { GATE_POS, MOBS, PLAZA, isSiegePhase, type GameEvent, type HeroClass, type MinionSnap, type MobSnap, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
@@ -21,9 +21,10 @@ import { MinionModel } from './minions';
 import { MobModel } from './mobs';
 import { Particles } from './particles';
 import { TavernStage } from './tavern';
-import { TownStage } from './town';
+import { SiegeStage, TownStage } from './town';
+import { UnitModel, isUnitKind } from './soldiers';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
-import { LAIR_ROUND, generateLair, generateWorld } from '@game/shared';
+import { LAIR_ROUND, generateLair, generateOpenWorld, generateWorld } from '@game/shared';
 
 const lerpAngle = (a: number, b: number, t: number) => {
   let d = b - a;
@@ -93,8 +94,14 @@ class MobView {
 }
 
 /** Помощник призывателя. */
+/** Как выглядит отряд: цвет и уровень постройки хозяина. */
+export interface UnitLook {
+  color: number;
+  lvl: number;
+}
+
 class MinionView {
-  model: MinionModel;
+  model: MinionModel | UnitModel;
   bar: HpBar;
   fx = 0;
   fz = 0;
@@ -105,9 +112,11 @@ class MinionView {
   t0 = 0;
   info: MinionSnap;
   lastHp: number;
-  constructor(n: MinionSnap) {
-    this.model = new MinionModel(n.k);
-    this.bar = new HpBar(n.k === 'golem' ? 1.4 : 0.9, 0x6ff0ff, 0.11);
+  constructor(n: MinionSnap, look?: UnitLook) {
+    const unit = isUnitKind(n.k);
+    this.model = unit ? new UnitModel(n.k, look?.color ?? 0xe0533d, look?.lvl ?? 1, n.x, n.z) : new MinionModel(n.k);
+    const big = n.k === 'gate' || n.k === 'tower' || n.k === 'treb';
+    this.bar = new HpBar(big ? 2.4 : n.k === 'golem' || n.k === 'knight' || n.k === 'catapult' ? 1.4 : 0.9, 0x6ff0ff, big ? 0.16 : 0.11);
     this.bar.group.position.y = this.model.height + 0.35;
     this.model.root.add(this.bar.group);
     this.info = n;
@@ -144,6 +153,9 @@ export class Engine {
   private islands = new Map<number, IslandStage>();
   private tavernStage: TavernStage | null = null;
   private townStage: TownStage | null = null;
+  private siegeStage: SiegeStage | null = null;
+  /** Открытый мир после дракона (строится один раз на игру). */
+  private openStage: IslandStage | null = null;
   /** Секунды с прихода в поселение — для пролёта камеры. */
   private townT = 0;
   /** Язык, на котором подписаны герои у костра. */
@@ -427,11 +439,27 @@ export class Engine {
       this.disposeStage(this.townStage as unknown as Stage);
       this.townStage = null;
     }
+    if (this.siegeStage && this.siegeStage !== (this.stage as unknown)) {
+      this.disposeStage(this.siegeStage as unknown as Stage);
+      this.siegeStage = null;
+    }
+    if (this.openStage && this.openStage !== this.stage) {
+      this.disposeStage(this.openStage);
+      this.openStage = null;
+    }
   }
 
     stageForPhase(ph: Phase, round = 1): Stage {
     if (ph === 'tavern') return (this.tavernStage ??= new TavernStage());
-    if (ph === 'town') return (this.townStage ??= new TownStage());
+    if (ph === 'town' || ph === 'siege_prep') return (this.townStage ??= new TownStage());
+    if (ph === 'world') {
+      if (!this.openStage || this.openStage.world.seed !== this.seed) {
+        if (this.openStage && this.stage !== this.openStage) this.disposeStage(this.openStage);
+        this.openStage = new IslandStage(generateOpenWorld(this.seed));
+      }
+      return this.openStage;
+    }
+    if (isSiegePhase(ph)) return (this.siegeStage ??= new SiegeStage());
     if (ph === 'duel_intro' || ph === 'duel' || ph === 'duel_end') return (this.arenaStage ??= new ArenaStage());
     if (round >= LAIR_ROUND) {
       // Логово строится один раз на игру
@@ -453,12 +481,23 @@ export class Engine {
     if (this.mode !== 'game') return;
     const prevStage = this.stage;
     this.setStage(this.stageForPhase(st.phase, st.round));
-    if (st.phase === 'town' && prevStage !== this.stage) this.townT = 0;
+    const townish = st.phase === 'town' || st.phase === 'siege_prep';
+    if (townish && prevStage !== this.stage) this.townT = 0;
     // Поселение — своё у каждого игрока: уровни домов и цвет знамён своего героя
     const meInfo = st.players.get(this.myId);
-    if (st.phase === 'town' && this.townStage && meInfo) this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
+    if (townish && this.townStage && meInfo) this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
+    // Открытый мир: три города героев (по порядку игроков)
+    if (st.phase === 'world' && this.openStage) this.openStage.setCities([...st.players.values()].map((p) => ({ town: p.town ?? undefined, color: HERO_COLORS[p.c] })));
+    // Осада: город защитника и лагерь штурмующих
+    const sg = st.snap?.sg;
+    const siege = isSiegePhase(st.phase) && sg ? sg : null;
+    if (siege && this.siegeStage) {
+      const a = st.players.get(siege.a);
+      const d = st.players.get(siege.d);
+      if (a && d) this.siegeStage.setSiege(d.town ?? undefined, HERO_COLORS[d.c], HERO_COLORS[a.c]);
+    }
     // В таверне и поселении — только свой герой крупным планом
-    const inTavern = st.phase === 'tavern' || st.phase === 'town';
+    const inTavern = st.phase === 'tavern' || townish;
 
     // Герои
     for (const [id, p] of st.players) {
@@ -498,7 +537,7 @@ export class Engine {
         v.model.root.add(v.label);
         v.labelKey = labelKey;
       }
-      const enemy = st.phase.startsWith('duel') && !isMe;
+      const enemy = (st.phase.startsWith('duel') || (siege !== null && st.phase === 'siege' && (this.myId === siege.a || this.myId === siege.d))) && !isMe;
       v.bar.setColor(isMe ? 0x5ad04a : enemy ? 0xe8463a : 0x4aa8ff);
       v.bar.set(p.hp / Math.max(1, p.mhp), p.shm ? p.sh / p.mhp : 0);
       const hidden = (!p.con && !p.bot) || p.st.includes('x');
@@ -558,7 +597,10 @@ export class Engine {
       nseen.add(n.id);
       let v = this.minions.get(n.id);
       if (!v) {
-        v = new MinionView(n);
+        // Отряд или сооружение — в цвет хозяина и по уровню его постройки
+        const own = st.players.get(n.o);
+        const lvlOf: Record<string, number> = { tower: own?.town?.towers ?? 1, gate: own?.town?.walls ?? 1, treb: own?.town?.trebuchet ?? 1 };
+        v = new MinionView(n, { color: own ? HERO_COLORS[own.c] : 0xe0533d, lvl: lvlOf[n.k] ?? 1 });
         this.minions.set(n.id, v);
         this.stage.scene.add(v.model.root);
       }
@@ -572,10 +614,12 @@ export class Engine {
       v.lastHp = n.hp;
       v.info = n;
       const mine = n.o === this.myId;
-      const enemy = st.phase.startsWith('duel') && !mine;
-      v.bar.setColor(enemy ? 0xe8463a : mine ? 0x6ff0ff : 0x4aa8ff);
+      // В осаде: участнику враги — чужие отряды; зрителю — защитники
+      const inSiege = !!siege && isUnitKind(n.k);
+      const enemy = inSiege ? (this.myId === siege!.a || this.myId === siege!.d ? !mine : n.o === siege!.d) : st.phase.startsWith('duel') && !mine;
+      v.bar.setColor(enemy ? 0xe8463a : mine ? (inSiege ? 0x5ad04a : 0x6ff0ff) : 0x4aa8ff);
       v.bar.set(n.hp / Math.max(1, n.mhp));
-      v.bar.group.visible = n.k !== 'totem' && n.hp < n.mhp;
+      v.bar.group.visible = n.k !== 'totem' && (n.hp < n.mhp || n.k === 'gate') && !this.cleanShot;
     }
     for (const [id, v] of this.minions) {
       if (!nseen.has(id)) {
@@ -752,6 +796,13 @@ export class Engine {
               break;
             case 'slam':
               this.effects.slam(e.x, e.z, e.r ?? 4.5);
+              break;
+            case 'gatefall':
+            case 'collapse':
+              // Ворота разбиты, башня или требушет рухнули: удар о землю и туча пыли
+              this.effects.slam(e.x, e.z, e.r ?? 3);
+              this.effects.dust(e.x, e.z, e.k === 'gatefall' ? 26 : 18);
+              this.effects.explosion(e.x, e.z, (e.r ?? 3) * 0.6);
               break;
             case 'roll':
               this.effects.dust(e.x, e.z, 8);
@@ -999,7 +1050,7 @@ export class Engine {
     this.adaptResolution(now);
     TIME.value += dt;
     const k = Math.min(1, (now - this.lastSnap) / Math.max(30, this.interval));
-    const inTown = this.mode === 'game' && this.phase === 'town' && !!this.townStage;
+    const inTown = this.mode === 'game' && (this.phase === 'town' || this.phase === 'siege_prep') && !!this.townStage;
     const inTavern = (this.mode === 'game' && this.phase === 'tavern') || inTown;
     if (inTown) this.townT += dt;
 
@@ -1106,8 +1157,15 @@ export class Engine {
       const root = v.model.root;
       root.position.set(v.fx + (v.tx - v.fx) * k, 0, v.fz + (v.tz - v.fz) * k);
       v.rot = lerpAngle(v.rot, v.trot, Math.min(1, dt * 12));
-      root.rotation.y = v.rot;
-      v.bar.group.rotation.y = -v.rot;
+      if (v.model instanceof UnitModel && v.model.fixed) {
+        // Сооружение стоит на месте — целится только стрелок или рычаг
+        root.rotation.y = 0;
+        v.model.aim(v.rot);
+        v.bar.group.rotation.y = 0;
+      } else {
+        root.rotation.y = v.rot;
+        v.bar.group.rotation.y = -v.rot;
+      }
       const moving = Math.hypot(v.tx - v.fx, v.tz - v.fz) > 0.02 && now - v.t0 < 200;
       v.model.update(dt, moving);
       v.bar.update(dt);
@@ -1121,7 +1179,7 @@ export class Engine {
     for (let i = this.fading.length - 1; i >= 0; i--) {
       const v = this.fading[i];
       v.model.update(dt, false);
-      if (v.model.dying > 0.45) {
+      if (v.model.dying > (v.model instanceof UnitModel ? v.model.deathTime : 0.45)) {
         v.model.dispose();
         this.fading.splice(i, 1);
       }
@@ -1151,6 +1209,8 @@ export class Engine {
       this.renderUltra();
       return;
     }
+    // Большая карта: статичная карта теней покрывает лишь окрестность — переносим её вслед за камерой
+    if (this.stage instanceof IslandStage && this.stage.open && this.renderer.shadowMap.enabled) this.followCoarse(this.stage.sun);
     if (this.stage.shadowsDirty && this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
       this.stage.shadowsDirty = false;
@@ -1214,6 +1274,24 @@ export class Engine {
     sun.position.set(tx + dir.x, dir.y, tz + dir.z);
     sun.target.updateMatrixWorld();
     sun.updateMatrixWorld();
+  }
+
+  /** Тени открытого мира в «высоком» качестве: перерисовываются, когда камера ушла далеко от прошлой точки. */
+  private followCoarse(sun: THREE.DirectionalLight) {
+    const at = this.camLook;
+    const tgt = sun.target.position;
+    if (Math.hypot(at.x - tgt.x, at.z - tgt.z) < 14 && !this.stage.shadowsDirty) return;
+    let home = this.sunHome.get(sun);
+    if (!home) {
+      home = { pos: sun.position.clone(), target: tgt.clone(), extent: sun.shadow.camera.right, size: sun.shadow.mapSize.x, intensity: sun.intensity };
+      this.sunHome.set(sun, home);
+    }
+    const dir = home.pos.clone().sub(home.target);
+    tgt.set(at.x, 0, at.z);
+    sun.position.set(at.x + dir.x, dir.y, at.z + dir.z);
+    sun.target.updateMatrixWorld();
+    sun.updateMatrixWorld();
+    this.stage.shadowsDirty = true;
   }
 
   private restoreSun(sun: THREE.DirectionalLight | null) {
@@ -1335,7 +1413,7 @@ export class Engine {
       }
       return;
     }
-    if (this.phase === 'town' && this.townStage) {
+    if ((this.phase === 'town' || this.phase === 'siege_prep') && this.townStage) {
       // Поселение целиком сверху-спереди; при входе — пролёт с высоты (переход из таверны)
       const tan = Math.tan((cam.fov * Math.PI) / 360);
       const visible = Math.max(0.3, 1 - this.tavernLeft - this.tavernRight);
@@ -1376,13 +1454,18 @@ export class Engine {
       return;
     }
     const me = this.heroes.get(this.myId);
+    // Зритель осады смотрит на поле боя между воротами и площадью
+    const siegeWatch = isSiegePhase(this.phase) && (!me || me.info.st.includes('x'));
+    if (siegeWatch) target.set(GATE_POS.x, 0, (GATE_POS.z * 2 + PLAZA.z) / 3);
     const duelists = this.phase.startsWith('duel') ? [...this.heroes.values()].filter((h) => !h.info.st.includes('x')) : [];
     if (me && !me.info.st.includes('x')) target.copy(me.model.root.position);
     else if (duelists.length) {
       for (const d of duelists) target.add(d.model.root.position);
       target.multiplyScalar(1 / duelists.length);
     }
-    if (this.phase.startsWith('duel')) {
+    if (siegeWatch) {
+      offset = new THREE.Vector3(0, 24, 19).multiplyScalar(zoom);
+    } else if (this.phase.startsWith('duel')) {
       offset = new THREE.Vector3(0, 18, 13).multiplyScalar(zoom);
       target.lerp(new THREE.Vector3(0, 0, 0), 0.35);
     } else {

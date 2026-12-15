@@ -10,7 +10,9 @@ import {
   CLASSES,
   PLAYER_RADIUS,
   MOBS,
-  worldFor,
+  worldForPhase,
+  canMovePhase,
+  type WorldData as WD,
   isPvpRound,
   isTrollRound,
   DRAGON_ROUND,
@@ -201,8 +203,12 @@ class App {
         ? t('steam.lobby')
         : st.phase === 'tavern'
           ? t('steam.tavern')
-          : st.phase === 'town'
+          : st.phase === 'town' || st.phase === 'siege_prep'
             ? t('steam.town')
+          : st.phase === 'world'
+            ? t('steam.world')
+          : st.phase.startsWith('siege')
+            ? t('steam.siege')
           : st.round >= DRAGON_ROUND
             ? t('steam.dragon')
             : isPvpRound(st.round)
@@ -267,7 +273,7 @@ class App {
       this.hud = new Hud(this.engine);
       this.hud.onPause = () => this.pauseButton();
       old.replaceWith(this.hud.el);
-      this.hud.el.style.display = this.st.phase === 'tavern' || this.st.phase === 'town' ? 'none' : '';
+      this.hud.el.style.display = this.st.phase === 'tavern' || this.st.phase === 'town' || this.st.phase === 'siege_prep' ? 'none' : '';
       this.controls?.relocalize();
       if (this.tavernUi) {
         const oldTav = this.tavernUi.el;
@@ -320,7 +326,7 @@ class App {
     this.screen = 'game';
     this.clearUi();
     this.engine.startGame(this.st.seed, this.st.myId);
-    this.world = worldFor(this.st.seed, this.st.round);
+    this.world = this.worldNow();
     this.hud = new Hud(this.engine);
     this.hud.onPause = () => this.pauseButton();
     this.ui.appendChild(this.hud.el);
@@ -543,7 +549,7 @@ class App {
       this.tavernUi = null;
       this.engine.tavernLeft = this.engine.tavernRight = 0;
     }
-    if (ph !== 'town' && this.townUi) {
+    if (ph !== 'town' && ph !== 'siege_prep' && this.townUi) {
       this.townUi.el.remove();
       this.townUi = null;
       this.engine.highlightBuilding(null);
@@ -552,14 +558,14 @@ class App {
     if (this.controls) {
       // Джойстик отпускаем, только когда управление прячется; при старте волны или дуэли
       // палец, уже лежащий на джойстике, должен продолжать вести героя
-      const hide = ph === 'tavern' || ph === 'town' || ph === 'gameover';
+      const hide = ph === 'tavern' || ph === 'town' || ph === 'siege_prep' || ph === 'gameover';
       if (hide) this.controls.release();
       else this.controls.releaseSkills();
       // Сервер обнуляет ввод при расстановке героев — сразу переотправляем текущий
       this.sentInput.t = 0;
       this.controls.el.style.display = hide ? 'none' : '';
     }
-    hud.el.style.display = ph === 'tavern' || ph === 'town' ? 'none' : '';
+    hud.el.style.display = ph === 'tavern' || ph === 'town' || ph === 'siege_prep' ? 'none' : '';
     if (this.st.me && this.controls) this.controls.setClass(this.st.me.c);
     this.updatePresence();
     switch (ph) {
@@ -606,6 +612,29 @@ class App {
         requestAnimationFrame(() => this.updateTavernShift());
         sfx.music('calm');
         break;
+      case 'world':
+        hud.showBanner(t('world.banner'), t('world.bannerSub'), '#8aff7a');
+        sfx.fanfare();
+        sfx.music('battle');
+        break;
+      case 'siege_prep':
+        // Последние улучшения поселения и выбор цели осады
+        this.townUi = this.makeTownUi(true);
+        this.ui.appendChild(this.townUi.el);
+        this.ui.appendChild(townCurtain(t('prep.banner'), t('prep.bannerSub')));
+        sfx.whoosh();
+        requestAnimationFrame(() => this.updateTavernShift());
+        sfx.music('calm');
+        break;
+      case 'siege_intro': {
+        const sg = st.snap?.sg;
+        const a = sg ? st.players.get(sg.a) : null;
+        const d = sg ? st.players.get(sg.d) : null;
+        hud.showBanner(t('siege.banner'), a && d ? t('siege.bannerSub', { a: playerName(a.n), d: playerName(d.n) }) : '', '#ff8a4a');
+        sfx.fanfare();
+        sfx.music('lair');
+        break;
+      }
       case 'duel_intro': {
         const d = st.duel;
         const a = d ? st.players.get(d.a) : null;
@@ -631,12 +660,35 @@ class App {
     void prev;
   }
 
-  private makeTownUi(): TownUi {
+  private makeTownUi(prep = this.st.phase === 'siege_prep'): TownUi {
     return new TownUi(
       (b) => this.conn?.send({ t: 'upgrade', b }),
       (v) => this.conn?.send({ t: 'ready', v }),
       (b) => this.engine.highlightBuilding(b),
+      prep,
+      (id) => this.conn?.send({ t: 'target', id }),
     );
+  }
+
+  /** Карта текущей фазы (для предсказания движения): волна, открытый мир или поле осады. */
+  private worldKey = '';
+  private worldNow(): WD {
+    const st = this.st;
+    const sg = st.snap?.sg;
+    const def = sg ? st.players.get(sg.d)?.town : null;
+    return worldForPhase(st.seed, st.round, st.phase, def);
+  }
+  private currentWorld(): WD | null {
+    const st = this.st;
+    const sg = st.snap?.sg;
+    const def = sg ? st.players.get(sg.d)?.town : null;
+    const kind = st.phase === 'world' ? 'open' : sg && st.phase.startsWith('siege') && st.phase !== 'siege_prep' ? 'siege' : st.round >= LAIR_ROUND ? 'lair' : 'island';
+    const key = `${st.seed}|${kind}|${kind === 'siege' ? `${sg!.d}|${def?.walls}|${def?.towers}|${def?.trebuchet}` : ''}`;
+    if (key !== this.worldKey || !this.world) {
+      this.worldKey = key;
+      this.world = this.worldNow();
+    }
+    return this.world;
   }
 
   /** Сдвигаем 3D-сцену таверны так, чтобы герои были видны между лавкой и панелью героя. */
@@ -753,6 +805,15 @@ class App {
         case 'respawn':
           if (e.pid === me) sfx.respawn();
           break;
+        case 'siege': {
+          const a = this.st.players.get(e.a);
+          const d = this.st.players.get(e.d);
+          const sub = a && d ? (e.win ? t('over.siegeWin', { a: playerName(a.n), d: playerName(d.n) }) : t('over.siegeHeld', { a: playerName(a.n), d: playerName(d.n) })) : '';
+          const good = (e.win && e.a === me) || (!e.win && e.d === me);
+          hud.showBanner(e.win ? t('siege.won') : t('siege.held'), sub, good ? '#8aff7a' : e.a === me || e.d === me ? '#ff7a6a' : 'var(--gold)');
+          if (good) sfx.victory();
+          break;
+        }
         case 'duel': {
           const w = e.winner ? this.st.players.get(e.winner) : null;
           if (!w) hud.showBanner(t('banner.draw'), '', '#fff');
@@ -790,7 +851,7 @@ class App {
   private cast(s: number, dx: number, dz: number, d: number) {
     const me = this.st.me;
     if (!me || !me.al || this.cdLeft[s] > 0.02 || this.castGuard[s] > 0) return;
-    if (!['battle', 'duel', 'intro', 'clear'].includes(this.st.phase)) return;
+    if (!canMovePhase(this.st.phase)) return;
     if (this.isPaused()) return;
     if (me.st.includes('s') || me.st.includes('f')) return;
     this.conn?.send({ t: 'cast', s, dx, dz, d });
@@ -848,12 +909,14 @@ class App {
     const sp = me.sp;
     const pos = { x: p.x + mv.x * sp * dt, z: p.z + mv.z * sp * dt };
     const arena = isArenaPhase(this.st.phase);
-    const wk = this.st.round >= LAIR_ROUND ? 'lair' : 'island';
-    if (this.world && (this.world.kind ?? 'island') !== wk) this.world = worldFor(this.st.seed, this.st.round);
-    resolveCollision(pos, PLAYER_RADIUS, arena ? ARENA_OBSTACLES : this.world?.obstacles ?? [], arena ? ARENA_RADIUS : this.world?.radius ?? 33);
+    const world = arena ? null : this.currentWorld();
+    let obs = world?.obstacles ?? [];
+    // Ворота разбиты — проход открыт (на сервере препятствие уже убрано)
+    if (world?.kind === 'siege' && !(this.st.snap?.S ?? []).some((n) => n.k === 'gate')) obs = obs.filter((o) => o.kind !== 'gate');
+    resolveCollision(pos, PLAYER_RADIUS, arena ? ARENA_OBSTACLES : obs, arena ? ARENA_RADIUS : world?.radius ?? 33);
     // Боссы — сплошные: сервер не даёт их сдвинуть, предсказание тоже упирается в них
     const bosses = (this.st.snap?.M ?? []).filter((m) => MOBS[m.k]?.boss);
-    if (bosses.length) resolveCollision(pos, PLAYER_RADIUS, bosses.map((m) => ({ x: m.x, z: m.z, r: MOBS[m.k].radius - PLAYER_RADIUS * 0.1, kind: 'rock' as const, variant: 0, scale: 1, rot: 0 })), arena ? ARENA_RADIUS : this.world?.radius ?? 33);
+    if (bosses.length) resolveCollision(pos, PLAYER_RADIUS, bosses.map((m) => ({ x: m.x, z: m.z, r: MOBS[m.k].radius - PLAYER_RADIUS * 0.1, kind: 'rock' as const, variant: 0, scale: 1, rot: 0 })), arena ? ARENA_RADIUS : world?.radius ?? 33);
     p.x = pos.x;
     p.z = pos.z;
     const ml = Math.hypot(mv.x, mv.z);

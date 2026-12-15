@@ -1,0 +1,84 @@
+// Снимки эндгейма: открытый мир с тремя городами, подготовка к осаде, осада.
+// node endgame.cjs <префикс> [WxH] [качество] [этапы через запятую: world,city,prep,siege,gate]
+// Нужен dev-сервер клиента (5173). Герой и два бота, поселения прокачаны до уровня LV (по умолчанию 4).
+const { chromium } = require('playwright');
+(async () => {
+  const [name = 'eg', size = '1280x720', q = 'high', stages = 'world,prep,siege'] = process.argv.slice(2);
+  const [W, H] = size.split('x').map(Number);
+  const LV = +(process.env.LV ?? 4);
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const ctx = await b.newContext({ viewport: { width: W, height: H } });
+  await ctx.addInitScript(([q, lang]) => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: 'Lyra', lang, quality: q, sound: false, music: false })), [q, process.env.LANG_UI || 'ru']);
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(300000);
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
+  await p.goto('http://localhost:5173/?shots=1', { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('#solo');
+  await p.click('#solo'); await p.waitForTimeout(1200);
+  await p.waitForTimeout(800); // два бота добавляются сами в одиночной игре
+  await p.click('#ready'); await p.waitForTimeout(300); await p.click('#start');
+  await p.waitForFunction(() => window.__app?.conn?.room?.game?.phase === 'battle', null, { timeout: 120000 });
+  // Прокачка поселений и снаряжение — как к концу игры
+  await p.evaluate((LV) => {
+    const g = window.__app.conn.room.game;
+    const lv = { forge: LV, armory: LV, temple: LV, shrine: LV, bank: LV, walls: LV, towers: LV, trebuchet: LV, spearmen: LV, bowmen: LV, knights: LV, catapults: LV };
+    let k = 0;
+    for (const pl of g.players.values()) {
+      for (const key of Object.keys(lv)) pl.town[key] = Math.max(1, lv[key] - (k % 2));
+      pl.gold = 1200;
+      k++;
+    }
+    g.round = 25;
+    g.mobs.clear();
+    g.spawnQueue.length = 0;
+    g.enterWorld();
+    g.timer = 900;
+  }, LV);
+  const shot = async (stage, wait) => {
+    await p.waitForTimeout(wait);
+    await p.screenshot({ path: `${name}_${stage}.png`, timeout: 400000 });
+    console.log('снимок', stage, await p.evaluate(() => window.__app.conn.room.game.phase));
+  };
+  const st = stages.split(',');
+  if (st.includes('world')) await shot('world', +(process.env.WAIT ?? 9000));
+  if (st.includes('city')) {
+    // Герой у ворот первого города (город — препятствие kind 'city', ворота смотрят к центру мира)
+    await p.evaluate(() => {
+      const g = window.__app.conn.room.game;
+      const c = g.world.obstacles.find((o) => o.kind === 'city');
+      const k = 1 - (c.r + 5) / Math.hypot(c.x, c.z);
+      const me = [...g.players.values()].find((pl) => !pl.bot);
+      me.x = c.x * k; me.z = c.z * k;
+    });
+    await shot('city', +(process.env.WAIT ?? 9000));
+  }
+  if (st.includes('prep') || st.includes('siege')) {
+    await p.evaluate(() => {
+      const g = window.__app.conn.room.game;
+      g.enterSiegePrep();
+      g.timer = 600;
+    });
+    if (st.includes('prep')) await shot('prep', +(process.env.WAIT ?? 9000));
+  }
+  if (st.includes('siege')) {
+    // Свой герой штурмует первым
+    await p.evaluate(() => {
+      const g = window.__app.conn.room.game;
+      g.startSieges();
+    });
+    await p.waitForFunction(() => window.__app.conn.room.game.phase === 'siege', null, { timeout: 120000 });
+    await shot('siege', +(process.env.SIEGE_WAIT ?? 12000));
+    if (st.includes('gate')) {
+      await p.evaluate(() => {
+        const g = window.__app.conn.room.game;
+        const me = [...g.players.values()].find((pl) => !pl.bot);
+        me.x = 0; me.z = 15;
+      });
+      await shot('gate', +(process.env.WAIT ?? 9000));
+    }
+  }
+  if (errs.length) console.log('ошибки:', errs.slice(0, 8));
+  await b.close();
+})();

@@ -11,11 +11,20 @@ export function overScreen(st: ClientState, onMenu: () => void): HTMLElement {
   const bestKills = best((p) => p.k);
   const bestDmg = best((p) => p.dmg);
   const bestPvp = best((p) => p.pw);
+  // Итоги осад после дракона: кто чей город взял или отстоял
+  const sieges = st.result?.sieges ?? [];
+  const nm = (id: string) => esc(playerName(st.players.get(id)?.n ?? '?'));
+  const siegeHtml = sieges.length
+    ? `<div class="over-sieges"><div class="os-title">🏰 ${t('over.sieges')}</div>${sieges
+        .map((g) => `<div class="os-row ${g.win ? 'won' : 'held'}">${g.win ? '⚔️' : '🛡️'} ${g.win ? t('over.siegeWin', { a: nm(g.a), d: nm(g.d) }) : t('over.siegeHeld', { a: nm(g.a), d: nm(g.d) })}</div>`)
+        .join('')}</div>`
+    : '';
   const root = el(`
     <div class="screen over">
       <div class="panel over-box">
         <div class="over-title" style="color:${win ? 'var(--gold)' : '#ff8a7a'}">${win ? t('over.win') : t('over.lose')}</div>
-        <div style="font-weight:700;color:var(--muted)">${win ? t('over.winText') : t('over.loseText', { n: st.result?.round ?? st.round })}</div>
+        <div style="font-weight:700;color:var(--muted)">${sieges.length ? t('over.endText') : win ? t('over.winText') : t('over.loseText', { n: st.result?.round ?? st.round })}</div>
+        ${siegeHtml}
         <div class="over-diff d-${st.difficulty}">${t('over.diff', { d: t(`diff.${st.difficulty}`) })}</div>
         <table class="score">
           <tr><th></th><th style="text-align:left">${t('over.hero')}</th><th>${t('over.kills')}</th><th>${t('over.damage')}</th><th>${t('over.pvp')}</th><th>${t('over.gold')}</th></tr>

@@ -712,6 +712,9 @@ input.field:focus {
   background: linear-gradient(90deg, #ff7a6a, #e8463a);
   transition: width 0.3s;
 }
+/* Захват площади при осаде */
+.mobbar.cap { height: 12px; background: #2a3a4a; }
+.mobbar.cap i { background: linear-gradient(90deg, #ffe07a, #ff9a2a); }
 .team {
   position: absolute;
   right: calc(10px + var(--sar));
@@ -1888,3 +1891,10 @@ input.field:focus {
 
 /* Съёмка скриншотов (dev, ?shots=1) */
 body.shots .ping { display: none !important; }
+
+/* Итоги осад */
+.over-sieges { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.over-sieges .os-title { font-weight: 900; color: var(--gold); }
+.over-sieges .os-row { font-weight: 800; font-size: 14px; padding: 4px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); }
+.over-sieges .os-row.won { color: #ffb38a; }
+.over-sieges .os-row.held { color: #9ad0ff; }
