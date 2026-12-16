@@ -50,6 +50,7 @@ import { reportOnce } from './report';
 import { setDetail } from './render/detail';
 import * as Shared from '@game/shared';
 import { getLang, itemName, playerName, setLang, t, tIn, tServer, type UiKey } from './i18n';
+import { fixIosFullscreenHeight } from './platform/viewport';
 import { clearSession, loadSession, loadSettings, saveSession, saveSettings, type Settings } from './settings';
 
 /** Последний выбранный в лобби класс — для кнопки проверки эндгейма. */
@@ -95,6 +96,7 @@ class App {
     document.addEventListener('pointerdown', () => sfx.unlock(), { once: false, capture: true });
     this.showMenu();
     this.native();
+    fixIosFullscreenHeight();
     const rh = el(`<div class="rotate-hint enabled"><div class="phone"></div>${t('app.rotate')}</div>`);
     document.body.appendChild(rh);
     requestAnimationFrame((t) => this.loop(t));

@@ -231,6 +231,28 @@ export class Engine {
     this.setStage(this.island(MENU_SEED));
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    // iOS: после поворота и скрытия панелей размер холста меняется без события resize окна
+    window.visualViewport?.addEventListener('resize', () => this.resize());
+    if (typeof ResizeObserver !== 'undefined') {
+      let w = 0, h = 0;
+      new ResizeObserver(() => {
+        if (canvas.clientWidth === w && canvas.clientHeight === h) return;
+        w = canvas.clientWidth;
+        h = canvas.clientHeight;
+        this.resize();
+      }).observe(canvas);
+    }
+  }
+
+  /**
+   * Размер области игры в CSS-пикселях — по самому холсту, а не по window.innerHeight: в iOS 26 окно сообщает
+   * высоту без зоны у нижнего края, а холст растянут на весь экран (100lvh).
+   */
+  get viewW(): number {
+    return this.renderer.domElement.clientWidth || window.innerWidth;
+  }
+  get viewH(): number {
+    return this.renderer.domElement.clientHeight || window.innerHeight;
   }
 
   setQuality(q: Quality) {
@@ -261,8 +283,8 @@ export class Engine {
   }
 
   resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = this.viewW;
+    const h = this.viewH;
     const base = this.quality === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio, 2);
     const dpr = Math.max(0.6, base * this.resScale);
     this.renderer.setPixelRatio(dpr);
@@ -960,15 +982,15 @@ export class Engine {
 
   worldToScreen(x: number, y: number, z: number, out: { x: number; y: number; vis: boolean }) {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
-    out.x = (v.x * 0.5 + 0.5) * window.innerWidth;
-    out.y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    out.x = (v.x * 0.5 + 0.5) * this.viewW;
+    out.y = (-v.y * 0.5 + 0.5) * this.viewH;
     out.vis = v.z < 1 && v.z > -1;
     return out;
   }
 
   /** Перевод точки экрана в точку на земле (для мыши). */
   screenToGround(sx: number, sy: number): THREE.Vector3 | null {
-    const ndc = new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
+    const ndc = new THREE.Vector2((sx / this.viewW) * 2 - 1, -(sy / this.viewH) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
     const p = new THREE.Vector3();
@@ -1407,8 +1429,8 @@ export class Engine {
         cam.lookAt(sway * 0.3, 1.25, 1.6);
       }
       if (this.menuShift > 0) {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
+        const w = this.viewW;
+        const h = this.viewH;
         cam.setViewOffset(w, h, -w * this.menuShift * 0.5, 0, w, h);
       }
       return;
@@ -1429,8 +1451,8 @@ export class Engine {
       cam.position.x += Math.sin(this.townT * 0.12) * 1.2 * k;
       cam.lookAt(look);
       if (this.tavernLeft > 0 || this.tavernRight > 0) {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
+        const w = this.viewW;
+        const h = this.viewH;
         const cx = (this.tavernLeft + 1 - this.tavernRight) / 2;
         cam.setViewOffset(w, h, -w * (cx - 0.5), 0, w, h);
       }
@@ -1446,8 +1468,8 @@ export class Engine {
       cam.lookAt(spot.x, 1.0, spot.z);
       if (this.tavernLeft > 0 || this.tavernRight > 0) {
         // Центрируем сцену в свободном промежутке между панелями
-        const w = window.innerWidth;
-        const h = window.innerHeight;
+        const w = this.viewW;
+        const h = this.viewH;
         const cx = (this.tavernLeft + 1 - this.tavernRight) / 2;
         cam.setViewOffset(w, h, -w * (cx - 0.5), h * 0.04, w, h);
       }

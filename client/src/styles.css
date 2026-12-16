@@ -1907,3 +1907,20 @@ body.shots .ping { display: none !important; }
 .over-sieges .os-row { font-weight: 800; font-size: 14px; padding: 4px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); }
 .over-sieges .os-row.won { color: #ffb38a; }
 .over-sieges .os-row.held { color: #9ad0ff; }
+
+/*
+ * Полноэкранные слои — от верха на всю высоту экрана. В iOS 26 (WebKit) слой с position: fixed и inset: 0 может
+ * не доходить до низа: снизу остаётся полоса фона. 100lvh — высота экрана со скрытыми панелями браузера,
+ * --app-h — высота экрана в полноэкранном режиме iOS (ярлык, приложение).
+ */
+#game,
+#vignette,
+#ui,
+#boot,
+.rotate-hint {
+  bottom: auto;
+  height: 100vh;
+  height: max(100%, 100lvh);
+  /* Полноэкранный режим iOS: высота экрана из platform/viewport.ts */
+  height: max(100%, 100lvh, var(--app-h, 0px));
+}
