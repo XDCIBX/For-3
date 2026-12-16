@@ -41,7 +41,11 @@
   `ui/town.ts` (карточки, выбор цели осады). Здания и сооружения склеиваются `bakeStatic(g, chunk, true)` —
   фактуры из массива `charAtlas` (одна отрисовка на участок); фактуры зданий — `shingleTex`, `thatchTex`,
   `plasterTex`, `cobbleTex`, `ashlarTex`, `boardTex`. Снимки — `tools/browser/town.cjs`, крупно — `townclose.cjs`,
-  войска — `unitsheet.cjs`, живой ход — `townflow.cjs`.
+  войска — `unitsheet.cjs`, живой ход — `townflow.cjs`. Дома на клиенте уменьшены (`HOUSE_SCALE` 0,86), чтобы
+  крыши соседей не сходились; пристройки и навесы — односкатные (`shedRoof`) под свесом основной крыши.
+  **Столкновения с домами:** след каждого дома (`HOUSE_FOOT`, снят `tools/browser/townfoot.cjs` с 5-го уровня)
+  покрыт сеткой кругов (`coverRect` в `world.ts`), алтарь — круг `SHRINE_R`, мелочи двора — `YARD_PROPS`; одно и то же
+  в открытом мире и в осаде. Меняешь размеры домов — перемерь след и поправь `HOUSE_FOOT`.
 - **Эндгейм** (`game.ts`, раздел «осада»): дракон повержен → таверна → **открытый мир** (`world`, 15 мин,
   `generateOpenWorld`: радиус 80, три города героев по краям, 16 лагерей стай `direwolf`/`bandit`/`boar` и два
   логова боссов `ogre`/`treant`; лагеря заселяются снова через 35/90 с, мобы держатся у лагеря, золото ×0,3) →
@@ -69,7 +73,7 @@
 ## Устройство (монорепо, npm workspaces)
 
 - `shared/` — авторитетная симуляция `Game` (20 тиков/с), боты, данные, протокол, генерация мира, `Room`.
-  Тесты: `shared/test/game.test.ts` (27 тестов, `npm test`).
+  Тесты: `shared/test/game.test.ts` (28 тестов, `npm test`).
 - `server/` — Node + ws: комнаты с 4-символьными кодами, раздача клиента, `/health`. Защищён от падений
   (обработчики ошибок сокета, try/catch на комнату). Сборка: `npm run build --workspace server`.
   Переменные: `PORT`, `HOST`, `TRUST_PROXY`, `MAX_ROOMS`, `MAX_CONN_PER_IP`, `ALLOWED_ORIGINS`, `HEARTBEAT_MS`,

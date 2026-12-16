@@ -4,8 +4,8 @@ import { Game, type Player } from '../src/sim/game';
 import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
 import { mobScale, roundComposition } from '../src/data/mobs';
-import { BUILDING_DEFS, GATE_POS, TOWN_MAX, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
-import { cityPlaza, cityRot, cityToWorld, generateWorld, shotBlocked, type Obstacle } from '../src/world';
+import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
+import { cityPlaza, cityRot, cityToWorld, generateSiegeMap, generateWorld, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
 
@@ -774,4 +774,55 @@ test('проверка эндгейма: поселение, затем откр
   }
   const wc = cityToWorld(c, rot, WALL_C.x, WALL_C.z);
   assert.ok(Math.hypot(a.x - wc.x, a.z - wc.z) < WALL_R, 'стена держит');
+});
+
+test('сквозь дома поселения не пройти: ни в открытом мире, ни при осаде', () => {
+  const g = new Game(52);
+  const me = g.addPlayer('Тест') as Player;
+  g.startRound = 25;
+  g.startGame();
+  g['enterWorld']();
+  const c = g.world.cities![0];
+  const rot = cityRot(c);
+  // Внутри ли точка следа дома (координаты дома), с запасом
+  const inside = (b: keyof typeof HOUSE_FOOT, x: number, z: number) => {
+    const sp = TOWN_SPOTS[b];
+    const dx = x - sp.x, dz = z - sp.z, cs = Math.cos(sp.rot), sn = Math.sin(sp.rot);
+    const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+    const [x0, x1, z0, z1] = HOUSE_FOOT[b];
+    return lx > x0 + 0.3 && lx < x1 - 0.3 && lz > z0 + 0.3 && lz < z1 - 0.3;
+  };
+  for (const b of Object.keys(HOUSE_FOOT) as (keyof typeof HOUSE_FOOT)[]) {
+    const sp = TOWN_SPOTS[b];
+    for (const [ox, oz] of [[0, 4.2], [4.6, 0.3], [-4.6, 0.3], [0, -3.8], [3.8, 3.6]]) {
+      const cs = Math.cos(sp.rot), sn = Math.sin(sp.rot);
+      const lx = sp.x + ox * cs + oz * sn, lz = sp.z - ox * sn + oz * cs;
+      const st = cityToWorld(c, rot, lx, lz);
+      me.x = st.x;
+      me.z = st.z;
+      g.mobs.clear();
+      // Идём прямо к середине дома три секунды
+      const ctr = cityToWorld(c, rot, sp.x, sp.z);
+      const l = Math.hypot(ctr.x - st.x, ctr.z - st.z);
+      g.handle(me.id, { t: 'in', mx: (ctr.x - st.x) / l, mz: (ctr.z - st.z) / l });
+      let moved = 0;
+      for (let i = 0; i < 60; i++) {
+        g.update(DT);
+        // Обратно в координаты города
+        const wx = me.x - c.x, wz = me.z - c.z, rc = Math.cos(rot), rs = Math.sin(rot);
+        assert.ok(!inside(b, wx * rc - wz * rs, wx * rs + wz * rc), `в доме ${b} со стороны ${ox},${oz}`);
+        moved = Math.max(moved, Math.hypot(me.x - st.x, me.z - st.z));
+      }
+      assert.ok(moved > 0.3, `герой шёл к дому ${b}`);
+    }
+  }
+  // Алтарь круглый, лавки и колодец тоже твёрдые
+  const shrine = cityToWorld(c, rot, TOWN_SPOTS.shrine.x, TOWN_SPOTS.shrine.z);
+  assert.ok(g.world.obstacles.some((o) => o.kind === 'house' && Math.hypot(o.x - shrine.x, o.z - shrine.z) < 0.01 && o.r >= 2));
+  // В осаде — та же раскладка
+  const siege = generateSiegeMap(1, 3, 2, 1);
+  for (const b of Object.keys(HOUSE_FOOT) as (keyof typeof HOUSE_FOOT)[]) {
+    const sp = TOWN_SPOTS[b];
+    assert.ok(siege.obstacles.some((o) => o.kind === 'house' && Math.hypot(o.x - sp.x, o.z - sp.z) < 1.2), `дом ${b} в осаде`);
+  }
 });

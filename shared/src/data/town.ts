@@ -97,12 +97,35 @@ export function goldMult(town: Town | undefined): number {
 
 /** Где стоит каждый дом поселения (x, z) и куда смотрит фасад. Центр площади — PLAZA. */
 export const TOWN_SPOTS: Record<'forge' | 'armory' | 'temple' | 'shrine' | 'bank', { x: number; z: number; rot: number }> = {
-  forge: { x: -8.6, z: -0.6, rot: 0.75 },
-  armory: { x: -5.2, z: -6.6, rot: 0.35 },
+  forge: { x: -8.3, z: -0.9, rot: 0.75 },
+  armory: { x: -6.0, z: -7.2, rot: 0.4 },
   temple: { x: 0, z: -9, rot: 0 },
-  shrine: { x: 5.2, z: -6.6, rot: -0.35 },
-  bank: { x: 8.6, z: -0.6, rot: -0.75 },
+  shrine: { x: 6.0, z: -7.2, rot: -0.4 },
+  bank: { x: 8.3, z: -0.9, rot: -0.75 },
 };
+/** Масштаб моделей домов (клиент) — под него подобраны их препятствия (HOUSE_FOOT). */
+export const HOUSE_SCALE = 0.86;
+/**
+ * Твёрдый след дома в его собственных координатах (фасад — +z, после поворота TOWN_SPOTS.rot): x0, x1, z0, z1.
+ * Снят с моделей 5-го уровня (с пристройкой, навесом и крыльцом) — сквозь дом не пройти ни на каком уровне.
+ * Алтарь круглый — радиус SHRINE_R.
+ */
+export const HOUSE_FOOT: Record<'forge' | 'armory' | 'temple' | 'bank', readonly [number, number, number, number]> = {
+  forge: [-2.85, 3.05, -1.45, 2.1],
+  armory: [-2.35, 2.85, -1.45, 2.1],
+  temple: [-2.4, 2.9, -1.8, 2.5],
+  bank: [-1.9, 2.65, -1.45, 2.2],
+};
+export const SHRINE_R = 2.3;
+/** Мелочи двора, сквозь которые не пройти: колодец, лавки, телега, деревья (x, z, r). */
+export const YARD_PROPS: readonly (readonly [number, number, number])[] = [
+  [1.9, -0.4, 0.85],
+  [-4.6, -2.0, 0.95],
+  [4.6, -2.0, 0.95],
+  [1.8, -4.6, 0.8],
+  [-9.6, -4.9, 0.5],
+  [9.6, -4.9, 0.5],
+];
 /** Площадь с флагом — её захватывают штурмующие. */
 export const PLAZA = { x: 0, z: 1.2, r: 3.6 };
 /** Кольцо стен: центр, радиус и разрыв ворот спереди (углы от оси x, ворота смотрят на +z). */

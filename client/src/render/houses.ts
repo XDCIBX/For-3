@@ -68,6 +68,31 @@ function wallWindow(g: THREE.Group, side: number, along: number, y: number, w: n
   g.add(win);
 }
 
+/**
+ * Односкатный навес: высокий край — у стены дома (x = 0, y = 0), скат вниз к +x на drop за run.
+ * Ставится под свес основной крыши, поэтому крыши не пересекаются.
+ */
+function shedRoof(run: number, drop: number, len: number, color: number, edge = TIMBER): THREE.Group {
+  const g = new THREE.Group();
+  const slant = Math.hypot(run, drop) + 0.12;
+  const ang = Math.atan2(drop, run);
+  g.add(part(wbox(slant, 0.09, len, 1.3), color, { pos: [run / 2 + 0.04, -drop / 2 + 0.02, 0], rot: [0, 0, -ang], map: shingleTex() }));
+  g.add(part(G.box(0.06, 0.13, len + 0.04), edge, { pos: [run + 0.08, -drop - 0.02, 0], map: woodTex(), outline: false }));
+  g.add(part(G.box(0.1, 0.1, len + 0.04), edge, { pos: [0.02, 0.04, 0], map: woodTex(), outline: false }));
+  return g;
+}
+
+/** Клин под односкатной крышей: прямоугольный треугольник (высокий край у x = 0), вытянутый по z на len. */
+function wedgeGeo(run: number, drop: number, len: number, tile = 2): THREE.BufferGeometry {
+  const sh = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(run, 0), new THREE.Vector2(0, drop)]);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false });
+  geo.translate(0, 0, -len / 2);
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / tile, uv.getY(i) / tile);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function buildHouse(g: THREE.Group, b: BuildingId, lvl: number, a: Anim, color: number) {
   const wood = woodTex();
   const ash = ashlarTex();
@@ -179,21 +204,34 @@ export function buildHouse(g: THREE.Group, b: BuildingId, lvl: number, a: Anim, 
     a.smoke.push(new THREE.Vector3(cx, top + rise * 0.55 + 1.0, -D * 0.2));
   }
 
-  // Пристройка сбоку
+  // Пристройка сбоку — под односкатной крышей, которая уходит под свес основной
+  // (у кузницы справа навес горна — пристройка слева)
   if (lvl >= 4) {
+    const ann = new THREE.Group();
     const aw = 1.4;
     const ad = d * 0.72;
-    const ah = h1 * 0.85;
+    // У двухэтажного — под вынос второго этажа, у остальных — под свес крыши
+    const hi = y1 + h1 - (twoFloor ? 0.12 : 0.3);
+    const drop = 0.55;
+    const ah = hi - drop - y1 - 0.05;
     const ax = w / 2 + aw / 2 - 0.02;
-    if (stoneHouse) g.add(part(wbox(aw, ah, ad, 2), stoneCol, { pos: [ax, y1 + ah / 2, -0.2], map: ash }));
-    else timberedBox(g, aw, ah, ad, y1, []);
-    const ar = gableRoof(aw, 0.62, ad, { color: roofCol, ov: 0.2, tile: 1.3, edge: gold ? GOLD : TIMBER });
-    ar.position.set(ax, y1 + ah, -0.2);
-    g.add(ar);
-    g.add(part(gableGeo(aw, 0.62, ad - 0.02, 1.6), stoneHouse ? stoneCol : PLASTER, { pos: [ax, y1 + ah, -0.2], map: stoneHouse ? ash : plasterTex(), outline: false }));
-    wallWindow(g, 0, 0, y1 + ah * 0.55, aw, ad, windowPart({ w: 0.36, h: 0.42, frame, shutter: stoneHouse ? undefined : shutter, lit }));
-    g.children[g.children.length - 1].position.x += ax;
-    g.children[g.children.length - 1].position.z += -0.2;
+    const wallCol = stoneHouse ? stoneCol : PLASTER;
+    if (stoneHouse) ann.add(part(wbox(aw, ah, ad, 2), stoneCol, { pos: [ax, y1 + ah / 2, -0.2], map: ash }));
+    else {
+      const box = new THREE.Group();
+      timberedBox(box, aw, ah, ad, y1, []);
+      box.position.set(ax, 0, -0.2);
+      ann.add(box);
+    }
+    ann.add(part(wedgeGeo(aw, drop, ad, stoneHouse ? 2 : 1.6), wallCol, { pos: [w / 2 - 0.02, y1 + ah, -0.2], map: stoneHouse ? ash : plasterTex(), outline: false }));
+    const ar = shedRoof(aw + 0.1, drop, ad + 0.3, roofCol, gold ? GOLD : TIMBER);
+    ar.position.set(w / 2, hi + 0.06, -0.2);
+    ann.add(ar);
+    wallWindow(ann, 0, 0, y1 + ah * 0.55, aw, ad, windowPart({ w: 0.36, h: 0.42, frame, shutter: stoneHouse ? undefined : shutter, lit }));
+    ann.children[ann.children.length - 1].position.x += ax;
+    ann.children[ann.children.length - 1].position.z += -0.2;
+    if (b === 'forge') ann.rotation.y = Math.PI;
+    g.add(ann);
   }
 
   // Флаг на коньке
@@ -246,10 +284,12 @@ function forgeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number,
   a.smoke.push(new THREE.Vector3(-W * 0.26, top + rise * 0.7 + 1.0 + lvl * 0.15, -D * 0.22));
   // Навес кузни сбоку: столбы и односкатная крыша над горном и наковальней
   const sx = w / 2 + 0.85;
-  for (const z of [d / 2 + 0.3, -d / 2 + 0.4]) g.add(part(G.cyl(0.07, 0.08, h1 + y1 - 0.1, 7), TIMBER, { pos: [sx + 0.7, (h1 + y1 - 0.1) / 2, z], map: wood, outline: false }));
-  const lean = gableRoof(3.0, 0.9, d + 0.3, { color: 0x5e5450, ov: 0.1, tile: 1.3, edge: TIMBER });
-  lean.position.set(w / 2 - 0.65, y1 + h1 - 0.1, 0.1);
-  lean.scale.set(1, 0.7, 1);
+  const postH = y1 + h1 - 0.15 - 0.62 * ((sx + 0.7 - w / 2) / 1.75) - 0.06;
+  for (const z of [d / 2 + 0.3, -d / 2 + 0.4]) g.add(part(G.cyl(0.07, 0.08, postH, 7), TIMBER, { pos: [sx + 0.7, postH / 2, z], map: wood, outline: false }));
+  // Навес — односкатный, от стены под свесом основной крыши
+  const leanHi = y1 + h1 - 0.15;
+  const lean = shedRoof(1.75, 0.62, d + 0.3, 0x5e5450);
+  lean.position.set(w / 2, leanHi, 0.1);
   g.add(lean);
   // Горн: каменный, с аркой и огнём
   const furnace = new THREE.Group();
@@ -352,7 +392,8 @@ function templeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number
   const ash = ashlarTex();
   // Портик: колонны с базами и капителями, фронтон над ними
   if (lvl >= 2) {
-    const ph = h1 + 0.05;
+    // Портик ниже карниза: его крыша уходит под свес основной, а не прорезает её
+    const ph = h1 - 0.35;
     const pz = d / 2 + 0.62;
     g.add(part(wbox(w + 0.2, 0.12, 1.3, 2), 0x9a9088, { pos: [0, y1 - 0.06, d / 2 + 0.6], map: ash, outline: false }));
     for (const x of [-w * 0.38, -w * 0.14, w * 0.14, w * 0.38]) {
@@ -361,13 +402,12 @@ function templeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number
       g.add(part(G.box(0.34, 0.1, 0.34), 0xe8e0d0, { pos: [x, y1 + 0.05, pz], outline: false }));
       g.add(part(G.box(0.34, 0.1, 0.34), 0xe8e0d0, { pos: [x, y1 + ph - 0.05, pz], outline: false }));
     }
+    // Антаблемент с плоским карнизом — под свесом основной крыши (своей крыши у портика нет)
     g.add(part(wbox(w + 0.1, 0.18, 0.9, 2), 0xe8e0d0, { pos: [0, y1 + ph + 0.09, d / 2 + 0.42], map: ash, outline: false }));
-    const pr = gableRoof(w + 0.1, 0.55, 0.9, { color: ROOF.temple, ov: 0.12, tile: 1.3, edge: lvl >= 5 ? GOLD : 0xe8e0d0 });
-    pr.position.set(0, y1 + ph + 0.18, d / 2 + 0.42);
-    g.add(pr);
-    g.add(part(gableGeo(w + 0.1, 0.55, 0.06, 2), 0xe8e0d0, { pos: [0, y1 + ph + 0.18, d / 2 + 0.86], map: ash, outline: false }));
-    // Солнце-знак в фронтоне
-    g.add(part(G.cyl(0.14, 0.14, 0.04, 14), GOLD, { pos: [0, y1 + ph + 0.4, d / 2 + 0.9], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
+    g.add(part(wbox(w + 0.24, 0.08, 1.02, 2), 0xd8d0c0, { pos: [0, y1 + ph + 0.22, d / 2 + 0.45], map: ash, outline: false }));
+    if (lvl >= 5) g.add(part(G.box(w + 0.26, 0.04, 0.04), GOLD, { pos: [0, y1 + ph + 0.27, d / 2 + 0.96], metal: 0.9, outline: false }));
+    // Солнце-знак во фронтоне основной крыши
+    g.add(part(G.cyl(0.16, 0.16, 0.04, 14), GOLD, { pos: [0, top + rise * 0.36, d / 2 + 0.04], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
   }
   // Колокольня с арками и шпилем
   const th = 1.5 + lvl * 0.4;

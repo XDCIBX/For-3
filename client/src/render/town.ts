@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDINGS, GATE_ARC, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
+import { BUILDINGS, GATE_ARC, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
 import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, leafTex, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
 import { IRON, arcWallGeo, archRing, gableRoof, roundTower, wbox, wcyl } from './architecture';
@@ -312,7 +312,7 @@ export class CityModel {
       const r = 4.6 + rnd() * 7;
       const x = Math.cos(a) * r, z = 1.2 + Math.sin(a) * r * 0.8;
       if (Math.abs(x) < 2.5 && z > 2) continue;
-      if (BUILDINGS.some((b) => Math.hypot(SPOTS[b].x - x, SPOTS[b].z - z) < 3.4)) continue;
+      if (BUILDINGS.some((b) => Math.hypot(SPOTS[b].x - x, SPOTS[b].z - z) < 4.2)) continue;
       if (props.some(([px, pz]) => Math.hypot(px - x, pz - z) < 1.8)) continue;
       if (i % 3 === 0) this.base.add(part(G.dodeca(0.3 + rnd() * 0.25), 0x8a8a84, { pos: [x, 0.16, z], rot: [rnd(), rnd() * 3, 0], map: rockTex() }));
       else {
@@ -358,7 +358,10 @@ export class CityModel {
       else buildHouse(inner, b, lvl, a, this.classColor);
       inner.position.set(sp.x, 0, sp.z);
       inner.rotation.y = sp.rot;
+      // Дома чуть меньше своих чертежей — так соседние крыши не сходятся (места домов — в TOWN_SPOTS)
+      if (lvl > 0) inner.scale.setScalar(HOUSE_SCALE);
       inner.userData.pop = true;
+      inner.userData.base = inner.scale.x;
       g.add(inner);
       // Точки дыма и искр — в координатах города
       inner.updateMatrix();
@@ -369,6 +372,9 @@ export class CityModel {
     });
     for (const o of [...a.spin, ...a.bob, ...a.flags, ...a.archers, ...a.arms]) o.userData.dynamic = true;
     for (const f of a.flames) f.group.userData.dynamic = true;
+    // Дом склеивается внутри своей группы — «вырастание» при улучшении тянет его целиком
+    const inner = g.children.find((c) => c.userData.pop);
+    if (inner) bakeStatic(inner, 40, true);
     bakeStatic(g, 40, true);
     this.groups.set(b, g);
     this.dirty = true;
@@ -666,7 +672,8 @@ export class CityModel {
       if (inner) {
         const e = Math.min(1, nk / 0.6);
         const s = e < 1 ? 0.82 + 0.18 * (1 - Math.pow(1 - e, 3)) + Math.sin(e * Math.PI) * 0.08 : 1;
-        inner.scale.set(1, s, 1);
+        const base = inner.userData.base ?? 1;
+        inner.scale.set(base, s * base, base);
       }
       if (k === 0) {
         const p = this.spot(b);

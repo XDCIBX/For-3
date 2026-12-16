@@ -1,14 +1,15 @@
 // Крупные планы поселения: дома, стены и ворота, башни, войска — без интерфейса.
 // node townclose.cjs <префикс> [уровень всех построек 0..5] [WxH] [качество] [кадры через запятую]
-// Кадры: all (общий вид), houses, forge, temple, bank, walls, gate, tower, army, knights, spear, bow, cat, well, treb.
+// Кадры: all (общий вид), houses, forge, temple, bank, walls, gate, tower, army, knights, spear, bow, cat, well, treb,
+// top (сверху), back, left, right (со стен).
 // Нужен dev-сервер клиента (5173).
 const { chromium } = require('playwright');
 const CAMS = {
   all: { pos: [0, 30, 30], look: [0, 0, -3], fov: 42 },
   houses: { pos: [0, 9, 6], look: [0, 1.5, -6], fov: 50 },
-  forge: { pos: [-3.5, 4, 4], look: [-8.6, 1.5, -0.6], fov: 45 },
+  forge: { pos: [-3.5, 4, 4], look: [-8.3, 1.5, -0.9], fov: 45 },
   temple: { pos: [0, 5, -1], look: [0, 2.2, -9], fov: 48 },
-  bank: { pos: [3.5, 4, 4], look: [8.6, 1.5, -0.6], fov: 45 },
+  bank: { pos: [3.5, 4, 4], look: [8.3, 1.5, -0.9], fov: 45 },
   walls: { pos: [-15, 9, 14], look: [-9, 1.5, 3], fov: 45 },
   gate: { pos: [0, 5, 21], look: [0, 2, 10], fov: 45 },
   tower: { pos: [-6, 7, -6], look: [-11.6, 3.5, -12.5], fov: 45 },
@@ -19,6 +20,10 @@ const CAMS = {
   cat: { pos: [5.4, 2.6, 0.8], look: [7.9, 1.0, 3.3], fov: 50 },
   well: { pos: [-1, 3.5, 4.5], look: [1.2, 1.0, -1.5], fov: 50 },
   treb: { pos: [0, 6, -6], look: [-5, 1.5, -12.6], fov: 50 },
+  top: { pos: [0, 42, -2.9], look: [0, 0, -3], fov: 38 },
+  back: { pos: [0, 15, -24], look: [0, 1, -4], fov: 50 },
+  left: { pos: [-15, 10, 4], look: [-5, 1.5, -5], fov: 50 },
+  right: { pos: [15, 10, 4], look: [5, 1.5, -5], fov: 50 },
 };
 (async () => {
   const [name = 'tc', lvArg = '5', size = '1280x720', q = 'high', shots = 'all,houses,walls,gate,army'] = process.argv.slice(2);

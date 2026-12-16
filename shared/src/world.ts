@@ -1,7 +1,7 @@
 import { Rng } from './rng';
 import { ARENA_RADIUS, LAIR_ROUND, WORLD_RADIUS } from './constants';
 import type { MobKind } from './types';
-import { GATE_ARC, GATE_POS, PLAZA, TOWN_SPOTS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
+import { GATE_ARC, GATE_POS, HOUSE_FOOT, PLAZA, SHRINE_R, TOWN_SPOTS, YARD_PROPS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
 
 /** stalagmite, lava, hoard — препятствия логова дракона. */
 export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'campfire' | 'tent' | 'stump' | 'stalagmite' | 'lava' | 'hoard' | 'city' | 'wall' | 'gate' | 'house';
@@ -501,12 +501,37 @@ export function cityPlaza(world: WorldData, i: number): Vec2 | null {
   return c ? cityToWorld(c, cityRot(c), PLAZA.x, PLAZA.z) : null;
 }
 
+/**
+ * Прямоугольник, покрытый кругами (столкновения — только с кругами): два-три ряда небольших кругов,
+ * углы срезаны не больше чем на ~0,25 м, а между соседними кругами нет щелей.
+ */
+function coverRect(x0: number, x1: number, z0: number, z1: number): [number, number, number][] {
+  const w = x1 - x0, d = z1 - z0;
+  const r = Math.max(0.55, Math.min(0.95, Math.min(w, d) / 4));
+  const line = (a: number, b: number) => {
+    const n = b - a <= 2 * r ? 1 : Math.ceil((b - a - 2 * r) / (1.3 * r)) + 1;
+    return Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + r + (i * (b - a - 2 * r)) / (n - 1)));
+  };
+  const out: [number, number, number][] = [];
+  for (const x of line(x0, x1)) for (const z of line(z0, z1)) out.push([x, z, r]);
+  return out;
+}
+
 /** Твёрдые части города в его локальных координатах: дома, стены по кругу (с проёмом ворот), башни, требушеты. */
 function cityLayout(walls: boolean, towers: number, trebs: number, gate: boolean): Obstacle[] {
   const obstacles: Obstacle[] = [];
   const o = (x: number, z: number, r: number, kind: ObstacleKind, low = false) => obstacles.push({ x, z, r, kind, low, variant: 0, scale: 1, rot: 0 });
-  for (const [b, s] of Object.entries(TOWN_SPOTS)) o(s.x, s.z, b === 'temple' ? 2.4 : b === 'shrine' ? 2.2 : 1.9, 'house');
-  o(1.9, -0.4, 0.85, 'house', true);
+  // Дома — сетка кругов по их следу (прямоугольник в координатах дома), алтарь — круг
+  for (const [b, s] of Object.entries(TOWN_SPOTS)) {
+    if (b === 'shrine') {
+      o(s.x, s.z, SHRINE_R, 'house');
+      continue;
+    }
+    const [x0, x1, z0, z1] = HOUSE_FOOT[b as keyof typeof HOUSE_FOOT];
+    const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
+    for (const [lx, lz, r] of coverRect(x0, x1, z0, z1)) o(s.x + lx * cs + lz * sn, s.z - lx * sn + lz * cs, r, 'house');
+  }
+  for (const [x, z, r] of YARD_PROPS) o(x, z, r, 'house', true);
   if (walls) {
     const span = Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0]);
     const n = Math.ceil((span * WALL_R) / 1.15);
