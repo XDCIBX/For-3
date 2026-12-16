@@ -734,6 +734,7 @@ test('проверка эндгейма: поселение, затем откр
   g.handle(a.id, { t: 'ready', v: true });
   run(g, 10, () => g.phase === 'world');
   assert.equal(g.phase, 'world');
+  assert.ok(g.timer <= 120 && g.timer > 115, 'открытый мир в проверке — 2 минуты');
   run(g, 1);
   assert.ok(g.mobs.size > 0, 'лагеря заселены');
 

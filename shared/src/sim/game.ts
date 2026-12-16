@@ -149,6 +149,8 @@ const TOTEM_PULSE = 0.14;
 const TOTEM_PULSE_DUEL = 0.1;
 /** Золото у каждого героя при проверке эндгейма (кнопка меню). */
 export const TEST_ENDGAME_GOLD = 20000;
+/** Сколько длится открытый мир при проверке эндгейма, с. */
+export const TEST_WORLD_TIME = 120;
 /** Доля силы умений, с которой бьют помощники (волки, голем, тотем, турель): на волнах и в дуэлях. */
 const MINION_POWER = 0.9;
 const MINION_POWER_DUEL = 1.3;
@@ -588,6 +590,8 @@ export class Game {
       p.hp = p.stats.maxHp;
     }
     this.difficulty = 'easy';
+    // Открытый мир в проверке короче: 2 минуты вместо 15
+    this.worldTime = TEST_WORLD_TIME;
     // Сначала минута в своём поселении (улучшения на 20 000), затем — открытый мир
     this.enterTown();
   }
