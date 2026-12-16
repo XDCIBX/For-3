@@ -12,6 +12,7 @@ export const de: UiDict = {
   'menu.codePh': 'CODE',
   'menu.join': 'Beitreten',
   'menu.solo': '🛡 Mit Bots spielen',
+  'menu.testEndgame': '🧪 Test: offene Welt (20.000 Gold)',
   'menu.help': '❓ Spielanleitung',
   'menu.settings': '⚙ Einstellungen',
   'menu.codeErr': 'Gib den 4-stelligen Raumcode ein',

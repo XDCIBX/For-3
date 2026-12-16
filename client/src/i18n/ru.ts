@@ -15,6 +15,7 @@ export const ru = {
   'menu.codePh': 'КОД',
   'menu.join': 'Войти',
   'menu.solo': '🛡 Играть с ботами',
+  'menu.testEndgame': '🧪 Тест: открытый мир (20 000 золота)',
   'menu.help': '❓ Как играть',
   'menu.settings': '⚙ Настройки',
   'menu.codeErr': 'Введите код комнаты из 4 символов',

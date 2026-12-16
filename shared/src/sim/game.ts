@@ -14,7 +14,7 @@ import {
   isPvpRound,
 } from '../constants';
 import { CLASSES } from '../data/classes';
-import { computeStats, emptyEquip, generateShop, sellValue } from '../data/items';
+import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
 import { BUILDINGS, GATE_POS, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
@@ -147,6 +147,8 @@ const GOLD_DROP = 0.75 * 1.25 * 1.35;
 const TOTEM_R = 5.5;
 const TOTEM_PULSE = 0.14;
 const TOTEM_PULSE_DUEL = 0.1;
+/** Золото у каждого героя при проверке эндгейма (кнопка меню). */
+export const TEST_ENDGAME_GOLD = 20000;
 /** Доля силы умений, с которой бьют помощники (волки, голем, тотем, турель): на волнах и в дуэлях. */
 const MINION_POWER = 0.9;
 const MINION_POWER_DUEL = 1.3;
@@ -329,6 +331,8 @@ export class Game {
   reinforceT = 0;
   /** С какого раунда начинать (для тренировки/отладки в одиночной игре). */
   startRound = 1;
+  /** Проверка эндгейма (временная кнопка меню, только одиночная игра): старт сразу с открытого мира. */
+  testEndgame = false;
   /** Сложность комнаты (выбирает хост в лобби). */
   difficulty: Difficulty = 'easy';
   private nextId = 1;
@@ -564,7 +568,26 @@ export class Game {
       p.stats = computeStats(p.cls, p.equip, p.town);
       p.hp = p.stats.maxHp;
     }
+    if (this.testEndgame) {
+      this.startEndgameTest();
+      return;
+    }
     this.beginRound();
+  }
+
+  /** Как после победы над драконом: 25-я волна позади, снаряжение конца игры, 20 000 золота у каждого. */
+  private startEndgameTest() {
+    this.round = MAX_ROUNDS;
+    for (const p of this.players.values()) {
+      p.gold = TEST_ENDGAME_GOLD;
+      for (const slot of Object.keys(p.equip) as (keyof Equip)[]) {
+        const tpl = ITEM_TEMPLATES.find((t) => t.slot === slot && (t.cls === p.cls || (t.cls === null && slot !== 'weapon')));
+        if (tpl) p.equip[slot] = makeItem(tpl, 'legendary', MAX_ROUNDS);
+      }
+      p.stats = computeStats(p.cls, p.equip, p.town);
+      p.hp = p.stats.maxHp;
+    }
+    this.enterWorld();
   }
 
   isPvpRound(r = this.round) {

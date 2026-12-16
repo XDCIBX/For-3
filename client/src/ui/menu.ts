@@ -11,6 +11,8 @@ export interface MenuActions {
   create(): void;
   join(code: string): void;
   solo(): void;
+  /** Временная кнопка: одиночная игра сразу с открытого мира (после 25-й волны). */
+  testEndgame(): void;
   saveSettings(): void;
 }
 
@@ -29,6 +31,7 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
             <button class="btn" id="join">${t('menu.join')}</button>
           </div>
           <button class="btn green" id="solo">${t('menu.solo')}</button>
+          <button class="btn small test-endgame" id="test-endgame">${t('menu.testEndgame')}</button>
           <div class="err" id="err">${esc(error)}</div>
         </div>
       </div>
@@ -74,6 +77,13 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
     saveName();
     autoFullscreen();
     act.solo();
+  });
+  root.querySelector('#test-endgame')!.addEventListener('click', () => {
+    sfx.unlock();
+    sfx.click();
+    saveName();
+    autoFullscreen();
+    act.testEndgame();
   });
   root.querySelector('#settings')!.addEventListener('click', () => {
     sfx.unlock();

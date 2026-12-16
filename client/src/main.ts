@@ -230,6 +230,7 @@ class App {
           create: () => void this.connect({ t: 'create', name: this.settings.name }),
           join: (code) => void this.connect({ t: 'join', code, name: this.settings.name }),
           solo: () => this.startLocal(),
+          testEndgame: () => this.startLocal(true),
           saveSettings: () => this.applySettings(),
         },
         error,
@@ -455,8 +456,8 @@ class App {
     }
   }
 
-  private startLocal() {
-    this.attach(new LocalConnection(this.settings.name));
+  private startLocal(endgame = false) {
+    this.attach(new LocalConnection(this.settings.name, { endgame }));
   }
 
   private attach(c: Connection) {

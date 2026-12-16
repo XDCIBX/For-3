@@ -712,3 +712,22 @@ test('после дракона: открытый мир с лагерями, п
   assert.equal(g.result?.sieges?.length, 3);
   assert.ok(g.result!.sieges!.every((s) => s.win !== null));
 });
+
+test('проверка эндгейма: старт сразу с открытого мира, 20 000 золота и снаряжение конца игры', () => {
+  const g = new Game(777);
+  g.testEndgame = true;
+  const a = g.addPlayer('Аня') as Player;
+  g.handle(a.id, { t: 'addBot' });
+  g.handle(a.id, { t: 'addBot' });
+  g.handle(a.id, { t: 'ready', v: true });
+  g.handle(a.id, { t: 'start' });
+  assert.equal(g.phase, 'world');
+  assert.equal(g.round, MAX_ROUNDS);
+  for (const p of g.players.values()) {
+    assert.equal(p.gold, 20000);
+    assert.ok(Object.values(p.equip).every((it) => it && it.rarity === 'legendary'));
+    assert.equal(p.hp, p.stats.maxHp);
+  }
+  run(g, 5);
+  assert.ok(g.mobs.size > 0, 'лагеря заселены');
+});

@@ -112,8 +112,10 @@ export class LocalConnection implements Connection {
   private acc = 0;
   private last = performance.now();
 
-  constructor(name: string) {
+  constructor(name: string, opts: { endgame?: boolean } = {}) {
     this.room = new Room('СОЛО');
+    // Временная кнопка меню «Тест: открытый мир» — старт сразу после 25-й волны
+    if (opts.endgame) this.room.game.testEndgame = true;
     // ?round=5 — начать одиночную игру с указанного раунда (удобно для проверки ПвП и боссов)
     const r = Number(new URLSearchParams(window.location.search).get('round'));
     if (r > 1) this.room.game.startRound = r;

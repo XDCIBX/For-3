@@ -12,6 +12,7 @@ export const el: UiDict = {
   'menu.codePh': 'ΚΩΔΙΚΟΣ',
   'menu.join': 'Είσοδος',
   'menu.solo': '🛡 Παιχνίδι με bots',
+  'menu.testEndgame': '🧪 Δοκιμή: ανοιχτός κόσμος (20.000 χρυσός)',
   'menu.help': '❓ Πώς παίζεται',
   'menu.settings': '⚙ Ρυθμίσεις',
   'menu.codeErr': 'Εισαγάγετε τον τετραψήφιο κωδικό δωματίου',
