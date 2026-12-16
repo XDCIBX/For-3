@@ -327,8 +327,10 @@ export function unbake(root: THREE.Object3D) {
  * Склейка неподвижных декораций сцены по участкам (chunk × chunk):
  * сотни мелких деталей превращаются в несколько мешей на участок,
  * а участки вне экрана по-прежнему отсекаются камерой.
+ * atlas — фактуры деталей берутся из общего массива текстур (как у персонажей): участок — одна отрисовка
+ * (две с контуром) при любом числе фактур. Подходит для зданий и сооружений с текстурами до 256².
  */
-export function bakeStatic(root: THREE.Object3D, chunk = 12) {
+export function bakeStatic(root: THREE.Object3D, chunk = 12, atlas = false) {
   root.updateWorldMatrix(true, true);
   // Склейка добавляется в сам root — матрицы деталей считаем относительно него (root может быть сдвинут)
   const inv = root.matrixWorld.clone().invert();
@@ -346,7 +348,7 @@ export function bakeStatic(root: THREE.Object3D, chunk = 12) {
     const cz = Math.floor(pos.z / chunk);
     const map = (m.material as THREE.MeshStandardMaterial).map;
     const ol = outlineOf(m);
-    const key = `${cx},${cz}|${map?.uuid ?? '-'}|${ol > 0}|${m.castShadow}|${m.receiveShadow}`;
+    const key = `${cx},${cz}|${atlas ? 'atlas' : (map?.uuid ?? '-')}|${ol > 0}|${m.castShadow}|${m.receiveShadow}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = []));
     g.push({ mesh: m, matrix: inv.clone().multiply(m.matrixWorld), outline: ol });
@@ -355,7 +357,9 @@ export function bakeStatic(root: THREE.Object3D, chunk = 12) {
   for (const parts of groups.values()) {
     if (parts.length < 2) continue;
     const map = (parts[0].mesh.material as THREE.MeshStandardMaterial).map ?? undefined;
-    const merged = new THREE.Mesh(buildGeometry(parts, !!map), toon(0xffffff, { vertexColors: true, map, pbrAttr: true }));
+    const merged = atlas
+      ? new THREE.Mesh(buildGeometry(parts, true, true), charMat(false))
+      : new THREE.Mesh(buildGeometry(parts, !!map), toon(0xffffff, { vertexColors: true, map, pbrAttr: true }));
     merged.userData.baked = true;
     merged.raycast = () => {};
     const ol = parts.reduce((s, p) => s + p.outline, 0) / parts.length;

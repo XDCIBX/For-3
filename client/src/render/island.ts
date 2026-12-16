@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CITY_R, Rng, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
+import { CITY_R, Rng, cityRot, cityToWorld, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
 import { CityModel } from './town';
 import { G, addOutline, faceted, glow, instancedOutline, part, swayToon, toon } from './toon';
-import { barkTex, clothTex, grassTex, leafTex, normalFor, rockTex, sandTex, stoneTex, woodTex } from './textures';
+import { barkTex, boardTex, clothTex, grassTex, hideTex, leafTex, normalFor, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
+import { gableGeo, gableRoof, shadeHex as shade, wbox, wcyl } from './architecture';
+import { lathe, tube } from './forge';
+import { fine } from './details';
 import { bakeStatic } from './bake';
 import { DETAIL, count } from './detail';
 import { Flame, makeSun, portalMaterial, skyTexture, waterMaterial, type Stage } from './env';
@@ -143,6 +146,7 @@ export class IslandStage implements Stage {
     this.buildDecor(rng);
     if (!this.open) for (const s of world.spawns) this.buildPortal(s);
     this.buildCamp(rng);
+    if (this.open) this.buildOpenCamps(rng);
     this.buildDistant(rng);
 
     // Неподвижные декорации склеиваем по участкам карты
@@ -959,6 +963,282 @@ export class IslandStage implements Stage {
       const crate = part(G.box(0.6, 0.6, 0.6), 0xb07a3a, { map: woodTex(), pos: [x + 0.8 * Math.sign(x), 0.3, z + 0.4], rot: [0, rng.range(0, 1), 0], outline: 0.03 });
       crate.castShadow = true;
       s.add(crate);
+    }
+  }
+
+  // ------------------------------------------------------------------ открытый мир: лагеря, логова, поля
+
+  /** Обустройство лагерей стай и логов боссов (без столкновений — только вид, середина лагеря свободна). */
+  private buildOpenCamps(rng: Rng) {
+    const s = this.scene;
+    for (const cp of this.world.camps ?? []) {
+      const g = new THREE.Group();
+      g.position.set(cp.x, 0, cp.z);
+      // Лицом к центру карты: вещи — на дальней стороне
+      g.rotation.y = Math.atan2(-cp.x, -cp.z) + Math.PI;
+      const kind = cp.pack[0];
+      if (kind === 'bandit') this.banditCamp(g, rng);
+      else if (kind === 'direwolf') this.wolfDen(g, rng);
+      else if (kind === 'boar') this.boarWallow(g, rng);
+      else if (kind === 'ogre') this.ogreLair(g, rng);
+      else if (kind === 'treant') this.treantGrove(g, rng);
+      g.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
+      s.add(g);
+      bakeStatic(g, 40, true);
+    }
+    for (const c of this.world.cities ?? []) this.buildFarms(c, rng);
+    // Указатели на дорогах от перекрёстка к городам
+    for (const p of this.paths) {
+      const m = p[Math.floor(p.length * 0.5)];
+      const n = p[Math.floor(p.length * 0.5) + 1] ?? m;
+      const dx = n.x - m.x, dz = n.z - m.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const sign = new THREE.Group();
+      sign.add(part(G.cyl(0.07, 0.09, 1.9, 7), 0x5a3a22, { pos: [0, 0.95, 0], map: barkTex(), outline: false }));
+      sign.add(part(wbox(0.95, 0.24, 0.06, 0.8), 0xc79a5a, { pos: [0.35, 1.55, 0], rot: [0, 0, 0.06], map: woodTex(), outline: false }));
+      sign.add(part(G.cone(0.14, 0.2, 3), 0xc79a5a, { pos: [0.88, 1.55, 0], rot: [0, 0, -Math.PI / 2], scale: [1, 1, 0.25], outline: false }));
+      sign.add(part(wbox(0.8, 0.22, 0.06, 0.8), 0xb88a4a, { pos: [-0.3, 1.2, 0], rot: [0, 0.4, -0.05], map: woodTex(), outline: false }));
+      for (let i = 0; i < 3; i++) sign.add(part(G.dodeca(0.16), 0x8f8a84, { pos: [Math.cos(i * 2.1) * 0.2, 0.08, Math.sin(i * 2.1) * 0.2], map: rockTex(), outline: false }));
+      sign.position.set(m.x - (dz / l) * 1.9, 0, m.z + (dx / l) * 1.9);
+      sign.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
+      s.add(sign);
+      bakeStatic(sign, 40, true);
+    }
+  }
+
+  /** Стоянка разбойников: палатки, костёр с котелком, ящики, стойка с оружием, колья. */
+  private banditCamp(g: THREE.Group, rng: Rng) {
+    for (const [a, col] of [[-0.6, 0xc8a878], [0.7, 0xa8784e]] as const) {
+      const t = new THREE.Group();
+      const r = gableRoof(1.8, 1.25, 2.0, { color: col, map: clothTex(), ov: 0.05, thick: 0.03, tile: 0.8 });
+      t.add(r);
+      t.add(part(gableGeo(1.8, 1.25, 0.04, 1), shade(col, 0.7), { pos: [0, 0, -1.0], map: clothTex(), outline: false }));
+      for (const z of [-1.05, 1.05]) t.add(part(G.cyl(0.04, 0.04, 1.45, 5), 0x5a3a22, { pos: [0, 0.72, z], outline: false }));
+      for (const sx of [-1, 1]) t.add(part(G.cyl(0.015, 0.015, 0.9, 3), 0xd8c8a0, { pos: [sx * 1.25, 0.35, 1.15], rot: [0.5, 0, sx * 0.9], outline: false }));
+      t.position.set(Math.sin(a) * 3.4, 0, Math.cos(a) * 3.4);
+      t.rotation.y = a + Math.PI;
+      g.add(t);
+    }
+    // Костёр с котелком на треноге
+    const fx = 0, fz = -1.6;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.add(part(G.dodeca(0.16), 0x8f8a84, { pos: [fx + Math.cos(a) * 0.5, 0.08, fz + Math.sin(a) * 0.5], scale: [1, 0.7, 1], map: rockTex(), outline: false }));
+    }
+    for (let i = 0; i < 3; i++) g.add(part(G.cyl(0.06, 0.06, 0.7, 6), 0x5a3a22, { pos: [fx, 0.1, fz], rot: [Math.PI / 2, (i / 3) * Math.PI, 0.2], map: barkTex(), outline: false }));
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      g.add(part(G.cyl(0.025, 0.025, 1.3, 4), 0x3a2a1e, { pos: [fx + Math.cos(a) * 0.35, 0.6, fz + Math.sin(a) * 0.35], rot: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35], outline: false }));
+    }
+    g.add(part(lathe('pot', [[0.0, -0.18], [0.16, -0.16], [0.22, -0.02], [0.2, 0.12], [0.17, 0.14]], 12), 0x2a2a2e, { pos: [fx, 0.62, fz], metal: 0.6, outline: false }));
+    const f = new Flame(0.55);
+    f.group.position.set(fx, 0.08, fz);
+    g.add(f.group);
+    this.flames.push(f);
+    // Ящики, бочка, мешки
+    for (let i = 0; i < 3; i++) g.add(part(wbox(0.55, 0.5, 0.55, 0.8), 0xa0743e, { pos: [2.6 + (i % 2) * 0.6, 0.25 + Math.floor(i / 2) * 0.5, -2.1 + (i % 2) * 0.1], rot: [0, rng.range(-0.3, 0.3), 0], map: boardTex(), outline: false }));
+    g.add(part(wcyl(0.28, 0.25, 0.7, 12, 1), 0x8a5a2b, { pos: [-2.6, 0.35, -2.2], map: woodTex(), outline: false }));
+    for (let i = 0; i < 2; i++) g.add(part(G.sphere(0.28, 10, 8), 0xc8b088, { pos: [-2.1 + i * 0.45, 0.22, -2.6], scale: [1, 0.8, 0.9], map: clothTex(), outline: false }));
+    // Стойка с оружием
+    const rack = new THREE.Group();
+    rack.add(part(wbox(1.2, 0.07, 0.1, 1), 0x5a3a22, { pos: [0, 0.9, 0], map: woodTex(), outline: false }));
+    for (const x of [-0.55, 0.55]) rack.add(part(G.cyl(0.04, 0.05, 1.0, 5), 0x5a3a22, { pos: [x, 0.5, 0], outline: false }));
+    for (let i = 0; i < 3; i++) {
+      rack.add(part(G.cyl(0.02, 0.02, 1.3, 4), 0x8a6a3a, { pos: [-0.3 + i * 0.3, 0.7, 0.07], rot: [0.1, 0, 0], outline: false }));
+      rack.add(part(G.cone(0.05, 0.18, 4), 0xb8c0c8, { pos: [-0.3 + i * 0.3, 1.42, 0.14], metal: 0.85, outline: false }));
+    }
+    rack.position.set(-3.4, 0, -0.6);
+    rack.rotation.y = 1.2;
+    g.add(rack);
+    // Колья полукругом с тыла
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * 0.65 + (i / 8) * Math.PI * 0.7;
+      g.add(part(G.cone(0.1, 1.2 + rng.range(0, 0.4), 6), 0x6a4628, { pos: [Math.sin(a) * 4.6, 0.6, Math.cos(a) * 4.6], rot: [Math.cos(a) * 0.4, 0, -Math.sin(a) * 0.4], map: barkTex(), outline: false }));
+    }
+  }
+
+  /** Логово волков: валуны, кости и черепа, сухое дерево. */
+  private wolfDen(g: THREE.Group, rng: Rng) {
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI * 0.55 + (i / 4) * Math.PI * 0.9;
+      const r = rng.range(0.6, 1.1);
+      g.add(part(G.dodeca(r), 0x7a7670, { pos: [Math.sin(a) * 3.3, r * 0.45, Math.cos(a) * 3.3], rot: [rng.range(0, 3), rng.range(0, 3), 0], scale: [1.2, 0.75, 1], map: rockTex(), outline: false }));
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const d = rng.range(1.6, 3.0);
+      g.add(part(G.cyl(0.035, 0.035, rng.range(0.4, 0.7), 5), 0xe8dcc0, { pos: [Math.cos(a) * d, 0.04, Math.sin(a) * d], rot: [Math.PI / 2, 0, rng.range(0, 3)], outline: false }));
+    }
+    for (let i = 0; i < 2; i++) {
+      const sk = new THREE.Group();
+      sk.add(part(G.sphere(0.14, 8, 6), 0xe8dcc0, { scale: [0.9, 0.8, 1.2], outline: false }));
+      for (const s of [-1, 1]) sk.add(part(G.sphere(0.035, 5, 4), 0x1a1410, { pos: [s * 0.05, 0.03, 0.12], outline: false }));
+      sk.position.set(-1.8 + i * 3.2, 0.1, -2.2);
+      sk.rotation.y = rng.range(-1, 1);
+      g.add(sk);
+    }
+    // Сухое дерево
+    const tr = new THREE.Group();
+    tr.add(part(G.cyl(0.12, 0.22, 2.4, 7), 0x5a4a3a, { pos: [0, 1.2, 0], rot: [0, 0, 0.1], map: barkTex(), outline: false }));
+    for (const [a, h] of [[0.8, 1.6], [-0.9, 2.0], [2.4, 1.3]] as const) tr.add(part(G.cyl(0.03, 0.07, 1.0, 5), 0x5a4a3a, { pos: [Math.cos(a) * 0.35, h + 0.3, Math.sin(a) * 0.35], rot: [Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9], map: barkTex(), outline: false }));
+    tr.position.set(2.8, 0, -1.4);
+    g.add(tr);
+  }
+
+  /** Лёжка кабанов: грязевая лужа, поваленное бревно, грибы и папоротник. */
+  private boarWallow(g: THREE.Group, rng: Rng) {
+    const mud = new THREE.Mesh(new THREE.CircleGeometry(1.4, 20).rotateX(-Math.PI / 2), toon(0x4a3626, { rough: 0.35 }));
+    mud.position.set(-2.4, 0.03, -1.2);
+    mud.scale.set(1.3, 1, 0.9);
+    mud.receiveShadow = true;
+    g.add(mud);
+    g.add(part(G.cyl(0.32, 0.36, 3.2, 10), 0x6a4a32, { pos: [2.2, 0.32, -1.8], rot: [Math.PI / 2, 0, 0.9], map: barkTex(), outline: false }));
+    g.add(part(G.cyl(0.3, 0.3, 0.04, 10), 0xc8a070, { pos: [2.2 + Math.sin(0.9) * 1.6, 0.32, -1.8 - Math.cos(0.9) * 1.6], rot: [Math.PI / 2, 0, 0.9], outline: false }));
+    for (let i = 0; i < 6; i++) {
+      const x = rng.range(1, 3.4), z = rng.range(-3, -0.8);
+      g.add(part(G.cyl(0.025, 0.03, 0.14, 5), 0xf0e8d8, { pos: [x, 0.07, z], outline: false }));
+      g.add(part(G.halfSphere(0.08), i % 2 ? 0xc83a2a : 0xb07a4a, { pos: [x, 0.13, z], outline: false }));
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI * 0.6 + i * 0.4;
+      g.add(part(G.cone(0.5, 0.7, 6), 0x3e7a34, { pos: [Math.sin(a) * 3.8, 0.35, Math.cos(a) * 3.8], scale: [1, 1, 0.6], map: leafTex(), outline: false }));
+    }
+  }
+
+  /** Логово огра: шатёр из шкур, котёл на огне, тотемы с черепами, кучи костей, частокол. */
+  private ogreLair(g: THREE.Group, rng: Rng) {
+    const tent = new THREE.Group();
+    tent.add(part(G.cone(2.6, 3.4, 9), 0x8a6a48, { pos: [0, 1.7, 0], map: hideTex(), outline: false }));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      tent.add(part(G.cyl(0.06, 0.08, 1.4, 5), 0x5a3a22, { pos: [Math.cos(a) * 0.25, 3.5, Math.sin(a) * 0.25], rot: [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4], outline: false }));
+    }
+    tent.add(part(G.box(1.1, 1.5, 0.06), 0x2a1a10, { pos: [0, 0.75, 2.05], rot: [-0.6, 0, 0], outline: false }));
+    tent.position.set(0, 0, -6.2);
+    g.add(tent);
+    // Котёл
+    const cx = 2.6, cz = -3.4;
+    g.add(part(lathe('cauldron', [[0, -0.5], [0.45, -0.45], [0.66, -0.15], [0.68, 0.15], [0.55, 0.38], [0.6, 0.42]], 14), 0x2a2a2e, { pos: [cx, 0.62, cz], metal: 0.6, outline: false }));
+    g.add(part(G.cyl(0.54, 0.54, 0.03, 14), 0x6a8a2a, { pos: [cx, 1.0, cz], outline: false }));
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      g.add(part(G.dodeca(0.25), 0x6a6460, { pos: [cx + Math.cos(a) * 0.55, 0.1, cz + Math.sin(a) * 0.55], map: rockTex(), outline: false }));
+    }
+    const f = new Flame(0.7);
+    f.group.position.set(cx, 0.05, cz);
+    g.add(f.group);
+    this.flames.push(f);
+    // Тотемы
+    for (const x of [-3.8, 3.8]) {
+      const t = new THREE.Group();
+      t.add(part(G.cyl(0.1, 0.13, 3.0, 7), 0x5a3a22, { pos: [0, 1.5, 0], map: barkTex(), outline: false }));
+      t.add(part(G.sphere(0.3, 10, 8), 0xe8dcc0, { pos: [0, 3.1, 0.05], scale: [1, 0.9, 1.1], outline: false }));
+      for (const s of [-1, 1]) {
+        t.add(part(G.sphere(0.07, 6, 4), 0x1a1410, { pos: [s * 0.11, 3.15, 0.33], outline: false }));
+        t.add(part(tube(`horn${s}`, [[s * 0.2, 3.2, 0], [s * 0.45, 3.35, -0.05], [s * 0.55, 3.65, -0.1]], 0.07, 0.015, 6, 8), 0xd8c8a0, { outline: false }));
+      }
+      t.add(part(G.box(0.8, 0.5, 0.03), 0x8a2a1a, { pos: [0, 2.4, 0.12], map: clothTex(), outline: false }));
+      t.position.set(x, 0, -2.8);
+      g.add(t);
+    }
+    // Кости
+    for (let i = 0; i < 14; i++) {
+      const a = rng.range(Math.PI * 0.6, Math.PI * 1.4);
+      const d = rng.range(2.5, 5);
+      g.add(part(G.cyl(0.05, 0.06, rng.range(0.5, 1.1), 5), 0xe8dcc0, { pos: [Math.sin(a) * d, 0.06, Math.cos(a) * d], rot: [Math.PI / 2, 0, rng.range(0, 3)], outline: false }));
+    }
+    // Частокол за логовом
+    for (let i = 0; i < 16; i++) {
+      const a = Math.PI * 0.6 + (i / 15) * Math.PI * 0.8;
+      const h = 1.8 + rng.range(0, 0.6);
+      g.add(part(G.cyl(0.17, 0.2, h, 7), 0x6a4628, { pos: [Math.sin(a) * 8, h / 2, Math.cos(a) * 8], map: barkTex(), outline: false }));
+      g.add(part(G.cone(0.17, 0.35, 7), 0xa87a48, { pos: [Math.sin(a) * 8, h + 0.17, Math.cos(a) * 8], outline: false }));
+    }
+  }
+
+  /** Роща древня: кольцо замшелых камней, огромные корни, светящиеся грибы. */
+  private treantGrove(g: THREE.Group, rng: Rng) {
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const h = 1.8 + rng.range(0, 0.9);
+      const st = new THREE.Group();
+      st.add(part(wbox(0.6, h, 0.4, 1.5), 0x8a8a80, { pos: [0, h / 2, 0], map: rockTex(), outline: false }));
+      st.add(part(G.sphere(0.36, 8, 6), 0x4e7a34, { pos: [0, h, 0], scale: [1, 0.35, 0.8], map: leafTex(), outline: false }));
+      st.add(part(G.sphere(0.3, 8, 6), 0x4e7a34, { pos: [0.1, 0.15, 0.15], scale: [1.2, 0.45, 1], map: leafTex(), outline: false }));
+      st.position.set(Math.sin(a) * 6.6, 0, Math.cos(a) * 6.6);
+      st.rotation.set(0, a, rng.range(-0.08, 0.08));
+      g.add(st);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      g.add(part(tube(`root${i}`, [[Math.sin(a) * 1.5, 0.3, Math.cos(a) * 1.5], [Math.sin(a) * 2.6, 0.45, Math.cos(a) * 2.6], [Math.sin(a + 0.2) * 3.8, 0.15, Math.cos(a + 0.2) * 3.8], [Math.sin(a + 0.3) * 4.6, -0.1, Math.cos(a + 0.3) * 4.6]], 0.28, 0.06, 7, 12), 0x5a4632, { map: barkTex(), outline: false }));
+    }
+    const shroom = toon(0x9affd0, { emissive: 0x3affb0, emissiveIntensity: 1.3 });
+    for (let i = 0; i < 12; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const d = rng.range(3, 6);
+      const k = rng.range(0.7, 1.4);
+      g.add(part(G.cyl(0.03 * k, 0.04 * k, 0.2 * k, 5), 0xe8f0e0, { pos: [Math.cos(a) * d, 0.1 * k, Math.sin(a) * d], outline: false }));
+      const cap = new THREE.Mesh(G.halfSphere(0.1 * k), shroom);
+      cap.position.set(Math.cos(a) * d, 0.2 * k, Math.sin(a) * d);
+      g.add(cap);
+    }
+  }
+
+  /** Поля и изгороди у города: пашня с рядами колосьев, огород, загон. */
+  private buildFarms(c: Vec2, rng: Rng) {
+    const rot = cityRot(c);
+    const spots: [number, number, number][] = [[-19.5, 1, 0.1], [19.5, 1, -0.1], [-12, -18.5, 0.5], [12, -18.5, -0.5]];
+    for (const [lx, lz, lr] of spots) {
+      const p = cityToWorld(c, rot, lx, lz);
+      if (Math.hypot(p.x, p.z) > this.world.radius - 6) continue;
+      let blocked = false;
+      for (const o of this.world.obstacles) if (o.kind !== 'city' && o.kind !== 'tree' && Math.hypot(o.x - p.x, o.z - p.z) < o.r + 3.5) blocked = true;
+      for (const q of this.paths) for (let i = 0; i < q.length - 1; i++) if (distToSeg(p, q[i], q[i + 1]) < 4.5) blocked = true;
+      if (blocked) continue;
+      const g = new THREE.Group();
+      const wheat = rng.chance(0.6);
+      const W = 4.6, L = 6.2;
+      const soil = new THREE.Mesh(new THREE.PlaneGeometry(W, L).rotateX(-Math.PI / 2), toon(0x7a5a3a, { map: repeated(sandTex(), 2, 3) }));
+      soil.position.y = 0.04;
+      soil.receiveShadow = true;
+      g.add(soil);
+      const rows = 7;
+      for (let i = 0; i < rows; i++) {
+        const x = -W / 2 + 0.35 + (i * (W - 0.7)) / (rows - 1);
+        g.add(part(wbox(0.28, 0.1, L - 0.3, 1), 0x6a4a2e, { pos: [x, 0.07, 0], map: sandTex(), outline: false }));
+        const n = fine() ? 11 : 6;
+        for (let k = 0; k < n; k++) {
+          const z = -L / 2 + 0.4 + (k * (L - 0.8)) / (n - 1);
+          if (wheat) g.add(part(G.cone(0.13, 0.55, 5), k % 2 ? 0xd8b048 : 0xc8a040, { pos: [x + rng.range(-0.05, 0.05), 0.38, z], map: thatchTex(), outline: false }));
+          else g.add(part(G.ico(0.14, 0), k % 3 ? 0x5a9a3a : 0x6aaa44, { pos: [x, 0.2, z], scale: [1, 0.7, 1], map: leafTex(), outline: false }));
+        }
+      }
+      // Изгородь из жердей
+      const posts: [number, number][] = [];
+      for (let i = 0; i <= 4; i++) posts.push([-W / 2 - 0.3 + (i * (W + 0.6)) / 4, -L / 2 - 0.3], [-W / 2 - 0.3 + (i * (W + 0.6)) / 4, L / 2 + 0.3]);
+      for (let i = 1; i < 5; i++) posts.push([-W / 2 - 0.3, -L / 2 - 0.3 + (i * (L + 0.6)) / 5], [W / 2 + 0.3, -L / 2 - 0.3 + (i * (L + 0.6)) / 5]);
+      for (const [x, z] of posts) g.add(part(G.cyl(0.05, 0.06, 1.0, 5), 0x6a4a32, { pos: [x, 0.5, z], map: barkTex(), outline: false }));
+      for (const s of [-1, 1]) for (const y of [0.45, 0.82]) {
+        g.add(part(G.cyl(0.03, 0.03, W + 0.6, 4), 0x8a6a42, { pos: [0, y, s * (L / 2 + 0.3)], rot: [0, 0, Math.PI / 2], outline: false }));
+        g.add(part(G.cyl(0.03, 0.03, L + 0.6, 4), 0x8a6a42, { pos: [s * (W / 2 + 0.3), y, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
+      }
+      // Пугало или стог
+      if (wheat) {
+        const sc = new THREE.Group();
+        sc.add(part(G.cyl(0.04, 0.04, 1.9, 5), 0x6a4a32, { pos: [0, 0.95, 0], outline: false }));
+        sc.add(part(G.cyl(0.03, 0.03, 1.1, 5), 0x6a4a32, { pos: [0, 1.45, 0], rot: [0, 0, Math.PI / 2], outline: false }));
+        sc.add(part(G.capsule(0.18, 0.35), 0x7a5a8a, { pos: [0, 1.35, 0], map: clothTex(), outline: false }));
+        sc.add(part(G.sphere(0.16, 8, 6), 0xd8c8a0, { pos: [0, 1.82, 0], map: clothTex(), outline: false }));
+        sc.add(part(G.cone(0.28, 0.25, 8), 0xc8a040, { pos: [0, 1.98, 0], map: thatchTex(), outline: false }));
+        sc.position.set(0, 0, 0.2);
+        g.add(sc);
+      } else g.add(part(G.sphere(0.9, 12, 8), 0xd8b860, { pos: [W / 2 + 1.4, 0.55, 0], scale: [1, 0.85, 1], map: thatchTex(), outline: false }));
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rot + lr;
+      g.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
+      this.scene.add(g);
+      bakeStatic(g, 40, true);
     }
   }
 

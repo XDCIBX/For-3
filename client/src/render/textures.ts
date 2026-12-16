@@ -849,3 +849,211 @@ export function membraneTex() {
     for (let i = 0; i < 9; i++) vein(r.range(0, s), r.range(0, s), r.range(0, Math.PI * 2), r.range(2, 3.4), 6);
   });
 }
+
+// ------------------------------------------------------------------ архитектура поселения
+
+/**
+ * Черепица (деревянная дранка или глиняная): ряды внахлёст со смещением, у каждой плитки
+ * тень от верхнего ряда и скруглённый нижний край. Ряды идут по горизонтали текстуры (вдоль конька).
+ */
+export function shingleTex() {
+  return make('shingle', 512, (g, s, r) => {
+    g.fillStyle = grey(0.42);
+    g.fillRect(0, 0, s, s);
+    const rows = 8;
+    const h = s / rows;
+    for (let row = 0; row < rows; row++) {
+      const cols = 8;
+      const w = s / cols;
+      const off = row % 2 ? w / 2 : 0;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * w + off + r.range(-2, 2);
+        const y = row * h;
+        const v = r.range(0.78, 1);
+        const gr = g.createLinearGradient(0, y, 0, y + h);
+        gr.addColorStop(0, grey(v * 0.62));
+        gr.addColorStop(0.25, grey(v * 0.9));
+        gr.addColorStop(0.85, grey(v));
+        gr.addColorStop(1, grey(v * 0.8));
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(x + 2, y);
+        g.lineTo(x + w - 2, y);
+        g.lineTo(x + w - 2, y + h * 0.82);
+        g.quadraticCurveTo(x + w - 2, y + h - 2, x + w * 0.5, y + h - 1);
+        g.quadraticCurveTo(x + 2, y + h - 2, x + 2, y + h * 0.82);
+        g.closePath();
+        g.fill();
+        // волокна дранки
+        g.strokeStyle = grey(v * 0.8, 0.4);
+        g.lineWidth = 1;
+        for (let k = 0; k < 3; k++) {
+          const lx = x + r.range(6, w - 6);
+          g.beginPath();
+          g.moveTo(lx, y + 4);
+          g.lineTo(lx + r.range(-2, 2), y + h - 6);
+          g.stroke();
+        }
+      }
+    }
+    blotches(g, s, r, 22, 0.7, 1, [0.05, 0.16]);
+  });
+}
+
+/** Соломенная кровля: густые пряди сверху вниз, уложенные ярусами. */
+export function thatchTex() {
+  return make('thatch', 256, (g, s, r) => {
+    g.fillStyle = grey(0.55);
+    g.fillRect(0, 0, s, s);
+    const tiers = 4;
+    const th = s / tiers;
+    for (let t = 0; t < tiers; t++) {
+      for (let i = 0; i < 520; i++) {
+        const x = r.range(-4, s + 4);
+        const y0 = t * th + r.range(-6, th * 0.4);
+        const len = r.range(th * 0.6, th * 1.1);
+        g.strokeStyle = grey(r.range(0.7, 1.0), 0.85);
+        g.lineWidth = r.range(1, 2.2);
+        g.beginPath();
+        g.moveTo(x, y0);
+        g.lineTo(x + r.range(-3, 3), y0 + len);
+        g.stroke();
+      }
+      // тень под ярусом
+      const gr = g.createLinearGradient(0, (t + 1) * th - 8, 0, (t + 1) * th + 2);
+      gr.addColorStop(0, grey(0.5, 0));
+      gr.addColorStop(1, grey(0.45, 0.55));
+      g.fillStyle = gr;
+      g.fillRect(0, (t + 1) * th - 8, s, 10);
+    }
+  });
+}
+
+/** Штукатурка: светлая шероховатая поверхность, пятна сырости и редкие сколы. */
+export function plasterTex() {
+  return make('plaster', 256, (g, s, r) => {
+    g.fillStyle = grey(0.95);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 30, 0.82, 1, [0.06, 0.25]);
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = grey(r.range(0.8, 1), 0.3);
+      g.fillRect(r.range(0, s), r.range(0, s), r.range(1, 2.5), r.range(1, 2.5));
+    }
+    // сколы с проглядывающим камнем
+    for (let i = 0; i < 3; i++) {
+      const x = r.range(20, s - 40);
+      const y = r.range(20, s - 30);
+      g.fillStyle = grey(0.72, 0.8);
+      g.beginPath();
+      g.ellipse(x, y, r.range(8, 16), r.range(5, 9), r.range(0, 3), 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = grey(0.55, 0.7);
+      g.lineWidth = 1;
+      for (let k = 0; k < 3; k++) g.strokeRect(x - 8 + k * 6, y - 3, 5, 4);
+    }
+  });
+}
+
+/** Брусчатка: округлые булыжники разного размера с тёмными швами. */
+export function cobbleTex() {
+  return make('cobble', 512, (g, s, r) => {
+    g.fillStyle = grey(0.45);
+    g.fillRect(0, 0, s, s);
+    const rows = 10;
+    const h = s / rows;
+    for (let row = 0; row < rows; row++) {
+      let x = row % 2 ? -h * 0.5 : 0;
+      while (x < s) {
+        const w = h * r.range(0.8, 1.3);
+        const v = r.range(0.72, 0.98);
+        const gr = g.createRadialGradient(x + w * 0.45, row * h + h * 0.4, 1, x + w / 2, row * h + h / 2, w * 0.6);
+        gr.addColorStop(0, grey(v + 0.05));
+        gr.addColorStop(0.8, grey(v));
+        gr.addColorStop(1, grey(v * 0.75));
+        g.fillStyle = gr;
+        g.beginPath();
+        g.roundRect(x + 2.5, row * h + 2.5, w - 5, h - 5, h * 0.35);
+        g.fill();
+        x += w;
+      }
+    }
+    blotches(g, s, r, 20, 0.75, 1, [0.06, 0.18]);
+  });
+}
+
+/** Тёсаный камень: ровные ряды прямоугольных блоков с тонкими швами (стены, башни, цоколи). */
+export function ashlarTex() {
+  return make('ashlar', 512, (g, s, r) => {
+    g.fillStyle = grey(0.55);
+    g.fillRect(0, 0, s, s);
+    const rows = 8;
+    const h = s / rows;
+    for (let row = 0; row < rows; row++) {
+      let x = row % 2 ? -h : 0;
+      while (x < s) {
+        const w = h * r.range(1.4, 2.4);
+        const v = r.range(0.8, 1.0);
+        const x0 = x + 2;
+        const y0 = row * h + 2;
+        const ww = w - 4;
+        g.fillStyle = grey(v);
+        g.fillRect(x0, y0, ww, h - 4);
+        if (x0 + ww > s) g.fillRect(x0 - s, y0, ww, h - 4);
+        // фаска: свет сверху и слева, тень снизу
+        g.fillStyle = grey(1, 0.3);
+        g.fillRect(x0, y0, ww, 3);
+        g.fillStyle = grey(0.5, 0.3);
+        g.fillRect(x0, y0 + h - 8, ww, 3);
+        // фактура скалывания
+        for (let k = 0; k < 30; k++) {
+          g.fillStyle = grey(v - r.range(0.05, 0.15), 0.35);
+          g.fillRect(x0 + r.range(0, ww), y0 + r.range(0, h - 6), 2, 2);
+        }
+        if (r.chance(0.2)) {
+          g.strokeStyle = grey(0.5, 0.6);
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.moveTo(x0 + r.range(5, ww - 5), y0 + 3);
+          g.lineTo(x0 + r.range(5, ww - 5), y0 + h - 8);
+          g.stroke();
+        }
+        x += w;
+      }
+    }
+    blotches(g, s, r, 26, 0.72, 1, [0.05, 0.2]);
+    // мох и потёки снизу
+    for (let i = 0; i < 10; i++) {
+      const x = r.range(0, s);
+      const gr = g.createLinearGradient(0, s * 0.7, 0, s);
+      gr.addColorStop(0, grey(0.8, 0));
+      gr.addColorStop(1, grey(0.65, 0.4));
+      g.fillStyle = gr;
+      g.fillRect(x, s * 0.7, r.range(10, 40), s * 0.3);
+    }
+  });
+}
+
+/** Доски обшивки: горизонтальные ряды с тенью нахлёста и гвоздями. */
+export function boardTex() {
+  return make('board', 256, (g, s, r) => {
+    const rows = 6;
+    const h = s / rows;
+    for (let i = 0; i < rows; i++) {
+      const v = r.range(0.8, 1);
+      g.fillStyle = grey(v);
+      g.fillRect(0, i * h, s, h);
+      for (let k = 0; k < 8; k++) {
+        const y0 = i * h + r.range(3, h - 3);
+        g.strokeStyle = grey(v - r.range(0.08, 0.18), 0.5);
+        g.lineWidth = 1;
+        g.beginPath();
+        for (let x = 0; x <= s; x += 16) g.lineTo(x, y0 + Math.sin(x * 0.03 + k) * 1.5);
+        g.stroke();
+      }
+      g.fillStyle = grey(0.45, 0.8);
+      g.fillRect(0, i * h + h - 4, s, 4);
+      g.fillStyle = grey(0.4);
+      for (const x of [s * 0.25, s * 0.75]) g.fillRect(x, i * h + h * 0.4, 2.5, 2.5);
+    }
+  });
+}

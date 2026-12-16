@@ -1,5 +1,6 @@
 // Снимки эндгейма: открытый мир с тремя городами, подготовка к осаде, осада.
-// node endgame.cjs <префикс> [WxH] [качество] [этапы через запятую: world,city,prep,siege,gate]
+// node endgame.cjs <префикс> [WxH] [качество] [этапы через запятую: world,camps,farm,city,prep,siege,gate]
+// camps — по снимку у лагеря каждого вида (разбойники, волки, кабаны, огр, древень); farm — поля у города.
 // Нужен dev-сервер клиента (5173). Герой и два бота, поселения прокачаны до уровня LV (по умолчанию 4).
 const { chromium } = require('playwright');
 (async () => {
@@ -43,6 +44,31 @@ const { chromium } = require('playwright');
   };
   const st = stages.split(',');
   if (st.includes('world')) await shot('world', +(process.env.WAIT ?? 9000));
+  if (st.includes('camps')) {
+    for (const kind of ['bandit', 'direwolf', 'boar', 'ogre', 'treant']) {
+      await p.evaluate((kind) => {
+        const g = window.__app.conn.room.game;
+        const c = g.world.camps.find((cp) => cp.pack[0] === kind);
+        const me = [...g.players.values()].find((pl) => !pl.bot);
+        const l = Math.hypot(c.x, c.z) || 1;
+        me.x = c.x - (c.x / l) * 4; me.z = c.z - (c.z / l) * 4;
+        g.mobs.clear();
+      }, kind);
+      await shot('camp_' + kind, +(process.env.WAIT ?? 6000));
+    }
+  }
+  if (st.includes('farm')) {
+    await p.evaluate(() => {
+      const g = window.__app.conn.room.game;
+      const c = g.world.obstacles.find((o) => o.kind === 'city');
+      const me = [...g.players.values()].find((pl) => !pl.bot);
+      const a = Math.atan2(c.z, c.x) + 0.42;
+      const d = Math.hypot(c.x, c.z) - 4;
+      me.x = Math.cos(a) * d; me.z = Math.sin(a) * d;
+      g.mobs.clear();
+    });
+    await shot('farm', +(process.env.WAIT ?? 6000));
+  }
   if (st.includes('city')) {
     // Герой у ворот первого города (город — препятствие kind 'city', ворота смотрят к центру мира)
     await p.evaluate(() => {

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { BUILDINGS, GATE_ARC, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
-import { clothTex, grassTex, leafTex, metalTex, repeated, rockTex, sandTex, stoneTex, woodTex } from './textures';
+import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, leafTex, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
+import { IRON, arcWallGeo, archRing, gableRoof, roundTower, wbox, wcyl } from './architecture';
+import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
 import { bakeStatic, releaseBaked } from './bake';
 import { Flame, makeSun, skyTexture, type Stage } from './env';
@@ -33,47 +35,100 @@ const SPOTS: Record<BuildingId, { x: number; z: number; rot: number }> = {
 };
 const ARMY = new Set<BuildingId>(['spearmen', 'bowmen', 'knights', 'catapults']);
 
-/** Двускатная крыша: треугольник шириной w и высотой h, вытянутый на длину len (конёк вдоль z). */
-const roofCache = new Map<string, THREE.BufferGeometry>();
-function roofGeo(w: number, h: number, len: number): THREE.BufferGeometry {
-  const key = `${w.toFixed(2)}|${h.toFixed(2)}|${len.toFixed(2)}`;
-  let g = roofCache.get(key);
-  if (!g) {
-    const sh = new THREE.Shape();
-    sh.moveTo(-w / 2, 0);
-    sh.lineTo(w / 2, 0);
-    sh.lineTo(0, h);
-    sh.closePath();
-    g = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false });
-    g.translate(0, 0, -len / 2);
-    // Развёртка текстуры по скату — доски и черепица ложатся вдоль ската, а не растягиваются
-    const p = g.attributes.position;
-    const uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getZ(i) + len / 2) / 1.2, (Math.abs(p.getX(i)) + p.getY(i)) / 1.2);
-    g.computeVertexNormals();
-    roofCache.set(key, g);
-  }
-  return g;
-}
-
-const ROOF: Record<string, number> = { forge: 0x5a4f4a, armory: 0x9a3a2a, temple: 0x3a62a8, bank: 0x2f7a4a };
-const PLASTER = 0xeadcc0;
-const THATCH = 0xc8a04a;
-
-/** Дерево для окрестностей города. */
+/** Дерево для окрестностей города: ствол с корнями, крона из нескольких шапок (лиственное) или ярусы хвои. */
 export function addTree(parent: THREE.Object3D, x: number, z: number, k: number, pine: boolean) {
   const g = new THREE.Group();
-  g.add(part(G.cyl(0.18 * k, 0.28 * k, 1.6 * k, 7), 0x6a4428, { pos: [0, 0.8 * k, 0] }));
+  const bark = barkTex();
+  g.add(part(G.cyl(0.16 * k, 0.3 * k, 1.7 * k, 8), 0x6a4428, { pos: [0, 0.85 * k, 0], map: bark }));
+  if (fine()) for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + x;
+    g.add(part(G.cone(0.12 * k, 0.5 * k, 5), 0x5a3a22, { pos: [Math.cos(a) * 0.25 * k, 0.12 * k, Math.sin(a) * 0.25 * k], rot: [Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2], map: bark, outline: false }));
+  }
   const leaf = leafTex();
   if (pine) {
-    for (let i = 0; i < 3; i++) g.add(part(G.cone((1.5 - i * 0.35) * k, (1.7 - i * 0.2) * k, 8), i % 2 ? 0x3a7a3a : 0x2f6a34, { pos: [0, (1.6 + i * 0.9) * k, 0], map: leaf }));
+    for (let i = 0; i < 4; i++) g.add(part(G.cone((1.55 - i * 0.32) * k, (1.5 - i * 0.18) * k, 9), i % 2 ? 0x3a7a3a : 0x2f6a34, { pos: [0, (1.5 + i * 0.75) * k, 0], map: leaf }));
   } else {
-    for (const [dx, dy, dz, r] of [[0, 2.2, 0, 1.3], [0.6, 1.8, 0.3, 0.9], [-0.6, 1.9, -0.2, 0.95], [0.1, 2.9, -0.1, 0.85]] as const) g.add(part(G.ico(r * k, 1), 0x5a9a3a, { pos: [dx * k, dy * k, dz * k], map: leaf }));
+    for (const [dx, dy, dz, r, c] of [[0, 2.3, 0, 1.25, 0x5a9a3a], [0.7, 1.9, 0.35, 0.9, 0x4e8c34], [-0.65, 2.0, -0.25, 0.95, 0x5a9a3a], [0.1, 3.0, -0.1, 0.85, 0x66a842], [-0.2, 1.8, 0.7, 0.7, 0x4e8c34]] as const) g.add(part(G.ico(r * k, 1), c, { pos: [dx * k, dy * k, dz * k], map: leaf }));
   }
   g.position.set(x, 0, z);
   g.rotation.y = x * 1.7 + z;
   g.traverse((o) => (o.castShadow = true));
   parent.add(g);
+}
+
+/** Рыночная лавка: столбы, полосатый навес, прилавок с товаром. */
+function stall(x: number, z: number, ry: number, col: number): THREE.Group {
+  const g = new THREE.Group();
+  const wood = woodTex();
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(part(G.box(0.08, 1.9, 0.08), DARK_WOOD, { pos: [sx * 0.75, 0.95, sz * 0.5], map: wood, outline: false }));
+  const roof = gableRoof(1.2, 0.35, 1.7, { color: col, map: clothTex(), ov: 0.12, thick: 0.03, tile: 0.5 });
+  roof.position.y = 1.9;
+  roof.rotation.y = Math.PI / 2;
+  g.add(roof);
+  if (fine()) for (let i = 0; i < 6; i++) g.add(part(G.box(0.29, 0.14, 0.02), i % 2 ? col : 0xf0e8d8, { pos: [-0.72 + i * 0.29, 1.84, 0.62], map: clothTex(), outline: false }));
+  g.add(part(wbox(1.6, 0.08, 0.7, 1), WOOD, { pos: [0, 0.8, 0.05], map: wood, outline: false }));
+  g.add(part(wbox(1.5, 0.75, 0.08, 1), DARK_WOOD, { pos: [0, 0.4, 0.38], map: boardTex(), outline: false }));
+  // Товар: корзины с яблоками, хлеб, кувшины
+  for (let i = 0; i < 3; i++) {
+    const bx = -0.5 + i * 0.5;
+    g.add(part(G.cyl(0.18, 0.14, 0.14, 10), 0xb08848, { pos: [bx, 0.91, 0.05], map: wood, outline: false }));
+    const fc = [0xc83a2a, 0xe8a040, 0x7ab03a][i];
+    const n = fine() ? 5 : 2;
+    for (let k = 0; k < n; k++) g.add(part(G.sphere(0.055, 6, 5), fc, { pos: [bx - 0.08 + (k % 3) * 0.08, 1.0 + Math.floor(k / 3) * 0.05, 0.02 + (k % 2) * 0.06], outline: false }));
+  }
+  g.add(part(G.cyl(0.06, 0.09, 0.22, 8), 0xa0583a, { pos: [0.65, 0.95, -0.15], outline: false }));
+  g.position.set(x, 0, z);
+  g.rotation.y = ry;
+  return g;
+}
+
+/** Скамья у дорожки и фонарь рядом. */
+function bench(x: number, z: number, ry: number): THREE.Group {
+  const g = new THREE.Group();
+  const wood = woodTex();
+  g.add(part(wbox(1.3, 0.07, 0.36, 1), WOOD, { pos: [0, 0.45, 0], map: wood, outline: false }));
+  g.add(part(wbox(1.3, 0.3, 0.05, 1), WOOD, { pos: [0, 0.72, -0.17], rot: [-0.15, 0, 0], map: wood, outline: false }));
+  for (const s of [-1, 1]) g.add(part(G.box(0.08, 0.45, 0.32), 0x6a6258, { pos: [s * 0.55, 0.22, 0], map: ashlarTex(), outline: false }));
+  const lamp = lampPost(0.95, 0);
+  g.add(lamp);
+  g.position.set(x, 0, z);
+  g.rotation.y = ry;
+  return g;
+}
+
+/** Телега с сеном и бочками. */
+function cart(x: number, z: number, ry: number): THREE.Group {
+  const g = new THREE.Group();
+  const wood = woodTex();
+  g.add(part(wbox(1.0, 0.08, 1.6, 1), WOOD, { pos: [0, 0.55, 0], map: boardTex(), outline: false }));
+  for (const s of [-1, 1]) g.add(part(wbox(0.05, 0.3, 1.6, 1), DARK_WOOD, { pos: [s * 0.5, 0.72, 0], map: boardTex(), outline: false }));
+  for (const s of [-1, 1]) {
+    g.add(part(G.cyl(0.36, 0.36, 0.06, 14), WOOD, { pos: [s * 0.58, 0.36, 0.15], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+    g.add(part(G.torus(0.35, 0.03, Math.PI * 2, 4, 16), IRON, { pos: [s * 0.6, 0.36, 0.15], rot: [0, Math.PI / 2, 0], metal: 0.7, outline: false }));
+    for (let k = 0; k < 3; k++) g.add(part(G.box(0.03, 0.66, 0.04), DARK_WOOD, { pos: [s * 0.6, 0.36, 0.15], rot: [(k * Math.PI) / 3, 0, 0], outline: false }));
+  }
+  for (const s of [-1, 1]) g.add(part(G.cyl(0.03, 0.035, 1.3, 6), DARK_WOOD, { pos: [s * 0.3, 0.45, 1.3], rot: [Math.PI / 2 + 0.25, 0, 0], outline: false }));
+  g.add(part(G.sphere(0.5, 10, 8), 0xd8b860, { pos: [0, 0.75, -0.25], scale: [0.85, 0.5, 1.2], map: thatchTex(), outline: false }));
+  const barrel = part(wcyl(0.22, 0.2, 0.5, 10, 1), 0x8a5a2b, { pos: [0.1, 0.84, 0.45], map: wood, outline: false });
+  g.add(barrel);
+  g.position.set(x, 0, z);
+  g.rotation.y = ry;
+  return g;
+}
+
+/** Фонарный столб: кованый кронштейн и фонарь с тёплым светом. */
+function lampPost(x: number, z: number): THREE.Group {
+  const g = new THREE.Group();
+  g.add(part(G.cyl(0.13, 0.16, 0.2, 8), 0x6a6258, { pos: [0, 0.1, 0], map: ashlarTex(), outline: false }));
+  g.add(part(G.cyl(0.045, 0.06, 2.3, 8), IRON, { pos: [0, 1.25, 0], metal: 0.6, outline: false }));
+  g.add(part(G.box(0.45, 0.04, 0.04), IRON, { pos: [0.18, 2.3, 0], metal: 0.6, outline: false }));
+  g.add(part(G.cone(0.15, 0.16, 4), IRON, { pos: [0.38, 2.2, 0], rot: [0, Math.PI / 4, 0], metal: 0.6, outline: false }));
+  const l = new THREE.Mesh(G.box(0.17, 0.22, 0.17), toon(0xffd070, { emissive: 0xffa030, emissiveIntensity: 1.6 }));
+  l.position.set(0.38, 2.01, 0);
+  g.add(l);
+  g.add(part(G.box(0.2, 0.03, 0.2), IRON, { pos: [0.38, 1.89, 0], metal: 0.6, outline: false }));
+  g.position.set(x, 0, z);
+  return g;
 }
 
 /** Небо, свет, луг, холмы и лес вокруг города (сцены поселения и осады). */
@@ -144,7 +199,7 @@ export class CityModel {
     this.root.add(this.base);
     this.buildGround();
     this.buildDecor();
-    bakeStatic(this.base, 12);
+    bakeStatic(this.base, 12, true);
     // Знамя героя на площади — цвет класса
     this.banner.add(part(G.cyl(0.07, 0.09, 4.2, 8), DARK_WOOD, { pos: [0, 2.1, 0], map: woodTex() }));
     this.banner.add(part(G.sphere(0.13, 10, 8), GOLD, { pos: [0, 4.25, 0], metal: 0.9 }));
@@ -202,36 +257,47 @@ export class CityModel {
 
   private buildGround() {
     const s = this.base;
-    // Утоптанная площадь и дорожки к домам
+    // Мощёная площадь с бордюром и дорожки к домам
     const dirt = toon(0xb89a6a, { map: repeated(sandTex(), 3, 3) });
-    const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA.r, 40).rotateX(-Math.PI / 2), dirt);
+    const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA.r + 0.15, 48).rotateX(-Math.PI / 2), toon(0xb4aa9c, { map: repeated(cobbleTex(), 4, 4) }));
     plaza.position.set(PLAZA.x, 0.03, PLAZA.z);
     plaza.receiveShadow = true;
     s.add(plaza);
-    // Каменное кольцо площади
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      s.add(part(G.box(0.7, 0.12, 0.35), i % 2 ? 0x9a9088 : 0x8a8078, { pos: [PLAZA.x + Math.cos(a) * 3.7, 0.06, PLAZA.z + Math.sin(a) * 3.7], rot: [0, -a, 0], outline: false, map: stoneTex() }));
+    // Узор в центре площади: круг из светлого камня
+    const inlay = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 40).rotateX(-Math.PI / 2), toon(0xd8d0c0, { map: repeated(cobbleTex(), 2, 2) }));
+    inlay.position.set(PLAZA.x, 0.035, PLAZA.z);
+    inlay.receiveShadow = true;
+    s.add(inlay);
+    const ash = ashlarTex();
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      s.add(part(wbox(0.62, 0.14, 0.26, 1), i % 2 ? 0x9a9088 : 0x8a8078, { pos: [PLAZA.x + Math.cos(a) * 3.85, 0.07, PLAZA.z + Math.sin(a) * 3.85], rot: [0, -a + Math.PI / 2, 0], outline: false, map: ash }));
     }
-    const path = (x0: number, z0: number, x1: number, z1: number, w: number) => {
+    const path = (x0: number, z0: number, x1: number, z1: number, w: number, mat = dirt) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), dirt);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), mat);
       m.position.set((x0 + x1) / 2, 0.025, (z0 + z1) / 2);
       m.rotation.y = Math.atan2(x1 - x0, z1 - z0);
       m.receiveShadow = true;
       s.add(m);
     };
     for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) path(PLAZA.x, PLAZA.z, SPOTS[b].x * 0.82, SPOTS[b].z * 0.82, 1.3);
-    // Дорога от ворот наружу
-    path(0, 4.5, 0, 30, 2.2);
-    // Колодец на площади
+    // Мощёная дорога от ворот наружу
+    path(0, 4.6, 0, 30, 2.4, toon(0xa89e90, { map: repeated(cobbleTex(), 1.5, 16) }));
+    // Колодец на площади: каменный сруб, навес, ворот с ведром
     const well = new THREE.Group();
-    well.add(part(G.cyl(0.75, 0.8, 0.8, 16), STONE, { pos: [0, 0.4, 0], map: stoneTex() }));
-    well.add(part(G.cyl(0.6, 0.6, 0.05, 16), 0x2a4a6a, { pos: [0, 0.78, 0], outline: false }));
-    for (const x of [-0.65, 0.65]) well.add(part(G.box(0.12, 1.5, 0.12), DARK_WOOD, { pos: [x, 1.2, 0], map: woodTex() }));
-    well.add(part(roofGeo(1.9, 0.7, 1.1), 0x9a3a2a, { pos: [0, 1.95, 0], rot: [0, Math.PI / 2, 0], map: woodTex() }));
-    well.add(part(G.cyl(0.07, 0.07, 1.3, 8), DARK_WOOD, { pos: [0, 1.6, 0], rot: [0, 0, Math.PI / 2], outline: false }));
-    well.add(part(G.cyl(0.14, 0.12, 0.22, 10), WOOD, { pos: [0.15, 1.15, 0], outline: 0.015 }));
+    well.add(part(wcyl(0.78, 0.84, 0.85, 18, 1.5), STONE, { pos: [0, 0.42, 0], map: ash }));
+    well.add(part(G.torus(0.78, 0.07, Math.PI * 2, 5, 24), 0x8a8078, { pos: [0, 0.86, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
+    well.add(part(G.cyl(0.66, 0.66, 0.05, 18), 0x2a4a6a, { pos: [0, 0.6, 0], outline: false }));
+    for (const x of [-0.7, 0.7]) well.add(part(wbox(0.12, 1.55, 0.12, 1), DARK_WOOD, { pos: [x, 1.2, 0], map: woodTex(), outline: false }));
+    const wr = gableRoof(1.7, 0.6, 1.2, { color: 0x9a3a2a, ov: 0.12, thick: 0.07, tile: 1.1, edge: DARK_WOOD });
+    wr.position.y = 1.95;
+    wr.rotation.y = Math.PI / 2;
+    well.add(wr);
+    well.add(part(G.cyl(0.07, 0.07, 1.5, 8), DARK_WOOD, { pos: [0, 1.62, 0], rot: [0, 0, Math.PI / 2], map: woodTex(), outline: false }));
+    well.add(part(G.box(0.05, 0.3, 0.05), DARK_WOOD, { pos: [0.82, 1.5, 0], outline: false }));
+    well.add(part(G.cyl(0.008, 0.008, 0.45, 3), 0xd8c8a0, { pos: [0.1, 1.38, 0], outline: false }));
+    well.add(part(wcyl(0.13, 0.11, 0.22, 10, 0.8), WOOD, { pos: [0.1, 1.06, 0], map: woodTex(), outline: false }));
     well.position.set(1.9, 0, -0.4);
     s.add(well);
   }
@@ -239,27 +305,32 @@ export class CityModel {
   private buildDecor() {
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const props: [number, number][] = [[-4.6, -2.0], [4.6, -2.0], [-1.7, -4.4], [1.7, -4.4], [-9.6, -4.9], [9.6, -4.9]];
     // Камни и кусты у площади
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const a = rnd() * Math.PI * 2;
-      const r = 4.5 + rnd() * 7;
+      const r = 4.6 + rnd() * 7;
       const x = Math.cos(a) * r, z = 1.2 + Math.sin(a) * r * 0.8;
       if (Math.abs(x) < 2.5 && z > 2) continue;
       if (BUILDINGS.some((b) => Math.hypot(SPOTS[b].x - x, SPOTS[b].z - z) < 3.4)) continue;
-      if (i % 3 === 0) this.base.add(part(G.dodeca(0.35 + rnd() * 0.3), 0x8a8a84, { pos: [x, 0.2, z], rot: [rnd(), rnd() * 3, 0], map: rockTex() }));
-      else this.base.add(part(G.ico(0.5 + rnd() * 0.3, 1), 0x4a8a3a, { pos: [x, 0.35, z], scale: [1, 0.7, 1], map: leafTex() }));
+      if (props.some(([px, pz]) => Math.hypot(px - x, pz - z) < 1.8)) continue;
+      if (i % 3 === 0) this.base.add(part(G.dodeca(0.3 + rnd() * 0.25), 0x8a8a84, { pos: [x, 0.16, z], rot: [rnd(), rnd() * 3, 0], map: rockTex() }));
+      else {
+        const k = 0.45 + rnd() * 0.3;
+        this.base.add(part(G.ico(k, 1), 0x4a8a3a, { pos: [x, k * 0.6, z], scale: [1, 0.75, 1], map: leafTex() }));
+        this.base.add(part(G.ico(k * 0.7, 1), 0x5a9a42, { pos: [x + k * 0.5, k * 0.45, z + k * 0.2], scale: [1, 0.75, 1], map: leafTex() }));
+        if (fine()) for (let f = 0; f < 3; f++) this.base.add(part(G.sphere(0.05, 6, 4), [0xff6a8a, 0xffd54a, 0xffffff][f], { pos: [x + (f - 1) * k * 0.4, k * 1.05, z + k * 0.5], outline: false }));
+      }
     }
+    // Рыночные лавки по сторонам площади
+    for (const [x, z, ry, col] of [[-4.6, -2.0, 1.0, 0xc84a3a], [4.6, -2.0, -1.0, 0x3a6ac8]] as const) this.base.add(stall(x, z, ry, col));
+    // Скамья и фонарь у храмовой дорожки, бочки и ящики у алтарной
+    this.base.add(bench(-1.7, -4.4, 0.3));
+    this.base.add(cart(1.8, -4.6, -0.4));
+    // Деревья в задних углах двора
+    for (const [x, z] of [[-9.6, -4.9], [9.6, -4.9]] as const) addTree(this.base, x, z, 0.8, false);
     // Фонари вдоль главной дороги
-    for (const x of [-1.6, 1.6]) {
-      const lamp = new THREE.Group();
-      lamp.add(part(G.cyl(0.06, 0.08, 2.2, 6), 0x3a3a3a, { pos: [0, 1.1, 0], metal: 0.6 }));
-      lamp.add(part(G.box(0.3, 0.35, 0.3), 0x3a3a3a, { pos: [0, 2.35, 0], metal: 0.6 }));
-      const l = new THREE.Mesh(G.box(0.2, 0.25, 0.2), toon(0xffd070, { emissive: 0xffa030, emissiveIntensity: 1.6 }));
-      l.position.y = 2.35;
-      lamp.add(l);
-      lamp.position.set(x, 0, 6.5);
-      this.base.add(lamp);
-    }
+    for (const x of [-1.6, 1.6]) this.base.add(lampPost(x, 6.5));
   }
 
   // ------------------------------------------------------------------ здания
@@ -283,8 +354,8 @@ export class CityModel {
       const sp = SPOTS[b];
       const inner = new THREE.Group();
       if (lvl === 0) this.buildSite(inner, b);
-      else if (b === 'shrine') this.buildShrine(inner, lvl, a);
-      else this.buildHouse(inner, b, lvl, a);
+      else if (b === 'shrine') buildShrine(inner, lvl, a);
+      else buildHouse(inner, b, lvl, a, this.classColor);
       inner.position.set(sp.x, 0, sp.z);
       inner.rotation.y = sp.rot;
       inner.userData.pop = true;
@@ -298,7 +369,7 @@ export class CityModel {
     });
     for (const o of [...a.spin, ...a.bob, ...a.flags, ...a.archers, ...a.arms]) o.userData.dynamic = true;
     for (const f of a.flames) f.group.userData.dynamic = true;
-    bakeStatic(g, 40);
+    bakeStatic(g, 40, true);
     this.groups.set(b, g);
     this.dirty = true;
   }
@@ -316,7 +387,7 @@ export class CityModel {
     for (let i = 0; i < n; i++) {
       const c = i % cols;
       const r = Math.floor(i / cols);
-      const f = soldierFigure(kind, this.classColor);
+      const f = soldierFigure(kind, this.classColor, (i * 0.377 + 0.11) % 1);
       f.position.set((c - (Math.min(n, cols) - 1) / 2) * dx, 0, -r * dz);
       if (kind === 'catapult') f.rotation.y = Math.PI;
       sq.add(f);
@@ -349,228 +420,29 @@ export class CityModel {
     g.add(part(G.box(0.7, 0.45, 0.06), 0xd8b880, { pos: [-0.9, 1.05, 1.03], map: woodTex() }));
   }
 
-  /** Дом: растёт с уровнем — хижина, бревенчатый дом, фахверк на каменном цоколе, пристройка, золото и флаг. */
-  private buildHouse(g: THREE.Group, b: BuildingId, lvl: number, a: Anim) {
-    const wood = woodTex();
-    const stone = stoneTex();
-    const temple = b === 'temple';
-    const bank = b === 'bank';
-    const w = (temple ? 3.0 : 2.4) + lvl * 0.28;
-    const d = (temple ? 2.8 : 2.1) + lvl * 0.2;
-    const h = 1.4 + lvl * 0.22;
-    const stoneHouse = temple || bank;
-    // Цоколь
-    if (lvl >= 3 || stoneHouse) g.add(part(G.box(w + 0.3, 0.45, d + 0.3), 0x8a8078, { pos: [0, 0.22, 0], map: stone }));
-    const base = lvl >= 3 || stoneHouse ? 0.45 : 0.05;
-    // Стены: бревно → штукатурка с фахверком → камень (храм, банк)
-    const wallCol = stoneHouse ? (temple ? 0xe8e0d0 : 0xb8b0a4) : lvl >= 3 ? PLASTER : 0xa8743f;
-    const wallMap = stoneHouse ? stone : lvl >= 3 ? sandTex() : wood;
-    g.add(part(G.box(w, h, d), wallCol, { pos: [0, base + h / 2, 0], map: wallMap }));
-    if (!stoneHouse && lvl < 3) for (let i = 0; i < 4; i++) g.add(part(G.box(w + 0.04, 0.05, d + 0.04), 0x6a4024, { pos: [0, base + 0.25 + i * (h / 4), 0], outline: false }));
-    if (!stoneHouse && lvl >= 3) {
-      // Фахверк: тёмные балки по фасаду
-      for (const x of [-w / 2 + 0.06, -w / 6, w / 6, w / 2 - 0.06]) g.add(part(G.box(0.12, h, 0.06), DARK_WOOD, { pos: [x, base + h / 2, d / 2 + 0.02], outline: false, map: wood }));
-      g.add(part(G.box(w, 0.12, 0.06), DARK_WOOD, { pos: [0, base + h * 0.55, d / 2 + 0.02], outline: false, map: wood }));
-      for (const s of [-1, 1]) g.add(part(G.box(0.1, h * 0.9, 0.06), DARK_WOOD, { pos: [s * w * 0.33, base + h * 0.5, d / 2 + 0.03], rot: [0, 0, s * 0.6], outline: false, map: wood }));
-    }
-    // Дверь и окна (тёплый свет)
-    g.add(part(G.box(0.62, 1.0, 0.08), 0x5a3418, { pos: [0, base + 0.5, d / 2 + 0.04], map: wood }));
-    g.add(part(G.sphere(0.04, 6, 4), GOLD, { pos: [0.2, base + 0.5, d / 2 + 0.1], outline: false, metal: 0.9 }));
-    const winMat = { emissive: 0xffb050, emissiveIntensity: lvl >= 3 ? 1.0 : 0.6 };
-    for (const x of [-w * 0.3, w * 0.3]) {
-      const win = new THREE.Mesh(G.box(0.42, 0.42, 0.06), toon(0xffd890, winMat));
-      win.position.set(x, base + h * 0.6, d / 2 + 0.05);
-      g.add(win);
-      g.add(part(G.box(0.5, 0.06, 0.1), DARK_WOOD, { pos: [x, base + h * 0.6 - 0.25, d / 2 + 0.07], outline: false }));
-    }
-    // Крыша: солома на первом уровне, черепица цвета дома дальше, золото на пятом у храма и банка
-    const roofCol = lvl === 1 ? THATCH : lvl >= 5 && (temple || bank) ? GOLD : ROOF[b] ?? 0x8a3a2a;
-    const rh = 1.0 + lvl * 0.12;
-    const gold = roofCol === GOLD;
-    g.add(part(roofGeo(w + 0.5, rh, d + 0.5), gold ? 0xe8a828 : roofCol, { pos: [0, base + h - 0.02, 0], map: lvl === 1 ? clothTex() : gold ? metalTex() : wood, metal: gold ? 0.9 : 0, rough: gold ? 0.3 : undefined }));
-    // Фронтоны под скатами
-    g.add(part(roofGeo(w, rh * 0.92, d), wallCol, { pos: [0, base + h - 0.02, 0], outline: false, map: wallMap }));
-    // Конёк
-    g.add(part(G.box(0.14, 0.14, d + 0.55), lvl >= 5 ? GOLD : DARK_WOOD, { pos: [0, base + h + rh, 0], outline: false, metal: lvl >= 5 ? 0.9 : 0 }));
-    // Пристройка сбоку
-    if (lvl >= 4) {
-      const ax = w / 2 + 0.7;
-      const ah = h * 0.85;
-      g.add(part(G.box(1.4, ah, d * 0.7), stoneHouse ? wallCol : PLASTER, { pos: [ax, base + ah / 2, -0.2], map: stoneHouse ? stone : sandTex() }));
-      g.add(part(roofGeo(1.8, 0.9, d * 0.75), gold ? 0xe8a828 : roofCol, { pos: [ax, base + ah, -0.2], map: gold ? metalTex() : wood, metal: gold ? 0.9 : 0, rough: gold ? 0.3 : undefined }));
-      const win = new THREE.Mesh(G.box(0.36, 0.36, 0.06), toon(0xffd890, winMat));
-      win.position.set(ax, base + ah * 0.55, -0.2 + d * 0.35 + 0.04);
-      g.add(win);
-    }
-    // Флаг на крыше
-    if (lvl >= 5) {
-      g.add(part(G.cyl(0.04, 0.04, 1.4, 6), DARK_WOOD, { pos: [0, base + h + rh + 0.7, d / 2] }));
-      const fl = new THREE.Group();
-      fl.add(part(G.box(0.7, 0.42, 0.03), this.classColor, { pos: [0.36, 0, 0], map: clothTex() }));
-      fl.position.set(0, base + h + rh + 1.2, d / 2);
-      g.add(fl);
-      a.flags.push(fl);
-    }
-
-    // Особенности каждого дома
-    if (b === 'forge') {
-      // Труба и горн
-      g.add(part(G.box(0.6, 1.6 + lvl * 0.2, 0.6), 0x7a7068, { pos: [-w / 2 + 0.4, base + h + 0.4 + lvl * 0.1, -d / 4], map: stone }));
-      a.smoke.push(new THREE.Vector3(-w / 2 + 0.4, base + h + 1.3 + lvl * 0.2, -d / 4));
-      const furnace = new THREE.Group();
-      furnace.add(part(G.box(0.9, 0.9, 0.7), 0x7a7068, { pos: [0, 0.45, 0], map: stone }));
-      const mouth = new THREE.Mesh(G.box(0.45, 0.35, 0.05), toon(0xff7a20, { emissive: 0xff5010, emissiveIntensity: 2.2 }));
-      mouth.position.set(0, 0.4, 0.36);
-      furnace.add(mouth);
-      furnace.position.set(w / 2 + 0.6, 0, d / 2 - 0.2);
-      g.add(furnace);
-      const fire = new Flame(0.35);
-      fire.group.position.set(w / 2 + 0.6, 0.55, d / 2 + 0.1);
-      g.add(fire.group);
-      a.flames.push(fire);
-      a.sparks.push(new THREE.Vector3(w / 2 + 0.6, 0.6, d / 2 + 0.2));
-      // Наковальня на пне, бочка с водой
-      g.add(part(G.cyl(0.32, 0.38, 0.5, 10), 0x6a4428, { pos: [w / 2 - 0.2, 0.25, d / 2 + 0.9], map: wood }));
-      g.add(part(G.box(0.55, 0.22, 0.26), 0x4a4a52, { pos: [w / 2 - 0.2, 0.61, d / 2 + 0.9], metal: 0.85, map: metalTex() }));
-      g.add(part(G.cone(0.12, 0.3, 6), 0x4a4a52, { pos: [w / 2 + 0.17, 0.66, d / 2 + 0.9], rot: [0, 0, Math.PI / 2], metal: 0.85 }));
-      g.add(part(G.cyl(0.35, 0.32, 0.6, 12), WOOD, { pos: [-w / 2 - 0.5, 0.3, d / 2], map: wood }));
-      g.add(part(G.cyl(0.3, 0.3, 0.02, 12), 0x3a6a9a, { pos: [-w / 2 - 0.5, 0.58, d / 2], outline: false }));
-      if (lvl >= 3) {
-        g.add(part(G.box(0.5, 1.2 + lvl * 0.15, 0.5), 0x6a6058, { pos: [w / 2 - 0.4, base + h + 0.3, d / 4], map: stone }));
-        a.smoke.push(new THREE.Vector3(w / 2 - 0.4, base + h + 1.0 + lvl * 0.1, d / 4));
-      }
-      if (fine()) for (let i = 0; i < 3; i++) g.add(part(G.box(0.08, 0.5, 0.04), 0x8a8a94, { pos: [-w / 2 + 0.4 + i * 0.25, base + 0.9, d / 2 + 0.06], metal: 0.9, outline: false }));
-    } else if (b === 'armory') {
-      // Стойка с оружием, щиты на стене, манекен в доспехе
-      const rack = new THREE.Group();
-      rack.add(part(G.box(1.6, 0.1, 0.12), DARK_WOOD, { pos: [0, 1.1, 0], map: wood }));
-      rack.add(part(G.box(1.6, 0.1, 0.12), DARK_WOOD, { pos: [0, 0.3, 0], map: wood }));
-      for (const x of [-0.75, 0.75]) rack.add(part(G.box(0.1, 1.3, 0.1), DARK_WOOD, { pos: [x, 0.65, 0] }));
-      for (let i = 0; i < 4; i++) {
-        rack.add(part(G.box(0.07, 1.25, 0.02), 0xc7ced6, { pos: [-0.5 + i * 0.33, 0.85, 0.08], metal: 0.9, outline: false }));
-        rack.add(part(G.box(0.22, 0.05, 0.06), 0x6a4024, { pos: [-0.5 + i * 0.33, 0.3, 0.08], outline: false }));
-      }
-      rack.position.set(-w / 2 - 0.2, 0, d / 2 + 0.8);
-      rack.rotation.y = 0.4;
-      g.add(rack);
-      const shields = Math.min(4, 1 + Math.floor(lvl / 1.5));
-      for (let i = 0; i < shields; i++) {
-        const x = -w * 0.38 + (i / Math.max(1, shields - 1)) * w * 0.76;
-        if (Math.abs(x) < 0.5) continue;
-        g.add(part(G.cyl(0.26, 0.26, 0.06, 14), i % 2 ? 0x2a5aa8 : 0xa83a2a, { pos: [x, base + h * 0.88, d / 2 + 0.06], rot: [Math.PI / 2, 0, 0] }));
-        g.add(part(G.sphere(0.07, 8, 6), GOLD, { pos: [x, base + h * 0.88, d / 2 + 0.1], metal: 0.9, outline: false }));
-      }
-      const dummy = new THREE.Group();
-      const steel = lvl >= 3;
-      dummy.add(part(G.cyl(0.05, 0.05, 1.2, 6), DARK_WOOD, { pos: [0, 0.6, 0] }));
-      dummy.add(part(G.capsule(0.28, 0.4), steel ? 0xa8b2bc : 0x8a6a4a, { pos: [0, 1.3, 0], metal: steel ? 0.8 : 0, map: steel ? metalTex() : undefined }));
-      dummy.add(part(G.sphere(0.2, 10, 8), steel ? 0xa8b2bc : 0xd8b880, { pos: [0, 1.85, 0], metal: steel ? 0.8 : 0 }));
-      dummy.add(part(G.box(0.9, 0.08, 0.08), DARK_WOOD, { pos: [0, 1.4, 0] }));
-      dummy.position.set(w / 2 + 0.8, 0, d / 2 + 0.6);
-      g.add(dummy);
-    } else if (b === 'temple') {
-      // Колонны у входа, колокольня с колоколом, зелёное сияние в окнах — исцеление
-      if (lvl >= 2) for (const x of [-w * 0.32, -0.55, 0.55, w * 0.32]) g.add(part(G.cyl(0.13, 0.15, h + 0.1, 10), 0xf2ecdc, { pos: [x, base + h / 2, d / 2 + 0.45], map: stone }));
-      if (lvl >= 2) g.add(part(G.box(w, 0.18, 0.7), 0xe8e0d0, { pos: [0, base + h + 0.05, d / 2 + 0.3], map: stone }));
-      const th = 1.4 + lvl * 0.4;
-      const tz = -d / 4;
-      g.add(part(G.box(1.0, th + rh * 0.6, 1.0), 0xe8e0d0, { pos: [0, base + h + (th + rh * 0.6) / 2, tz], map: stone }));
-      const top = base + h + th + rh * 0.6;
-      g.add(part(G.box(0.62, 0.62, 1.04), 0x2a2a3a, { pos: [0, top - 0.45, tz], outline: false }));
-      g.add(part(G.box(1.04, 0.62, 0.62), 0x2a2a3a, { pos: [0, top - 0.45, tz], outline: false }));
-      const bell = part(G.cone(0.22, 0.3, 10), GOLD, { pos: [0, top - 0.42, tz], metal: 0.9 });
-      g.add(bell);
-      a.spin.push(bell);
-      const spire = lvl >= 5 ? part(G.sphere(0.62, 14, 10), GOLD, { pos: [0, top + 0.15, tz], metal: 0.85 }) : part(G.cone(0.78, 1.1 + lvl * 0.1, 4), ROOF.temple, { pos: [0, top + 0.55 + lvl * 0.05, tz], rot: [0, Math.PI / 4, 0], map: wood });
-      g.add(spire);
-      const sy = top + (lvl >= 5 ? 0.9 : 1.25 + lvl * 0.1);
-      g.add(part(G.cyl(0.03, 0.03, 0.7, 5), GOLD, { pos: [0, sy, tz], metal: 0.9, outline: false }));
-      g.add(part(G.box(0.4, 0.06, 0.06), GOLD, { pos: [0, sy + 0.15, tz], metal: 0.9, outline: false }));
-      const heal = new THREE.Mesh(G.box(0.5, 0.75, 0.05), toon(0x9affb0, { emissive: 0x3aff7a, emissiveIntensity: 1.2 + lvl * 0.2 }));
-      heal.position.set(0, base + h * 0.62, d / 2 + 0.05);
-      g.add(heal);
-      // Клумбы с цветами
-      for (const s of [-1, 1]) {
-        g.add(part(G.box(0.9, 0.2, 0.5), 0x6a4428, { pos: [s * (w / 2 + 0.2), 0.1, d / 2 + 0.6], map: wood }));
-        for (let i = 0; i < 4; i++) g.add(part(G.sphere(0.09, 6, 5), [0xff6a8a, 0xffd54a, 0xffffff, 0xb07aff][i], { pos: [s * (w / 2 + 0.2) - 0.3 + i * 0.2, 0.28, d / 2 + 0.6], outline: false }));
-      }
-    } else if (b === 'bank') {
-      // Вывеска-монета, сундуки и кучки золота, колонны с третьего уровня
-      const coin = new THREE.Group();
-      coin.add(part(G.cyl(0.42, 0.42, 0.1, 20), GOLD, { rot: [Math.PI / 2, 0, 0], metal: 0.95, rough: 0.25 }));
-      coin.add(part(G.box(0.12, 0.4, 0.04), 0xc89a20, { pos: [0, 0, 0.06], metal: 0.9, outline: false }));
-      coin.position.set(0, base + h + 0.25, d / 2 + 0.35);
-      g.add(coin);
-      a.spin.push(coin);
-      if (lvl >= 3) for (const x of [-w * 0.36, w * 0.36]) g.add(part(G.cyl(0.14, 0.16, h, 10), 0xe8e0d0, { pos: [x, base + h / 2, d / 2 + 0.25], map: stone }));
-      const chests = Math.min(3, 1 + Math.floor(lvl / 2));
-      for (let i = 0; i < chests; i++) {
-        const c = new THREE.Group();
-        c.add(part(G.box(0.6, 0.38, 0.4), 0x7a4a26, { pos: [0, 0.19, 0], map: wood }));
-        c.add(part(G.cyl(0.2, 0.2, 0.6, 10), 0x7a4a26, { pos: [0, 0.38, 0], rot: [0, 0, Math.PI / 2], map: wood }));
-        c.add(part(G.box(0.62, 0.06, 0.42), GOLD, { pos: [0, 0.3, 0], metal: 0.9, outline: false }));
-        c.position.set(w / 2 + 0.5, 0, d / 2 + 0.2 - i * 0.7);
-        c.rotation.y = -0.3 + i * 0.2;
-        g.add(c);
-      }
-      for (let i = 0; i < lvl * 2; i++) g.add(part(G.cyl(0.11, 0.11, 0.03, 10), GOLD, { pos: [-w / 2 - 0.4 + (i % 3) * 0.18, 0.02 + Math.floor(i / 3) * 0.035, d / 2 + 0.5 + (i % 2) * 0.1], metal: 0.95, outline: false }));
-      a.sparks.push(new THREE.Vector3(0, base + h + 0.25, d / 2 + 0.45));
-    }
-  }
-
-  /** Алтарь возрождения: каменный круг, светящийся кристалл над ним, руны. Камней и света больше с уровнем. */
-  private buildShrine(g: THREE.Group, lvl: number, a: Anim) {
-    const stone = stoneTex();
-    g.add(part(G.cyl(1.7 + lvl * 0.12, 1.9 + lvl * 0.12, 0.3, 24), 0x8a8078, { pos: [0, 0.15, 0], map: stone }));
-    g.add(part(G.cyl(1.1, 1.2, 0.25, 20), 0xa89e94, { pos: [0, 0.42, 0], map: stone }));
-    g.add(new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 32).rotateX(-Math.PI / 2), glow(0xb08aff, 0.7)).translateY(0.56));
-    const stones = 3 + lvl;
-    for (let i = 0; i < stones; i++) {
-      const ang = (i / stones) * Math.PI * 2 + 0.3;
-      const r = 1.9 + lvl * 0.15;
-      const hgt = 1.2 + lvl * 0.18 + (i % 2) * 0.3;
-      g.add(part(G.box(0.4, hgt, 0.3), 0x9a948c, { pos: [Math.cos(ang) * r, hgt / 2, Math.sin(ang) * r], rot: [0, -ang, (i % 3 - 1) * 0.05], map: stone }));
-      const rune = new THREE.Mesh(G.box(0.18, 0.18, 0.02), toon(0xc8a0ff, { emissive: 0x9a6aff, emissiveIntensity: 1.6 }));
-      rune.position.set(Math.cos(ang) * (r - 0.16), hgt * 0.62, Math.sin(ang) * (r - 0.16));
-      rune.rotation.y = -ang + Math.PI / 2;
-      g.add(rune);
-      if (lvl >= 4) g.add(part(G.box(0.5, 0.15, 0.4), 0x8a847c, { pos: [Math.cos(ang) * r, hgt + 0.07, Math.sin(ang) * r], rot: [0, -ang, 0], map: stone }));
-    }
-    // Кристалл и кольца рун над алтарём
-    const crystal = new THREE.Group();
-    const cr = 0.35 + lvl * 0.08;
-    crystal.add(new THREE.Mesh(G.cone(cr, cr * 2.6, 6), toon(0xd8c0ff, { emissive: 0x8a5aff, emissiveIntensity: 1.8 })).translateY(cr * 1.3));
-    const lower = new THREE.Mesh(G.cone(cr, cr * 1.4, 6), toon(0xd8c0ff, { emissive: 0x8a5aff, emissiveIntensity: 1.8 }));
-    lower.rotation.x = Math.PI;
-    lower.position.y = -cr * 0.7;
-    crystal.add(lower);
-    crystal.add(new THREE.Mesh(G.sphere(cr * 2.2, 12, 10), glow(0xa070ff, 0.14)).translateY(cr * 0.4));
-    crystal.position.y = 1.5 + lvl * 0.12;
-    g.add(crystal);
-    a.bob.push(crystal);
-    a.spin.push(crystal);
-    for (let i = 0; i < Math.min(3, Math.ceil(lvl / 2)); i++) {
-      const ring = new THREE.Mesh(G.torus(0.9 + i * 0.35, 0.025, Math.PI * 1.6, 4, 32), glow(0xc8a0ff, 0.6));
-      ring.position.y = 1.5 + lvl * 0.12;
-      ring.rotation.set(Math.PI / 2 + i * 0.5, i, 0);
-      g.add(ring);
-      a.spin.push(ring);
-    }
-    a.sparks.push(new THREE.Vector3(0, 1.5 + lvl * 0.12, 0));
-  }
-
-  /** Стены по кругу с воротами спереди: колышки → частокол → высокий частокол с настилом → камень → зубцы и надвратные башни → знамёна и факелы. */
+  /** Стены по кругу с воротами спереди: колышки → частокол → высокий частокол с настилом → камень → зубцы, контрфорсы и надвратные башни → знамёна и факелы. */
   private buildWalls(g: THREE.Group, lvl: number, a: Anim) {
     const wood = woodTex();
-    const stone = stoneTex();
-    const arcLen = (Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0])) * WALL_R;
+    const ash = ashlarTex();
+    const A0 = GATE_ARC[1];
+    const A1 = GATE_ARC[0] + Math.PI * 2;
+    const arcLen = (A1 - A0) * WALL_R;
     const at = (ang: number, r = WALL_R): [number, number] => [WALL_C.x + Math.cos(ang) * r, WALL_C.z + Math.sin(ang) * r];
     const each = (step: number, fn: (ang: number, i: number) => void) => {
       const n = Math.floor(arcLen / step);
-      for (let i = 0; i <= n; i++) fn(GATE_ARC[1] + (i / n) * (Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0])), i);
+      for (let i = 0; i <= n; i++) fn(A0 + (i / n) * (A1 - A0), i);
     };
+    const hash = (i: number) => {
+      const x = Math.sin(i * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const ring = (geo: THREE.BufferGeometry, col: number, map: THREE.Texture, y = 0) => g.add(part(geo, col, { pos: [WALL_C.x, y, WALL_C.z], map, outline: false }));
+    // Створки и проём ворот: середина хорды между концами стены
+    const gz = WALL_C.z + WALL_R * Math.sin(GATE_ARC[0]);
+    const gx = WALL_R * Math.cos(GATE_ARC[0]);
+    const leafH = lvl <= 1 ? 1.7 : lvl === 2 ? 2.3 : 2.6 + (lvl - 3) * 0.4;
     if (lvl === 0) {
-      // Разметка будущих стен: колышки
+      // Разметка будущих стен: колышки с верёвкой
       each(3, (ang) => {
         const [x, z] = at(ang);
         g.add(part(G.cyl(0.05, 0.05, 0.7, 5), WOOD, { pos: [x, 0.35, z], outline: false }));
@@ -578,70 +450,175 @@ export class CityModel {
       return;
     }
     if (lvl <= 2) {
-      // Частокол из заострённых брёвен
-      const hgt = lvl === 1 ? 1.6 : 2.3;
-      each(0.42, (ang, i) => {
-        const [x, z] = at(ang);
-        const hh = hgt + (i % 3) * 0.1;
-        g.add(part(G.cyl(0.19, 0.21, hh, 7), i % 2 ? 0x8a5a2b : 0x7a4e26, { pos: [x, hh / 2, z], map: wood, outline: 0.02 }));
-        g.add(part(G.cone(0.19, 0.35, 7), 0x9a6a3a, { pos: [x, hh + 0.17, z], map: wood, outline: false }));
+      // Частокол: брёвна разной толщины и высоты, заострённые, с поперечинами изнутри
+      const hgt = lvl === 1 ? 1.7 : 2.4;
+      const bark = barkTex();
+      each(0.4, (ang, i) => {
+        const r = 0.17 + hash(i) * 0.05;
+        const hh = hgt + hash(i + 7) * 0.35;
+        const [x, z] = at(ang + (hash(i + 3) - 0.5) * 0.004);
+        const tilt = (hash(i + 11) - 0.5) * 0.06;
+        const log = new THREE.Group();
+        log.add(part(G.cyl(r, r * 1.08, hh, 8), hash(i + 5) > 0.5 ? 0x7a5230 : 0x6a4628, { pos: [0, hh / 2, 0], map: bark, outline: false }));
+        log.add(part(G.cone(r, 0.38, 8), 0xa87a48, { pos: [0, hh + 0.19, 0], map: wood, outline: false }));
+        log.position.set(x, 0, z);
+        log.rotation.set(tilt, 0, (hash(i + 13) - 0.5) * 0.06);
+        g.add(log);
+      });
+      // Поперечины изнутри
+      each(2.3, (ang) => {
+        const [x, z] = at(ang + 1.15 / WALL_R, WALL_R - 0.26);
+        for (const y of [0.45, hgt - 0.45]) g.add(part(wbox(0.12, 0.16, 2.4, 1.2), DARK_WOOD, { pos: [x, y, z], rot: [0, -ang, 0], map: wood, outline: false }));
       });
       if (lvl === 2) {
-        // Настил для стрелков изнутри
-        each(2.2, (ang) => {
-          const [x, z] = at(ang, WALL_R - 0.55);
-          g.add(part(G.box(0.9, 0.1, 2.3), 0xa8743f, { pos: [x, 1.45, z], rot: [0, -ang, 0], map: wood, outline: false }));
-          g.add(part(G.box(0.12, 1.45, 0.12), DARK_WOOD, { pos: [x, 0.72, z], outline: false }));
+        // Настил для стрелков на столбах, с перилами; лестницы
+        each(2.2, (ang, i) => {
+          const [x, z] = at(ang, WALL_R - 0.62);
+          g.add(part(wbox(0.85, 0.08, 2.3, 1.2), 0xa8743f, { pos: [x, 1.5, z], rot: [0, -ang, 0], map: wood, outline: false }));
+          g.add(part(G.box(0.12, 1.5, 0.12), DARK_WOOD, { pos: [x, 0.75, z], outline: false }));
+          const [bx, bz] = at(ang, WALL_R - 0.95);
+          g.add(part(G.box(0.06, 0.08, 2.3), DARK_WOOD, { pos: [bx, 1.6, bz], rot: [0, -ang, 0], outline: false }));
+          if (i % 7 === 3) {
+            const [lx, lz] = at(ang, WALL_R - 1.5);
+            const lad = new THREE.Group();
+            for (const s of [-1, 1]) lad.add(part(G.box(0.06, 1.75, 0.06), DARK_WOOD, { pos: [s * 0.22, 0.85, 0], outline: false }));
+            for (let k = 0; k < 5; k++) lad.add(part(G.box(0.44, 0.04, 0.05), WOOD, { pos: [0, 0.2 + k * 0.32, 0], outline: false }));
+            lad.position.set(lx, 0, lz);
+            lad.rotation.set(0, -ang + Math.PI / 2, 0);
+            lad.rotateX(-0.35);
+            g.add(lad);
+          }
         });
       }
+      // Ворота: два толстых столба и бревно-перекладина, на втором уровне — навес
+      for (const s of [-1, 1]) {
+        g.add(part(G.cyl(0.3, 0.34, hgt + 1.0, 9), 0x6a4628, { pos: [s * gx, (hgt + 1.0) / 2, gz], map: bark, outline: false }));
+        g.add(part(G.cone(0.3, 0.4, 9), 0xa87a48, { pos: [s * gx, hgt + 1.2, gz], map: wood, outline: false }));
+      }
+      g.add(part(G.cyl(0.2, 0.2, gx * 2 + 0.6, 9), 0x7a5230, { pos: [0, leafH + 0.35, gz], rot: [0, 0, Math.PI / 2], map: bark, outline: false }));
+      if (lvl === 2) {
+        const r = gableRoof(1.3, 0.55, gx * 2 + 0.2, { color: 0x6a4a32, ov: 0.15, tile: 1.3, edge: DARK_WOOD });
+        r.position.set(0, leafH + 0.55, gz);
+        r.rotation.y = Math.PI / 2;
+        g.add(r);
+      }
     } else {
-      // Каменная стена из блоков
+      // Каменная стена: цоколь с откосом, кладка, карниз, парапет; дальше — зубцы, бойницы, контрфорсы
       const hgt = 2.4 + (lvl - 3) * 0.5;
-      const step = 2.0;
-      each(step, (ang, i) => {
-        const [x, z] = at(ang);
-        g.add(part(G.box(0.95, hgt, step + 0.12), i % 2 ? STONE : 0x8f867e, { pos: [x, hgt / 2, z], rot: [0, -ang, 0], map: stone }));
-        if (lvl >= 4) {
-          // Зубцы
-          for (const o of [-0.5, 0.5]) {
-            const [mx, mz] = [x - Math.sin(ang) * o, z + Math.cos(ang) * o];
-            g.add(part(G.box(0.55, 0.5, 0.55), 0x9a948c, { pos: [mx, hgt + 0.25, mz], rot: [0, -ang, 0], map: stone }));
+      const sc = STONE;
+      ring(arcWallGeo(WALL_R - 0.55, WALL_R + 0.62, 0.6, A0, A1, 2), 0x857b72, ash);
+      ring(arcWallGeo(WALL_R - 0.45, WALL_R + 0.45, hgt, A0, A1, 2), sc, ash);
+      ring(arcWallGeo(WALL_R + 0.4, WALL_R + 0.56, 0.14, A0, A1, 2, hgt - 0.2), 0x8a8078, ash);
+      ring(arcWallGeo(WALL_R + 0.18, WALL_R + 0.5, 0.32, A0, A1, 2, hgt), sc, ash);
+      // Настил по верху стены
+      ring(arcWallGeo(WALL_R - 0.45, WALL_R + 0.18, 0.04, A0, A1, 1.2, hgt), 0x9a7a52, woodTex());
+      if (lvl >= 4) {
+        each(1.05, (ang, i) => {
+          if (i === 0) return;
+          const [mx, mz] = at(ang, WALL_R + 0.34);
+          g.add(part(wbox(0.55, 0.5, 0.32, 1), i % 2 ? sc : 0x948a80, { pos: [mx, hgt + 0.32 + 0.25, mz], rot: [0, -ang + Math.PI / 2, 0], map: ash, outline: false }));
+          if (i % 2 === 0 && fine()) {
+            const [sx, sz] = at(ang, WALL_R + 0.46);
+            g.add(part(G.box(0.1, 0.55, 0.04), 0x1c1a18, { pos: [sx, hgt * 0.55, sz], rot: [0, -ang + Math.PI / 2, 0], outline: false }));
           }
+        });
+        // Контрфорсы снаружи
+        each(4.2, (ang, i) => {
+          if (i === 0) return;
+          const [bx, bz] = at(ang, WALL_R + 0.72);
+          const bh = hgt * 0.78;
+          g.add(part(wbox(0.6, bh, 0.55, 2), 0x8f857c, { pos: [bx, bh / 2, bz], rot: [0, -ang + Math.PI / 2, 0], map: ash, outline: false }));
+          const [tx, tz] = at(ang, WALL_R + 0.62);
+          const cap = part(wbox(0.64, 0.12, 0.8, 2), 0x9a9088, { map: ash, outline: false });
+          cap.rotation.order = 'YXZ';
+          cap.rotation.set(0.62, -ang + Math.PI / 2, 0);
+          cap.position.set(tx, bh + 0.02, tz);
+          g.add(cap);
+        });
+      } else {
+        each(1.6, (ang, i) => {
+          if (i === 0) return;
+          const [mx, mz] = at(ang, WALL_R + 0.34);
+          g.add(part(wbox(0.6, 0.28, 0.32, 1), 0x948a80, { pos: [mx, hgt + 0.32 + 0.14, mz], rot: [0, -ang + Math.PI / 2, 0], map: ash, outline: false }));
+        });
+      }
+      // Лестницы на стену изнутри
+      for (const ang of [Math.PI * 0.95, Math.PI * 0.05 + Math.PI * 2]) {
+        for (let k = 0; k < 6; k++) {
+          const sh = ((k + 1) / 6) * hgt;
+          const [x, z] = at(ang + (k * 0.32) / WALL_R, WALL_R - 0.85);
+          g.add(part(wbox(0.8, sh, 0.34, 1), 0x8f857c, { pos: [x, sh / 2, z], rot: [0, -ang - (k * 0.32) / WALL_R + Math.PI / 2, 0], map: ash, outline: false }));
         }
-        if (lvl >= 5 && i % 5 === 0) {
-          // Знамя в цвет героя и факел
+      }
+      if (lvl >= 5) {
+        each(2.0, (ang, i) => {
+          if (i % 5 !== 2) return;
+          // Знамя в цвет героя снаружи и факел на стене
           const fl = new THREE.Group();
-          fl.add(part(G.box(0.7, 1.3, 0.04), this.classColor, { pos: [0, -0.65, 0], map: clothTex() }));
+          fl.add(part(G.box(0.7, 1.4, 0.04), this.classColor, { pos: [0, -0.7, 0], map: clothTex() }));
+          fl.add(part(G.cone(0.35, 0.3, 3), this.classColor, { pos: [0, -1.5, 0], rot: [Math.PI, 0, 0], scale: [1, 1, 0.1], outline: false }));
           fl.add(part(G.box(0.8, 0.08, 0.08), GOLD, { metal: 0.9, outline: false }));
-          const [bx, bz] = at(ang, WALL_R + 0.52);
+          const [bx, bz] = at(ang, WALL_R + 0.62);
           fl.position.set(bx, hgt - 0.1, bz);
           fl.rotation.y = -ang + Math.PI / 2;
           g.add(fl);
           a.flags.push(fl);
-          const [tx, tz] = at(ang + 0.08, WALL_R - 0.6);
-          g.add(part(G.cyl(0.05, 0.07, 0.8, 6), DARK_WOOD, { pos: [tx, hgt - 0.1, tz], outline: false }));
-          const f = new Flame(0.28);
-          f.group.position.set(tx, hgt + 0.32, tz);
+          const [tx, tz] = at(ang + 0.08, WALL_R - 0.5);
+          g.add(part(G.cyl(0.04, 0.06, 0.7, 6), DARK_WOOD, { pos: [tx, hgt + 0.3, tz], outline: false }));
+          const f = new Flame(0.26);
+          f.group.position.set(tx, hgt + 0.72, tz);
           g.add(f.group);
           a.flames.push(f);
-        }
-      });
-    }
-    // Ворота: столбы, на четвёртом уровне — надвратные башни с аркой
-    for (const ang of GATE_ARC) {
-      const [x, z] = at(ang);
+        });
+      }
+      // Надвратное сооружение: портал над проёмом, по сторонам — пилоны (3) или круглые башни (4–5)
+      const hw = lvl >= 4 ? 1.5 : 2.3;
+      const T = Math.max(hgt, leafH) + (lvl >= 4 ? 1.3 : 0.8);
+      const L = gx * 2;
+      g.add(part(wbox(L, T - leafH - 0.05, 1.1, 2), sc, { pos: [0, (T + leafH + 0.05) / 2, gz], map: ash }));
+      for (const s of [-1, 1]) g.add(part(wbox(gx - hw + 0.02, T, 1.1, 2), sc, { pos: [s * (hw + (gx - hw) / 2), T / 2, gz], map: ash }));
+      // Арка-обрамление и замковый камень
+      for (const zf of [0.56, -0.56]) {
+        const ar = part(archRing(hw + 0.05, 0.12), 0xb8afa2, { pos: [0, leafH + 0.05, gz + zf], scale: [1, 0.35, 1], outline: false });
+        g.add(ar);
+        g.add(part(wbox(0.3, 0.42, 0.14, 1), 0xc8bfb2, { pos: [0, leafH + 0.05 + (hw + 0.05) * 0.35, gz + zf], map: ash, outline: false }));
+      }
+      // Зубцы поверху портала
+      const mn = Math.round(L / 0.85);
+      for (let i = 0; i < mn; i++) g.add(part(wbox(0.5, 0.46, 1.1, 1), sc, { pos: [-L / 2 + (i + 0.5) * (L / mn), T + 0.23, gz], map: ash, outline: false }));
+      // Поднятая решётка: зубья видны над проёмом
+      if (lvl >= 4) for (let i = 0; i < 9; i++) g.add(part(G.cone(0.045, 0.22, 4), IRON, { pos: [-hw + 0.15 + (i * (hw * 2 - 0.3)) / 8, leafH - 0.06, gz + 0.42], rot: [Math.PI, 0, 0], metal: 0.7, outline: false }));
+      if (lvl >= 5) {
+        g.add(part(G.box(1.1, 1.3, 0.05), this.classColor, { pos: [0, T - 0.75, gz + 0.58], map: clothTex(), outline: false }));
+        g.add(part(G.cyl(0.24, 0.24, 0.04, 14), GOLD, { pos: [0, T - 0.65, gz + 0.62], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
+      }
       if (lvl >= 4) {
-        g.add(part(G.cyl(1.0, 1.15, 4.4, 10), 0x9a948c, { pos: [x, 2.2, z], map: stone }));
-        g.add(part(G.cone(1.3, 1.6, 10), ROOF_RED, { pos: [x, 5.2, z], map: wood }));
-      } else g.add(part(G.cyl(0.32, 0.36, lvl >= 3 ? 3.2 : 2.6, 8), lvl >= 3 ? 0x9a948c : DARK_WOOD, { pos: [x, lvl >= 3 ? 1.6 : 1.3, z], map: lvl >= 3 ? stone : wood }));
+        for (const s of [-1, 1]) {
+          const tw = roundTower({ r: 1.12, h: T + 0.3, color: 0x9a948c, roof: 'cone', roofColor: ROOF_RED, slits: 3 });
+          tw.g.position.set(s * gx, 0, gz);
+          g.add(tw.g);
+          if (lvl >= 5) {
+            const fl = new THREE.Group();
+            fl.add(part(G.box(0.6, 0.38, 0.03), this.classColor, { pos: [0.32, 0, 0], map: clothTex() }));
+            fl.position.set(s * gx, tw.roofTop + 0.2, gz);
+            g.add(part(G.cyl(0.03, 0.03, 0.7, 5), DARK_WOOD, { pos: [s * gx, tw.roofTop, gz], outline: false }));
+            g.add(fl);
+            a.flags.push(fl);
+          }
+        }
+      }
+      // Факелы у ворот снаружи
+      for (const s of [-1, 1]) {
+        const tx = s * (hw + 0.45);
+        g.add(part(G.box(0.06, 0.06, 0.3), IRON, { pos: [tx, leafH * 0.75, gz + 0.66], metal: 0.6, outline: false }));
+        g.add(part(G.cyl(0.04, 0.05, 0.45, 6), DARK_WOOD, { pos: [tx, leafH * 0.75 + 0.15, gz + 0.8], outline: false }));
+        const f = new Flame(0.22);
+        f.group.position.set(tx, leafH * 0.75 + 0.42, gz + 0.8);
+        g.add(f.group);
+        a.flames.push(f);
+      }
     }
-    if (lvl >= 3) {
-      const [x0, z0] = at(GATE_ARC[0]);
-      const [x1, z1] = at(GATE_ARC[1]);
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      g.add(part(G.box(len, 0.6, 0.9), 0x8a847c, { pos: [(x0 + x1) / 2, lvl >= 4 ? 3.9 : 3.0, (z0 + z1) / 2], rot: [0, -Math.atan2(z1 - z0, x1 - x0), 0], map: stone }));
-    }
-      if (this.opts.structures && lvl > 0) g.add(gateDoor(lvl, this.classColor));
+    if (this.opts.structures && lvl > 0) g.add(gateDoor(lvl, this.classColor));
   }
 
   /** Башни лучников: столько башен, каков уровень; лучник наверху каждой. */
