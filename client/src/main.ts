@@ -26,6 +26,7 @@ import {
   type S2C,
   type Snapshot,
   type WorldData,
+  HERO_CLASSES,
 } from '@game/shared';
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
@@ -48,6 +49,9 @@ import { setDetail } from './render/detail';
 import * as Shared from '@game/shared';
 import { getLang, itemName, playerName, setLang, t, tIn, tServer, type UiKey } from './i18n';
 import { clearSession, loadSession, loadSettings, saveSession, saveSettings, type Settings } from './settings';
+
+/** Последний выбранный в лобби класс — для кнопки проверки эндгейма. */
+const LAST_CLS_KEY = 'w25-last-class';
 
 type Screen = 'menu' | 'lobby' | 'game';
 
@@ -307,7 +311,15 @@ class App {
     this.engine.menuShift = 0;
     this.lobby = new LobbyScreen(
       {
-        pick: (cls: HeroClass) => this.conn?.send({ t: 'pick', cls }),
+        pick: (cls: HeroClass) => {
+          this.conn?.send({ t: 'pick', cls });
+          // Запоминаем класс для кнопки проверки эндгейма (она идёт без лобби)
+          try {
+            localStorage.setItem(LAST_CLS_KEY, cls);
+          } catch {
+            /* нет доступа к хранилищу — не страшно */
+          }
+        },
         ready: (v) => this.conn?.send({ t: 'ready', v }),
         start: () => this.conn?.send({ t: 'start' }),
         addBot: () => this.conn?.send({ t: 'addBot' }),
@@ -457,7 +469,14 @@ class App {
   }
 
   private startLocal(endgame = false) {
-    this.attach(new LocalConnection(this.settings.name, { endgame }));
+    let cls: HeroClass | undefined;
+    try {
+      const c = localStorage.getItem(LAST_CLS_KEY) as HeroClass | null;
+      if (c && HERO_CLASSES.includes(c)) cls = c;
+    } catch {
+      /* нет доступа к хранилищу — герой по умолчанию */
+    }
+    this.attach(new LocalConnection(this.settings.name, { endgame, cls }));
   }
 
   private attach(c: Connection) {

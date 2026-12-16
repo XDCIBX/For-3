@@ -1,5 +1,5 @@
 import { inflateSync } from 'fflate';
-import { Room, type C2S, type S2C } from '@game/shared';
+import { Room, type C2S, type HeroClass, type S2C } from '@game/shared';
 import { reportOnce } from '../report';
 import { t } from '../i18n';
 
@@ -112,7 +112,7 @@ export class LocalConnection implements Connection {
   private acc = 0;
   private last = performance.now();
 
-  constructor(name: string, opts: { endgame?: boolean } = {}) {
+  constructor(name: string, opts: { endgame?: boolean; cls?: HeroClass } = {}) {
     this.room = new Room('СОЛО');
     // Временная кнопка меню «Тест: открытый мир» — старт сразу после 25-й волны
     if (opts.endgame) this.room.game.testEndgame = true;
@@ -126,6 +126,12 @@ export class LocalConnection implements Connection {
           this.onMessage(m);
         },
       });
+      // Проверка эндгейма: без лобби — боты уже добавлены при входе, сразу старт
+      if (opts.endgame) {
+        if (opts.cls) this.send({ t: 'pick', cls: opts.cls });
+        this.send({ t: 'ready', v: true });
+        this.send({ t: 'start' });
+      }
     });
     this.timer = window.setInterval(() => {
       const now = performance.now();
