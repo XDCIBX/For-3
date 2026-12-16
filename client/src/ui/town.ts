@@ -57,23 +57,33 @@ export class TownUi {
   private onHover: (b: BuildingId | null) => void;
   private onTarget: (id: string) => void;
   private prep: boolean;
+  /** Окно на площади своего города в открытом мире: без таймера, вместо «Готов» — «Закрыть». */
+  private plaza: boolean;
   private cards = new Map<BuildingId, HTMLElement>();
   private lastKey = '';
   private lastTargets = '';
   private st: ClientState | null = null;
 
-  constructor(onUpgrade: (b: BuildingId) => void, onReady: (v: boolean) => void, onHover: (b: BuildingId | null) => void, prep = false, onTarget: (id: string) => void = () => {}) {
+  constructor(
+    onUpgrade: (b: BuildingId) => void,
+    onReady: (v: boolean) => void,
+    onHover: (b: BuildingId | null) => void,
+    mode: 'town' | 'prep' | 'plaza' = 'town',
+    onTarget: (id: string) => void = () => {},
+  ) {
     this.onUpgrade = onUpgrade;
     this.onReady = onReady;
     this.onHover = onHover;
     this.onTarget = onTarget;
+    const prep = mode === 'prep';
     this.prep = prep;
+    this.plaza = mode === 'plaza';
     this.el = el(`
-      <div class="screen town${prep ? ' prep' : ''}">
+      <div class="screen town${prep ? ' prep' : ''}${this.plaza ? ' plaza' : ''}">
         <div class="town-panel">
           <div class="shop-head">
-            <div class="shop-title">${prep ? `⚔️ ${t('prep.title')}` : `🏰 ${t('town.title')}`}</div>
-            <div class="timer">60</div>
+            <div class="shop-title">${prep ? `⚔️ ${t('prep.title')}` : this.plaza ? `🏰 ${t('town.plazaTitle')}` : `🏰 ${t('town.title')}`}</div>
+            ${this.plaza ? '' : '<div class="timer">60</div>'}
           </div>
           <div class="town-gold"><span class="coin">${COIN}</span><b>0</b></div>
           <div class="town-list">
@@ -85,7 +95,7 @@ export class TownUi {
             <div class="town-sec">${t('town.houses')}</div>
             ${HOUSES.map((b) => this.cardHtml(b)).join('')}
           </div>
-          <button class="btn green" id="townready">${t('town.ready')}</button>
+          <button class="btn ${this.plaza ? 'ghost' : 'green'}" id="townready">${this.plaza ? t('town.close') : t('town.ready')}</button>
         </div>
       </div>`);
     for (const b of BUILDINGS) {
@@ -103,7 +113,8 @@ export class TownUi {
       const me = this.st?.me;
       if (!me) return;
       sfx.click();
-      this.onReady(!me.rdy);
+      // На площади кнопка закрывает окно (onReady(false))
+      this.onReady(this.plaza ? false : !me.rdy);
     });
   }
 
@@ -130,9 +141,11 @@ export class TownUi {
     if (!me) return;
     this.st = st;
     const sec = Math.ceil(st.timer);
-    const timer = this.el.querySelector<HTMLElement>('.timer')!;
-    this.setText(timer, `⏳ ${sec}`);
-    if (timer.classList.contains('low') !== sec <= 10) timer.classList.toggle('low', sec <= 10);
+    const timer = this.el.querySelector<HTMLElement>('.timer');
+    if (timer) {
+      this.setText(timer, `⏳ ${sec}`);
+      if (timer.classList.contains('low') !== sec <= 10) timer.classList.toggle('low', sec <= 10);
+    }
     this.setText(this.el.querySelector<HTMLElement>('.town-gold b')!, String(me.g));
     const town = me.town;
     const key = `${me.g}|${town ? BUILDINGS.map((b) => town[b]).join() : '-'}`;
@@ -156,6 +169,7 @@ export class TownUi {
       }
     }
     if (this.prep) this.updateTargets(st);
+    if (this.plaza) return;
     const rb = this.el.querySelector<HTMLElement>('#townready')!;
     this.setText(rb, me.rdy ? t('town.stillBuilding') : t('town.ready'));
     const rc = `btn ${me.rdy ? 'ghost' : 'green'}`;

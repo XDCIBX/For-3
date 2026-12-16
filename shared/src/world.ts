@@ -1,7 +1,7 @@
 import { Rng } from './rng';
 import { ARENA_RADIUS, LAIR_ROUND, WORLD_RADIUS } from './constants';
 import type { MobKind } from './types';
-import { GATE_ARC, GATE_POS, TOWN_SPOTS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
+import { GATE_ARC, GATE_POS, PLAZA, TOWN_SPOTS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
 
 /** stalagmite, lava, hoard — препятствия логова дракона. */
 export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'campfire' | 'tent' | 'stump' | 'stalagmite' | 'lava' | 'hoard' | 'city' | 'wall' | 'gate' | 'house';
@@ -407,7 +407,16 @@ export function generateOpenWorld(seed: number): WorldData {
     const a = a0 + (i / 3) * Math.PI * 2;
     return { x: Math.cos(a) * CITY_DIST, z: Math.sin(a) * CITY_DIST };
   });
-  cities.forEach((c, i) => obstacles.push({ x: c.x, z: c.z, r: CITY_R, kind: 'city', variant: i, scale: 1, rot: Math.atan2(-c.x, -c.z) }));
+  cities.forEach((c, i) => {
+    const rot = cityRot(c);
+    // Метка города (рисует город целиком; r = 0 — сама не мешает), а твёрдые — его стены и дома: в город можно
+    // войти через ворота (в открытом мире они распахнуты) и дойти до площади
+    obstacles.push({ x: c.x, z: c.z, r: 0, low: true, kind: 'city', variant: i, scale: 1, rot });
+    for (const o of cityLayout(true, 0, 0, false)) {
+      const w = cityToWorld(c, rot, o.x, o.z);
+      obstacles.push({ ...o, x: w.x, z: w.z });
+    }
+  });
   const camps: Camp[] = [];
   // Логова боссов — между городами, подальше от центра
   for (let i = 0; i < 2; i++) {
@@ -471,20 +480,43 @@ export const SIEGE_CAMP = { x: 0, z: 27 };
  * воротами. Ворота — отдельное препятствие: пока целы, в город не пройти; разбиты — путь к площади открыт.
  */
 export function generateSiegeMap(seed: number, walls: number, towers: number, trebs: number): WorldData {
+  const obstacles = cityLayout(walls > 0, towers, trebs, true);
+  return { seed, radius: 34, obstacles, spawns: [SIEGE_CAMP], pond: { x: 0, z: 0, r: 0 }, ruins: { x: 0, z: 0 }, kind: 'siege' };
+}
+
+/** Поворот города открытого мира: ворота (локальная +z) смотрят к центру мира. */
+export function cityRot(c: Vec2): number {
+  return Math.atan2(-c.x, -c.z);
+}
+
+/** Точка города (локальные координаты поселения) в координатах открытого мира — как поворот root.rotation.y. */
+export function cityToWorld(c: Vec2, rot: number, lx: number, lz: number): Vec2 {
+  const cs = Math.cos(rot), sn = Math.sin(rot);
+  return { x: c.x + lx * cs + lz * sn, z: c.z - lx * sn + lz * cs };
+}
+
+/** Центр площади i-го города открытого мира (там открывается окно улучшений поселения). */
+export function cityPlaza(world: WorldData, i: number): Vec2 | null {
+  const c = world.cities?.[i];
+  return c ? cityToWorld(c, cityRot(c), PLAZA.x, PLAZA.z) : null;
+}
+
+/** Твёрдые части города в его локальных координатах: дома, стены по кругу (с проёмом ворот), башни, требушеты. */
+function cityLayout(walls: boolean, towers: number, trebs: number, gate: boolean): Obstacle[] {
   const obstacles: Obstacle[] = [];
   const o = (x: number, z: number, r: number, kind: ObstacleKind, low = false) => obstacles.push({ x, z, r, kind, low, variant: 0, scale: 1, rot: 0 });
   for (const [b, s] of Object.entries(TOWN_SPOTS)) o(s.x, s.z, b === 'temple' ? 2.4 : b === 'shrine' ? 2.2 : 1.9, 'house');
   o(1.9, -0.4, 0.85, 'house', true);
-  if (walls > 0) {
+  if (walls) {
     const span = Math.PI * 2 - (GATE_ARC[1] - GATE_ARC[0]);
     const n = Math.ceil((span * WALL_R) / 1.15);
     for (let i = 0; i <= n; i++) {
       const a = GATE_ARC[1] + (i / n) * span;
       o(WALL_C.x + Math.cos(a) * WALL_R, WALL_C.z + Math.sin(a) * WALL_R, 0.75, 'wall');
     }
-    obstacles.push({ x: GATE_POS.x, z: GATE_POS.z, r: 2.1, kind: 'gate', variant: 0, scale: 1, rot: 0 });
+    if (gate) obstacles.push({ x: GATE_POS.x, z: GATE_POS.z, r: 2.1, kind: 'gate', variant: 0, scale: 1, rot: 0 });
   }
   for (let i = 0; i < Math.min(towers, TOWER_ANGLES.length); i++) o(WALL_C.x + Math.cos(TOWER_ANGLES[i]) * WALL_R, WALL_C.z + Math.sin(TOWER_ANGLES[i]) * WALL_R, 1.3, 'wall');
   for (let i = 0; i < trebCount(trebs); i++) o(TREB_SPOTS[i].x, TREB_SPOTS[i].z, 1.1, 'house', true);
-  return { seed, radius: 34, obstacles, spawns: [SIEGE_CAMP], pond: { x: 0, z: 0, r: 0 }, ruins: { x: 0, z: 0 }, kind: 'siege' };
+  return obstacles;
 }

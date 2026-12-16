@@ -22,7 +22,7 @@ import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } fr
 import { Rng } from '../rng';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from '../types';
 import { HERO_CLASSES } from '../types';
-import { ARENA_OBSTACLES, SIEGE_CAMP, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
+import { ARENA_OBSTACLES, SIEGE_CAMP, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
 import { updateBot } from './bot';
 
 export interface Player {
@@ -575,7 +575,7 @@ export class Game {
     this.beginRound();
   }
 
-  /** Как после победы над драконом: 25-я волна позади, снаряжение конца игры, 20 000 золота у каждого. */
+  /** Как после победы над драконом: 25-я волна позади, снаряжение конца игры, 20 000 золота у каждого; сначала поселение. */
   private startEndgameTest() {
     this.round = MAX_ROUNDS;
     for (const p of this.players.values()) {
@@ -587,7 +587,9 @@ export class Game {
       p.stats = computeStats(p.cls, p.equip, p.town);
       p.hp = p.stats.maxHp;
     }
-    this.enterWorld();
+    this.difficulty = 'easy';
+    // Сначала минута в своём поселении (улучшения на 20 000), затем — открытый мир
+    this.enterTown();
   }
 
   isPvpRound(r = this.round) {
@@ -1161,16 +1163,26 @@ export class Game {
   // ------------------------------------------------------------------ поселение
 
   upgrade(p: Player, b: BuildingId) {
-    if ((this.phase !== 'town' && this.phase !== 'siege_prep') || !BUILDINGS.includes(b)) return;
+    if (!BUILDINGS.includes(b)) return;
+    if (this.phase !== 'town' && this.phase !== 'siege_prep' && !(this.phase === 'world' && this.atOwnPlaza(p))) return;
     const lvl = p.town[b];
     const cost = upgradeCost(b, lvl);
     if (cost === null || p.gold < cost) return;
     p.gold -= cost;
     p.town[b] = lvl + 1;
+    const oldMax = p.stats.maxHp;
     p.stats = computeStats(p.cls, p.equip, p.town);
-    p.hp = p.stats.maxHp;
+    // В открытом мире улучшение не лечит — только прибавка к запасу здоровья
+    p.hp = this.phase === 'world' ? Math.min(p.stats.maxHp, p.hp + Math.max(0, p.stats.maxHp - oldMax)) : p.stats.maxHp;
     this.events.push({ e: 'upgrade', pid: p.id, b, lvl: lvl + 1 });
     this.dirty = true;
+  }
+
+  /** Открытый мир: герой стоит на площади своего города — там можно улучшать поселение. */
+  atOwnPlaza(p: Player): boolean {
+    if (!p.alive || p.spectator) return false;
+    const c = cityPlaza(this.world, [...this.players.values()].indexOf(p));
+    return !!c && Math.hypot(p.x - c.x, p.z - c.z) <= PLAZA.r + 0.6;
   }
 
   // ------------------------------------------------------------------ главный цикл
@@ -1217,9 +1229,15 @@ export class Game {
       }
       case 'town': {
         const act = this.active();
-        if (this.timer <= 0 || (act.length > 0 && act.every((p) => p.ready))) {
-          this.round++;
-          this.beginRound();
+        // Проверка эндгейма: ботов с 20 000 золота не ждём — хватит «Готов» от людей
+        const wait = this.testEndgame && act.some((p) => !p.bot) ? act.filter((p) => !p.bot) : act;
+        if (this.timer <= 0 || (wait.length > 0 && wait.every((p) => p.ready))) {
+          // Проверка эндгейма: после поселения — сразу открытый мир
+          if (this.round >= MAX_ROUNDS) this.enterWorld();
+          else {
+            this.round++;
+            this.beginRound();
+          }
         }
         break;
       }

@@ -27,6 +27,8 @@ import {
   type Snapshot,
   type WorldData,
   HERO_CLASSES,
+  PLAZA,
+  cityPlaza,
 } from '@game/shared';
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
@@ -569,7 +571,9 @@ class App {
       this.tavernUi = null;
       this.engine.tavernLeft = this.engine.tavernRight = 0;
     }
-    if (ph !== 'town' && ph !== 'siege_prep' && this.townUi) {
+    // Окно поселения пересоздаётся под каждую фазу (поселение, подготовка; площадь города в открытом мире)
+    this.plazaShut = false;
+    if (this.townUi) {
       this.townUi.el.remove();
       this.townUi = null;
       this.engine.highlightBuilding(null);
@@ -634,6 +638,7 @@ class App {
         break;
       case 'world':
         hud.showBanner(t('world.banner'), t('world.bannerSub'), '#8aff7a');
+        window.setTimeout(() => this.hud?.toast(t('world.hint'), 'good'), 3500);
         sfx.fanfare();
         sfx.music('battle');
         break;
@@ -681,13 +686,47 @@ class App {
   }
 
   private makeTownUi(prep = this.st.phase === 'siege_prep'): TownUi {
+    const plaza = this.st.phase === 'world';
     return new TownUi(
       (b) => this.conn?.send({ t: 'upgrade', b }),
-      (v) => this.conn?.send({ t: 'ready', v }),
+      (v) => {
+        if (!plaza) this.conn?.send({ t: 'ready', v });
+        else this.closePlaza(true);
+      },
       (b) => this.engine.highlightBuilding(b),
-      prep,
+      prep ? 'prep' : plaza ? 'plaza' : 'town',
       (id) => this.conn?.send({ t: 'target', id }),
     );
+  }
+
+  /** Закрыли окно на площади — снова откроется, когда герой уйдёт с площади и вернётся. */
+  private plazaShut = false;
+
+  private closePlaza(byHand: boolean) {
+    if (byHand) this.plazaShut = true;
+    this.townUi?.el.remove();
+    this.townUi = null;
+  }
+
+  /** Открытый мир: герой дошёл до площади своего города — открываем окно улучшений поселения. */
+  private updatePlaza() {
+    const st = this.st;
+    if (st.phase !== 'world' || !this.hud) return;
+    const me = st.me;
+    const world = this.currentWorld();
+    const plaza = me && world ? cityPlaza(world, [...st.players.keys()].indexOf(me.id)) : null;
+    // Сервер разрешает улучшать в пределах PLAZA.r + 0.6 — окно открываем чуть ближе к центру
+    const on = !!plaza && me!.al && Math.hypot(me!.x - plaza.x, me!.z - plaza.z) <= PLAZA.r;
+    if (!on) {
+      this.plazaShut = false;
+      if (this.townUi) this.closePlaza(false);
+      return;
+    }
+    if (!this.townUi && !this.plazaShut) {
+      this.townUi = this.makeTownUi();
+      this.ui.appendChild(this.townUi.el);
+      sfx.whoosh();
+    }
   }
 
   /** Карта текущей фазы (для предсказания движения): волна, открытый мир или поле осады. */
@@ -1013,6 +1052,7 @@ class App {
       if (me && this.controls) this.controls.setCooldowns(this.cdLeft, me.cdm);
       this.hud?.update(realDt, this.st, this.cdLeft);
       this.tavernUi?.update(this.st);
+      this.updatePlaza();
       this.townUi?.update(this.st);
     }
     this.engine.frame(dt);

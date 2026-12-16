@@ -171,13 +171,14 @@ export class IslandStage implements Stage {
   setCities(list: { town: Town | undefined; color: number }[]) {
     this.cities.forEach((c, i) => {
       const it = list[i];
-      if (it) c.setTown(it.town, it.color);
+      // В открытом мире у города всегда есть стены (хотя бы частокол): они твёрдые, внутрь — через ворота
+      if (it) c.setTown(it.town ? { ...it.town, walls: Math.max(1, it.town.walls) } : it.town, it.color);
       c.root.visible = !!it;
     });
   }
 
   private isFree(x: number, z: number, pad: number, pathW = 1.6): boolean {
-    for (const o of this.world.obstacles) if (Math.hypot(o.x - x, o.z - z) < o.r + pad) return false;
+    for (const o of this.world.obstacles) if (Math.hypot(o.x - x, o.z - z) < (o.kind === 'city' ? CITY_R : o.r) + pad) return false;
     for (const p of this.paths) for (let i = 0; i < p.length - 1; i++) if (distToSeg({ x, z }, p[i], p[i + 1]) < pathW) return false;
     return true;
   }
@@ -792,7 +793,7 @@ export class IslandStage implements Stage {
           const x = a.x + (b.x - a.x) * t + (-(b.z - a.z) / len) * off;
           const z = a.z + (b.z - a.z) * t + ((b.x - a.x) / len) * off;
           let hit = false;
-          for (const o of this.world.obstacles) if (Math.hypot(o.x - x, o.z - z) < o.r + 0.2) hit = true;
+          for (const o of this.world.obstacles) if (Math.hypot(o.x - x, o.z - z) < (o.kind === 'city' ? CITY_R : o.r) + 0.2) hit = true;
           if (hit) continue;
           dummy.position.set(x, 0.02, z);
           dummy.rotation.set(rng.range(0, 3), rng.range(0, 3), 0);

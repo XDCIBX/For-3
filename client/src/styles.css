@@ -1635,6 +1635,8 @@ input.field:focus {
 @keyframes town-in {
   from { transform: translateX(60px); opacity: 0; }
 }
+/* Площадь своего города в открытом мире: окно справа во всю высоту (поверх кнопок умений), герой виден слева */
+.town.plaza .town-panel { flex-basis: clamp(260px, 32vw, 380px); animation-delay: 0s; animation-duration: 0.35s; }
 .town-panel .shop-head { margin-bottom: 0; }
 .town-gold {
   display: flex;

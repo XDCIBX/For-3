@@ -4,8 +4,8 @@ import { Game, type Player } from '../src/sim/game';
 import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
 import { mobScale, roundComposition } from '../src/data/mobs';
-import { BUILDING_DEFS, TOWN_MAX, TOWN_TIME } from '../src/data/town';
-import { generateWorld, shotBlocked, type Obstacle } from '../src/world';
+import { BUILDING_DEFS, GATE_POS, TOWN_MAX, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
+import { cityPlaza, cityRot, cityToWorld, generateWorld, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
 
@@ -713,21 +713,64 @@ test('после дракона: открытый мир с лагерями, п
   assert.ok(g.result!.sieges!.every((s) => s.win !== null));
 });
 
-test('проверка эндгейма: старт сразу с открытого мира, 20 000 золота и снаряжение конца игры', () => {
+test('проверка эндгейма: поселение, затем открытый мир; в свой город входят через ворота и улучшают его на площади', () => {
   const g = new Game(777);
   g.testEndgame = true;
+  g.difficulty = 'hard';
   const a = g.addPlayer('Аня') as Player;
   g.handle(a.id, { t: 'addBot' });
   g.handle(a.id, { t: 'addBot' });
   g.handle(a.id, { t: 'ready', v: true });
   g.handle(a.id, { t: 'start' });
-  assert.equal(g.phase, 'world');
+  assert.equal(g.phase, 'town');
   assert.equal(g.round, MAX_ROUNDS);
+  assert.equal(g.difficulty, 'easy');
   for (const p of g.players.values()) {
     assert.equal(p.gold, 20000);
     assert.ok(Object.values(p.equip).every((it) => it && it.rarity === 'legendary'));
-    assert.equal(p.hp, p.stats.maxHp);
   }
-  run(g, 5);
+  g.handle(a.id, { t: 'upgrade', b: 'forge' });
+  assert.equal(a.town.forge, 1);
+  g.handle(a.id, { t: 'ready', v: true });
+  run(g, 10, () => g.phase === 'world');
+  assert.equal(g.phase, 'world');
+  run(g, 1);
   assert.ok(g.mobs.size > 0, 'лагеря заселены');
+
+  // Свой город: стены твёрдые, ворота открыты — идём от ворот к площади
+  const idx = [...g.players.values()].indexOf(a);
+  const c = g.world.cities![idx];
+  const rot = cityRot(c);
+  const gateOut = cityToWorld(c, rot, GATE_POS.x, GATE_POS.z + 3);
+  const plaza = cityPlaza(g.world, idx)!;
+  assert.ok(!g.atOwnPlaza(a));
+  // Вне площади улучшать нельзя
+  g.handle(a.id, { t: 'upgrade', b: 'armory' });
+  assert.equal(a.town.armory, 0);
+  a.x = gateOut.x;
+  a.z = gateOut.z;
+  for (let i = 0; i < 200 && !g.atOwnPlaza(a); i++) {
+    const dx = plaza.x - a.x, dz = plaza.z - a.z;
+    const d = Math.hypot(dx, dz) || 1;
+    g.handle(a.id, { t: 'in', mx: dx / d, mz: dz / d });
+    g.update(DT);
+    a.alive = true;
+    a.hp = a.stats.maxHp;
+  }
+  assert.ok(g.atOwnPlaza(a), 'дошёл до площади через ворота');
+  const gold = a.gold;
+  g.handle(a.id, { t: 'upgrade', b: 'armory' });
+  assert.equal(a.town.armory, 1);
+  assert.ok(a.gold < gold);
+  // Сквозь стену не пройти: идём наружу вбок — герой остаётся внутри круга стен
+  const side = cityToWorld(c, rot, WALL_C.x - WALL_R - 4, WALL_C.z);
+  for (let i = 0; i < 120; i++) {
+    const dx = side.x - a.x, dz = side.z - a.z;
+    const d = Math.hypot(dx, dz) || 1;
+    g.handle(a.id, { t: 'in', mx: dx / d, mz: dz / d });
+    g.update(DT);
+    a.alive = true;
+  }
+  const wc = cityToWorld(c, rot, WALL_C.x, WALL_C.z);
+  assert.ok(Math.hypot(a.x - wc.x, a.z - wc.z) < WALL_R, 'стена держит');
 });
