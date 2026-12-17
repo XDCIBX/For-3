@@ -85,7 +85,7 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
   }
   if (slot === 'ring') {
     const g = new THREE.Group();
-    buildRing(g, rarity, built);
+    buildRing(g, rarity, built, tpl);
     g.rotation.set(0.9, 0.5, 0);
     return { obj: g };
   }
@@ -98,13 +98,14 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
   h.root.rotation.y = 0.45;
   h.root.children[0].visible = false;
   // Оружие и щит не загораживают доспех
+  // (после склейки кости — часть одного SkinnedMesh, visible = false их не прячет; сжимаем кости в точку)
   const hands = h as unknown as { handL: THREE.Object3D; handR: THREE.Object3D };
-  if (slot === 'armor') hands.handL.visible = hands.handR.visible = false;
+  if (slot === 'armor') for (const hd of [hands.handL, hands.handR]) hd.scale.setScalar(0.0001);
   h.root.updateMatrixWorld(true);
   const focus = () => {
     const b = visibleBox(h.root);
     const hgt = b.max.y - b.min.y;
-    if (slot === 'boots') b.max.y = b.min.y + hgt * 0.34;
+    if (slot === 'boots') b.max.y = b.min.y + hgt * 0.3;
     else {
       b.min.y = b.min.y + hgt * 0.4;
       b.max.y = b.min.y + hgt * 0.38;

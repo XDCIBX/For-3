@@ -340,7 +340,7 @@ export const frData: DataDict = {
     bow: ['Arc de chasse', 'Arc long', 'Arc elfique', 'Arc du Clair de lune', 'Arc de la Chasse sanglante'],
     crossbow: ['Arbalète de poing', 'Arbalète lourde', 'Arbalète de l’Assassin', 'Œil de la Tempête', 'Arbalète du Jugement dernier'],
     recurve: ['Arc court', 'Arc à cornes', 'Arc des Vents', 'Murmure de la Forêt', 'Arc du Couchant écarlate'],
-    glaives: ['Glaives d’entraînement', 'Glaives d’acier', 'Glaives gangrenés', 'Glaives de l’Étoile déchue', 'Glaives illidari'],
+    glaives: ['Glaives d’entraînement', 'Glaives d’acier', 'Glaives gangrenés', 'Glaives de l’Étoile déchue', 'Glaives de l’Exilé'],
     daggers: ['Dagues rouillées', 'Stylets jumeaux', 'Crocs de la Nuit', 'Dards de l’Abîme', 'Crocs du Dévoreur'],
     warblades: ['Couperets du chasseur', 'Lames de bataille', 'Lames de sang', 'Dévoreuses d’âmes', 'Lames de l’Abîme ardent'],
     tome: ['Grimoire usé', 'Livre des esprits', 'Grimoire des Ancêtres', 'Codex de l’Éternité', 'Livre des Rois morts'],

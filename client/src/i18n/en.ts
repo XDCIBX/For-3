@@ -340,7 +340,7 @@ export const enData: DataDict = {
     bow: ['Hunting Bow', 'Longbow', 'Elven Bow', 'Moonlight Bow', 'Bow of the Blood Hunt'],
     crossbow: ['Hand Crossbow', 'Heavy Crossbow', 'Assassin’s Crossbow', 'Eye of the Storm', 'Doomsday Crossbow'],
     recurve: ['Short Bow', 'Horned Bow', 'Bow of the Winds', 'Whisper of the Forest', 'Bow of the Scarlet Sunset'],
-    glaives: ['Training Glaives', 'Steel Glaives', 'Fel Glaives', 'Glaives of the Fallen Star', 'Illidari Glaives'],
+    glaives: ['Training Glaives', 'Steel Glaives', 'Fel Glaives', 'Glaives of the Fallen Star', 'Glaives of the Exile'],
     daggers: ['Rusty Daggers', 'Twin Stilettos', 'Fangs of the Night', 'Stingers of the Abyss', 'Fangs of the Devourer'],
     warblades: ['Hunter’s Cleavers', 'Battle Blades', 'Blades of Blood', 'Soul Devourers', 'Blades of the Burning Abyss'],
     tome: ['Tattered Grimoire', 'Book of Spirits', 'Grimoire of the Ancestors', 'Codex of Eternity', 'Book of the Dead Kings'],

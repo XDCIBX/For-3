@@ -340,7 +340,7 @@ export const esData: DataDict = {
     bow: ['Arco de caza', 'Arco largo', 'Arco élfico', 'Arco de la Luz de Luna', 'Arco de la Cacería Sangrienta'],
     crossbow: ['Ballesta de mano', 'Ballesta pesada', 'Ballesta del Asesino', 'Ojo de la Tormenta', 'Ballesta del Juicio Final'],
     recurve: ['Arco corto', 'Arco de cuerno', 'Arco de los Vientos', 'Susurro del Bosque', 'Arco del Ocaso Escarlata'],
-    glaives: ['Gujas de entrenamiento', 'Gujas de acero', 'Gujas viles', 'Gujas de la Estrella Caída', 'Gujas Illidari'],
+    glaives: ['Gujas de entrenamiento', 'Gujas de acero', 'Gujas viles', 'Gujas de la Estrella Caída', 'Gujas del Exiliado'],
     daggers: ['Dagas oxidadas', 'Estiletes gemelos', 'Colmillos de la Noche', 'Aguijones del Abismo', 'Colmillos del Devorador'],
     warblades: ['Machetes del cazador', 'Hojas de batalla', 'Hojas de Sangre', 'Devoradoras de Almas', 'Hojas del Abismo Ardiente'],
     tome: ['Grimorio raído', 'Libro de los espíritus', 'Grimorio de los Ancestros', 'Códice de la Eternidad', 'Libro de los Reyes Muertos'],

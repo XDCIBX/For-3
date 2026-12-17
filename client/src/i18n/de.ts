@@ -340,7 +340,7 @@ export const deData: DataDict = {
     bow: ['Jagdbogen', 'Langbogen', 'Elfenbogen', 'Mondlichtbogen', 'Bogen der Blutjagd'],
     crossbow: ['Handarmbrust', 'Schwere Armbrust', 'Armbrust des Assassinen', 'Auge des Sturms', 'Armbrust des Jüngsten Tages'],
     recurve: ['Kurzbogen', 'Hornbogen', 'Bogen der Winde', 'Flüstern des Waldes', 'Bogen des Scharlachabends'],
-    glaives: ['Übungsgleven', 'Stahlgleven', 'Teufelsgleven', 'Gleven des Gefallenen Sterns', 'Illidari-Gleven'],
+    glaives: ['Übungsgleven', 'Stahlgleven', 'Teufelsgleven', 'Gleven des Gefallenen Sterns', 'Gleven des Verbannten'],
     daggers: ['Rostige Dolche', 'Zwillingsstilette', 'Reißzähne der Nacht', 'Stachel des Abgrunds', 'Reißzähne des Verschlingers'],
     warblades: ['Jägerhackmesser', 'Kampfklingen', 'Blutklingen', 'Seelenfresser', 'Klingen des Brennenden Abgrunds'],
     tome: ['Zerfleddertes Grimoire', 'Buch der Geister', 'Grimoire der Ahnen', 'Kodex der Ewigkeit', 'Buch der Toten Könige'],

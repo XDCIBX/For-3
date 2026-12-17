@@ -216,10 +216,13 @@ export class TavernUi {
     const keys = new Set<StatKey>([...(Object.keys(it.stats) as StatKey[]), ...(cur ? (Object.keys(cur.stats) as StatKey[]) : [])]);
     const lines = [...keys]
       .map((k) => {
-        const v = (it.stats[k] ?? 0) - (cur?.stats[k] ?? 0);
-        if (Math.abs(v) < 0.001) return '';
         const has = it.stats[k] ?? 0;
-        return `<div class="${v < 0 ? 'worse' : ''}">${statLabel(k)} ${formatStat(k, has)}${cur ? ` <small>(${v > 0 ? '▲' : '▼'})</small>` : ''}</div>`;
+        const was = cur?.stats[k] ?? 0;
+        const v = has - was;
+        // Своя характеристика вещи — всегда (стрелка, если отличается от надетой); пропадающая — «−столько»
+        if (Math.abs(has) < 0.001) return Math.abs(was) < 0.001 ? '' : `<div class="worse">${statLabel(k)} ${formatStat(k, -was)}</div>`;
+        const arrow = cur && Math.abs(v) >= 0.001 ? ` <small>(${v > 0 ? '▲' : '▼'})</small>` : '';
+        return `<div class="${v < -0.001 ? 'worse' : ''}">${statLabel(k)} ${formatStat(k, has)}${arrow}</div>`;
       })
       .join('');
     card.innerHTML = `

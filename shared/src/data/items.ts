@@ -58,7 +58,7 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'crossbow', slot: 'weapon', cls: 'archer', names: ['Самострел', 'Тяжёлый арбалет', 'Арбалет Ассасина', 'Глаз Бури', 'Арбалет Судного Дня'], stats: { damage: 14, armor: 1 } },
   { id: 'recurve', slot: 'weapon', cls: 'archer', names: ['Короткий лук', 'Рогатый лук', 'Лук Ветров', 'Шёпот Леса', 'Лук Алого Заката'], stats: { damage: 9, attackSpeed: 0.1 } },
   // --- Оружие охотника на демонов (парное) ---
-  { id: 'glaives', slot: 'weapon', cls: 'hunter', names: ['Учебные глефы', 'Стальные глефы', 'Глефы Скверны', 'Глефы Падшей Звезды', 'Глефы Иллидари'], stats: { damage: 9, attackSpeed: 0.06 } },
+  { id: 'glaives', slot: 'weapon', cls: 'hunter', names: ['Учебные глефы', 'Стальные глефы', 'Глефы Скверны', 'Глефы Падшей Звезды', 'Глефы Изгнанника'], stats: { damage: 9, attackSpeed: 0.06 } },
   { id: 'daggers', slot: 'weapon', cls: 'hunter', names: ['Ржавые кинжалы', 'Парные стилеты', 'Клыки Ночи', 'Жала Бездны', 'Клыки Пожирателя'], stats: { damage: 9, crit: 0.04 } },
   { id: 'warblades', slot: 'weapon', cls: 'hunter', names: ['Тесаки охотника', 'Боевые клинки', 'Клинки Крови', 'Пожиратели Душ', 'Клинки Пылающей Бездны'], stats: { damage: 11, lifesteal: 0.03 } },
   // --- Оружие призывателя ---
@@ -87,7 +87,7 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'amulet', slot: 'amulet', cls: null, names: ['Медный амулет', 'Серебряный кулон', 'Амулет Ярости', 'Слеза Богини', 'Око Древних'], stats: { damage: 7, regen: 0.6 } },
   { id: 'talisman', slot: 'amulet', cls: null, names: ['Клык волка', 'Оберег', 'Талисман Жизни', 'Сердце Феникса', 'Кровь Феникса'], stats: { maxHp: 30, regen: 1.0 } },
   // --- Кольцо ---
-  { id: 'ring', slot: 'ring', cls: null, names: ['Медное кольцо', 'Серебряное кольцо', 'Кольцо Силы', 'Кольцо Всевластия', 'Кольцо Багрового Владыки'], stats: { damage: 5, crit: 0.03 } },
+  { id: 'ring', slot: 'ring', cls: null, names: ['Медное кольцо', 'Серебряное кольцо', 'Кольцо Силы', 'Кольцо Владычества', 'Кольцо Багрового Владыки'], stats: { damage: 5, crit: 0.03 } },
   { id: 'band', slot: 'ring', cls: null, names: ['Простое колечко', 'Кольцо вампира', 'Перстень Крови', 'Перстень Вечной Ночи', 'Перстень Вечной Крови'], stats: { lifesteal: 0.03, attackSpeed: 0.05 } },
 ];
 

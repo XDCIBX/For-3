@@ -1,6 +1,7 @@
 // Стресс-тест симуляции: «люди» жмут что попало (ввод, умения, покупки, мусорные
 // сообщения, отключения), боты добивают состав. Проверяем: нет исключений, NaN,
 // разрастания сущностей; снимок сериализуется; игра доходит до конца.
+// N=, FROM=, START=25 (с дракона), GOLD= (стартовое золото), ENDGAME=1 — как тест-кнопка: поселение → открытый мир → осады.
 import { Game, type Player } from '../../shared/src/sim/game';
 import { DT } from '../../shared/src/constants';
 import { HERO_CLASSES } from '../../shared/src/types';
@@ -26,7 +27,11 @@ for (let gi = FROM; gi < FROM + N; gi++) {
     }
     for (let i = humans; i < 3; i++) g.handle(ids[0], { t: 'addBot' });
     for (const id of ids) g.handle(id, { t: 'ready', v: true });
+    // START=25 — сразу с дракона (эндгейм почти целиком), GOLD= — стартовое золото
+    if (process.env.START) g.startRound = +process.env.START;
+    if (process.env.ENDGAME) g.testEndgame = true;
     g.handle(ids[0], { t: 'start' });
+    if (process.env.GOLD) for (const p of g.players.values()) p.gold = +process.env.GOLD;
     if (g.phase === 'lobby') throw new Error('не стартовала');
     let t = 0;
     let dropped: string | null = null;
@@ -76,6 +81,8 @@ for (let gi = FROM; gi < FROM + N; gi++) {
       maxCounts.snap = Math.max(maxCounts.snap, js.length);
       for (const p of g.players.values()) if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.hp)) throw new Error(`NaN у героя ${p.cls} r${g.round}`);
       for (const m of g.mobs.values()) if (!Number.isFinite(m.x) || !Number.isFinite(m.z) || !Number.isFinite(m.hp)) throw new Error(`NaN у моба ${m.kind} r${g.round}`);
+      for (const n of g.minions.values()) if (!Number.isFinite(n.x) || !Number.isFinite(n.z) || !Number.isFinite(n.hp)) throw new Error(`NaN у помощника ${n.u?.kind ?? n.kind} ${g.phase}`);
+      if (!Number.isFinite(g.timer)) throw new Error('NaN таймера ' + g.phase);
       maxCounts.mobs = Math.max(maxCounts.mobs, g.mobs.size);
       maxCounts.zones = Math.max(maxCounts.zones, g.zones.size);
       maxCounts.projs = Math.max(maxCounts.projs, (g as unknown as { projs: Map<string, unknown> }).projs?.size ?? 0);

@@ -473,8 +473,19 @@ export function buildAmulet(T: THREE.Group, tpl: string, r: Rarity, out: Built) 
   if (rank >= 3) add(T, out, halo(RARITY_HEX[r], 0.11, [0, 0.45, 0.33], out, 0.25));
 }
 
-export function buildRing(hand: THREE.Object3D, r: Rarity, out: Built) {
+export function buildRing(hand: THREE.Object3D, r: Rarity, out: Built, tpl = 'ring') {
   const rank = RANK[r];
+  if (tpl === 'band') {
+    // Перстень-обруч (вампирский): широкий тёмный обод с гравировкой и рядом мелких алых камней
+    const col = rank >= 3 ? LUX[r] : 0x8a8f98;
+    add(hand, out, part(lathe('ringband', [[0.05, -0.022], [0.064, -0.02], [0.07, 0], [0.064, 0.02], [0.05, 0.022]], 20), col, { pos: [0, 0.04, 0], outline: false, metal: 0.95, rough: 0.3 }));
+    for (const y of [-0.012, 0.012]) add(hand, out, part(G.torus(0.069, 0.003, Math.PI * 2, 4, 24), 0x2a1a1a, { pos: [0, 0.04 + y, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
+    for (let i = -1; i <= 1; i++) {
+      const a = i * 0.45;
+      add(hand, out, gem(i === 0 ? RARITY_HEX[r] : 0xb01a2a, i === 0 ? 0.018 + rank * 0.003 : 0.012, [Math.sin(a) * 0.072, 0.04, Math.cos(a) * 0.072], out));
+    }
+    return;
+  }
   add(hand, out, part(G.torus(0.055, 0.016, Math.PI * 2, 8, 20), rank >= 3 ? LUX[r] : GOLD, { pos: [0, 0.04, 0], rot: [Math.PI / 2, 0, 0], outline: false, metal: 0.95, rough: 0.25 }));
   add(hand, out, part(lathe('ringbezel', [[0, 0], [0.03, 0], [0.034, 0.015], [0.025, 0.025]], 10), GOLD, { pos: [0, 0.04, 0.06], rot: [Math.PI / 2, 0, 0], outline: false, metal: 0.95 }));
   add(hand, out, gem(RARITY_HEX[r], 0.028 + rank * 0.004, [0, 0.04, 0.085], out));

@@ -7,6 +7,7 @@ import { earShape, footShape, gait, handShape, headShape, legHeight, limb, noseS
 import { braid, cape, fine, finest, foldedSkirt, furPatch, rivetRing, stitchRing, strands } from './details';
 import { buildAmulet, buildArmor, buildBoots, buildHelmet, buildRing, type Built, type Rig } from './equipment';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
+import { lathe } from './forge';
 
 const SKIN = 0xdfa983;
 /**
@@ -406,6 +407,8 @@ export class HeroModel {
         this.head.add(part(strands('mageBeard', 13, 0.46, 0.065, 0.32, { fan: 0.2, depth: 0.6, curl: 0.3, jitter: 0.15 }), 0xf3f1ec, { pos: [0, -0.1, 0.31], rot: [0.32, 0, 0], outline: false }));
         this.head.add(part(strands('mageBeard2', 9, 0.36, 0.06, 0.24, { fan: 0.16, depth: 0.5, curl: 0.25, jitter: 0.15 }), 0xe4e0d8, { pos: [0, -0.12, 0.34], rot: [0.28, 0, 0], outline: false }));
       }
+      // Седые волосы на затылке и висках из-под шляпы (сзади была голая голова)
+      this.head.add(part(lathe('mageHair', [[0.36, 0.2], [0.385, 0.08], [0.38, -0.04], [0.35, -0.16], [0.31, -0.26], [0.26, -0.33]], 18, Math.PI * 0.32, Math.PI * 1.36), 0xe8e4dc, { pos: [0, 0.02, -0.06], scale: [1.03, 1, 1.2], map: hairTex(), outline: false }));
       const mous = part(G.capsule(0.05, 0.22), 0xf3f1ec, { pos: [0, -0.13, 0.35], rot: [0, 0, Math.PI / 2], outline: 0.015 });
       this.head.add(mous);
       // Брови
@@ -893,7 +896,7 @@ export class HeroModel {
     for (const b of this.bootParts) b.material = bm;
 
     if (eq?.amulet) buildAmulet(this.torsoG, eq.amulet.tpl, eq.amulet.rarity, this.built);
-    if (eq?.ring) buildRing(this.handR, eq.ring.rarity, this.built);
+    if (eq?.ring) buildRing(this.handR, eq.ring.rarity, this.built, eq.ring.tpl);
 
     // Голова: шлем/капюшон заменяет классовый головной убор
     this.headgear.clear();

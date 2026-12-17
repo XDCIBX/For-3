@@ -14,21 +14,54 @@ interface Leg {
   knee: THREE.Group;
   front: boolean;
   side: number;
+  /** Поза стоя: задняя нога — бедро вперёд, голень назад (скакательный сустав), передняя — прямая. */
+  hip0: number;
+  knee0: number;
 }
 
-function leg(parent: THREE.Group, x: number, y: number, z: number, upper: number, lower: number, r: number, col: number, hoof: number, front: boolean, map?: THREE.Texture): Leg {
+interface LegOpt {
+  upper: number;
+  lower: number;
+  r: number;
+  col: number;
+  foot: number;
+  front: boolean;
+  /** Лапа с пальцами (волк) или раздвоенное копыто (вепрь). */
+  paw: boolean;
+  map?: THREE.Texture;
+}
+
+function leg(parent: THREE.Group, x: number, y: number, z: number, o: LegOpt): Leg {
+  const { upper, lower, r, col, foot, front, paw, map } = o;
   const hip = new THREE.Group();
   hip.position.set(x, y, z);
   hip.userData.anim = true;
-  hip.add(part(G.capsule(r, upper), col, { pos: [0, -upper / 2, 0], scale: [1, 1, 1.25], outline: 0.02, map }));
+  // Мышца бедра/плеча — нога не «палка», а сужается от туловища к лапе
+  hip.add(part(G.sphere(r * 1.3, 10, 8), col, { pos: [0, -upper * 0.2, front ? 0.02 : -r * 0.35], scale: [0.8, 1.45, 1.1], map, outline: 0.02 }));
+  hip.add(part(G.cyl(r * 0.8, r * 1.25, upper, 8), col, { pos: [0, -upper / 2, 0], scale: [1, 1, 1.2], map, outline: 0.02 }));
   const knee = new THREE.Group();
   knee.position.y = -upper;
   knee.userData.anim = true;
-  knee.add(part(G.capsule(r * 0.7, lower), col, { pos: [0, -lower / 2, 0], outline: 0.02, map }));
-  knee.add(part(G.sphere(r * 0.95, 8, 6), hoof, { pos: [0, -lower - r * 0.4, r * 0.4], scale: [1, 0.6, 1.4], outline: 0.015 }));
+  knee.add(part(G.sphere(r * 0.8, 8, 6), col, { outline: false, map }));
+  knee.add(part(G.cyl(r * 0.5, r * 0.75, lower, 8), col, { pos: [0, -lower / 2, 0], map, outline: 0.02 }));
+  // Стопа держится горизонтально: компенсируем наклон бедра и голени
+  const ft = new THREE.Group();
+  ft.position.y = -lower;
+  if (paw) {
+    ft.add(part(G.sphere(r * 0.85, 10, 6), foot, { pos: [0, -r * 0.35, r * 0.35], scale: [1.1, 0.55, 1.45], outline: 0.015 }));
+    for (const k of [-1, 0, 1]) ft.add(part(G.sphere(r * 0.32, 6, 4), foot, { pos: [k * r * 0.45, -r * 0.42, r * 1.05], scale: [1, 0.7, 1.2], outline: false }));
+  } else {
+    for (const sd of [-1, 1]) ft.add(part(G.cyl(r * 0.32, r * 0.42, r * 0.7, 6), foot, { pos: [sd * r * 0.25, -r * 0.3, r * 0.15], rot: [0.25, 0, 0], outline: 0.012 }));
+  }
+  knee.add(ft);
   hip.add(knee);
   parent.add(hip);
-  return { hip, knee, front, side: Math.sign(x) };
+  const hip0 = front ? 0.06 : -0.38;
+  const knee0 = front ? -0.1 : 0.72;
+  ft.rotation.x = -(hip0 + knee0);
+  hip.rotation.x = hip0;
+  knee.rotation.x = knee0;
+  return { hip, knee, front, side: Math.sign(x), hip0, knee0 };
 }
 
 /** Лютый волк: косматая серая шкура, грива на загривке, жёлтые глаза, оскал. */
@@ -57,18 +90,23 @@ class DireWolf implements Creature {
     B.add(part(G.capsule(0.3, 0.7), fur, { rot: [Math.PI / 2, 0, 0], scale: [0.85, 1, 1], map, outline: 0.03 }));
     B.add(part(G.sphere(0.36, 14, 10), fur, { pos: [0, 0.04, 0.32], scale: [0.85, 0.95, 0.9], map, outline: false }));
     B.add(part(G.sphere(0.25, 12, 8), belly, { pos: [0, -0.16, 0.25], scale: [0.8, 0.6, 1.4], map, outline: false }));
+    // Круп и шея: туловище не «бревно», а грудь → поджарый живот → бёдра; шея-грива к голове
+    B.add(part(G.sphere(0.28, 12, 8), fur, { pos: [0, 0.02, -0.38], scale: [0.95, 0.95, 1.1], map, outline: false }));
+    B.add(part(G.cyl(0.17, 0.26, 0.42, 10), fur, { pos: [0, 0.14, 0.58], rot: [1.0, 0, 0], map, outline: false }));
     // Грива на загривке и вдоль хребта
     for (let i = 0; i < 9; i++) {
       const z = 0.55 - i * 0.12;
       const h = 0.3 - i * 0.022;
       B.add(part(G.cone(0.1, h, 5), i < 4 ? dark : fur, { pos: [0, 0.27 - i * 0.012, z], rot: [-0.9 - i * 0.05, 0, 0], map, outline: false }));
     }
-    if (fine()) for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) B.add(part(G.cone(0.07, 0.24, 5), fur, { pos: [sd * 0.26, 0.05 - i * 0.04, 0.42 - i * 0.12], rot: [-0.6, 0, sd * 1.9], map, outline: false }));
+    if (fine()) for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) B.add(part(G.cone(0.05, 0.17, 5), fur, { pos: [sd * 0.24, 0.02 - i * 0.04, 0.42 - i * 0.12], rot: [-0.9, 0, sd * 2.4], map, outline: false }));
     // Голова: широкий череп, длинная морда, уши торчком, челюсть с клыками
     this.head.position.set(0, 0.22, 0.72);
     const H = this.head;
-    H.add(part(G.sphere(0.22, 14, 10), fur, { scale: [1.05, 0.95, 1.05], map, outline: 0.02 }));
-    H.add(part(G.box(0.2, 0.15, 0.34), fur, { pos: [0, -0.04, 0.27], map, outline: 0.02 }));
+    H.add(part(G.sphere(0.22, 14, 10), fur, { scale: [1.0, 0.88, 1.1], map, outline: 0.02 }));
+    // Морда сужается к носу, щёки переходят в неё плавно
+    H.add(part(G.cyl(0.07, 0.13, 0.36, 10), fur, { pos: [0, -0.05, 0.27], rot: [Math.PI / 2, 0, 0], scale: [1.1, 1, 0.8], map, outline: 0.02 }));
+    for (const sd of [-1, 1]) H.add(part(G.sphere(0.1, 8, 6), fur, { pos: [sd * 0.12, -0.06, 0.08], scale: [0.8, 0.9, 1.2], map, outline: false }));
     H.add(part(G.sphere(0.055, 8, 6), 0x1a1614, { pos: [0, 0.01, 0.45], outline: false }));
     for (const sd of [-1, 1]) {
       H.add(part(G.cone(0.08, 0.22, 4), dark, { pos: [sd * 0.13, 0.22, -0.04], rot: [-0.2, 0, -sd * 0.25], outline: 0.015 }));
@@ -87,7 +125,9 @@ class DireWolf implements Creature {
     this.tail.position.set(0, 0.1, -0.62);
     this.tail.add(part(G.cone(0.13, 0.62, 7), fur, { pos: [0, -0.06, -0.28], rot: [-2.3, 0, 0], map, outline: 0.02 }));
     B.add(this.tail);
-    for (const [x, z, f] of [[-0.18, 0.4, true], [0.18, 0.4, true], [-0.17, -0.42, false], [0.17, -0.42, false]] as const) this.legs.push(leg(B, x, -0.1, z, 0.42, 0.4, 0.085, f ? fur : dark, 0x2a2420, f, map));
+    for (const [x, z, f] of [[-0.18, 0.42, true], [0.18, 0.42, true], [-0.17, -0.42, false], [0.17, -0.42, false]] as const) {
+      this.legs.push(leg(B, x, -0.1, z, { upper: f ? 0.42 : 0.45, lower: f ? 0.38 : 0.42, r: 0.085, col: f ? fur : dark, foot: 0x3a3430, front: f, paw: true, map }));
+    }
     g.scale.setScalar(1.12);
   }
 
@@ -99,8 +139,8 @@ class DireWolf implements Creature {
     for (const l of this.legs) {
       // Галоп: передние и задние пары со сдвигом
       const ph = w + (l.front ? 0 : Math.PI * 0.6) + (l.side > 0 ? 0.35 : 0);
-      l.hip.rotation.x = Math.sin(ph) * 0.75 * mv;
-      l.knee.rotation.x = (l.front ? -1 : 1) * Math.max(0, Math.sin(ph + 1.2)) * 0.8 * mv;
+      l.hip.rotation.x = l.hip0 + Math.sin(ph) * 0.75 * mv;
+      l.knee.rotation.x = l.knee0 + (l.front ? -1 : 1) * Math.max(0, Math.sin(ph + 1.2)) * 0.8 * mv;
     }
     const lunge = s.atk < 0.35 ? Math.sin((s.atk / 0.35) * Math.PI) : 0;
     this.body.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.07 * mv - (s.windup ? 0.12 : 0);
@@ -159,7 +199,9 @@ class Boar implements Creature {
     this.tail.position.set(0, 0.2, -0.66);
     this.tail.add(part(G.torus(0.06, 0.02, Math.PI * 1.5, 4, 8), dark, { rot: [0, Math.PI / 2, 0], outline: false }));
     B.add(this.tail);
-    for (const [x, z, f] of [[-0.24, 0.42, true], [0.24, 0.42, true], [-0.24, -0.42, false], [0.24, -0.42, false]] as const) this.legs.push(leg(B, x, -0.26, z, 0.3, 0.26, 0.1, hide, 0x2a2420, f, map));
+    for (const [x, z, f] of [[-0.24, 0.42, true], [0.24, 0.42, true], [-0.24, -0.42, false], [0.24, -0.42, false]] as const) {
+      this.legs.push(leg(B, x, -0.26, z, { upper: f ? 0.27 : 0.28, lower: f ? 0.24 : 0.24, r: 0.1, col: hide, foot: 0x1e1814, front: f, paw: false, map }));
+    }
     g.scale.setScalar(1.1);
   }
 
@@ -170,8 +212,8 @@ class Boar implements Creature {
     const w = this.walk;
     for (const l of this.legs) {
       const ph = w + (l.front === (l.side > 0) ? 0 : Math.PI);
-      l.hip.rotation.x = Math.sin(ph) * 0.6 * mv;
-      l.knee.rotation.x = (l.front ? -1 : 1) * Math.max(0, Math.sin(ph + 1.1)) * 0.6 * mv;
+      l.hip.rotation.x = l.hip0 + Math.sin(ph) * 0.6 * mv;
+      l.knee.rotation.x = l.knee0 + (l.front ? -1 : 1) * Math.max(0, Math.sin(ph + 1.1)) * 0.6 * mv;
     }
     // Удар клыками: голова снизу вверх
     const toss = s.atk < 0.4 ? Math.sin((s.atk / 0.4) * Math.PI) : 0;
