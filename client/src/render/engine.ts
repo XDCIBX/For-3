@@ -788,7 +788,7 @@ export class Engine {
           h.model.playCast(e.s);
           if (e.pid !== this.myId || !this.pred) h.rot = e.r;
           const hp = h.model.root.position;
-          this.effects.cast(h.model.cls, e.s, hp.x, hp.z);
+          this.effects.cast(h.model.cls, e.s, hp.x, hp.z, e.r);
           break;
         }
         case 'fx': {
@@ -801,7 +801,10 @@ export class Engine {
               this.effects.charge(e.x, e.z, e.rot ?? 0);
               break;
             case 'whirl':
-              if (hv) hv.whirlT = 2;
+              if (hv) {
+                hv.whirlT = 2;
+                this.effects.whirl(() => (hv.info.st.includes('w') && hv.model.root.parent ? hv.model.root.position : null));
+              }
               break;
             case 'warcry':
               this.effects.warcry(e.x, e.z, e.r ?? 9);
@@ -827,7 +830,7 @@ export class Engine {
               this.effects.explosion(e.x, e.z, (e.r ?? 3) * 0.6);
               break;
             case 'roll':
-              this.effects.dust(e.x, e.z, 8);
+              this.effects.roll(e.x, e.z, e.rot ?? 0);
               break;
             case 'twin':
               this.effects.twin(e.x, e.z, e.rot ?? 0);
@@ -1114,7 +1117,6 @@ export class Engine {
       // В таверне боевые состояния не показываем, даже если снимок запоздал
       const fst = inTavern ? '' : p.st;
       v.whirlT = fst.includes('w') ? Math.max(v.whirlT, 0.1) : 0;
-      if (v.whirlT > 0 && Math.random() < dt * 14) this.effects.whirlTrail(root.position.x, root.position.z);
       v.model.update(dt, {
         speed,
         dead: !p.al,
@@ -1132,11 +1134,10 @@ export class Engine {
         const tp = v.model.weaponTip(this.tmpV);
         if (tp) this.fx.glow({ x: tp.x + (Math.random() - 0.5) * 0.2, y: tp.y, z: tp.z + (Math.random() - 0.5) * 0.2, vy: 0.6, life: 0.6, size: 0.13, grow: -0.15, color: v.model.weaponSparkleColor });
       }
-      if (p.st.includes('m') && Math.random() < dt * 18) this.fx.glow({ x: root.position.x + (Math.random() - 0.5) * 0.8, y: 0.3 + Math.random() * 1.4, z: root.position.z + (Math.random() - 0.5) * 0.8, vy: 2, life: 0.5, size: 0.2, grow: -0.3, color: Math.random() < 0.7 ? 0x5dff8a : 0xb070ff });
       v.bar.update(dt);
       if (p.st.includes('h') && Math.random() < dt * 20) this.fx.glow({ x: root.position.x, y: 0.3 + Math.random(), z: root.position.z, vy: 1.5, life: 0.4, size: 0.15, color: 0x7aff9a });
       if (p.st.includes('l') && Math.random() < dt * 12) this.fx.glow({ x: root.position.x + (Math.random() - 0.5), y: 0.2, z: root.position.z + (Math.random() - 0.5), vy: 0.5, life: 0.5, size: 0.15, color: 0x7ac8ff });
-      if (p.st.includes('d') && Math.random() < dt * 40) this.effects.dust(root.position.x, root.position.z, 2);
+      if (fst && root.visible) this.effects.aura(v.model.cls, fst, root.position.x, root.position.z, dt);
     }
     // Мобы
     for (const v of this.mobs.values()) {

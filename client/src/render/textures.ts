@@ -623,6 +623,171 @@ export function trailTex() {
   );
 }
 
+/**
+ * Серп взмаха (лента-дуга): u — от хвоста (0) к голове (1), v — от внутреннего края (0)
+ * к внешнему (1). Яркая кромка снаружи, тающий хвост, тонкие «скоростные» штрихи.
+ */
+export function arcTex() {
+  return make(
+    'arcfx',
+    256,
+    (g, s, r) => {
+      const img = g.createImageData(s, s);
+      const lines: [number, number, number][] = [];
+      for (let i = 0; i < 14; i++) lines.push([r.range(0.1, 0.8), r.range(0.006, 0.02), r.range(0.25, 0.7)]);
+      for (let y = 0; y < s; y++) {
+        // canvas сверху вниз, UV снизу вверх: v = 1 - y/s
+        const v = 1 - y / (s - 1);
+        for (let x = 0; x < s; x++) {
+          const u = x / (s - 1);
+          const head = Math.pow(u, 1.4) * Math.min(1, (1 - u) * 14);
+          let a = head * (0.18 + 0.82 * Math.pow(v, 2.2));
+          // кромка
+          a += head * Math.exp(-Math.pow((v - 0.9) / 0.05, 2)) * 0.9;
+          for (const [lv, w, la] of lines) a += head * la * 0.5 * Math.exp(-Math.pow((v - lv) / w, 2)) * (0.6 + 0.4 * Math.sin(u * 9 + lv * 30));
+          const i = (y * s + x) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+          img.data[i + 3] = Math.min(255, a * 255);
+        }
+      }
+      g.putImageData(img, 0, 0);
+    },
+    false,
+  );
+}
+
+/** Стенка ударной волны и луч: ярко у земли (v = 0), тает вверх, с вертикальными прожилками. */
+export function wallTex() {
+  return make(
+    'wallfx',
+    128,
+    (g, s, r) => {
+      const img = g.createImageData(s, s);
+      const streak = new Float32Array(s);
+      for (let k = 0; k < 18; k++) {
+        const c = r.range(0, s);
+        const w = r.range(1.5, 5);
+        const a = r.range(0.3, 1);
+        for (let x = 0; x < s; x++) {
+          // по кругу (u зациклен)
+          const d = Math.min(Math.abs(x - c), s - Math.abs(x - c));
+          streak[x] += a * Math.exp(-(d * d) / (w * w));
+        }
+      }
+      for (let y = 0; y < s; y++) {
+        const v = 1 - y / (s - 1);
+        const base = Math.pow(1 - v, 1.6) * Math.min(1, v * 25 + 0.35);
+        for (let x = 0; x < s; x++) {
+          const a = base * (0.55 + 0.45 * Math.min(1, streak[x])) + Math.exp(-Math.pow(v / 0.06, 2)) * 0.5;
+          const i = (y * s + x) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+          img.data[i + 3] = Math.min(255, a * 255);
+        }
+      }
+      g.putImageData(img, 0, 0);
+    },
+    true,
+  );
+}
+
+/** Светящиеся трещины по кругу (для аддитивного наложения: лава, сила земли). */
+export function crackTex() {
+  return make(
+    'crackfx',
+    512,
+    (g, s, r) => {
+      const c = s / 2;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      const paths: [number, number][][] = [];
+      const branch = (x: number, y: number, a: number, len: number, depth: number) => {
+        const pts: [number, number][] = [[x, y]];
+        for (let k = 0; k < 6; k++) {
+          a += r.range(-0.5, 0.5);
+          x += Math.cos(a) * len;
+          y += Math.sin(a) * len;
+          pts.push([x, y]);
+          if (depth < 2 && r.next() < 0.28) branch(x, y, a + r.range(-1, 1), len * 0.7, depth + 1);
+          if (Math.hypot(x - c, y - c) > c * 0.92) break;
+        }
+        paths.push(pts);
+      };
+      for (let i = 0; i < 9; i++) branch(c + r.range(-8, 8), c + r.range(-8, 8), (i / 9) * Math.PI * 2 + r.range(-0.2, 0.2), s * 0.07, 0);
+      // Сначала мягкое свечение, затем яркая сердцевина
+      for (const [w, a] of [
+        [14, 0.12],
+        [7, 0.3],
+        [2.5, 1],
+      ] as const) {
+        g.strokeStyle = `rgba(255,255,255,${a})`;
+        g.lineWidth = w;
+        for (const p of paths) {
+          g.beginPath();
+          g.moveTo(p[0][0], p[0][1]);
+          for (const q of p) g.lineTo(q[0], q[1]);
+          g.stroke();
+        }
+      }
+      const gr = g.createRadialGradient(c, c, 0, c, c, s * 0.18);
+      gr.addColorStop(0, 'rgba(255,255,255,0.7)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, s, s);
+      // гасим к краю
+      g.globalCompositeOperation = 'destination-in';
+      const fade = g.createRadialGradient(c, c, s * 0.3, c, c, c);
+      fade.addColorStop(0, 'rgba(0,0,0,1)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = fade;
+      g.fillRect(0, 0, s, s);
+      g.globalCompositeOperation = 'source-over';
+    },
+    false,
+  );
+}
+
+/** Звезда-блик: четыре луча и мягкий ореол (вспышки попаданий и выстрелов). */
+export function starTex() {
+  return make(
+    'starfx',
+    128,
+    (g, s) => {
+      const c = s / 2;
+      const gr = g.createRadialGradient(c, c, 0, c, c, c);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.15, 'rgba(255,255,255,0.6)');
+      gr.addColorStop(0.45, 'rgba(255,255,255,0.08)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, s, s);
+      for (const [a, len, w] of [
+        [0, 0.5, 0.05],
+        [Math.PI / 2, 0.5, 0.05],
+        [Math.PI / 4, 0.3, 0.03],
+        [-Math.PI / 4, 0.3, 0.03],
+      ] as const) {
+        g.save();
+        g.translate(c, c);
+        g.rotate(a);
+        const lg = g.createLinearGradient(-s * len, 0, s * len, 0);
+        lg.addColorStop(0, 'rgba(255,255,255,0)');
+        lg.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+        lg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = lg;
+        g.beginPath();
+        g.moveTo(-s * len, 0);
+        g.lineTo(0, -s * w);
+        g.lineTo(s * len, 0);
+        g.lineTo(0, s * w);
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+    },
+    false,
+  );
+}
+
 /** Копия текстуры с повтором (для больших поверхностей). */
 const repCache = new Map<string, THREE.Texture>();
 export function repeated(tex: THREE.Texture, rx: number, ry: number): THREE.Texture {
