@@ -27,7 +27,9 @@ import {
   type Snapshot,
   type WorldData,
   HERO_CLASSES,
+  MERCHANT,
   PLAZA,
+  cityMerchant,
   cityPlaza,
 } from '@game/shared';
 import { Capacitor } from '@capacitor/core';
@@ -69,6 +71,10 @@ class App {
   private hud: Hud | null = null;
   private controls: Controls | null = null;
   private tavernUi: TavernUi | null = null;
+  /** Открытый мир: лавка торговца в городе. */
+  private shopUi: TavernUi | null = null;
+  /** Открытый мир: кнопки «Открыть улучшения» и «Торговец» у площади. */
+  private actBox: HTMLElement | null = null;
   private townUi: TownUi | null = null;
   private overEl: HTMLElement | null = null;
   private pauseEl: HTMLElement | null = null;
@@ -108,6 +114,9 @@ class App {
     // Esc или P — пауза (хост) / меню (остальные)
     window.addEventListener('keydown', (e) => {
       if (this.screen !== 'game' || e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // E — открыть то, у чего стоит герой (улучшения на площади или лавку торговца); Esc закрывает окно
+      if (e.code === 'KeyE') return this.actBox?.querySelector<HTMLElement>('button:not([hidden])')?.click();
+      if (e.code === 'Escape' && (this.shopUi || (this.townUi && this.st.phase === 'world'))) return this.closeWorldUi();
       if (e.code !== 'Escape' && e.code !== 'KeyP') return;
       if (e.code === 'Escape' && this.ui.querySelector('.modal')) this.ui.querySelector('.modal')?.remove();
       else this.togglePause();
@@ -166,6 +175,8 @@ class App {
     this.hud = null;
     this.tavernUi = null;
     this.townUi = null;
+    this.shopUi = null;
+    this.actBox = null;
     this.overEl = null;
   }
 
@@ -293,6 +304,9 @@ class App {
         oldTav.replaceWith(this.tavernUi.el);
         this.updateTavernShift();
       }
+      if (this.shopUi) this.closeWorldUi();
+      this.actBox?.remove();
+      this.actBox = null;
       if (this.townUi) {
         const old = this.townUi.el;
         this.townUi = this.makeTownUi();
@@ -574,7 +588,9 @@ class App {
       this.engine.tavernLeft = this.engine.tavernRight = 0;
     }
     // Окно поселения пересоздаётся под каждую фазу (поселение, подготовка; площадь города в открытом мире)
-    this.plazaShut = false;
+    this.shopUi?.el.remove();
+    this.shopUi = null;
+    if (this.actBox) this.actBox.style.display = 'none';
     if (this.townUi) {
       this.townUi.el.remove();
       this.townUi = null;
@@ -693,7 +709,7 @@ class App {
       (b) => this.conn?.send({ t: 'upgrade', b }),
       (v) => {
         if (!plaza) this.conn?.send({ t: 'ready', v });
-        else this.closePlaza(true);
+        else this.closeWorldUi();
       },
       (b) => this.engine.highlightBuilding(b),
       prep ? 'prep' : plaza ? 'plaza' : 'town',
@@ -701,34 +717,83 @@ class App {
     );
   }
 
-  /** Закрыли окно на площади — снова откроется, когда герой уйдёт с площади и вернётся. */
-  private plazaShut = false;
-
-  private closePlaza(byHand: boolean) {
-    if (byHand) this.plazaShut = true;
-    this.townUi?.el.remove();
-    this.townUi = null;
+  /** Закрыть окно улучшений на площади или лавку торговца (открытый мир). */
+  private closeWorldUi() {
+    if (this.st.phase === 'world' && this.townUi) {
+      this.townUi.el.remove();
+      this.townUi = null;
+      this.engine.highlightBuilding(null);
+    }
+    this.shopUi?.el.remove();
+    this.shopUi = null;
   }
 
-  /** Открытый мир: герой дошёл до площади своего города — открываем окно улучшений поселения. */
+  /**
+   * Открытый мир: у площади своего города — кнопка «Открыть улучшения», у рыночной лавки любого города —
+   * «Торговец». Окна сами не открываются; ушёл из зоны — окно закрывается.
+   */
   private updatePlaza() {
     const st = this.st;
-    if (st.phase !== 'world' || !this.hud) return;
     const me = st.me;
-    const world = this.currentWorld();
-    const plaza = me && world ? cityPlaza(world, [...st.players.keys()].indexOf(me.id)) : null;
-    // Сервер разрешает улучшать в пределах PLAZA.r + 0.6 — окно открываем чуть ближе к центру
-    const on = !!plaza && me!.al && Math.hypot(me!.x - plaza.x, me!.z - plaza.z) <= PLAZA.r;
-    if (!on) {
-      this.plazaShut = false;
-      if (this.townUi) this.closePlaza(false);
-      return;
+    if (st.phase !== 'world') return;
+    const world = this.hud && me?.al ? this.currentWorld() : null;
+    let plazaOn = false;
+    let shopOn = false;
+    if (world && me) {
+      const plaza = cityPlaza(world, [...st.players.keys()].indexOf(me.id));
+      // Сервер разрешает улучшать в пределах PLAZA.r + 0.6 — кнопку показываем чуть ближе к центру
+      plazaOn = !!plaza && Math.hypot(me.x - plaza.x, me.z - plaza.z) <= PLAZA.r;
+      for (let i = 0; i < (world.cities?.length ?? 0) && !shopOn; i++) {
+        const m = cityMerchant(world, i);
+        shopOn = !!m && Math.hypot(me.x - m.x, me.z - m.z) <= MERCHANT.r;
+      }
     }
-    if (!this.townUi && !this.plazaShut) {
-      this.townUi = this.makeTownUi();
-      this.ui.appendChild(this.townUi.el);
-      sfx.whoosh();
+    if (!plazaOn && this.townUi) {
+      this.townUi.el.remove();
+      this.townUi = null;
+      this.engine.highlightBuilding(null);
     }
+    if (!shopOn && this.shopUi) {
+      this.shopUi.el.remove();
+      this.shopUi = null;
+    }
+    const open = !!this.shopUi || !!this.townUi;
+    if (!this.actBox) {
+      if (!plazaOn && !shopOn) return;
+      this.actBox = el(`<div class="act-box">
+        <button class="btn act" data-act="plaza" hidden>🏰 ${t('town.openUpgrades')}<kbd>E</kbd></button>
+        <button class="btn act" data-act="shop" hidden>💰 ${t('merchant.open')}<kbd>E</kbd></button>
+      </div>`);
+      onTap(this.actBox.querySelector<HTMLElement>('[data-act="plaza"]')!, () => {
+        if (this.townUi) return;
+        this.closeWorldUi();
+        this.townUi = this.makeTownUi();
+        this.ui.appendChild(this.townUi.el);
+        sfx.whoosh();
+      });
+      onTap(this.actBox.querySelector<HTMLElement>('[data-act="shop"]')!, () => {
+        if (this.shopUi) return;
+        this.closeWorldUi();
+        this.shopUi = new TavernUi((id) => this.conn?.send({ t: 'buy', id }), () => this.closeWorldUi(), 'merchant');
+        this.ui.appendChild(this.shopUi.el);
+        sfx.bell();
+      });
+      this.ui.appendChild(this.actBox);
+    }
+    // Пока открыто окно — управление спрятано (как в таверне), иначе кнопки умений лезут поверх окна
+    if (this.controls) {
+      const cd = open ? 'none' : '';
+      if (this.controls.el.style.display !== cd) {
+        if (open) this.controls.release();
+        this.controls.el.style.display = cd;
+      }
+    }
+    const disp = (plazaOn || shopOn) && !open ? '' : 'none';
+    if (this.actBox.style.display !== disp) this.actBox.style.display = disp;
+    const pb = this.actBox.querySelector<HTMLElement>('[data-act="plaza"]')!;
+    const sb = this.actBox.querySelector<HTMLElement>('[data-act="shop"]')!;
+    if (pb.hidden !== !plazaOn) pb.hidden = !plazaOn;
+    if (sb.hidden !== !shopOn) sb.hidden = !shopOn;
   }
 
   /** Карта текущей фазы (для предсказания движения): волна, открытый мир или поле осады. */
@@ -925,7 +990,8 @@ class App {
 
   private reconcile(s: Snapshot) {
     const me = s.P.find((p) => p.id === this.st.myId);
-    const movable = me && me.al && !me.st.includes('d') && !me.st.includes('x') && ['intro', 'battle', 'clear', 'duel'].includes(s.ph);
+    // Открытый мир и осада тоже: без предсказания герой двигался бы только по снимкам (20 раз в секунду) — рывками
+    const movable = me && me.al && !me.st.includes('d') && !me.st.includes('x') && canMovePhase(s.ph);
     if (!me || !movable) {
       this.pred = null;
       this.engine.pred = null;
@@ -1056,6 +1122,7 @@ class App {
       this.tavernUi?.update(this.st);
       this.updatePlaza();
       this.townUi?.update(this.st);
+      this.shopUi?.update(this.st);
     }
     this.engine.frame(dt);
   }

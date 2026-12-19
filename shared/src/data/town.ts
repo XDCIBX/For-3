@@ -126,6 +126,15 @@ export const YARD_PROPS: readonly (readonly [number, number, number])[] = [
   [-9.6, -4.9, 0.5],
   [9.6, -4.9, 0.5],
 ];
+/** Торговец открытого мира — за левой рыночной лавкой у площади (x, z, поворот лавки) и радиус торговли. */
+export const MERCHANT = { x: -4.6, z: -2.0, ry: 1.0, r: 3.0 };
+/** Где стоит сам торговец: сбоку от прилавка, не под навесом (сверху его видно), — там же его круг столкновений. */
+export const MERCHANT_NPC = {
+  x: MERCHANT.x + 1.2 * Math.cos(MERCHANT.ry) + 0.5 * Math.sin(MERCHANT.ry),
+  z: MERCHANT.z - 1.2 * Math.sin(MERCHANT.ry) + 0.5 * Math.cos(MERCHANT.ry),
+};
+/** Открытый мир: товар у торговцев обновляется в начале и каждые столько секунд. */
+export const WORLD_SHOP_TIME = 300;
 /** Площадь с флагом — её захватывают штурмующие. */
 export const PLAZA = { x: 0, z: 1.2, r: 3.6 };
 /** Кольцо стен: центр, радиус и разрыв ворот спереди (углы от оси x, ворота смотрят на +z). */

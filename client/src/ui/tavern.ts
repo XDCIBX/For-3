@@ -28,14 +28,18 @@ export class TavernUi {
   private preview: Item | null = null;
   private st: ClientState | null = null;
 
-  constructor(onBuy: (id: string) => void, onReady: (v: boolean) => void) {
+  /** Торговец в городе открытого мира: та же лавка поверх игры, без готовности — кнопка «Закрыть». */
+  private merchant: boolean;
+
+  constructor(onBuy: (id: string) => void, onReady: (v: boolean) => void, mode: 'tavern' | 'merchant' = 'tavern') {
     this.onBuy = onBuy;
     this.onReady = onReady;
+    this.merchant = mode === 'merchant';
     this.el = el(`
-      <div class="screen tavern">
+      <div class="screen tavern${this.merchant ? ' merchant' : ''}">
         <div class="shop">
           <div class="shop-head">
-            <div class="shop-title"><span class="mug">${MUG}</span> ${t('tavern.shop')}</div>
+            <div class="shop-title">${this.merchant ? `<span class="mug">${COIN}</span> ${t('merchant.title')}` : `<span class="mug">${MUG}</span> ${t('tavern.shop')}`}</div>
             <div class="timer">45</div>
           </div>
           <div class="party"></div>
@@ -57,7 +61,7 @@ export class TavernUi {
       const me = this.st?.me;
       if (!me) return;
       sfx.click();
-      this.onReady(!me.rdy);
+      this.onReady(this.merchant ? false : !me.rdy);
     });
   }
 
@@ -72,9 +76,15 @@ export class TavernUi {
     const me = st.me;
     if (!me) return;
     this.st = st;
-    const sec = Math.ceil(st.timer);
-    const timer = this.setText('.timer', `⏳ ${sec}`);
-    if (timer.classList.contains('low') !== sec <= 10) timer.classList.toggle('low', sec <= 10);
+    if (this.merchant) {
+      // До нового товара (не дольше, чем осталось открытого мира)
+      const left = Math.max(0, Math.min(st.restock, Math.ceil(st.timer)));
+      this.setText('.timer', `⏳ ${t('merchant.restock', { t: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}`);
+    } else {
+      const sec = Math.ceil(st.timer);
+      const timer = this.setText('.timer', `⏳ ${sec}`);
+      if (timer.classList.contains('low') !== sec <= 10) timer.classList.toggle('low', sec <= 10);
+    }
     this.setText('.equip .gold-box b', String(me.g));
 
     // Товары
@@ -144,8 +154,8 @@ export class TavernUi {
         )
         .join('');
     }
-    const rb = this.setText('#tready', me.rdy ? t('tavern.stillBuying') : t('tavern.ready'));
-    const rc = `btn ${me.rdy ? 'ghost' : 'green'}`;
+    const rb = this.setText('#tready', this.merchant ? t('town.close') : me.rdy ? t('tavern.stillBuying') : t('tavern.ready'));
+    const rc = this.merchant ? 'btn' : `btn ${me.rdy ? 'ghost' : 'green'}`;
     if (rb.className !== rc) rb.className = rc;
   }
 

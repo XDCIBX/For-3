@@ -1,7 +1,7 @@
 import { Rng } from './rng';
 import { ARENA_RADIUS, LAIR_ROUND, WORLD_RADIUS } from './constants';
 import type { MobKind } from './types';
-import { GATE_ARC, GATE_POS, HOUSE_FOOT, PLAZA, SHRINE_R, TOWN_SPOTS, YARD_PROPS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
+import { GATE_ARC, GATE_POS, HOUSE_FOOT, MERCHANT, MERCHANT_NPC, PLAZA, SHRINE_R, TOWN_SPOTS, YARD_PROPS, TOWER_ANGLES, TREB_SPOTS, WALL_C, WALL_R, trebCount } from './data/town';
 
 /** stalagmite, lava, hoard — препятствия логова дракона. */
 export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'campfire' | 'tent' | 'stump' | 'stalagmite' | 'lava' | 'hoard' | 'city' | 'wall' | 'gate' | 'house';
@@ -416,6 +416,9 @@ export function generateOpenWorld(seed: number): WorldData {
       const w = cityToWorld(c, rot, o.x, o.z);
       obstacles.push({ ...o, x: w.x, z: w.z });
     }
+    // Торговец у лавки — сквозь него не пройти
+    const m = cityToWorld(c, rot, MERCHANT_NPC.x, MERCHANT_NPC.z);
+    obstacles.push({ x: m.x, z: m.z, r: 0.4, low: true, kind: 'house', variant: 0, scale: 1, rot: 0 });
   });
   const camps: Camp[] = [];
   // Логова боссов — между городами, подальше от центра
@@ -499,6 +502,12 @@ export function cityToWorld(c: Vec2, rot: number, lx: number, lz: number): Vec2 
 export function cityPlaza(world: WorldData, i: number): Vec2 | null {
   const c = world.cities?.[i];
   return c ? cityToWorld(c, cityRot(c), PLAZA.x, PLAZA.z) : null;
+}
+
+/** Торговец i-го города открытого мира (у рыночной лавки на площади). */
+export function cityMerchant(world: WorldData, i: number): Vec2 | null {
+  const c = world.cities?.[i];
+  return c ? cityToWorld(c, cityRot(c), MERCHANT.x, MERCHANT.z) : null;
 }
 
 /**

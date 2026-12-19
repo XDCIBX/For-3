@@ -161,6 +161,8 @@ export interface Snapshot {
   E: GameEvent[];
   duel: DuelInfo | null;
   shop?: Item[];
+  /** Открытый мир: секунд до нового товара у торговцев. */
+  sr?: number;
   /** Победитель/итог в конце игры; после дракона — итоги осад. */
   result?: { win: boolean; round: number; sieges?: { a: string; d: string; win: boolean | null }[] };
   /** Осада: кто штурмует (a) чей город (d), захват площади 0…1, номер осады и сколько их; в подготовке — выбор целей. */

@@ -1,5 +1,6 @@
 // Снимки эндгейма: открытый мир с тремя городами, подготовка к осаде, осада.
-// node endgame.cjs <префикс> [WxH] [качество] [этапы через запятую: world,camps,farm,city,prep,siege,gate]
+// node endgame.cjs <префикс> [WxH] [качество] [этапы через запятую: world,camps,farm,city,merchant,prep,siege,gate]
+// merchant — герой у торговца своего города (кнопки «Торговец» и «Открыть улучшения»), затем открытая лавка.
 // camps — по снимку у лагеря каждого вида (разбойники, волки, кабаны, огр, древень); farm — поля у города.
 // Нужен dev-сервер клиента (5173). Герой и два бота, поселения прокачаны до уровня LV (по умолчанию 4).
 const { chromium } = require('playwright');
@@ -79,6 +80,22 @@ const { chromium } = require('playwright');
       me.x = c.x * k; me.z = c.z * k;
     });
     await shot('city', +(process.env.WAIT ?? 9000));
+  }
+  if (st.includes('merchant')) {
+    await p.evaluate(() => {
+      const g = window.__app.conn.room.game;
+      const me = [...g.players.values()].find((pl) => !pl.bot);
+      const i = [...g.players.values()].indexOf(me);
+      const m = window.__shared.cityMerchant(g.world, i);
+      const pz = window.__shared.cityPlaza(g.world, i);
+      // Между прилавком и площадью — видны обе кнопки (герой ближе к площади, торговец не закрыт)
+      me.x = m.x + (pz.x - m.x) * 0.5; me.z = m.z + (pz.z - m.z) * 0.5;
+      g.mobs.clear();
+    });
+    await shot('merchant', +(process.env.WAIT ?? 9000));
+    await p.click('.act-box [data-act="shop"]');
+    await shot('merchant_shop', 3000);
+    await p.keyboard.press('Escape');
   }
   if (st.includes('prep') || st.includes('siege')) {
     await p.evaluate(() => {

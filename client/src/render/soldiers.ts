@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WALL_C, type MinionKind } from '@game/shared';
-import { G, blobShadow, part } from './toon';
+import { G, blobShadow, glow, part } from './toon';
 import { barkTex, boardTex, chainTex, clothTex, hideTex, leatherTex, metalTex, quiltTex, shingleTex, stoneTex, woodTex } from './textures';
 import { bake, bakeStatic, releaseBaked } from './bake';
 import { blade, block, lathe, plate, tube } from './forge';
@@ -835,4 +835,86 @@ function lerpAng(a: number, b: number, k: number): number {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * k;
+}
+
+// ------------------------------------------------------------------ торговец в городе (открытый мир)
+
+/**
+ * Торговец за рыночной лавкой: купец в пропорциях отрядов — длинная туника, кожаный фартук, широкополая шляпа
+ * с пером, кошель на поясе. Стоит за прилавком, оглядывается и время от времени машет покупателям.
+ * Над головой — вращающаяся золотая монета: торговца видно издалека.
+ */
+export class MerchantModel {
+  readonly root = new THREE.Group();
+  private body = new THREE.Group();
+  private rig: Rig;
+  private coin = new THREE.Group();
+  private t = Math.random() * 10;
+
+  constructor() {
+    const B = this.body;
+    const r = infantry(B, { tunic: 0x6a3a86, sleeve: 0x7e4c9c, legs: 0x4a3a2a, boots: 0x3a2a1e, bend: [-1.1, -0.35], v: 0.8, skirt: 0x58306f });
+    const leather = leatherTex();
+    // Кожаный фартук и кошель с монетами
+    r.torso.add(part(G.box(0.34, 0.62, 0.03), 0x8a5a32, { pos: [0, 0.12, 0.245], rot: [-0.06, 0, 0], map: leather, outline: false }));
+    r.torso.add(part(G.box(0.36, 0.05, 0.035), 0x5a3a22, { pos: [0, 0.4, 0.25], outline: false }));
+    r.torso.add(part(G.sphere(0.09, 10, 8), 0x9a6a2a, { pos: [0.27, -0.02, 0.1], scale: [1, 1.2, 0.9], map: leather, outline: false }));
+    r.torso.add(part(G.cyl(0.03, 0.05, 0.05, 8), 0x7a4a22, { pos: [0.27, 0.09, 0.1], outline: false }));
+    // Золотая цепь на груди
+    r.torso.add(part(G.torus(0.2, 0.014, Math.PI, 4, 14), GOLD, { pos: [0, 0.66, 0.08], rot: [Math.PI / 2 + 0.55, 0, Math.PI], metal: 0.85, outline: false }));
+    r.torso.add(part(G.cyl(0.045, 0.045, 0.015, 12), GOLD, { pos: [0, 0.5, 0.235], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
+    // Широкополая шляпа с лентой и пером (голова в масштабе 0,5)
+    const hat = new THREE.Group();
+    hat.position.y = 0.3;
+    hat.rotation.x = -0.08;
+    hat.add(part(G.cyl(0.66, 0.68, 0.05, 22), 0x3a2a4a, { map: clothTex(), outline: false }));
+    hat.add(part(G.cyl(0.34, 0.4, 0.42, 18), 0x3a2a4a, { pos: [0, 0.22, 0], map: clothTex(), outline: false }));
+    hat.add(part(G.cyl(0.405, 0.405, 0.09, 18), 0xc8a040, { pos: [0, 0.07, 0], outline: false }));
+    hat.add(part(G.capsule(0.05, 0.6), 0xe84a3a, { pos: [0.34, 0.36, -0.12], rot: [0.5, 0, -0.9], outline: false }));
+    r.head.add(hat);
+    // Весы в левой руке
+    const sc = new THREE.Group();
+    sc.add(part(G.cyl(0.012, 0.012, 0.36, 5), 0x8a6a3a, { pos: [0, 0, 0], rot: [0, 0, Math.PI / 2], outline: false }));
+    for (const s of [-1, 1]) {
+      sc.add(part(G.cyl(0.004, 0.004, 0.14, 3), 0x5a4a3a, { pos: [s * 0.17, -0.07, 0], outline: false }));
+      sc.add(part(G.cyl(0.06, 0.04, 0.02, 10), GOLD, { pos: [s * 0.17, -0.15, 0], metal: 0.8, outline: false }));
+    }
+    sc.position.set(0, -0.06, 0.08);
+    r.handL.add(sc);
+    this.rig = r;
+    r.armR.userData.base = r.armR.rotation.x;
+    // Ростом с героя — торговца видно среди отрядов
+    B.scale.setScalar(0.96);
+    this.root.add(B);
+    bake(B);
+    this.root.add(blobShadow(0.9));
+    // Монета над головой
+    this.coin.add(part(G.cyl(0.34, 0.34, 0.07, 24), GOLD, { rot: [Math.PI / 2, 0, 0], metal: 0.9, emissive: 0x9a6a00, emissiveIntensity: 0.7, outline: 0.025 }));
+    this.coin.add(part(G.box(0.1, 0.3, 0.085), 0xd8a020, { metal: 0.9, outline: false }));
+    const halo = new THREE.Mesh(G.sphere(0.55, 12, 8), glow(0xffd25a, 0.22));
+    this.coin.add(halo);
+    this.coin.position.y = 3.05;
+    this.root.add(this.coin);
+  }
+
+  update(dt: number) {
+    this.t += dt;
+    const t = this.t;
+    const r = this.rig;
+    // Оглядывается; каждые ~6 с машет рукой покупателям
+    r.head.rotation.y = Math.sin(t * 0.6) * 0.45;
+    r.torso.rotation.y = Math.sin(t * 0.6) * 0.1;
+    const w = t % 6.5;
+    const wave = w < 1.6 ? Math.sin((w / 1.6) * Math.PI) : 0;
+    r.armR.rotation.x = r.armR.userData.base - wave * 2.3;
+    r.armR.rotation.z = 0.06 + wave * (0.35 + Math.sin(t * 14) * 0.25);
+    this.body.position.y = Math.sin(t * 1.7) * 0.008;
+    this.coin.rotation.y = t * 2.2;
+    this.coin.position.y = 3.05 + Math.sin(t * 2) * 0.08;
+  }
+
+  dispose() {
+    this.root.removeFromParent();
+    releaseBaked(this.root);
+  }
 }

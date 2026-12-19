@@ -1908,6 +1908,49 @@ body.shots .ping { display: none !important; }
 .over-sieges .os-row.won { color: #ffb38a; }
 .over-sieges .os-row.held { color: #9ad0ff; }
 
+/* Открытый мир: кнопки у площади и у торговца (окна сами не открываются) */
+.act-box {
+  position: absolute;
+  left: 50%;
+  bottom: calc(22% + var(--sab));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 5;
+  pointer-events: none;
+}
+.act-box .act {
+  pointer-events: auto;
+  font-size: 17px;
+  padding: 9px 16px;
+  background: linear-gradient(180deg, #ffe07a, #ffb321);
+  color: #4a2a00;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: 0 5px 0 #a8650a, inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 0 18px rgba(255, 210, 90, 0.55);
+  animation: act-pop 0.25s ease-out, act-glow 1.6s ease-in-out 0.25s infinite;
+}
+.act-box .act[hidden] { display: none; }
+.act-box kbd {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 20px;
+  border: 2px solid rgba(74, 42, 0, 0.6);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.45);
+  vertical-align: 2px;
+}
+@media (hover: none) { .act-box kbd { display: none; } }
+@keyframes act-pop { from { transform: scale(0.6); opacity: 0; } }
+@keyframes act-glow { 50% { filter: brightness(1.12); } }
+/* Лавка торговца поверх игры: без отметок готовности */
+.tavern.merchant .party .tag { display: none; }
+.tavern.merchant .timer { font-size: 15px; }
+
 /*
  * Полноэкранные слои — от верха на всю высоту экрана. В iOS 26 (WebKit) слой с position: fixed и inset: 0 может
  * не доходить до низа: снизу остаётся полоса фона. 100lvh — высота экрана со скрытыми панелями браузера,

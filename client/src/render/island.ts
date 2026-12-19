@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CITY_R, Rng, cityRot, cityToWorld, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
+import { CITY_R, MERCHANT, MERCHANT_NPC, Rng, cityRot, cityToWorld, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
 import { CityModel } from './town';
+import { MerchantModel } from './soldiers';
 import { G, addOutline, faceted, glow, instancedOutline, part, swayToon, toon } from './toon';
-import { barkTex, boardTex, clothTex, grassTex, hideTex, leafTex, normalFor, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
+import { barkTex, boardTex, clothTex, foliageTex, grassTex, hideTex, leafTex, normalFor, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
 import { gableGeo, gableRoof, shadeHex as shade, wbox, wcyl } from './architecture';
 import { lathe, tube } from './forge';
 import { fine } from './details';
 import { bakeStatic } from './bake';
+import { splitInstanced, splitMesh } from './chunks';
 import { DETAIL, count } from './detail';
 import { Flame, makeSun, portalMaterial, skyTexture, waterMaterial, type Stage } from './env';
 import type { Particles } from './particles';
@@ -118,7 +120,10 @@ export class IslandStage implements Stage {
   /** Множитель числа мелочей (трава, цветы, кусты) — плотность на большой карте чуть ниже. */
   private dens: number;
   readonly cities: CityModel[] = [];
+  /** Торговцы за рыночной лавкой каждого города. */
+  private merchants: MerchantModel[] = [];
   private cityObs: Obstacle[] = [];
+  private ground!: THREE.Mesh;
 
   constructor(world: WorldData) {
     this.world = world;
@@ -151,6 +156,11 @@ export class IslandStage implements Stage {
 
     // Неподвижные декорации склеиваем по участкам карты
     bakeStatic(this.scene, 12);
+    if (this.open) {
+      // Большая карта: трава, цветы, деревья и земля — по участкам, чтобы в кадр и в тени попадало только ближнее
+      for (const o of [...this.scene.children]) if ((o as THREE.InstancedMesh).isInstancedMesh) splitInstanced(o as THREE.InstancedMesh, 16);
+      splitMesh(this.ground, 16);
+    }
     // Города героев — у каждого своё поселение со всеми улучшениями
     for (const o of this.cityObs) {
       const c = new CityModel({ structures: true, army: true });
@@ -159,6 +169,12 @@ export class IslandStage implements Stage {
       this.scene.add(c.root);
       c.root.updateMatrixWorld(true);
       this.cities.push(c);
+      // Торговец у левой лавки площади — сбоку от прилавка, не под навесом (иначе сверху его не видно), лицом к площади
+      const m = new MerchantModel();
+      m.root.position.set(MERCHANT_NPC.x, 0, MERCHANT_NPC.z);
+      m.root.rotation.y = MERCHANT.ry;
+      c.root.add(m.root);
+      this.merchants.push(m);
     }
 
     this.fireLight = new THREE.PointLight(0xff8a3a, 6, 9, 1.6);
@@ -335,7 +351,9 @@ export class IslandStage implements Stage {
           `#ifdef USE_MAP
             float gTex = texture2D(map, vMapUv).r;
             float sTex = texture2D(sandMap, vMapUv * 1.6).r;
-            diffuseColor.rgb *= mix(sTex, gTex, vDetail);
+            // Крупные пятна поверх мелкого узора: повтор плитки не виден, луг живой и вдали
+            float macro = texture2D(map, vMapUv * 0.137 + vec2(0.31, 0.17)).r * 0.6 + texture2D(sandMap, vMapUv * 0.061).r * 0.4;
+            diffuseColor.rgb *= mix(sTex, gTex, vDetail) * mix(0.84, 1.12, smoothstep(0.55, 0.95, macro));
           #endif`,
         );
     };
@@ -343,6 +361,7 @@ export class IslandStage implements Stage {
     const ground = new THREE.Mesh(geo, mat);
     ground.receiveShadow = true;
     this.scene.add(ground);
+    this.ground = ground;
   }
 
   private buildWater() {
@@ -586,7 +605,7 @@ export class IslandStage implements Stage {
     const c = new THREE.Color();
     for (const d of defs) {
       if (d.trees.length === 0) continue;
-      const fMat = swayToon(0xffffff, 0.035, { map: leafTex(), vertexColors: true }, true);
+      const fMat = swayToon(0xffffff, 0.035, { map: repeated(foliageTex(), 2, 2), vertexColors: true }, true);
       const foliage = new THREE.InstancedMesh(d.foliage, fMat, d.trees.length);
       const trunk = new THREE.InstancedMesh(d.trunk, toon(d.tcol, { map: barkTex() }), d.trees.length);
       d.trees.forEach((t, i) => {
@@ -706,7 +725,7 @@ export class IslandStage implements Stage {
       new THREE.IcosahedronGeometry(0.42, 1).translate(-0.45, 0.32, -0.1),
     ])!;
     const bushN = Math.round(count(55) * this.dens);
-    const bushes = new THREE.InstancedMesh(bushGeo, swayToon(0xffffff, 0.04, { map: leafTex() }), bushN);
+    const bushes = new THREE.InstancedMesh(bushGeo, swayToon(0xffffff, 0.04, { map: repeated(foliageTex(), 1.5, 1.5) }), bushN);
     const berries = new THREE.InstancedMesh(
       mergeGeometries([
         new THREE.SphereGeometry(0.07, 6, 4).translate(0.3, 0.7, 0.4),
@@ -1274,6 +1293,7 @@ export class IslandStage implements Stage {
         this.shadowsDirty = true;
       }
     }
+    this.cities.forEach((c, i) => c.root.visible && this.merchants[i]?.update(dt));
     for (const f of this.flames) f.update(dt);
     this.fireLight.intensity = 6 + Math.sin(this.t * 13) * 0.8 + Math.sin(this.t * 31) * 0.5;
     (this.foam.material as THREE.ShaderMaterial).uniforms.time.value = this.t;

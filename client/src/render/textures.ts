@@ -26,6 +26,10 @@ export function setTextureAnisotropy(n: number) {
     t.anisotropy = n;
     t.needsUpdate = true;
   }
+  for (const t of normalCache.values()) {
+    t.anisotropy = n;
+    t.needsUpdate = true;
+  }
 }
 
 function make(key: string, size: number, draw: Draw, repeat = true): THREE.CanvasTexture {
@@ -83,6 +87,7 @@ export function normalFor(tex: THREE.Texture, strength = 2.2): THREE.Texture | n
   n.wrapS = tex.wrapS;
   n.wrapT = tex.wrapT;
   n.repeat.copy(tex.repeat);
+  n.anisotropy = aniso;
   normalCache.set(key, n);
   return n;
 }
@@ -114,36 +119,107 @@ function blotches(g: CanvasRenderingContext2D, s: number, r: Rng, n: number, lo:
 // ------------------------------------------------------------------ поверхности
 
 export function grassTex() {
+  // Контрастная трава: тёмные просветы земли между травинками и светлые кончики — земля не «мылится» вдали
   return make('grass', 512, (g, s, r) => {
-    g.fillStyle = grey(0.92);
+    g.fillStyle = grey(0.8);
     g.fillRect(0, 0, s, s);
-    blotches(g, s, r, 40, 0.75, 1.0, [0.05, 0.18]);
-    // травинки
+    blotches(g, s, r, 46, 0.6, 1.0, [0.04, 0.16]);
+    // просветы земли
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = grey(r.range(0.38, 0.55), r.range(0.35, 0.6));
+      g.beginPath();
+      g.arc(r.range(0, s), r.range(0, s), r.range(0.8, 2.2), 0, Math.PI * 2);
+      g.fill();
+    }
+    // травинки (с переносом через край — текстура бесшовна)
     g.lineCap = 'round';
-    for (let i = 0; i < 2600; i++) {
+    for (let i = 0; i < 3400; i++) {
       const x = r.range(0, s);
       const y = r.range(0, s);
-      const len = r.range(5, 14);
-      const a = -Math.PI / 2 + r.range(-0.5, 0.5);
-      g.strokeStyle = grey(r.range(0.68, 1.0), 0.8);
-      g.lineWidth = r.range(1.2, 2.4);
-      g.beginPath();
-      g.moveTo(x, y);
-      g.quadraticCurveTo(x + Math.cos(a) * len * 0.5 + r.range(-2, 2), y + Math.sin(a) * len * 0.5, x + Math.cos(a) * len, y + Math.sin(a) * len);
-      g.stroke();
+      const len = r.range(5, 15);
+      const a = -Math.PI / 2 + r.range(-0.55, 0.55);
+      const bend = r.range(-2.5, 2.5);
+      const v = r.range(0.5, 1.0);
+      g.lineWidth = r.range(1.1, 2.6);
+      for (const dx of x < 16 ? [0, s] : x > s - 16 ? [0, -s] : [0])
+        for (const dy of y < 16 ? [0, s] : y > s - 16 ? [0, -s] : [0]) {
+          const x0 = x + dx;
+          const y0 = y + dy;
+          const grd = g.createLinearGradient(x0, y0, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
+          grd.addColorStop(0, grey(v * 0.72, 0.9));
+          grd.addColorStop(1, grey(Math.min(1, v + 0.12), 0.9));
+          g.strokeStyle = grd;
+          g.beginPath();
+          g.moveTo(x0, y0);
+          g.quadraticCurveTo(x0 + Math.cos(a) * len * 0.5 + bend, y0 + Math.sin(a) * len * 0.5, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
+          g.stroke();
+        }
     }
     // клеверок
-    for (let i = 0; i < 40; i++) {
-      const x = r.range(0, s);
-      const y = r.range(0, s);
-      g.fillStyle = grey(1, 0.5);
+    for (let i = 0; i < 46; i++) {
+      const x = r.range(8, s - 8);
+      const y = r.range(8, s - 8);
       for (let k = 0; k < 3; k++) {
         const a = (k / 3) * Math.PI * 2;
+        g.fillStyle = grey(0.55, 0.5);
         g.beginPath();
-        g.arc(x + Math.cos(a) * 3, y + Math.sin(a) * 3, 2.6, 0, Math.PI * 2);
+        g.arc(x + Math.cos(a) * 3, y + Math.sin(a) * 3 + 0.8, 2.7, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = grey(1, 0.6);
+        g.beginPath();
+        g.arc(x + Math.cos(a) * 3, y + Math.sin(a) * 3, 2.5, 0, Math.PI * 2);
         g.fill();
       }
     }
+  });
+}
+
+/**
+ * Листва крон и кустов: тёмная глубина и три слоя острых листьев, каждый светлее предыдущего, у каждого листа
+ * освещённый верхний край и жилка — крона читается листьями, а не размытым пятном.
+ */
+export function foliageTex() {
+  return make('foliage', 512, (g, s, r) => {
+    g.fillStyle = grey(0.52);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 18, 0.4, 0.66, [0.05, 0.14]);
+    const leaf = (x: number, y: number, a: number, l: number, v: number) => {
+      const w = l * r.range(0.36, 0.5);
+      for (const dx of x < l ? [0, s] : x > s - l ? [0, -s] : [0])
+        for (const dy of y < l ? [0, s] : y > s - l ? [0, -s] : [0]) {
+          g.save();
+          g.translate(x + dx, y + dy);
+          g.rotate(a);
+          const grd = g.createLinearGradient(0, -w, 0, w);
+          grd.addColorStop(0, grey(Math.min(1, v + 0.16)));
+          grd.addColorStop(0.55, grey(v));
+          grd.addColorStop(1, grey(v * 0.8));
+          g.fillStyle = grd;
+          g.beginPath();
+          g.moveTo(-l, 0);
+          g.quadraticCurveTo(-l * 0.1, -w * 1.9, l, 0);
+          g.quadraticCurveTo(-l * 0.1, w * 1.9, -l, 0);
+          g.fill();
+          g.strokeStyle = grey(v * 0.7, 0.6);
+          g.lineWidth = 1;
+          g.beginPath();
+          g.moveTo(-l * 0.85, 0);
+          g.lineTo(l * 0.8, 0);
+          g.stroke();
+          g.restore();
+        }
+    };
+    const layers: [number, number, number][] = [
+      [650, 0.66, 0.8],
+      [560, 0.78, 0.92],
+      [420, 0.88, 1.0],
+    ];
+    for (const [n, lo, hi] of layers)
+      for (let i = 0; i < n; i++) {
+        // листья слегка свисают — чаще смотрят вниз-вбок
+        const a = Math.PI / 2 + r.range(-1.3, 1.3) + (r.chance(0.5) ? Math.PI : 0) * 0.4;
+        leaf(r.range(0, s), r.range(0, s), a, r.range(8, 15), r.range(lo, hi));
+      }
   });
 }
 

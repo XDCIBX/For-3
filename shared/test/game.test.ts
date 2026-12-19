@@ -5,7 +5,7 @@ import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
-import { cityPlaza, cityRot, cityToWorld, generateSiegeMap, generateWorld, shotBlocked, type Obstacle } from '../src/world';
+import { cityMerchant, cityPlaza, cityRot, cityToWorld, generateSiegeMap, generateWorld, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
 
@@ -825,4 +825,44 @@ test('сквозь дома поселения не пройти: ни в отк
     const sp = TOWN_SPOTS[b];
     assert.ok(siege.obstacles.some((o) => o.kind === 'house' && Math.hypot(o.x - sp.x, o.z - sp.z) < 1.2), `дом ${b} в осаде`);
   }
+});
+
+test('торговцы открытого мира: товар как в таверне, покупка только у прилавка, новый товар каждые 5 минут', () => {
+  const g = new Game(91);
+  const a = g.addPlayer('Аня') as Player;
+  g.startRound = 25;
+  g.startGame();
+  g['enterWorld']();
+  assert.equal(g.phase, 'world');
+  assert.ok(g.shop.length >= 6, 'товар есть сразу');
+  const snap = g.snapshot();
+  assert.equal(snap.sr, 300);
+  assert.ok(g.snapshot().sr !== undefined);
+  a.gold = 1e6;
+  // Вдали от торговца купить нельзя
+  const it = g.shop.find((i) => !i.cls || i.cls === a.cls)!;
+  g.handle(a.id, { t: 'buy', id: it.id });
+  assert.ok(g.shop.some((i) => i.id === it.id), 'не у торговца — не продаёт');
+  // У торговца чужого города — можно; покупка не лечит
+  const m = cityMerchant(g.world, 2)!;
+  a.x = m.x;
+  a.z = m.z;
+  a.hp = 10;
+  assert.ok(g.atMerchant(a));
+  g.handle(a.id, { t: 'buy', id: it.id });
+  assert.equal(a.equip[it.slot]?.id, it.id);
+  assert.ok(!g.shop.some((i) => i.id === it.id));
+  assert.ok(a.hp < a.stats.maxHp * 0.5, 'не вылечился');
+  // Через 5 минут — новый товар
+  const before = g.shop.map((i) => i.id).join();
+  g.timer = 900;
+  run(g, 301);
+  assert.equal(g.phase, 'world');
+  assert.notEqual(g.shop.map((i) => i.id).join(), before);
+  assert.ok(g.shopT > 290);
+  // Подготовка к осаде — лавка закрыта
+  g.timer = 0.01;
+  run(g, 0.2);
+  assert.equal(g.phase, 'siege_prep');
+  assert.equal(g.shop.length, 0);
 });

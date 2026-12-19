@@ -16,6 +16,8 @@ export class ClientState {
   mobsTotal = 0;
   duel: DuelInfo | null = null;
   shop: Item[] = [];
+  /** Открытый мир: секунд до нового товара у торговцев. */
+  restock = 0;
   players = new Map<string, PlayerInfo>();
   order: string[] = [];
   result: Snapshot['result'] | null = null;
@@ -44,7 +46,8 @@ export class ClientState {
     if (s.result) this.result = s.result;
     if (s.shop) this.shop = s.shop;
     if (s.df) this.difficulty = s.df;
-    if (s.ph !== 'tavern') this.shop = [];
+    if (s.ph !== 'tavern' && s.ph !== 'world') this.shop = [];
+    if (s.sr !== undefined) this.restock = s.sr;
     const seen = new Set<string>();
     for (const p of s.P) {
       seen.add(p.id);

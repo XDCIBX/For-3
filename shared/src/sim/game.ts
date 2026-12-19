@@ -15,14 +15,14 @@ import {
 } from '../constants';
 import { CLASSES } from '../data/classes';
 import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
-import { BUILDINGS, GATE_POS, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
+import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, WORLD_SHOP_TIME, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
 import { Rng } from '../rng';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from '../types';
 import { HERO_CLASSES } from '../types';
-import { ARENA_OBSTACLES, SIEGE_CAMP, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
+import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
 import { updateBot } from './bot';
 
 export interface Player {
@@ -312,6 +312,8 @@ export class Game {
   minions = new Map<number, Minion>();
   events: GameEvent[] = [];
   shop: Item[] = [];
+  /** Открытый мир: секунд до нового товара у торговцев. */
+  shopT = 0;
   spawnQueue: MobKind[] = [];
   spawnT = 0;
   mobsTotal = 0;
@@ -795,7 +797,8 @@ export class Game {
     this.projs.clear();
     this.zones.clear();
     this.minions.clear();
-    this.shop = [];
+    // Торговцы в городах: товар как в таверне, обновляется сейчас и каждые 5 минут
+    this.restockWorldShop();
     this.camps = (this.world.camps ?? []).map((c) => ({ ...c, ids: [], respawnT: 0 }));
     const ps = this.active();
     ps.forEach((p, i) => {
@@ -805,6 +808,21 @@ export class Game {
     });
     this.msg('m.world', null, 'good');
     this.setPhase('world', this.worldTime);
+  }
+
+  private restockWorldShop() {
+    this.shop = generateShop(this.rng, this.round + 1, this.active().map((p) => p.cls));
+    this.shopT = WORLD_SHOP_TIME;
+  }
+
+  /** Открытый мир: герой у торговца (у любого города) — можно покупать. */
+  atMerchant(p: Player): boolean {
+    if (!p.alive || p.spectator || this.phase !== 'world') return false;
+    for (let i = 0; i < (this.world.cities?.length ?? 0); i++) {
+      const m = cityMerchant(this.world, i);
+      if (m && Math.hypot(p.x - m.x, p.z - m.z) <= MERCHANT.r + 0.6) return true;
+    }
+    return false;
   }
 
   /** Лагеря: зачищенный лагерь через время заселяется снова (стая — 35 с, логово босса — 90 с). */
@@ -841,6 +859,7 @@ export class Game {
 
   /** Время вышло: последние улучшения поселения и выбор, чей город штурмовать. */
   private enterSiegePrep() {
+    this.shop = [];
     this.mobs.clear();
     this.projs.clear();
     this.zones.clear();
@@ -1147,7 +1166,7 @@ export class Game {
   // ------------------------------------------------------------------ таверна
 
   buy(p: Player, id: string) {
-    if (this.phase !== 'tavern') return;
+    if (this.phase !== 'tavern' && !(this.phase === 'world' && this.atMerchant(p))) return;
     const idx = this.shop.findIndex((i) => i.id === id);
     if (idx < 0) return;
     const it = this.shop[idx];
@@ -1158,8 +1177,10 @@ export class Game {
     p.gold += refund - it.price;
     p.equip[it.slot] = it;
     this.shop.splice(idx, 1);
+    const oldMax = p.stats.maxHp;
     p.stats = computeStats(p.cls, p.equip, p.town);
-    p.hp = p.stats.maxHp;
+    // У торговца в мире покупка не лечит — только прибавка к запасу здоровья
+    p.hp = this.phase === 'world' ? Math.max(1, Math.min(p.stats.maxHp, p.hp + p.stats.maxHp - oldMax)) : p.stats.maxHp;
     this.events.push({ e: 'buy', pid: p.id, name: it.name, tpl: it.tpl, rarity: it.rarity });
     this.dirty = true;
   }
@@ -1247,6 +1268,11 @@ export class Game {
       }
       case 'world':
         this.updateCamps(dt);
+        this.shopT -= dt;
+        if (this.shopT <= 0 && this.timer > 1) {
+          this.restockWorldShop();
+          this.msg('m.restock', null, 'good');
+        }
         if (this.timer <= 0) this.enterSiegePrep();
         break;
       case 'siege_prep': {
@@ -3030,7 +3056,8 @@ export class Game {
       duel: isArenaPhase(this.phase) && this.duels[this.duelIdx] ? { a: this.duels[this.duelIdx][0], b: this.duels[this.duelIdx][1], idx: this.duelIdx, total: this.duels.length } : null,
       full,
     };
-    if (full && this.phase === 'tavern') snap.shop = this.shop;
+    if (full && (this.phase === 'tavern' || this.phase === 'world')) snap.shop = this.shop;
+    if (this.phase === 'world') snap.sr = Math.ceil(this.shopT);
     if (full) snap.df = this.difficulty;
     if (isSiegePhase(this.phase) && this.sieges[this.siegeIdx]) {
       const s = this.sieges[this.siegeIdx];
