@@ -1,7 +1,7 @@
 // Снимки эндгейма: открытый мир с тремя городами, подготовка к осаде, осада.
 // node endgame.cjs <префикс> [WxH] [качество] [этапы через запятую: world,camps,farm,city,merchant,prep,siege,gate]
 // merchant — герой у торговца своего города (кнопки «Торговец» и «Открыть улучшения»), затем открытая лавка.
-// camps — по снимку у лагеря каждого вида (разбойники, волки, кабаны, огр, древень); farm — поля у города.
+// camps — по снимку у лагеря каждого вида (разбойники, волки, кабаны, огр, древень); farm — хутор у города (дом, огород, крестьянин, куры).
 // Нужен dev-сервер клиента (5173). Герой и два бота, поселения прокачаны до уровня LV (по умолчанию 4).
 const { chromium } = require('playwright');
 (async () => {
@@ -15,7 +15,7 @@ const { chromium } = require('playwright');
   p.setDefaultTimeout(300000);
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
-  p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
+  p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 1500)); });
   await p.goto('http://localhost:5173/?shots=1', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
   await p.click('#solo'); await p.waitForTimeout(1200);
@@ -61,11 +61,10 @@ const { chromium } = require('playwright');
   if (st.includes('farm')) {
     await p.evaluate(() => {
       const g = window.__app.conn.room.game;
-      const c = g.world.obstacles.find((o) => o.kind === 'city');
+      // Перед двором первого хутора (у хутора спереди — +z в его координатах)
+      const f = g.world.farms[0];
       const me = [...g.players.values()].find((pl) => !pl.bot);
-      const a = Math.atan2(c.z, c.x) + 0.42;
-      const d = Math.hypot(c.x, c.z) - 4;
-      me.x = Math.cos(a) * d; me.z = Math.sin(a) * d;
+      me.x = f.x + Math.sin(f.rot) * 5.5; me.z = f.z + Math.cos(f.rot) * 5.5;
       g.mobs.clear();
     });
     await shot('farm', +(process.env.WAIT ?? 6000));

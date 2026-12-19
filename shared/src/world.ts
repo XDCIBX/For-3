@@ -31,6 +31,29 @@ export interface Vec2 {
   z: number;
 }
 
+/** Хутор открытого мира у стен города. */
+export interface Farm {
+  x: number;
+  z: number;
+  rot: number;
+  /** Чем занят хозяин: 0 — мотыжит огород, 1 — носит воду от колодца, 2 — колет дрова. */
+  job: number;
+  /** Поле: 0 — пшеница, 1 — капуста. */
+  crop: number;
+}
+
+/**
+ * Хутор в своих координатах (x — вдоль, z — поперёк; дом сзади, у −z): твёрдые части — дом, колодец, поленница.
+ * Огород и поле проходимы. Клиент рисует хутор по тем же размерам (`render/island.ts`, `buildFarm`).
+ */
+export const FARM_COTTAGE = { x: -3.3, z: -1.9, w: 3.2, d: 2.5 };
+export const FARM_WELL = { x: -3.9, z: 1.9, r: 0.75 };
+export const FARM_WOOD = { x: -5.9, z: -0.2, r: 0.7 };
+/** Радиус хутора: внутри не растут деревья, не лежат камни и не стоят лагеря. */
+export const FARM_R = 6.6;
+/** Места хуторов в координатах города (x, z, поворот относительно города). */
+const FARM_SPOTS: [number, number, number][] = [[-23, 0.5, Math.PI / 2 + 0.1], [23, 0.5, -Math.PI / 2 - 0.1], [-14.5, -21.5, 0.6], [14.5, -21.5, -0.6]];
+
 export interface WorldData {
   seed: number;
   /** Остров (волны 1–20), логово дракона (21–25), открытый мир после дракона или поле осады города. */
@@ -38,6 +61,8 @@ export interface WorldData {
   /** Открытый мир: города игроков (по порядку игроков) и лагеря мобов. */
   cities?: Vec2[];
   camps?: Camp[];
+  /** Открытый мир: хутора у городов (дом, огород, поле); rot — поворот хутора как root.rotation.y. */
+  farms?: Farm[];
   radius: number;
   obstacles: Obstacle[];
   spawns: Vec2[];
@@ -420,6 +445,28 @@ export function generateOpenWorld(seed: number): WorldData {
     const m = cityToWorld(c, rot, MERCHANT_NPC.x, MERCHANT_NPC.z);
     obstacles.push({ x: m.x, z: m.z, r: 0.4, low: true, kind: 'house', variant: 0, scale: 1, rot: 0 });
   });
+  // Хутора у стен: дом с огородом и полем, колодец, поленница; сквозь дом не пройти
+  const farms: Farm[] = [];
+  cities.forEach((c, ci) => {
+    const rot = cityRot(c);
+    FARM_SPOTS.forEach(([lx, lz, lr], k) => {
+      const p = cityToWorld(c, rot, lx, lz);
+      if (Math.hypot(p.x, p.z) > R - FARM_R - 1) return;
+      const f: Farm = { x: p.x, z: p.z, rot: rot + lr, job: (ci + k) % 3, crop: (ci * 2 + k) % 2 };
+      farms.push(f);
+      const cs = Math.cos(f.rot), sn = Math.sin(f.rot);
+      const at = (x: number, z: number) => ({ x: f.x + x * cs + z * sn, z: f.z - x * sn + z * cs });
+      const H = FARM_COTTAGE;
+      for (const [x, z, r] of coverRect(H.x - H.w / 2, H.x + H.w / 2, H.z - H.d / 2, H.z + H.d / 2)) {
+        const w = at(x, z);
+        obstacles.push({ x: w.x, z: w.z, r, kind: 'house', variant: 0, scale: 1, rot: 0 });
+      }
+      for (const q of [FARM_WELL, FARM_WOOD]) {
+        const w = at(q.x, q.z);
+        obstacles.push({ x: w.x, z: w.z, r: q.r, low: true, kind: 'house', variant: 0, scale: 1, rot: 0 });
+      }
+    });
+  });
   const camps: Camp[] = [];
   // Логова боссов — между городами, подальше от центра
   for (let i = 0; i < 2; i++) {
@@ -438,12 +485,14 @@ export function generateOpenWorld(seed: number): WorldData {
     const p = { x: Math.cos(a) * d, z: Math.sin(a) * d };
     if (cities.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < CITY_R + 9)) continue;
     if (camps.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 14)) continue;
+    if (farms.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < FARM_R + 6)) continue;
     camps.push({ ...p, pack: packs[camps.length % packs.length], boss: false });
   }
   const free = (x: number, z: number, r: number) => {
     if (Math.hypot(x, z) < 9) return false;
     if (cities.some((c) => Math.hypot(c.x - x, c.z - z) < CITY_R + r + 2.5)) return false;
     if (camps.some((c) => Math.hypot(c.x - x, c.z - z) < (c.boss ? 9 : 6) + r)) return false;
+    if (farms.some((f) => Math.hypot(f.x - x, f.z - z) < FARM_R + r)) return false;
     // Дороги от центра к городам свободны
     if (cities.some((c) => distToSeg({ x, z }, { x: 0, z: 0 }, c) < 3.2 + r)) return false;
     for (const o of obstacles) if (Math.hypot(o.x - x, o.z - z) < o.r + r + 0.8) return false;
@@ -472,7 +521,7 @@ export function generateOpenWorld(seed: number): WorldData {
     obstacles.push({ x, z, r, kind: 'rock', variant: rng.int(0, 2), scale: 1, rot: rng.range(0, Math.PI * 2) });
     k++;
   }
-  return { seed, radius: R, obstacles, spawns: camps.map((c) => ({ x: c.x, z: c.z })), pond: { x: 0, z: 0, r: 0 }, ruins: { x: 0, z: 0 }, kind: 'open', cities, camps };
+  return { seed, radius: R, obstacles, spawns: camps.map((c) => ({ x: c.x, z: c.z })), pond: { x: 0, z: 0, r: 0 }, ruins: { x: 0, z: 0 }, kind: 'open', cities, camps, farms };
 }
 
 /** Где ставят лагерь штурмующие — перед воротами, за пределом выстрела башен. */

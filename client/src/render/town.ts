@@ -173,6 +173,8 @@ export interface CityOpts {
   structures: boolean;
   /** Войска строем на плацу. */
   army: boolean;
+  /** Мощёная дорога от ворот прямо наружу (в открытом мире к воротам ведёт свой тракт). */
+  outerRoad?: boolean;
 }
 
 export class CityModel {
@@ -283,7 +285,8 @@ export class CityModel {
     };
     for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) path(PLAZA.x, PLAZA.z, SPOTS[b].x * 0.82, SPOTS[b].z * 0.82, 1.3);
     // Мощёная дорога от ворот наружу
-    path(0, 4.6, 0, 30, 2.4, toon(0xa89e90, { map: repeated(cobbleTex(), 1.5, 16) }));
+    const roadEnd = this.opts.outerRoad === false ? 11 : 30;
+    path(0, 4.6, 0, roadEnd, 2.4, toon(0xa89e90, { map: repeated(cobbleTex(), 1.5, Math.round((roadEnd - 4.6) / 1.6)) }));
     // Колодец на площади: каменный сруб, навес, ворот с ведром
     const well = new THREE.Group();
     well.add(part(wcyl(0.78, 0.84, 0.85, 18, 1.5), STONE, { pos: [0, 0.42, 0], map: ash }));

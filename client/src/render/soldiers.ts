@@ -250,9 +250,9 @@ export function gateModel(lvl: number, color: number): THREE.Group {
 // ------------------------------------------------------------------ фигуры солдат
 
 /** Пешие солдаты строятся в пропорциях героя и уменьшаются этим множителем. */
-const INF_K = 0.78;
+export const INF_K = 0.78;
 
-interface Rig {
+export interface Rig {
   body: THREE.Group;
   legs: THREE.Group[];
   armL: THREE.Group;
@@ -265,7 +265,7 @@ interface Rig {
   foreL: THREE.Group;
 }
 
-interface InfOpts {
+export interface InfOpts {
   tunic: number;
   tunicMap?: THREE.Texture;
   sleeve: number;
@@ -286,7 +286,7 @@ interface InfOpts {
  * Пеший воин в пропорциях героя: бёдра, голени, сапоги; торс с ремнём и подолом; руки с локтями и кистями;
  * голова с лицом (глаза, нос, брови, иногда борода). Кости: ноги, торс, руки, голова.
  */
-function infantry(B: THREE.Group, o: InfOpts): Rig {
+export function infantry(B: THREE.Group, o: InfOpts): Rig {
   const cloth = clothTex();
   const leather = leatherTex();
   const HIP = 0.97;

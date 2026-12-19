@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CITY_R, MERCHANT, MERCHANT_NPC, Rng, cityRot, cityToWorld, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
+import { CITY_R, FARM_COTTAGE, FARM_R, FARM_WELL, FARM_WOOD, GATE_POS, MERCHANT, MERCHANT_NPC, Rng, cityRot, cityToWorld, type Farm, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
 import { CityModel } from './town';
 import { MerchantModel } from './soldiers';
+import { ChickenModel, ChimneySmoke, PeasantModel } from './farmfolk';
 import { G, addOutline, faceted, glow, instancedOutline, part, swayToon, toon } from './toon';
-import { barkTex, boardTex, clothTex, foliageTex, grassTex, hideTex, leafTex, normalFor, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
-import { gableGeo, gableRoof, shadeHex as shade, wbox, wcyl } from './architecture';
+import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, foliageTex, grassTex, trackTex, hideTex, leafTex, normalFor, plasterTex, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
+import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, shadeHex as shade, wbox, wcyl, windowPart } from './architecture';
 import { lathe, tube } from './forge';
 import { fine } from './details';
 import { bakeStatic } from './bake';
@@ -34,7 +35,7 @@ function noise2(x: number, z: number): number {
 function pathPoints(s: Vec2): Vec2[] {
   const pts: Vec2[] = [];
   const n = 10;
-  const len = Math.hypot(s.x, s.z);
+  const len = Math.hypot(s.x, s.z) || 1;
   const px = -s.z / len;
   const pz = s.x / len;
   for (let i = 0; i <= n; i++) {
@@ -45,6 +46,125 @@ function pathPoints(s: Vec2): Vec2[] {
   return pts;
 }
 
+
+/**
+ * Дорога открытого мира: от перекрёстка в центре к воротам города (ворота смотрят на центр), слегка петляя —
+ * в коридоре, который генератор мира держит свободным от деревьев и камней (±3,2 от прямой).
+ */
+function roadPoints(c: Vec2): Vec2[] {
+  const gate = cityToWorld(c, cityRot(c), GATE_POS.x, GATE_POS.z);
+  const len = Math.hypot(gate.x, gate.z) || 1;
+  const px = -gate.z / len;
+  const pz = gate.x / len;
+  const k = Math.sin(c.x * 0.7 + c.z);
+  const pts: Vec2[] = [];
+  const n = 24;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const env = Math.sin(Math.PI * t);
+    // К воротам и к перекрёстку дорога подходит прямо, посередине — плавный изгиб
+    const bend = env * env * 1.3 * k + Math.sin(3 * Math.PI * t) * env * 0.45;
+    pts.push({ x: gate.x * t + px * bend, z: gate.z * t + pz * bend });
+  }
+  return pts;
+}
+
+/** Материал ленты дороги: цветная фактура, прозрачность по вершинам (рваный край), поверх земли без мерцания. */
+function trackMat(map: THREE.Texture, color: THREE.ColorRepresentation = 0xffffff): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    color,
+    map,
+    normalMap: normalFor(map, 1.6),
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.96,
+    metalness: 0,
+    envMapIntensity: 0.5,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+  });
+  m.normalScale.set(0.75, 0.75);
+  return m;
+}
+
+/**
+ * Лента дороги вдоль кривой: семь вершин поперёк — внутри непрозрачно, к краю плавно в ноль, а ширина и мягкость
+ * края «гуляют» вдоль дороги, поэтому край рваный и живой, а не по линейке. u — поперёк, v — вдоль (в метрах / vLen).
+ */
+function ribbon(
+  curve: THREE.Curve<THREE.Vector3>,
+  half: number,
+  soft: number,
+  mat: THREE.Material,
+  o: { vLen: number; uScale?: number; from?: number; to?: number; fadeIn?: number; fadeOut?: number; y?: number; jitter?: number },
+): THREE.Mesh | null {
+  const L = curve.getLength();
+  const from = Math.max(0, o.from ?? 0);
+  const to = Math.min(L, o.to ?? L);
+  // Слишком короткая или вырожденная кривая (портал у самого лагеря) — ленты нет
+  if (!Number.isFinite(L) || to - from < 0.5) return null;
+  const N = Math.max(2, Math.ceil((to - from) / 0.3));
+  const jit = o.jitter ?? 1;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const uv: number[] = [];
+  const nrm: number[] = [];
+  const idx: number[] = [];
+  const P = new THREE.Vector3();
+  const T = new THREE.Vector3();
+  const W = half + soft;
+  const C = 7;
+  for (let i = 0; i <= N; i++) {
+    const d = from + ((to - from) * i) / N;
+    const u = Math.min(1, Math.max(0, d / L));
+    curve.getPointAt(u, P);
+    curve.getTangentAt(u, T);
+    const nx = -T.z;
+    const nz = T.x;
+    const nl = Math.hypot(nx, nz) || 1;
+    const side = (sgn: number) => {
+      const e = half * (1 + jit * (0.1 * Math.sin(d * 1.1 + sgn * 1.7) + 0.06 * Math.sin(d * 2.9 + sgn * 4.1)));
+      const sf = soft * (0.75 + 0.5 * (0.5 + 0.5 * Math.sin(d * 1.7 + sgn * 3)));
+      return [e, sf];
+    };
+    const [eL, sL] = side(-1);
+    const [eR, sR] = side(1);
+    const offs = [-(eL + sL), -eL, -eL * 0.5, 0, eR * 0.5, eR, eR + sR];
+    const al = [0, 1, 1, 1, 1, 1, 0];
+    let fade = 1;
+    if (o.fadeIn) fade = Math.min(fade, (d - from) / o.fadeIn);
+    if (o.fadeOut) fade = Math.min(fade, (to - d) / o.fadeOut);
+    fade = Math.max(0, Math.min(1, fade));
+    const lum = 0.95 + 0.07 * noise2(P.x * 0.6, P.z * 0.6);
+    for (let k = 0; k < C; k++) {
+      const off = offs[k];
+      pos.push(P.x + (nx / nl) * off, o.y ?? 0.02, P.z + (nz / nl) * off);
+      col.push(lum, lum, lum, al[k] * fade);
+      uv.push((0.5 + off / (2 * W)) * (o.uScale ?? 1), d / o.vLen);
+      nrm.push(0, 1, 0);
+    }
+    if (i > 0) {
+      const a = (i - 1) * C;
+      const b = i * C;
+      for (let k = 0; k < C - 1; k++) idx.push(a + k, a + k + 1, b + k, a + k + 1, b + k + 1, b + k);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  const m = new THREE.Mesh(geo, mat);
+  m.receiveShadow = true;
+  m.renderOrder = 1;
+  // Общая склейка статики не должна трогать ленты: у них прозрачность по вершинам
+  m.userData.baked = true;
+  return m;
+}
 
 /** Детерминированный «шум» по координате вершины — швы геометрии не расходятся. */
 function vhash(x: number, y: number, z: number): number {
@@ -122,8 +242,14 @@ export class IslandStage implements Stage {
   readonly cities: CityModel[] = [];
   /** Торговцы за рыночной лавкой каждого города. */
   private merchants: MerchantModel[] = [];
+  /** Жители хуторов (крестьяне, куры) и дым из труб. */
+  private farmFolk: { update(dt: number): void }[] = [];
+  private smokeTops: THREE.Vector3[] = [];
+  private smoke: ChimneySmoke | null = null;
   private cityObs: Obstacle[] = [];
   private ground!: THREE.Mesh;
+  /** Полуширина дороги (тракт открытого мира шире тропинки острова). */
+  private roadHalf = 1;
 
   constructor(world: WorldData) {
     this.world = world;
@@ -140,8 +266,10 @@ export class IslandStage implements Stage {
     this.sun = makeSun(3.0, 0xfff0d2, [-26, 48, 22], 40, 2048);
     scene.add(this.sun, this.sun.target);
 
-    this.paths = this.open ? (world.cities ?? []).map(pathPoints) : world.spawns.map(pathPoints);
+    this.paths = this.open ? (world.cities ?? []).map(roadPoints) : world.spawns.map(pathPoints);
+    this.roadHalf = this.open ? 1.25 : 0.95;
     this.buildGround();
+    this.buildRoads();
     this.buildWater();
     this.foam = this.buildFoam();
 
@@ -163,7 +291,7 @@ export class IslandStage implements Stage {
     }
     // Города героев — у каждого своё поселение со всеми улучшениями
     for (const o of this.cityObs) {
-      const c = new CityModel({ structures: true, army: true });
+      const c = new CityModel({ structures: true, army: true, outerRoad: false });
       c.root.position.set(o.x, 0, o.z);
       c.root.rotation.y = o.rot;
       this.scene.add(c.root);
@@ -199,7 +327,9 @@ export class IslandStage implements Stage {
 
   private isFree(x: number, z: number, pad: number, pathW = 1.6): boolean {
     for (const o of this.world.obstacles) if (Math.hypot(o.x - x, o.z - z) < (o.kind === 'city' ? CITY_R : o.r) + pad) return false;
-    for (const p of this.paths) for (let i = 0; i < p.length - 1; i++) if (distToSeg({ x, z }, p[i], p[i + 1]) < pathW) return false;
+    for (const f of this.world.farms ?? []) if (Math.hypot(f.x - x, f.z - z) < FARM_R - 0.4 + pad) return false;
+    const pw = pathW + this.roadHalf - 0.95;
+    for (const p of this.paths) for (let i = 0; i < p.length - 1; i++) if (distToSeg({ x, z }, p[i], p[i + 1]) < pw) return false;
     return true;
   }
 
@@ -269,15 +399,20 @@ export class IslandStage implements Stage {
           const dc = Math.hypot(x - o.x, z - o.z);
           if (dc < CITY_R + 2) y *= Math.max(0, (dc - CITY_R) / 2);
         }
+        // Под дорогами земля ровная — лента лежит без провалов
+        const pdy = this.pathDist(x, z);
+        if (pdy < this.roadHalf + 1.2) y *= Math.max(0, (pdy - this.roadHalf - 0.4) / 0.8);
         pos.push(x, y, z);
         uvs.push(x / 3.2, z / 3.2);
         let grassy = 1;
         // Цвет
         const n = noise2(x, z);
         c.copy(grassA).lerp(n > 0 ? grassC : grassB, Math.abs(n) * 0.8);
+        // Под дорогой — земля (её рисует лента дороги поверх), вокруг — вытоптанная трава
         const pd = this.pathDist(x, z);
-        if (pd < 1.5) c.lerp(pd < 1.1 ? dirt : dirtEdge, pd < 1.1 ? 1 : 0.6);
-        if (pd < 1.5) grassy = Math.min(grassy, Math.max(0, (pd - 0.9) / 0.6));
+        const rh = this.roadHalf;
+        if (pd < rh + 0.9) c.lerp(pd < rh ? dirt : dirtEdge, pd < rh ? 0.85 : 0.35 * (1 - (pd - rh) / 0.9));
+        if (pd < rh + 0.3) grassy = Math.min(grassy, Math.max(0, (pd - rh + 0.3) / 0.6));
         const cd = Math.hypot(x, z);
         if (cd < 3.6) c.lerp(dirt, Math.min(1, (3.6 - cd) / 0.8));
         if (cd < 3.6) grassy = Math.min(grassy, Math.max(0, (cd - 2.8) / 0.8));
@@ -362,6 +497,50 @@ export class IslandStage implements Stage {
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.ground = ground;
+  }
+
+  /** Дороги и тропы — ленты с фактурой поверх земли; у костра — вытоптанная поляна; у ворот городов — мостовая. */
+  private buildRoads() {
+    const half = this.roadHalf;
+    const mat = trackMat(trackTex(this.open ? 'road' : 'trail'));
+    for (const p of this.paths) {
+      const curve = new THREE.CatmullRomCurve3(p.map((q) => new THREE.Vector3(q.x, 0, q.z)), false, 'centripetal');
+      // У перекрёстка лента растворяется в поляне, у портала острова — в порченой земле
+      // В открытом мире грунт уходит под мостовую у ворот и там растворяется
+      const L = curve.getLength();
+      const rib = ribbon(curve, half, 0.5, mat, { vLen: 5, from: 1.5, to: this.open ? L - 6 : L, fadeIn: 2.5, fadeOut: 2.5 });
+      if (rib) this.scene.add(rib);
+      if (this.open) this.buildCobble(curve);
+    }
+    // Вытоптанная поляна у костра
+    this.scene.add(this.dirtPatch(4.2, 0.021));
+  }
+
+  /** Последние метры тракта перед воротами — мостовая с бордюром из тёсаного камня; вдаль она растворяется в земле. */
+  private buildCobble(curve: THREE.CatmullRomCurve3) {
+    const L = curve.getLength();
+    const len = 11;
+    const half = 1.3;
+    const mat = trackMat(cobbleTex(), 0xb2a89a);
+    const cob = ribbon(curve, half, 0.12, mat, { vLen: 1.6, uScale: 1.6, from: L - len, to: L - 0.4, fadeIn: 3.5, y: 0.024, jitter: 0.15 });
+    if (!cob) return;
+    cob.renderOrder = 2;
+    this.scene.add(cob);
+    const curb = new THREE.Group();
+    const P = new THREE.Vector3();
+    const T = new THREE.Vector3();
+    const ash = ashlarTex();
+    for (let d = L - len + 3; d < L - 0.6; d += 0.42) {
+      curve.getPointAt(d / L, P);
+      curve.getTangentAt(d / L, T);
+      const nx = -T.z, nz = T.x, nl = Math.hypot(nx, nz) || 1;
+      for (const sg of [-1, 1]) {
+        const k = Math.round(d * 7 + sg) % 3;
+        curb.add(part(wbox(0.38, 0.1, 0.2, 1), [0x9a9088, 0x8a8078, 0xa49a8e][(k + 3) % 3], { pos: [P.x + (nx / nl) * sg * (half + 0.06), 0.04, P.z + (nz / nl) * sg * (half + 0.06)], rot: [0, Math.atan2(T.x, T.z) + Math.PI / 2, 0], map: ash, outline: false }));
+      }
+    }
+    this.scene.add(curb);
+    bakeStatic(curb, 40, true);
   }
 
   private buildWater() {
@@ -812,7 +991,7 @@ export class IslandStage implements Stage {
           if (!rng.chance(0.55)) continue;
           const t = (k + rng.next()) / steps;
           const side = rng.chance(0.5) ? 1 : -1;
-          const off = rng.range(0.95, 1.35) * side;
+          const off = (this.roadHalf + rng.range(0.15, 0.55)) * side;
           const x = a.x + (b.x - a.x) * t + (-(b.z - a.z) / len) * off;
           const z = a.z + (b.z - a.z) * t + ((b.x - a.x) / len) * off;
           let hit = false;
@@ -860,12 +1039,12 @@ export class IslandStage implements Stage {
 
     // Фонари вдоль тропинок
     for (const p of this.paths) {
-      for (const i of [4, 7]) {
+      for (const i of [Math.round(p.length * 0.4), Math.round(p.length * 0.7)]) {
         const a = p[i];
         const b = p[i + 1];
         const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-        const x = a.x + (-(b.z - a.z) / len) * 1.7;
-        const z = a.z + ((b.x - a.x) / len) * 1.7;
+        const x = a.x + (-(b.z - a.z) / len) * (this.roadHalf + 0.65);
+        const z = a.z + ((b.x - a.x) / len) * (this.roadHalf + 0.65);
         if (!this.isFree(x, z, 0.5, 1.4)) continue;
         const g = new THREE.Group();
         g.add(part(G.cyl(0.06, 0.08, 1.6, 6), 0x5a3a22, { pos: [0, 0.8, 0], outline: 0.02 }));
@@ -1002,10 +1181,24 @@ export class IslandStage implements Stage {
       else if (kind === 'ogre') this.ogreLair(g, rng);
       else if (kind === 'treant') this.treantGrove(g, rng);
       g.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
+      // Вещи лагеря не ложатся на дорогу (лагерь может стоять у обочины)
+      g.updateMatrixWorld(true);
+      const wp = new THREE.Vector3();
+      for (const ch of [...g.children]) {
+        ch.getWorldPosition(wp);
+        if (this.pathDist(wp.x, wp.z) < this.roadHalf + 0.9) ch.removeFromParent();
+      }
       s.add(g);
       bakeStatic(g, 40, true);
     }
-    for (const c of this.world.cities ?? []) this.buildFarms(c, rng);
+    (this.world.farms ?? []).forEach((f, i) => this.buildFarm(f, rng, i));
+    if (this.smokeTops.length) {
+      this.smoke = new ChimneySmoke(this.smokeTops);
+      const holder = new THREE.Group();
+      holder.userData.dynamic = true;
+      holder.add(this.smoke.mesh);
+      this.scene.add(holder);
+    }
     // Указатели на дорогах от перекрёстка к городам
     for (const p of this.paths) {
       const m = p[Math.floor(p.length * 0.5)];
@@ -1018,7 +1211,7 @@ export class IslandStage implements Stage {
       sign.add(part(G.cone(0.14, 0.2, 3), 0xc79a5a, { pos: [0.88, 1.55, 0], rot: [0, 0, -Math.PI / 2], scale: [1, 1, 0.25], outline: false }));
       sign.add(part(wbox(0.8, 0.22, 0.06, 0.8), 0xb88a4a, { pos: [-0.3, 1.2, 0], rot: [0, 0.4, -0.05], map: woodTex(), outline: false }));
       for (let i = 0; i < 3; i++) sign.add(part(G.dodeca(0.16), 0x8f8a84, { pos: [Math.cos(i * 2.1) * 0.2, 0.08, Math.sin(i * 2.1) * 0.2], map: rockTex(), outline: false }));
-      sign.position.set(m.x - (dz / l) * 1.9, 0, m.z + (dx / l) * 1.9);
+      sign.position.set(m.x - (dz / l) * (this.roadHalf + 0.8), 0, m.z + (dx / l) * (this.roadHalf + 0.8));
       sign.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
       s.add(sign);
       bakeStatic(sign, 40, true);
@@ -1205,60 +1398,277 @@ export class IslandStage implements Stage {
   }
 
   /** Поля и изгороди у города: пашня с рядами колосьев, огород, загон. */
-  private buildFarms(c: Vec2, rng: Rng) {
-    const rot = cityRot(c);
-    const spots: [number, number, number][] = [[-19.5, 1, 0.1], [19.5, 1, -0.1], [-12, -18.5, 0.5], [12, -18.5, -0.5]];
-    for (const [lx, lz, lr] of spots) {
-      const p = cityToWorld(c, rot, lx, lz);
-      if (Math.hypot(p.x, p.z) > this.world.radius - 6) continue;
-      let blocked = false;
-      for (const o of this.world.obstacles) if (o.kind !== 'city' && o.kind !== 'tree' && Math.hypot(o.x - p.x, o.z - p.z) < o.r + 3.5) blocked = true;
-      for (const q of this.paths) for (let i = 0; i < q.length - 1; i++) if (distToSeg(p, q[i], q[i + 1]) < 4.5) blocked = true;
-      if (blocked) continue;
-      const g = new THREE.Group();
-      const wheat = rng.chance(0.6);
-      const W = 4.6, L = 6.2;
-      const soil = new THREE.Mesh(new THREE.PlaneGeometry(W, L).rotateX(-Math.PI / 2), toon(0x7a5a3a, { map: repeated(sandTex(), 2, 3) }));
-      soil.position.y = 0.04;
-      soil.receiveShadow = true;
-      g.add(soil);
-      const rows = 7;
-      for (let i = 0; i < rows; i++) {
-        const x = -W / 2 + 0.35 + (i * (W - 0.7)) / (rows - 1);
-        g.add(part(wbox(0.28, 0.1, L - 0.3, 1), 0x6a4a2e, { pos: [x, 0.07, 0], map: sandTex(), outline: false }));
-        const n = fine() ? 11 : 6;
-        for (let k = 0; k < n; k++) {
-          const z = -L / 2 + 0.4 + (k * (L - 0.8)) / (n - 1);
-          if (wheat) g.add(part(G.cone(0.13, 0.55, 5), k % 2 ? 0xd8b048 : 0xc8a040, { pos: [x + rng.range(-0.05, 0.05), 0.38, z], map: thatchTex(), outline: false }));
-          else g.add(part(G.ico(0.14, 0), k % 3 ? 0x5a9a3a : 0x6aaa44, { pos: [x, 0.2, z], scale: [1, 0.7, 1], map: leafTex(), outline: false }));
+  /**
+   * Хутор у стен города (координаты хутора: дом сзади у −z, двор и колодец слева, огород и поле справа):
+   * мазанка с фахверком, соломенной крышей и печной трубой, огород с грядками за плетнём, поле в изгороди,
+   * колодец, поленница с колодой, стог. Живое — крестьянин, куры и дым из трубы — в `farmLife`.
+   */
+  private buildFarm(f: Farm, rng: Rng, idx: number) {
+    const g = new THREE.Group();
+    const H = FARM_COTTAGE;
+    const wood = woodTex();
+    const bark = barkTex();
+    const TIMB = 0x4a3222;
+    // --- Мазанка
+    const cot = new THREE.Group();
+    cot.position.set(H.x, 0, H.z);
+    const wallH = 1.55;
+    const base = 0.28;
+    cot.add(part(wbox(H.w + 0.14, base, H.d + 0.14, 1.2), 0x8a8278, { pos: [0, base / 2, 0], map: ashlarTex(), outline: false }));
+    cot.add(part(wbox(H.w, wallH, H.d, 1.6), 0xe6dcc4, { pos: [0, base + wallH / 2, 0], map: plasterTex(), outline: false }));
+    // Фахверк по длинным сторонам (перед — с проёмами двери и окна) и по торцам
+    const front = halfTimber(H.w, wallH, [[-0.25, 0.45], [0.75, 1.45]]);
+    front.position.set(0, base, H.d / 2);
+    cot.add(front);
+    const back = halfTimber(H.w, wallH);
+    back.position.set(0, base, -H.d / 2);
+    back.rotation.y = Math.PI;
+    cot.add(back);
+    for (const sx of [-1, 1]) {
+      const side = halfTimber(H.d, wallH);
+      side.position.set(sx * (H.w / 2), base, 0);
+      side.rotation.y = sx * Math.PI / 2;
+      cot.add(side);
+    }
+    // Фронтоны под соломой
+    const rise = 1.25;
+    for (const sx of [-1, 1]) cot.add(part(gableGeo(H.d, rise, 0.12, 1.6), 0xe0d6be, { pos: [sx * (H.w / 2 - 0.06), base + wallH, 0], rot: [0, sx * Math.PI / 2, 0], map: plasterTex(), outline: false }));
+    const roof = gableRoof(H.d, rise, H.w, { color: 0xc8a450, map: thatchTex(), ov: 0.38, thick: 0.24, tile: 1.1, round: true });
+    roof.position.y = base + wallH;
+    roof.rotation.y = Math.PI / 2;
+    cot.add(roof);
+    // Дверь, окно со ставнями и цветами, скамья, бочка
+    const door = doorPart({ w: 0.72, h: 1.25, leaf: 0x6a4a2e, frame: TIMB, step: 0x8a8278 });
+    door.position.set(0.1, base - 0.02, H.d / 2 + 0.03);
+    cot.add(door);
+    const win = windowPart({ w: 0.55, h: 0.5, frame: TIMB, shutter: [0x4a6a8a, 0x6a8a4a, 0x8a4a3a][idx % 3], lit: 0.25, flowers: true });
+    win.position.set(1.1, base + 0.95, H.d / 2 + 0.03);
+    cot.add(win);
+    const win2 = windowPart({ w: 0.45, h: 0.45, frame: TIMB, shutter: 0x5a4a3a, lit: 0.2 });
+    win2.position.set(H.w / 2 + 0.03, base + 0.95, -0.3);
+    win2.rotation.y = Math.PI / 2;
+    cot.add(win2);
+    cot.add(part(wbox(1.0, 0.07, 0.3, 1), 0x8a6a42, { pos: [-0.9, 0.42, H.d / 2 + 0.25], map: wood, outline: false }));
+    for (const x of [-1.3, -0.5]) cot.add(part(G.box(0.07, 0.4, 0.22), 0x6a4a2e, { pos: [x, 0.2, H.d / 2 + 0.25], map: wood, outline: false }));
+    cot.add(part(wcyl(0.24, 0.22, 0.62, 12, 0.8), 0x7a5a36, { pos: [-H.w / 2 - 0.25, 0.31, H.d / 2 - 0.3], map: boardTex(), outline: false }));
+    for (const y of [0.12, 0.5]) cot.add(part(G.torus(0.24, 0.015, Math.PI * 2, 4, 14), IRON_C, { pos: [-H.w / 2 - 0.25, y, H.d / 2 - 0.3], rot: [Math.PI / 2, 0, 0], metal: 0.6, outline: false }));
+    // Связки лука и чеснока под свесом
+    if (fine()) for (let i = 0; i < 3; i++) cot.add(part(G.cone(0.08, 0.38, 6), i % 2 ? 0xd8c890 : 0xb06a3a, { pos: [-0.35 + i * 0.16 - 0.9, base + wallH - 0.15, H.d / 2 + 0.22], rot: [Math.PI, 0, 0], outline: false }));
+    // Труба у левого торца
+    const ch = chimney(0.46, 1.35, 0x9a8a7a);
+    ch.position.set(-H.w / 2 + 0.45, base + wallH + 0.55, -0.35);
+    cot.add(ch);
+    this.smokeTops.push(new THREE.Vector3(H.x - H.w / 2 + 0.45, base + wallH + 0.55 + 1.6, H.z - 0.35).applyAxisAngle(new THREE.Vector3(0, 1, 0), f.rot).add(new THREE.Vector3(f.x, 0, f.z)));
+    g.add(cot);
+    // --- Огород за плетнём: грядки с капустой, морковью, луком и тыквами
+    const gx0 = -0.3, gx1 = 3.9, gz0 = -3.6, gz1 = -0.7;
+    const beds = 4;
+    for (let b = 0; b < beds; b++) {
+      const z = gz0 + 0.45 + (b * (gz1 - gz0 - 0.9)) / (beds - 1);
+      g.add(part(wbox(gx1 - gx0 - 0.5, 0.14, 0.52, 1), 0x5a3e26, { pos: [(gx0 + gx1) / 2, 0.07, z], map: sandTex(), outline: false }));
+      const n = fine() ? 8 : 5;
+      for (let k = 0; k < n; k++) {
+        const x = gx0 + 0.5 + (k * (gx1 - gx0 - 1.0)) / (n - 1);
+        const kind = (b + idx) % 4;
+        if (kind === 0) g.add(part(G.ico(0.16, 1), k % 2 ? 0x6aaa54 : 0x5a9a48, { pos: [x, 0.22, z], scale: [1, 0.75, 1], map: leafTex(), outline: false }));
+        else if (kind === 1) {
+          for (const dx of [-0.06, 0.06]) g.add(part(G.cone(0.05, 0.3, 4), 0x4a9a3a, { pos: [x + dx, 0.29, z], rot: [0, 0, dx * 3], outline: false }));
+          g.add(part(G.cyl(0.035, 0.03, 0.04, 6), 0xe07a2a, { pos: [x, 0.15, z], outline: false }));
+        } else if (kind === 2) for (const dx of [-0.05, 0, 0.05]) g.add(part(G.cyl(0.012, 0.012, 0.32, 4), 0x6aaa4a, { pos: [x + dx, 0.3, z], rot: [0, 0, dx * 2], outline: false }));
+        else if (k % 2 === 0) {
+          g.add(part(G.sphere(0.17, 10, 8), 0xe08a2a, { pos: [x, 0.25, z], scale: [1.1, 0.75, 1.1], outline: false }));
+          g.add(part(G.cyl(0.02, 0.025, 0.08, 5), 0x5a6a2a, { pos: [x, 0.39, z], outline: false }));
+        } else g.add(part(G.ico(0.15, 0), 0x4a8a3a, { pos: [x, 0.18, z], scale: [1.4, 0.45, 1.1], map: leafTex(), outline: false }));
+      }
+    }
+    // Плетень вокруг огорода (с калиткой со стороны двора)
+    const wattle = (x0: number, z0: number, x1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const a = Math.atan2(x1 - x0, z1 - z0);
+      const n = Math.max(2, Math.round(len / 0.55));
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        g.add(part(G.cyl(0.03, 0.035, 0.72, 5), 0x5a4030, { pos: [x0 + (x1 - x0) * t, 0.36, z0 + (z1 - z0) * t], map: bark, outline: false }));
+      }
+      for (const y of [0.18, 0.32, 0.46, 0.58]) g.add(part(wbox(0.05, 0.1, len, 0.6), 0x8a6a42, { pos: [(x0 + x1) / 2, y, (z0 + z1) / 2], rot: [0, a, 0], map: thatchTex(), outline: false }));
+    };
+    wattle(gx0, gz0, gx1, gz0);
+    wattle(gx1, gz0, gx1, gz1);
+    wattle(gx0, gz0, gx0, gz1 - 0.9);
+    wattle(gx0 + 1.2, gz1, gx1, gz1);
+    // --- Поле в изгороди из жердей
+    const wheat = f.crop === 0;
+    const fx0 = 0.2, fx1 = 6.0, fz0 = 0.5, fz1 = 4.0;
+    g.add(part(wbox(fx1 - fx0, 0.04, fz1 - fz0, 2), 0x6a4a2e, { pos: [(fx0 + fx1) / 2, 0.02, (fz0 + fz1) / 2], map: sandTex(), outline: false }));
+    const rows = 6;
+    for (let i = 0; i < rows; i++) {
+      const z = fz0 + 0.35 + (i * (fz1 - fz0 - 0.7)) / (rows - 1);
+      g.add(part(wbox(fx1 - fx0 - 0.3, 0.1, 0.32, 1), 0x5e4028, { pos: [(fx0 + fx1) / 2, 0.06, z], map: sandTex(), outline: false }));
+      const n = fine() ? 14 : 8;
+      for (let k = 0; k < n; k++) {
+        const x = fx0 + 0.35 + (k * (fx1 - fx0 - 0.7)) / (n - 1) + rng.range(-0.06, 0.06);
+        if (wheat) {
+          const h = rng.range(0.55, 0.75);
+          g.add(part(G.cone(0.15, h, 5), k % 2 ? 0xdcb44a : 0xcaa040, { pos: [x, 0.08 + h / 2, z], map: thatchTex(), outline: false }));
+          if (fine()) g.add(part(G.cone(0.05, 0.18, 4), 0xe8c860, { pos: [x + 0.04, 0.12 + h, z], rot: [0.3, 0, 0.2], map: thatchTex(), outline: false }));
+        } else {
+          g.add(part(G.ico(0.17, 1), k % 3 ? 0x7ab45a : 0x8ac46a, { pos: [x, 0.2, z], scale: [1, 0.72, 1], map: leafTex(), outline: false }));
+          g.add(part(G.ico(0.2, 0), 0x4a8a3a, { pos: [x, 0.12, z], scale: [1.3, 0.35, 1.3], map: leafTex(), outline: false }));
         }
       }
-      // Изгородь из жердей
-      const posts: [number, number][] = [];
-      for (let i = 0; i <= 4; i++) posts.push([-W / 2 - 0.3 + (i * (W + 0.6)) / 4, -L / 2 - 0.3], [-W / 2 - 0.3 + (i * (W + 0.6)) / 4, L / 2 + 0.3]);
-      for (let i = 1; i < 5; i++) posts.push([-W / 2 - 0.3, -L / 2 - 0.3 + (i * (L + 0.6)) / 5], [W / 2 + 0.3, -L / 2 - 0.3 + (i * (L + 0.6)) / 5]);
-      for (const [x, z] of posts) g.add(part(G.cyl(0.05, 0.06, 1.0, 5), 0x6a4a32, { pos: [x, 0.5, z], map: barkTex(), outline: false }));
-      for (const s of [-1, 1]) for (const y of [0.45, 0.82]) {
-        g.add(part(G.cyl(0.03, 0.03, W + 0.6, 4), 0x8a6a42, { pos: [0, y, s * (L / 2 + 0.3)], rot: [0, 0, Math.PI / 2], outline: false }));
-        g.add(part(G.cyl(0.03, 0.03, L + 0.6, 4), 0x8a6a42, { pos: [s * (W / 2 + 0.3), y, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
-      }
-      // Пугало или стог
-      if (wheat) {
-        const sc = new THREE.Group();
-        sc.add(part(G.cyl(0.04, 0.04, 1.9, 5), 0x6a4a32, { pos: [0, 0.95, 0], outline: false }));
-        sc.add(part(G.cyl(0.03, 0.03, 1.1, 5), 0x6a4a32, { pos: [0, 1.45, 0], rot: [0, 0, Math.PI / 2], outline: false }));
-        sc.add(part(G.capsule(0.18, 0.35), 0x7a5a8a, { pos: [0, 1.35, 0], map: clothTex(), outline: false }));
-        sc.add(part(G.sphere(0.16, 8, 6), 0xd8c8a0, { pos: [0, 1.82, 0], map: clothTex(), outline: false }));
-        sc.add(part(G.cone(0.28, 0.25, 8), 0xc8a040, { pos: [0, 1.98, 0], map: thatchTex(), outline: false }));
-        sc.position.set(0, 0, 0.2);
-        g.add(sc);
-      } else g.add(part(G.sphere(0.9, 12, 8), 0xd8b860, { pos: [W / 2 + 1.4, 0.55, 0], scale: [1, 0.85, 1], map: thatchTex(), outline: false }));
-      g.position.set(p.x, 0, p.z);
-      g.rotation.y = rot + lr;
-      g.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
-      this.scene.add(g);
-      bakeStatic(g, 40, true);
     }
+    const rail = (x0: number, z0: number, x1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const a = Math.atan2(x1 - x0, z1 - z0);
+      const n = Math.max(1, Math.round(len / 1.4));
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        g.add(part(G.cyl(0.05, 0.06, 1.0, 5), 0x6a4a32, { pos: [x0 + (x1 - x0) * t, 0.5, z0 + (z1 - z0) * t], map: bark, outline: false }));
+      }
+      for (const y of [0.42, 0.8]) g.add(part(G.cyl(0.035, 0.035, len, 5), 0x8a6a42, { pos: [(x0 + x1) / 2, y, (z0 + z1) / 2], rot: [Math.PI / 2, 0, 0], map: bark, outline: false }).rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), a));
+    };
+    rail(fx0 - 0.25, fz0 - 0.25, fx1 + 0.25, fz0 - 0.25);
+    rail(fx1 + 0.25, fz0 - 0.25, fx1 + 0.25, fz1 + 0.25);
+    rail(fx0 - 0.25, fz1 + 0.25, fx1 + 0.25, fz1 + 0.25);
+    rail(fx0 - 0.25, fz0 + 1.2, fx0 - 0.25, fz1 + 0.25);
+    // Пугало на пшенице, стог у капусты
+    if (wheat) {
+      const sc = new THREE.Group();
+      sc.add(part(G.cyl(0.04, 0.04, 1.9, 5), 0x6a4a32, { pos: [0, 0.95, 0], outline: false }));
+      sc.add(part(G.cyl(0.03, 0.03, 1.1, 5), 0x6a4a32, { pos: [0, 1.45, 0], rot: [0, 0, Math.PI / 2], outline: false }));
+      sc.add(part(G.capsule(0.18, 0.35), 0x7a5a8a, { pos: [0, 1.35, 0], map: clothTex(), outline: false }));
+      sc.add(part(G.sphere(0.16, 8, 6), 0xd8c8a0, { pos: [0, 1.82, 0], map: clothTex(), outline: false }));
+      sc.add(part(G.cone(0.3, 0.26, 8), 0xc8a040, { pos: [0, 1.98, 0], map: thatchTex(), outline: false }));
+      for (const s of [-1, 1]) sc.add(part(G.cone(0.06, 0.2, 4), 0xd8b860, { pos: [s * 0.58, 1.42, 0], rot: [0, 0, s * 1.9], map: thatchTex(), outline: false }));
+      sc.position.set(3.4, 0, 2.3);
+      sc.rotation.y = 0.4;
+      g.add(sc);
+    }
+    // Стог: стоит на жердях, верх конусом, по нему — жерди-прижимы
+    g.add(part(G.cyl(0.8, 0.9, 0.9, 12), 0xd8b860, { pos: [6.0, 0.45, -2.4], map: thatchTex(), outline: false }));
+    g.add(part(G.cone(0.86, 1.2, 12), 0xd0ac58, { pos: [6.0, 1.5, -2.4], map: thatchTex(), outline: false }));
+    g.add(part(G.cyl(0.03, 0.03, 2.6, 4), 0x6a4a32, { pos: [6.0, 1.4, -2.4], outline: false }));
+    for (const a of [0.4, 2.5, 4.6]) g.add(part(G.cyl(0.025, 0.025, 1.3, 4), 0x6a4a32, { pos: [6.0 + Math.cos(a) * 0.42, 1.55, -2.4 + Math.sin(a) * 0.42], rot: [Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6], outline: false }));
+    // --- Колодец
+    const W = FARM_WELL;
+    const well = new THREE.Group();
+    well.position.set(W.x, 0, W.z);
+    well.add(part(wcyl(0.55, 0.6, 0.7, 14, 1.2), 0x9a9288, { pos: [0, 0.35, 0], map: ashlarTex(), outline: false }));
+    well.add(part(G.cyl(0.46, 0.46, 0.04, 14), 0x2a4a6a, { pos: [0, 0.5, 0], outline: false }));
+    for (const x of [-0.5, 0.5]) well.add(part(G.cyl(0.05, 0.06, 1.5, 6), 0x5a3a22, { pos: [x, 1.05, 0], map: bark, outline: false }));
+    well.add(part(G.cyl(0.06, 0.06, 1.1, 8), 0x6a4a2e, { pos: [0, 1.4, 0], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+    well.add(part(G.box(0.04, 0.3, 0.04), 0x5a3a22, { pos: [0.62, 1.3, 0], outline: false }));
+    well.add(part(G.cyl(0.008, 0.008, 0.6, 3), 0xb8a070, { pos: [0, 1.1, 0], outline: false }));
+    well.add(part(G.cyl(0.12, 0.1, 0.18, 10), 0x7a5a36, { pos: [0, 0.82, 0], map: boardTex(), outline: false }));
+    const wr = gableRoof(0.9, 0.4, 1.0, { color: 0xc8a450, map: thatchTex(), ov: 0.1, thick: 0.06, tile: 0.9, edge: 0x5a3a22 });
+    wr.position.y = 1.78;
+    wr.rotation.y = Math.PI / 2;
+    well.add(wr);
+    g.add(well);
+    // Корыто у колодца
+    g.add(part(wbox(0.9, 0.28, 0.38, 0.8), 0x7a5a36, { pos: [W.x + 1.05, 0.14, W.z + 0.35], rot: [0, 0.3, 0], map: boardTex(), outline: false }));
+    g.add(part(G.box(0.78, 0.02, 0.28), 0x3a6a8a, { pos: [W.x + 1.05, 0.25, W.z + 0.35], rot: [0, 0.3, 0], outline: false }));
+    // --- Поленница под навесом и колода с топором
+    const P = FARM_WOOD;
+    const pile = new THREE.Group();
+    pile.position.set(P.x, 0, P.z);
+    for (let row = 0; row < 4; row++)
+      for (let i = 0; i < 6 - row; i++)
+        pile.add(part(G.cyl(0.11, 0.11, 0.9, 7), i % 2 ? 0x8a5a32 : 0x7a4e2c, { pos: [-0.6 + (i + row * 0.5) * 0.24, 0.12 + row * 0.2, 0], rot: [Math.PI / 2, 0, 0], map: bark, outline: false }));
+    for (let i = 0; i < 6; i++) pile.add(part(G.cyl(0.1, 0.1, 0.012, 7), 0xd8b080, { pos: [-0.6 + i * 0.24, 0.12, 0.455], rot: [Math.PI / 2, 0, 0], outline: false }));
+    // Колья по краям держат поленницу
+    for (const x of [-0.82, 0.82]) for (const z of [-0.3, 0.3]) pile.add(part(G.cyl(0.04, 0.05, 1.05, 5), 0x5a3a22, { pos: [x, 0.5, z], map: bark, outline: false }));
+    pile.rotation.y = Math.PI / 2;
+    g.add(pile);
+    // Колода — у неё колет дрова хозяин (если его работа — дрова)
+    g.add(part(G.cyl(0.3, 0.33, 0.45, 10), 0x7a5a3a, { pos: [-5.3, 0.22, 1.6], map: bark, outline: false }));
+    g.add(part(G.cyl(0.29, 0.29, 0.01, 10), 0xd8b080, { pos: [-5.3, 0.455, 1.6], outline: false }));
+    for (let i = 0; i < 5; i++) g.add(part(G.cyl(0.09, 0.09, 0.35, 5), 0xc89a6a, { scale: [1, 1, 0.55], map: barkTex(), pos: [-5.6 + rng.range(-0.5, 0.5), 0.06, 2.1 + rng.range(-0.3, 0.3)], rot: [Math.PI / 2, rng.range(0, 3), Math.PI / 2], outline: false }));
+    // --- Двор: вытоптанная земля и дорожка к воротам огорода
+    const yard = this.dirtPatch(2.6, 0.022);
+    yard.position.set(-2.4, 0, 0.6);
+    yard.scale.set(1.5, 1, 1);
+    g.add(yard);
+    g.position.set(f.x, 0, f.z);
+    g.rotation.y = f.rot;
+    g.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && o !== yard) o.castShadow = true;
+    });
+    this.scene.add(g);
+    // Пятно двора — прозрачное: склейка его не трогает
+    yard.removeFromParent();
+    yard.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), f.rot).add(new THREE.Vector3(f.x, 0, f.z));
+    yard.rotation.y = f.rot;
+    this.scene.add(yard);
+    bakeStatic(g, 40, true);
+    // --- Живое: хозяин за работой, куры
+    const life = new THREE.Group();
+    life.position.set(f.x, 0, f.z);
+    life.rotation.y = f.rot;
+    life.userData.dynamic = true;
+    const job = (['hoe', 'water', 'chop'] as const)[f.job % 3];
+    let man: PeasantModel;
+    if (job === 'hoe') {
+      man = new PeasantModel('hoe', 0.2 + ((idx * 0.37) % 0.8));
+      man.root.position.set(0.3, 0, -0.35);
+      man.root.rotation.y = Math.PI;
+    } else if (job === 'chop') {
+      man = new PeasantModel('chop', 0.15 + ((idx * 0.29) % 0.8));
+      man.root.position.set(-5.3, 0, 2.35);
+      man.root.rotation.y = Math.PI;
+    } else man = new PeasantModel('water', 0.6 + ((idx * 0.21) % 0.4), [W.x + 0.75, W.z - 0.45, gx0 - 0.55, -1.6]);
+    life.add(man.root);
+    this.farmFolk.push(man);
+    if (fine()) {
+      for (let i = 0; i < 3; i++) {
+        const hen = new ChickenModel(-1.6, 0.6, 1.3, (idx * 3 + i) * 0.173);
+        life.add(hen.root);
+        this.farmFolk.push(hen);
+      }
+    }
+    this.scene.add(life);
+  }
+
+  /** Пятно вытоптанной земли с рваным мягким краем (поляна у костра, дворы хуторов). */
+  private dirtPatch(r: number, y: number): THREE.Mesh {
+    const segs = 40;
+    const rings = [0, r * 0.55, r * 0.78, r];
+    const pos: number[] = [];
+    const col: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    pos.push(0, y, 0);
+    col.push(1, 1, 1, 1);
+    uv.push(0, 0);
+    for (let k = 1; k < rings.length; k++)
+      for (let j = 0; j < segs; j++) {
+        const a = (j / segs) * Math.PI * 2;
+        const rr = rings[k] * (1 + 0.08 * Math.sin(a * 5 + k) + 0.05 * Math.sin(a * 11));
+        const x = Math.cos(a) * rr;
+        const z = Math.sin(a) * rr;
+        pos.push(x, y, z);
+        col.push(1, 1, 1, k === rings.length - 1 ? 0 : 1);
+        uv.push(x / 5, z / 5);
+      }
+    for (let j = 0; j < segs; j++) idx.push(0, 1 + ((j + 1) % segs), 1 + j);
+    for (let k = 1; k < rings.length - 1; k++)
+      for (let j = 0; j < segs; j++) {
+        const a = 1 + (k - 1) * segs + j;
+        const b = 1 + (k - 1) * segs + ((j + 1) % segs);
+        idx.push(a, b, a + segs, b, b + segs, a + segs);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, trackMat(trackTex('plain')));
+    m.receiveShadow = true;
+    m.renderOrder = 1;
+    m.userData.baked = true;
+    return m;
   }
 
   private buildDistant(rng: Rng) {
@@ -1294,6 +1704,8 @@ export class IslandStage implements Stage {
       }
     }
     this.cities.forEach((c, i) => c.root.visible && this.merchants[i]?.update(dt));
+    for (const p of this.farmFolk) p.update(dt);
+    this.smoke?.update(dt);
     for (const f of this.flames) f.update(dt);
     this.fireLight.intensity = 6 + Math.sin(this.t * 13) * 0.8 + Math.sin(this.t * 31) * 0.5;
     (this.foam.material as THREE.ShaderMaterial).uniforms.time.value = this.t;

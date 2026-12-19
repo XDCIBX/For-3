@@ -175,6 +175,118 @@ export function grassTex() {
 }
 
 /**
+ * Земляная дорога и тропа — цветная текстура ленты: u — поперёк (0…1), v — вдоль (бесшовно).
+ * road — тракт с двумя колеями от телег и травой посередине; trail — тропинка: светлая утоптанная середина;
+ * plain — просто утоптанная земля (поляна у костра), без краёв. По краям ленты — травинки, наползающие на землю.
+ */
+export function trackTex(kind: 'road' | 'trail' | 'plain') {
+  return make(`track-${kind}`, 256, (g, s, r) => {
+    const W = s;
+    const H = s;
+    const col = (rr: number, gg: number, bb: number, a = 1) => `rgba(${Math.round(rr)},${Math.round(gg)},${Math.round(bb)},${a})`;
+    // Основа: утоптанная земля с пятнами
+    g.fillStyle = col(168, 136, 96);
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 60; i++) {
+      const x = r.range(0, W);
+      const y = r.range(0, H);
+      const rad = r.range(10, 40);
+      const k = r.range(0.82, 1.12);
+      for (const dy of [-H, 0, H]) {
+        const gr = g.createRadialGradient(x, y + dy, 0, x, y + dy, rad);
+        gr.addColorStop(0, col(168 * k, 136 * k, 96 * k, 0.45));
+        gr.addColorStop(1, col(168 * k, 136 * k, 96 * k, 0));
+        g.fillStyle = gr;
+        g.fillRect(x - rad, y + dy - rad, rad * 2, rad * 2);
+      }
+    }
+    const band = (u: number, w: number, c: string) => {
+      const gr = g.createLinearGradient((u - w) * W, 0, (u + w) * W, 0);
+      gr.addColorStop(0, c.replace(/[\d.]+\)$/, '0)'));
+      gr.addColorStop(0.5, c);
+      gr.addColorStop(1, c.replace(/[\d.]+\)$/, '0)'));
+      g.fillStyle = gr;
+      g.fillRect((u - w) * W, 0, w * 2 * W, H);
+    };
+    if (kind === 'road') {
+      // Две колеи: мягкие тёмные ложбины, слегка виляют (период — высота текстуры, шва нет), с короткими бороздами
+      for (const [u, ph] of [[0.31, 0], [0.69, 2.1]] as const) {
+        const cx = (y: number) => (u + 0.018 * Math.sin((y / H) * Math.PI * 2 * 2 + ph) + 0.008 * Math.sin((y / H) * Math.PI * 2 * 5 + ph)) * W;
+        for (let y = 0; y < H; y += 2) {
+          const gr = g.createRadialGradient(cx(y), y, 0, cx(y), y, 0.085 * W);
+          gr.addColorStop(0, col(110, 84, 56, 0.09));
+          gr.addColorStop(1, col(110, 84, 56, 0));
+          g.fillStyle = gr;
+          g.fillRect(cx(y) - 0.09 * W, y - 0.09 * W, 0.18 * W, 0.18 * W);
+        }
+        for (let i = 0; i < 40; i++) {
+          const y0 = r.range(0, H);
+          const len = r.range(8, 34);
+          const off = r.range(-0.04, 0.04) * W;
+          g.strokeStyle = r.chance(0.6) ? col(96, 72, 48, 0.35) : col(196, 170, 130, 0.3);
+          g.lineWidth = r.range(0.7, 1.4);
+          for (const dy of [-H, 0, H]) {
+            g.beginPath();
+            g.moveTo(cx(y0) + off, y0 + dy);
+            g.lineTo(cx(y0 + len) + off, y0 + len + dy);
+            g.stroke();
+          }
+        }
+      }
+      // Горб посередине светлее, по нему — редкая трава
+      band(0.5, 0.1, col(186, 158, 116, 0.5));
+    } else if (kind === 'trail') band(0.5, 0.22, col(190, 162, 120, 0.55));
+    // Камешки с тенью снизу
+    for (let i = 0; i < (kind === 'road' ? 150 : 110); i++) {
+      const x = r.range(0.1, 0.9) * W;
+      const y = r.range(0, H);
+      const rad = r.range(1.2, 3.4);
+      const v = r.range(150, 205);
+      for (const dy of [-H, 0, H]) {
+        g.fillStyle = col(70, 56, 40, 0.5);
+        g.beginPath();
+        g.ellipse(x + 0.6, y + dy + 1.1, rad, rad * 0.75, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = col(v, v * 0.96, v * 0.9);
+        g.beginPath();
+        g.ellipse(x, y + dy, rad, rad * 0.75, r.range(0, 3), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // Мелкая крошка и трещинки
+    for (let i = 0; i < 900; i++) {
+      const v = r.range(0, 1) < 0.5 ? r.range(95, 125) : r.range(190, 220);
+      g.fillStyle = col(v, v * 0.84, v * 0.62, r.range(0.25, 0.6));
+      g.fillRect(r.range(0, W), r.range(0, H), r.range(0.8, 1.8), r.range(0.8, 1.8));
+    }
+    const blades = (u0: number, u1: number, n: number, inward: number) => {
+      g.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const x = r.range(u0, u1) * W;
+        const y = r.range(0, H);
+        const len = r.range(5, 13);
+        const a = -Math.PI / 2 + r.range(-0.6, 0.6) + inward * 0.5;
+        const gg = r.range(110, 160);
+        g.strokeStyle = col(gg * 0.55, gg, gg * 0.38, 0.9);
+        g.lineWidth = r.range(1, 2.2);
+        for (const dy of [-H, 0, H]) {
+          g.beginPath();
+          g.moveTo(x, y + dy);
+          g.quadraticCurveTo(x + Math.cos(a) * len * 0.5, y + dy + Math.sin(a) * len * 0.5, x + Math.cos(a) * len, y + dy + Math.sin(a) * len);
+          g.stroke();
+        }
+      }
+    };
+    if (kind !== 'plain') {
+      // Трава по краям ленты (наползает на землю) и пучки посередине тракта
+      blades(0, 0.17, 420, 1);
+      blades(0.83, 1, 420, -1);
+      if (kind === 'road') blades(0.47, 0.53, 40, 0);
+    }
+  });
+}
+
+/**
  * Листва крон и кустов: тёмная глубина и три слоя острых листьев, каждый светлее предыдущего, у каждого листа
  * освещённый верхний край и жилка — крона читается листьями, а не размытым пятном.
  */

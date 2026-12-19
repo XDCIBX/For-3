@@ -5,7 +5,7 @@ import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
-import { cityMerchant, cityPlaza, cityRot, cityToWorld, generateSiegeMap, generateWorld, shotBlocked, type Obstacle } from '../src/world';
+import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
 
@@ -865,4 +865,25 @@ test('торговцы открытого мира: товар как в тав�
   run(g, 0.2);
   assert.equal(g.phase, 'siege_prep');
   assert.equal(g.shop.length, 0);
+});
+
+test('хутора открытого мира: дом твёрдый, внутри хутора нет деревьев, камней и лагерей, дорога свободна', () => {
+  for (const seed of [1, 7, 42, 1234, 99991]) {
+    const w = generateOpenWorld(seed);
+    const farms = w.farms ?? [];
+    assert.ok(farms.length >= 9, `хуторов ${farms.length}`);
+    for (const f of farms) {
+      for (const o of w.obstacles) if (o.kind === 'tree' || o.kind === 'rock') assert.ok(Math.hypot(o.x - f.x, o.z - f.z) >= FARM_R, 'дерево или камень на хуторе');
+      for (const c of w.camps ?? []) assert.ok(Math.hypot(c.x - f.x, c.z - f.z) >= FARM_R + 6, 'лагерь у хутора');
+      // Середина дома — твёрдая
+      const cs = Math.cos(f.rot), sn = Math.sin(f.rot);
+      const hx = f.x + FARM_COTTAGE.x * cs + FARM_COTTAGE.z * sn, hz = f.z - FARM_COTTAGE.x * sn + FARM_COTTAGE.z * cs;
+      assert.ok(hitsSolid(hx, hz, 0.4, w.obstacles), 'сквозь дом хутора можно пройти');
+      // Хутор не на дороге к городу (дорога петляет не дальше 2 м от прямой)
+      for (const c of w.cities ?? []) {
+        const t = Math.max(0, Math.min(1, (f.x * c.x + f.z * c.z) / (c.x * c.x + c.z * c.z)));
+        assert.ok(Math.hypot(f.x - c.x * t, f.z - c.z * t) > FARM_R + 1.5, 'хутор на дороге');
+      }
+    }
+  }
 });
