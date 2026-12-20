@@ -318,6 +318,28 @@ export function handShape(size = 1, claws = false, curl = 1): THREE.BufferGeomet
   });
 }
 
+/** Звериная лапа от лодыжки (y = 0): подушка стопы, четыре пальца дугой спереди, пятка. Когти — отдельно. */
+export function pawShape(size = 1): THREE.BufferGeometry {
+  return cached(`paw${size}`, () => {
+    const s = size;
+    const parts: THREE.BufferGeometry[] = [];
+    parts.push(new THREE.CylinderGeometry(0.068 * s, 0.075 * s, 0.1 * s, 12).translate(0, -0.02 * s, -0.005 * s));
+    // Плюсна: вытянутая вперёд, к пальцам ниже
+    parts.push(new THREE.SphereGeometry(0.075 * s, 14, 10).scale(1, 0.62, 1.55).rotateX(0.12).translate(0, -0.06 * s, 0.07 * s));
+    // Пятка
+    parts.push(new THREE.SphereGeometry(0.05 * s, 10, 8).scale(1.1, 0.8, 1).translate(0, -0.075 * s, -0.04 * s));
+    for (const x of PAW_TOES) {
+      const z = (0.2 - Math.abs(x) * 0.7) * s;
+      parts.push(new THREE.SphereGeometry(0.034 * s, 10, 8).scale(0.95, 0.78, 1.3).translate(x * s, -0.078 * s, z));
+    }
+    const g = mergeGeometries(parts.map((x) => x.toNonIndexed()))!;
+    g.computeVertexNormals();
+    return g;
+  });
+}
+/** Пальцы лапы по x (в долях размера); кончик пальца — z = 0.2 − |x|·0.7. */
+export const PAW_TOES = [-0.066, -0.023, 0.023, 0.066];
+
 /** Стопа/сапог от лодыжки (y = 0): носок вперёд, пятка, подошва. */
 export function footShape(size = 1, boot = true): THREE.BufferGeometry {
   return cached(`foot${size}|${boot}`, () => {

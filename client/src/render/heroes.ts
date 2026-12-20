@@ -3,7 +3,7 @@ import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
 import { chainTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
-import { earShape, footShape, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
+import { earShape, footShape, pawShape, PAW_TOES, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, rivetRing, stitchRing, strands } from './details';
 import { buildClassArmor, gearPal } from './classArmor';
 import { buildAmulet, buildBoots, buildHelmet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
@@ -308,7 +308,7 @@ export class HeroModel {
       knee.add(shaft);
       ankle.position.y = -B.shin;
       knee.add(ankle);
-      const foot = part(cls === 'werewolf' ? footShape(L) : bootGeo(L, { pointy: cls === 'mage' || cls === 'summoner' ? 1 : 0, toe: cls === 'dwarf' ? 1.12 : 1, heel: true }), BOOT_COL[cls], cls === 'werewolf' ? {} : { map: leatherTex() });
+      const foot = part(cls === 'werewolf' ? (fine() ? pawShape(L) : footShape(L)) : bootGeo(L, { pointy: cls === 'mage' || cls === 'summoner' ? 1 : 0, toe: cls === 'dwarf' ? 1.12 : 1, heel: true }), BOOT_COL[cls], cls === 'werewolf' ? {} : { map: leatherTex() });
       ankle.add(foot);
       this.bootParts.push(shaft, foot);
       if (fine() && cls !== 'werewolf') {
@@ -1399,14 +1399,27 @@ export class HeroModel {
       base(part(G.torus(0.128 * L, 0.022, Math.PI * 2, 5, 18), RED, { pos: [0, -0.17, 0], rot: [Math.PI / 2, 0, 0], outline: 0.008, map: lt }), leg);
       base(part(block(0.055, 0.05, 0.02, 0.005), BRONZE, { pos: [sd * 0.13 * L, -0.17, 0.02], rot: [0, sd * 1.2, 0], outline: false, ...BM }), leg);
       const sh = this.B.shin;
-      for (const y of [-sh * 0.32, -sh * 0.78]) base(part(G.torus(0.088 * L, 0.02, Math.PI * 2, 5, 16), RED, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], outline: 0.008, map: lt }), knee);
-      for (const k of [-1, 1]) base(part(G.torus(0.086 * L, 0.018, Math.PI * 2, 5, 16), 0x982c24, { pos: [0, -sh * 0.55, 0], rot: [Math.PI / 2 + k * 0.4, 0, 0], outline: 0.008, map: lt }), knee);
+      // Обмотка голени: верхний и нижний витки и спираль между ними — плотно по голени, а не кольцами
+      const shinR = (y: number) => (y > -sh * 0.45 ? (0.078 - 0.023 * (-y / sh)) * L : 0.072 * L);
+      for (const y of [-sh * 0.3, -sh * 0.86]) base(part(G.torus(shinR(y) + 0.012, 0.019, Math.PI * 2, 5, 18), RED, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], outline: 0.008, map: lt }), knee);
+      if (fine()) {
+        const hp: [number, number, number][] = [];
+        for (let i = 0; i <= 48; i++) {
+          const t = i / 48;
+          const y = -sh * (0.32 + 0.52 * t);
+          const r = shinR(y) + 0.01;
+          const a = t * Math.PI * 2 * 2.25 * sd;
+          hp.push([Math.sin(a) * r, y, Math.cos(a) * r]);
+        }
+        base(part(tube(`wwWrap${sd}${L}`, hp, 0.014, 0.014, 5, 72), 0x8a2820, { outline: 0.006, map: lt }), knee);
+      } else for (const k of [-1, 1]) base(part(G.torus(0.086 * L, 0.018, Math.PI * 2, 5, 16), 0x982c24, { pos: [0, -sh * 0.55, 0], rot: [Math.PI / 2 + k * 0.4, 0, 0], outline: 0.008, map: lt }), knee);
       base(part(block(0.05, 0.045, 0.018, 0.005), BRONZE, { pos: [sd * 0.085 * L, -sh * 0.32, 0.03], rot: [0, sd * 1.1, 0], outline: false, ...BM }), knee);
     }
     // Чёрные когти на лапах (под сапогами из лавки прячутся)
     for (const ank of [this.ankleL, this.ankleR])
-      for (const x of [-0.05, 0, 0.05]) {
-        const c = part(G.cone(0.022, 0.09, 6), 0x1a1614, { pos: [x * L, -0.1, 0.25 * L], rot: [Math.PI / 2 + 0.5, 0, 0], outline: 0.004 });
+      for (const x of fine() ? PAW_TOES : [-0.05, 0, 0.05]) {
+        const z = fine() ? (0.2 - Math.abs(x) * 0.7 + 0.05) * L : 0.25 * L;
+        const c = part(G.cone(fine() ? 0.016 : 0.022, fine() ? 0.07 : 0.09, 6), 0x1a1614, { pos: [x * L * (fine() ? 1.05 : 1), fine() ? -0.085 * L : -0.1, z], rot: [Math.PI / 2 + 0.5, 0, x * 2], outline: 0.004 });
         ank.add(c);
         this.pawParts.push(c);
       }
