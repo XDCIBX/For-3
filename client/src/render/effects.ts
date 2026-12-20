@@ -1311,6 +1311,11 @@ export class Effects {
     }
   }
 
+  /** Лёгкое облачко из-под ступни на бегу. */
+  footDust(x: number, z: number) {
+    this.fx.burst(x, 0.05, z, { n: 3, speed: 0.45, up: 0.25, life: 0.45, size: 0.2, grow: 0.9, colors: [0xd8c8a8, 0xcdbd9d], drag: 4, alpha: 0.32, radius: 0.06 }, false);
+  }
+
   dust(x: number, z: number, n = 6) {
     this.fx.burst(x, 0.15, z, { n, speed: 1.2, up: 0.6, life: 0.6, size: 0.4, grow: 0.6, colors: [0xd8c8a8, 0xc8b898], drag: 3, alpha: 0.5 }, false);
   }

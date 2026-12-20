@@ -199,6 +199,67 @@ export function noseShape(size = 1): THREE.BufferGeometry {
   });
 }
 
+export type NoseKind = 'straight' | 'hook' | 'button' | 'potato';
+
+/**
+ * Лепной нос из одной сферы: узкая спинка, кончик, крылья ноздрей, плоская сторона к лицу. Ноль — у переносицы
+ * сверху вниз (как у простого носа). Горбатый — у старцев, курносый — у лучника, картошкой — у гнома.
+ */
+export function sculptNose(kind: NoseKind, size = 1): THREE.BufferGeometry {
+  return cached(`snose${kind}${size}`, () => {
+    const g = new THREE.SphereGeometry(1, seg(14), seg(12));
+    const p = g.attributes.position;
+    const len = (kind === 'button' ? 0.14 : kind === 'hook' ? 0.19 : 0.17) * size;
+    const tipH = kind === 'button' ? 0.24 : kind === 'hook' ? 0.14 : 0.2;
+    const bulb = kind === 'potato' ? 1.45 : kind === 'button' ? 1.05 : 1;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      const z = p.getZ(i);
+      const h = (y + 1) / 2;
+      // Ширина: узкая спинка, кончик и широкие крылья внизу
+      const tip = Math.exp(-(((h - tipH) / 0.16) ** 2));
+      const w = (0.017 + 0.012 * (1 - h) + 0.016 * tip * bulb) * size;
+      // Выступ вперёд растёт от переносицы к кончику
+      let d = (0.012 + 0.045 * Math.min(1, (1 - h) / (1 - tipH)) * (h > tipH ? 1 : 0.55 + 0.45 * (h / tipH))) * size;
+      d += 0.012 * tip * (bulb - 1) * 3 * size;
+      if (kind === 'hook') d += 0.014 * Math.exp(-(((h - 0.62) / 0.12) ** 2)) * size;
+      let nx = x * w;
+      // Крылья ноздрей по бокам внизу
+      const ala = Math.exp(-(((h - 0.12) / 0.1) ** 2)) * Math.max(0, Math.abs(x) - 0.3);
+      nx += Math.sign(x) * ala * 0.022 * size * bulb;
+      let ny = (h - 0.62) * len;
+      // Курносый: кончик чуть вверх; горбатый: кончик свисает
+      if (kind === 'button') ny += 0.012 * tip * size;
+      if (kind === 'hook') ny -= 0.012 * tip * size;
+      const nz = z > 0 ? z * d * 1.55 : z * 0.012 * size;
+      p.setXYZ(i, nx, ny, nz);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/**
+ * Кулак, сжимающий древко вдоль оси y (центр — на оси): тыльная сторона снаружи (+x), четыре пальца обхватывают
+ * древко спереди, большой палец лежит поверх указательного.
+ */
+export function gripShape(ro = 0.03, size = 1): THREE.BufferGeometry {
+  return cached(`grip${ro}|${size}`, () => {
+    const s = size;
+    const parts: THREE.BufferGeometry[] = [];
+    parts.push(new THREE.SphereGeometry(1, 10, 8).scale(0.024 * s, 0.056 * s, 0.046 * s).translate(ro + 0.016 * s, -0.002 * s, 0));
+    for (let i = 0; i < 4; i++) {
+      const r = 0.0115 * s * (i === 3 ? 0.85 : 1);
+      parts.push(new THREE.TorusGeometry(ro + r * 0.85, r, 6, 12, Math.PI * 1.25).rotateX(Math.PI / 2).translate(0, (0.034 - i * 0.022) * s, 0));
+    }
+    parts.push(new THREE.CapsuleGeometry(0.012 * s, 0.035 * s, 2, 6).rotateZ(Math.PI / 2).rotateY(0.5).translate(-0.004 * s, 0.05 * s, ro * 0.7 + 0.004 * s));
+    const g = mergeGeometries(parts.map((x) => x.toNonIndexed()))!;
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
 /** Кисть от запястья (y = 0) вниз: ладонь, слегка согнутые пальцы, большой палец. */
 export function handShape(size = 1, claws = false): THREE.BufferGeometry {
   return cached(`hand${size}|${claws}`, () => {

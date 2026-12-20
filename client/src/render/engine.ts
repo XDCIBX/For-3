@@ -1140,6 +1140,15 @@ export class Engine {
         if (root.visible) this.effects.thud(root.position.x, root.position.z, 1);
         v.model.impact = 0;
       }
+      // Пыль из-под ног на бегу (на высоком качестве и выше)
+      if (v.model.step) {
+        if (root.visible && DETAIL.level >= 2) {
+          const yaw = root.rotation.y;
+          const sx = v.model.step * 0.13;
+          this.effects.footDust(root.position.x + Math.cos(yaw) * sx - Math.sin(yaw) * 0.1, root.position.z - Math.sin(yaw) * sx - Math.cos(yaw) * 0.1);
+        }
+        v.model.step = 0;
+      }
       // Искры с кончика редкого и магического оружия
       if (v.model.weaponSparkle > 0 && root.visible && p.al && Math.random() < dt * 2.2 * v.model.weaponSparkle) {
         const tp = v.model.weaponTip(this.tmpV);

@@ -3,7 +3,7 @@ import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
 import { chainTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
-import { earShape, footShape, gait, handShape, headShape, legHeight, limb, noseShape, torsoFrontZ, torsoShape, type LegPose } from './anatomy';
+import { earShape, footShape, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, rivetRing, stitchRing, strands } from './details';
 import { buildClassArmor, gearPal } from './classArmor';
 import { buildAmulet, buildBoots, buildHelmet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
@@ -185,6 +185,14 @@ export class HeroModel {
    */
   private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number }[] = [];
   private prevSp = 0;
+  /** Свой сдвиг фаз у каждого героя — стоящие рядом не качаются в такт. */
+  private idleSeed = Math.random() * 100;
+  private idleClock = 0;
+  /** Раскрытая правая кисть — сжимается в ноль, когда кулак держит древко. */
+  private openHandR: THREE.Mesh | null = null;
+  private fidgetT = -1;
+  private fidgetI = 0;
+  private fidgetNext = 4 + Math.random() * 6;
   private accS = 0;
   private prevYaw = NaN;
   private yawRate = 0;
@@ -237,6 +245,9 @@ export class HeroModel {
   private dieHit = false;
   /** Тело ударилось о землю (движок поднимает пыль и сбрасывает). */
   impact = 0;
+  /** Шаг на бегу: −1/+1 — какая ступня ударила о землю (движок поднимает пыль), 0 — нет. */
+  step = 0;
+  private lastFall = 0;
   private cheerT = 99;
   private whirlA = 0;
   private equipKey = '';
@@ -331,7 +342,9 @@ export class HeroModel {
       const fore = part(foreG, sleeve, {});
       elbow.add(fore);
       this.sleeves.push(up, fore);
-      elbow.add(part(handShape(cls === 'werewolf' ? 1.3 : cls === 'dwarf' ? 1.15 : 1, cls === 'werewolf'), HAND_COL[cls] ?? SKIN, { pos: [0, -B.fore - 0.01, 0], rot: [0, x < 0 ? Math.PI : 0, 0] }));
+      const openHand = part(handShape(cls === 'werewolf' ? 1.3 : cls === 'dwarf' ? 1.15 : 1, cls === 'werewolf'), HAND_COL[cls] ?? SKIN, { pos: [0, -B.fore - 0.01, 0], rot: [0, x < 0 ? Math.PI : 0, 0] });
+      elbow.add(openHand);
+      if (x > 0) this.openHandR = openHand;
       hand.position.set(0, -B.fore - 0.07, 0.01);
       elbow.add(hand);
       arm.rotation.z = x < 0 ? -0.08 : 0.08;
@@ -364,8 +377,17 @@ export class HeroModel {
     if (this.eyes.length) this.head.add(...this.eyes);
     if (cls !== 'werewolf') {
       // У гнома нос картошкой
-      const nose = part(noseShape(cls === 'dwarf' ? 1.5 : 1), 0xd59a76, { pos: [0, -0.01, 0.385], rot: [0.15, 0, 0], rough: 0.6 });
-      this.head.add(nose);
+      if (fine()) {
+        // Лепной нос по характеру и тёмные ноздри снизу
+        const kind: NoseKind = cls === 'dwarf' ? 'potato' : cls === 'mage' || cls === 'summoner' ? 'hook' : cls === 'archer' ? 'button' : 'straight';
+        const ns = cls === 'dwarf' ? 1.3 : 1;
+        this.head.add(part(sculptNose(kind, ns), cls === 'dwarf' ? 0xe0937a : skin, { pos: [0, 0.0, 0.365], rot: [0.12, 0, 0], rough: 0.55, outline: 0.006 }));
+        const ny = (0.12 - 0.62) * (kind === 'button' ? 0.14 : kind === 'hook' ? 0.19 : 0.17) * ns;
+        for (const sx of [-1, 1]) this.head.add(part(G.sphere(0.011 * ns, 6, 4), 0x5a2a20, { pos: [sx * 0.017 * ns, ny + 0.002, 0.402 + (kind === 'potato' ? 0.02 : 0)], scale: [1.2, 0.5, 1], outline: false }));
+      } else {
+        const nose = part(noseShape(cls === 'dwarf' ? 1.5 : 1), 0xd59a76, { pos: [0, -0.01, 0.385], rot: [0.15, 0, 0], rough: 0.6 });
+        this.head.add(nose);
+      }
     }
     this.head.add(this.headgear);
 
@@ -551,7 +573,7 @@ export class HeroModel {
       }
     }
     if (cls === 'dwarf' || cls === 'archer') {
-      for (const s of [-1, 1]) H.add(part(G.sphere(0.07, 10, 8), cls === 'dwarf' ? 0xe0907a : 0xe6a08a, { pos: [s * 0.2, -0.07, 0.315], scale: [1, 0.7, 0.32], rot: [0, s * 0.55, 0], outline: false, rough: 0.7 }));
+      for (const s of [-1, 1]) H.add(part(G.sphere(0.07, 10, 8), cls === 'dwarf' ? 0xe39a82 : 0xebb39b, { pos: [s * 0.2, -0.07, 0.312], scale: [0.85, 0.6, 0.3], rot: [0, s * 0.55, 0], outline: false, rough: 0.7 }));
     }
     if (cls === 'archer' && finest()) {
       for (let i = 0; i < 14; i++) {
@@ -1321,9 +1343,12 @@ export class HeroModel {
       // Усы подковой — пучок прядей: от носа в стороны и вниз, кончики расходятся
       const ms: LockSpec[] = [];
       for (const sd of [-1, 1])
-        for (let i = 0; i < 5; i++) {
-          const o = (i - 2) * 0.018;
-          ms.push({ pts: [[sd * 0.02, -0.1 + o * 0.5, 0.44], [sd * 0.13, -0.12 + o, 0.44], [sd * (0.23 + o * 0.5), -0.21 + o, 0.4], [sd * (0.28 + o), -0.36, 0.35], [sd * (0.25 + o * 1.5), -0.5 - Math.abs(o), 0.32]], facing: [sd * 0.3, 0.2, 1], w: 0.034, thick: 0.9 });
+        for (let i = 0; i < 9; i++) {
+          // Два слоя тонких прядей: объём без «гребёнки», кончики разной длины
+          const o = (i - 4) * 0.012;
+          const dz = (i % 2) * 0.014;
+          const tl = ((i * 37) % 5) * 0.012;
+          ms.push({ pts: [[sd * 0.02, -0.1 + o * 0.5, 0.44 + dz], [sd * 0.13, -0.12 + o, 0.445 + dz], [sd * (0.23 + o * 0.5), -0.21 + o, 0.405 + dz], [sd * (0.28 + o), -0.36, 0.355 + dz], [sd * (0.25 + o * 1.5), -0.48 - Math.abs(o) - tl, 0.325 + dz]], facing: [sd * 0.3, 0.2, 1], w: 0.021, thick: 1.3 });
         }
       H.add(part(lockBundle('dwMous', ms), MOUS, { outline: 0.008, map: hairTex() }));
     } else for (const sd of [-1, 1]) H.add(part(tube(`dwMous${sd}`, [[0, -0.1, 0.43], [sd * 0.12, -0.12, 0.43], [sd * 0.23, -0.2, 0.39], [sd * 0.28, -0.36, 0.34], [sd * 0.26, -0.5, 0.31]], 0.06, 0.02, 8, 16), MOUS, { outline: 0.012, map: hairTex() }));
@@ -1660,6 +1685,17 @@ export class HeroModel {
     const ws = WEAPON_SCALE[this.cls];
     this.weapon.scale.multiplyScalar(ws);
     this.weapon2?.scale.multiplyScalar(ws);
+    // Кулак на древке вместо раскрытой кисти: меч, топор, посох, жезл, тотем
+    const grip = fine() && (this.cls === 'warrior' || this.cls === 'mage' || this.cls === 'summoner') && !['orb', 'tome', 'bell'].includes(tpl);
+    if (grip) {
+      this.weapon.updateMatrix();
+      const at = new THREE.Vector3().applyMatrix4(this.weapon.matrix.clone().invert());
+      // Кулак строится в масштабе оружия: кольцо пальцев — по толщине древка, сами пальцы — обычного размера
+      const shaftR: Record<string, number> = { sword: 0.042, axe: 0.05, hammer: 0.052, staff: 0.05, wand: 0.037, totemstaff: 0.054 };
+      const g = part(gripShape((shaftR[tpl] ?? 0.046) + 0.003, +(1 / this.weapon.scale.x).toFixed(3)), HAND_COL[this.cls] ?? SKIN, { pos: [0, at.y, 0], outline: 0.006, rough: 0.6 });
+      this.weapon.add(g);
+    }
+    this.openHandR?.scale.setScalar(grip ? 0.001 : 1);
     this.glowParts = [...this.classGlow, ...this.built.glow];
     this.spinParts = [...this.classSpin, ...this.built.spin];
 
@@ -1704,6 +1740,12 @@ export class HeroModel {
 
   pop() {
     this.popT = 0.18;
+  }
+
+  /** Запустить «дело в покое» (0 или 1) — само запускается после нескольких секунд без движения. */
+  fidget(i: number) {
+    this.fidgetI = i;
+    this.fidgetT = 0;
   }
 
   cheer() {
@@ -1762,6 +1804,12 @@ export class HeroModel {
 
     const sp = st.frozen || st.stun ? 0 : Math.min(1.2, st.speed);
     this.walkPhase += dt * (4 + sp * 9) * (sp > 0.05 ? 1 : 0);
+    // Ступня ударяет о землю раз в полцикла
+    const fall = Math.floor(this.walkPhase / Math.PI);
+    if (fall !== this.lastFall) {
+      this.lastFall = fall;
+      if (sp > 0.55 && !st.dead) this.step = fall % 2 ? 1 : -1;
+    }
     const swing = Math.sin(this.walkPhase) * 0.75 * Math.min(1, sp * 1.5);
 
     // База. Вертикаль тела теперь даёт сгиб ног (см. «прилипание» стоп ниже),
@@ -1795,6 +1843,12 @@ export class HeroModel {
     let legAmp = 1;
     /** Выпад: левая нога вперёд, правая назад (удары с шагом). */
     let stride = 0;
+    // Живая стойка: вес медленно переходит с ноги на ногу, плечи поднимаются на вдохе, взгляд блуждает
+    const idleK = (1 - mvK) * (this.castT < this.castDur ? 0.3 : 1) * (st.dead ? 0 : 1);
+    const s0 = this.idleSeed;
+    const ws = idleK * (Math.sin(t * 0.42 + s0) * 0.8 + Math.sin(t * 0.17 + s0 * 2) * 0.2);
+    const look = idleK * (Math.sin(t * 0.29 + s0 * 3) * 0.24 + Math.sin(t * 0.71 + s0) * 0.07);
+    const inhale = Math.sin(t * 2.2) * idleK * (this.cls === 'werewolf' ? 1.8 : 1);
 
     // Оружие в руке в покое
     if (this.cls === 'warrior') {
@@ -1857,15 +1911,17 @@ export class HeroModel {
       keepL = true;
     }
 
+    armLz -= inhale * 0.018 + ws * 0.03;
+    armRz += inhale * 0.018 - ws * 0.03;
+    headTilt += inhale * 0.012;
+
     // Атаки и умения: позы по ключевым кадрам (замах → удар → доводка → возврат). Снаряд вылетает в начале
     // умения, поэтому удар приходится на первую треть, а возврат — медленный. Значения, не указанные в кадре,
     // берутся из стойки покоя.
     const k = this.castT / this.castDur;
-    if (k < 1) {
-      const e = Math.sin(k * Math.PI);
-      const I: PoseK = { rx: armRx, rz: armRz, er: Number.isNaN(elbR) ? 0.25 : elbR, wr: wristR, lx: armLx, lz: armLz, el: Number.isNaN(elbL) ? 0.25 : elbL, wl: wristL, yaw: torsoYaw, lean: 0, stride: 0, y: 0, head: headTilt, roll: 0 };
-      const seq = (frames: [number, Partial<PoseK>][]) => {
-        const v = keyPose(k, frames.map(([kk, f]) => [kk, ...POSE_KEYS.map((n) => f[n] ?? I[n])]));
+    const I: PoseK = { rx: armRx, rz: armRz, er: Number.isNaN(elbR) ? 0.25 : elbR, wr: wristR, lx: armLx, lz: armLz, el: Number.isNaN(elbL) ? 0.25 : elbL, wl: wristL, yaw: torsoYaw, lean: 0, stride: 0, y: 0, head: headTilt, roll: 0 };
+    const applyPose = (at: number, frames: [number, Partial<PoseK>][]) => {
+        const v = keyPose(at, frames.map(([kk, f]) => [kk, ...POSE_KEYS.map((n) => f[n] ?? I[n])]));
         const P = {} as PoseK;
         POSE_KEYS.forEach((n, i) => (P[n] = v[i]));
         armRx = P.rx;
@@ -1882,7 +1938,23 @@ export class HeroModel {
         bodyY += P.y;
         headTilt = P.head;
         bodyRoll += P.roll;
-      };
+    };
+    // Дела в покое: постоял несколько секунд — покрутил меч, погладил бороду, принюхался
+    const idleNow = mvK < 0.05 && k >= 1 && !st.dead && !st.stun && !st.frozen && !st.dash && !st.whirl && this.cheerT >= 0.9;
+    if (!idleNow) {
+      this.fidgetT = -1;
+      this.idleClock = 0;
+    } else if (this.fidgetT >= 0) {
+      this.fidgetT += dt;
+      if (this.fidgetT >= FIDGET_DUR) {
+        this.fidgetT = -1;
+        this.idleClock = 0;
+        this.fidgetNext = 5 + Math.random() * 6;
+      }
+    } else if ((this.idleClock += dt) > this.fidgetNext) this.fidget((this.fidgetI + 1) % 2);
+    if (k < 1) {
+      const e = Math.sin(k * Math.PI);
+      const seq = (frames: [number, Partial<PoseK>][]) => applyPose(k, frames);
       const cls = this.cls;
       const s = this.castS;
       if (cls === 'warrior') {
@@ -2048,6 +2120,7 @@ export class HeroModel {
         }
       }
     }
+    if (k >= 1 && this.fidgetT >= 0) applyPose(this.fidgetT / FIDGET_DUR, FIDGETS[this.cls][this.fidgetI]);
     if (st.whirl) {
       this.whirlA += dt * 18;
       armLz = -1.4;
@@ -2099,7 +2172,11 @@ export class HeroModel {
         pose.knee *= 0.65;
         pose.ankle = Math.max(pose.ankle, -(pose.thigh + pose.knee) - 0.2);
       }
-      if (mvK < 0.05) pose.thigh += Math.sin(t * 0.8 + (pose === this.poseL ? 0 : Math.PI)) * 0.025;
+      // Свободная нога (вес на другой) чуть согнута в колене
+      const free = pose === this.poseL ? Math.max(0, ws) : Math.max(0, -ws);
+      pose.thigh -= free * 0.07;
+      pose.knee += free * 0.24;
+      pose.ankle -= free * 0.12;
       if (crouch > 0) {
         pose.thigh -= crouch * 1.7;
         pose.knee += crouch * 3.3;
@@ -2148,10 +2225,10 @@ export class HeroModel {
 
     // Таз и плечи вращаются навстречу друг другу, таз покачивается
     const ps = Math.sin(this.walkPhase);
-    this.hips.rotation.set(0, -ps * 0.14 * mvK, Math.cos(this.walkPhase) * 0.035 * mvK);
-    this.torsoG.rotation.set(0, torsoYaw + ps * 0.12 * mvK, -Math.cos(this.walkPhase) * 0.02 * mvK);
+    this.hips.rotation.set(0, -ps * 0.14 * mvK + ws * 0.06, Math.cos(this.walkPhase) * 0.035 * mvK + ws * 0.05);
+    this.torsoG.rotation.set(0, torsoYaw + ps * 0.12 * mvK - ws * 0.05 + look * 0.2, -Math.cos(this.walkPhase) * 0.02 * mvK - ws * 0.065);
     // Голова держит горизонт, слегка гасит наклон корпуса
-    this.head.rotation.set(headTilt - this.leanS * 0.45 + Math.sin(t * 1.3) * 0.02 - runK * mvK * 0.04 * Math.cos(this.walkPhase * 2), -ps * 0.06 * mvK, 0);
+    this.head.rotation.set(headTilt - this.leanS * 0.45 + Math.sin(t * 1.3) * 0.02 - runK * mvK * 0.04 * Math.cos(this.walkPhase * 2), -ps * 0.06 * mvK + look, ws * 0.035);
     // Наклон сглажен, кроме ударов и рывков (там поза задана кадрами)
     this.leanS += (lean - this.leanS) * Math.min(1, dt * (k < 1 || st.dash ? 30 : 7));
     this.body.rotation.set(this.leanS + bodyRoll, this.whirlA, 0);
@@ -2360,6 +2437,54 @@ interface PoseK {
   roll: number;
 }
 const POSE_KEYS: (keyof PoseK)[] = ['rx', 'rz', 'er', 'wr', 'lx', 'lz', 'el', 'wl', 'yaw', 'lean', 'stride', 'y', 'head', 'roll'];
+
+const FIDGET_DUR = 2.4;
+type Frames = [number, Partial<PoseK>][];
+/** Два «дела в покое» на класс, ключевые кадры как у ударов (доля от FIDGET_DUR). */
+const FIDGETS: Record<HeroClass, [Frames, Frames]> = {
+  warrior: [
+    // Покрутил меч кистью
+    [[0, {}], [0.2, { rx: -0.7, er: 1.4, wr: 0.6, yaw: 0.15 }], [0.45, { rx: -0.8, er: 1.5, wr: -1.2, yaw: 0.1 }], [0.7, { rx: -0.6, er: 1.3, wr: 0.4, yaw: 0.05 }], [1, {}]],
+    // Размял плечи, запрокинув голову
+    [[0, {}], [0.3, { head: -0.25, lean: -0.06, rz: 0.35, lz: -0.55, y: 0.02 }], [0.55, { head: 0.12, rz: 0.15, lz: -0.4 }], [1, {}]],
+  ],
+  mage: [
+    // Гладит бороду
+    [[0, {}], [0.2, { lx: -0.95, lz: 0.2, el: 2.15, head: 0.08 }], [0.4, { lx: -0.8, lz: 0.2, el: 1.75, head: 0.12 }], [0.6, { lx: -0.95, lz: 0.2, el: 2.15, head: 0.08 }], [0.8, { lx: -0.8, lz: 0.2, el: 1.75, head: 0.12 }], [1, {}]],
+    // Дважды стукнул посохом о землю
+    [[0, {}], [0.2, { rx: -0.5, wr: 0.3, y: 0.01 }], [0.32, { rx: -0.15, wr: -0.05, y: -0.02 }], [0.5, { rx: -0.5, wr: 0.3 }], [0.62, { rx: -0.15, wr: -0.05, y: -0.02 }], [1, {}]],
+  ],
+  archer: [
+    // Осматривает лук
+    [[0, {}], [0.3, { lx: -1.15, lz: 0.25, el: 1.3, head: 0.15, yaw: -0.25, rx: -0.6, er: 1.6 }], [0.55, { lx: -1.1, lz: 0.25, el: 1.3, head: 0.2, yaw: -0.3, rx: -0.7, er: 1.7 }], [0.75, { lx: -1.15, lz: 0.25, el: 1.3, head: 0.15, yaw: -0.25, rx: -0.6, er: 1.6 }], [1, {}]],
+    // Пересчитал стрелы в колчане за плечом
+    [[0, {}], [0.35, { rx: -2.5, rz: 0.35, er: 2.3, head: -0.05, yaw: 0.2 }], [0.5, { rx: -2.4, rz: 0.4, er: 2.2, yaw: 0.22 }], [0.65, { rx: -2.5, rz: 0.35, er: 2.3, yaw: 0.2 }], [1, {}]],
+  ],
+  hunter: [
+    // Прокрутил оба клинка в кистях (полный оборот — конец совпадает с началом)
+    [[0, {}], [0.15, { er: 1.0, el: 1.0, rx: -0.5, lx: -0.5 }], [0.85, { wr: Math.PI * 2, wl: Math.PI * 2, er: 1.0, el: 1.0, rx: -0.5, lx: -0.5 }], [1, { wr: Math.PI * 2, wl: Math.PI * 2 }]],
+    // Правит клинок о клинок
+    [[0, {}], [0.2, { rx: -1.0, rz: -0.2, er: 1.3, lx: -1.0, lz: 0.2, el: 1.3, head: 0.15 }], [0.4, { rx: -1.0, rz: -0.1, er: 1.1, lx: -1.1, lz: 0.3, el: 1.4, head: 0.15 }], [0.6, { rx: -1.0, rz: -0.2, er: 1.3, lx: -1.0, lz: 0.2, el: 1.3, head: 0.15 }], [0.8, { rx: -1.0, rz: -0.1, er: 1.1, lx: -1.1, lz: 0.3, el: 1.4, head: 0.15 }], [1, {}]],
+  ],
+  summoner: [
+    // Поднял тотем и смотрит на него
+    [[0, {}], [0.35, { rx: -1.1, er: 1.0, wr: 0.9, head: -0.2, yaw: 0.25, lx: -0.6, el: 1.4 }], [0.7, { rx: -1.1, er: 1.0, wr: 1.0, head: -0.22, yaw: 0.28, lx: -0.6, el: 1.4 }], [1, {}]],
+    // Плетёт пальцами заклинание
+    [[0, {}], [0.25, { lx: -1.0, lz: -0.3, el: 1.2, wl: 0.6, head: 0.1 }], [0.45, { lx: -1.0, lz: -0.5, el: 1.1, wl: -0.6, head: 0.1 }], [0.65, { lx: -1.0, lz: -0.3, el: 1.2, wl: 0.6, head: 0.1 }], [1, {}]],
+  ],
+  werewolf: [
+    // Принюхивается, задрав морду
+    [[0, {}], [0.2, { head: -0.35, lean: -0.05 }], [0.3, { head: -0.42 }], [0.4, { head: -0.33 }], [0.5, { head: -0.42 }], [0.7, { head: -0.3, yaw: 0.2 }], [1, {}]],
+    // Чешет за ухом
+    [[0, {}], [0.25, { lx: -2.0, lz: -0.55, el: 2.3, head: 0.15, wl: 0.3 }], [0.4, { lx: -2.0, lz: -0.55, el: 2.5, head: 0.18 }], [0.55, { lx: -2.0, lz: -0.55, el: 2.3, head: 0.15 }], [0.7, { lx: -2.0, lz: -0.55, el: 2.5, head: 0.18 }], [1, {}]],
+  ],
+  dwarf: [
+    // Подкручивает ус
+    [[0, {}], [0.25, { lx: -1.2, lz: 0.1, el: 2.3, wl: 0.4, head: -0.05 }], [0.4, { lx: -1.2, lz: 0.15, el: 2.4, wl: -0.4 }], [0.55, { lx: -1.2, lz: 0.1, el: 2.3, wl: 0.4 }], [0.7, { lx: -1.2, lz: 0.15, el: 2.4, wl: -0.4 }], [1, {}]],
+    // Заглядывает в ствол мушкетона
+    [[0, {}], [0.35, { rx: -0.9, er: 1.3, wr: -0.4, head: 0.3, lx: -0.9, el: 1.0 }], [0.7, { rx: -0.9, er: 1.3, wr: -0.35, head: 0.32, lx: -0.9, el: 1.0 }], [1, {}]],
+  ],
+};
 
 /**
  * Поза из ключевых кадров: frames — [доля удара, ...значения], между кадрами
