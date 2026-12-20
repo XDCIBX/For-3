@@ -796,6 +796,15 @@ export class HeroModel {
     keep(cloak);
     // Плащ — на цепочке пружин: развевается на бегу волной
     this.addChain(T, [0, 0.74, -0.2], [cloak], 'cape', 1.5, 3);
+    // Пелерина капюшона на плечах: мягкий переход от шеи к плащу, край зубцами
+    if (fine()) {
+      const man = part(foldedSkirt(0.21, 0.48, 0.3, 10, 0.012), 0x4f7a3a, { pos: [0, 0.76, -0.04], scale: [1, 1, 0.95], outline: 0.014, map: clothTex(), side: THREE.DoubleSide, rough: 0.9 });
+      keep(man);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        keep(part(G.cone(0.05, 0.08, 4), 0x4f7a3a, { pos: [Math.sin(a) * 0.48, 0.58, Math.cos(a) * 0.48 * 0.95 - 0.04], rot: [Math.PI, a, 0], scale: [1, 1, 0.35], outline: 0.008, map: clothTex() }));
+      }
+    }
     // Колчан: кожаный тубус с зигзагом по устью и стрелами с оранжево-зелёным оперением
     const quiver = new THREE.Group();
     quiver.add(part(lathe('quiver', [[0.085, -0.28], [0.1, -0.24], [0.105, 0.2], [0.118, 0.27], [0.115, 0.29]], 14), LEA, { outline: 0.02, map: lt, side: THREE.DoubleSide }));
@@ -1031,7 +1040,7 @@ export class HeroModel {
     // Перьевые полы поверх рясы: спереди по бокам от распаха и сзади
     for (const [y, n, len] of [[0.08, 12, 0.36], [-0.18, 12, 0.36], [-0.42, 12, 0.32]] as const) {
       if (!fine() && y < -0.3) continue;
-      ring(n, R(y) + amp + 0.03, y, Math.PI - 0.12 - (0.08 * (rB - rT)) / h, len, 0.075, 0, Math.PI * 2, 0.38, [1, 1, 1], 0.9);
+      ring(n, R(y) + amp + 0.03, y, Math.PI - 0.12 - (0.08 * (rB - rT)) / h, len, 0.075, 0, Math.PI * 2, 0.38, [1, 1, 1], y > 0 ? 0 : 0.45);
     }
     // Верёвочный пояс: два витка, узел сбоку и свисающие концы с кистями
     for (const y of [0.1, 0.14]) base(part(G.torus(0.3, 0.022, Math.PI * 2, 6, 28), ROPE, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], scale: [1.0, 0.82, 1], outline: 0.006 }));
@@ -1415,8 +1424,11 @@ export class HeroModel {
 
   private buildHeadgear(it: Item | null) {
     this.headgear.clear();
-    // Качающиеся части старого шлема (плюмаж) уходят вместе с ним
-    this.flaps = this.flaps.filter((f) => f.kind !== 'plume' && f.kind !== 'hat');
+    // Качающиеся части старого шлема (плюмаж, кончик шляпы, хвост капюшона) уходят вместе с ним
+    this.flaps = this.flaps.filter((f) => {
+      for (let o: THREE.Object3D | null = f.o; o; o = o.parent) if (o === this.headgear) return false;
+      return true;
+    });
     const r = it?.rarity ?? 'common';
     const glowing = r === 'relic' || r === 'legendary' || r === 'epic';
     if (this.cls === 'warrior') {
@@ -1547,6 +1559,12 @@ export class HeroModel {
       buildHelmet(hood, 'hood', 'common', this.built, col);
       hood.scale.set(1.08, 1.1, 1.08);
       Hg.add(hood);
+      if (!it && fine()) {
+        // Длинный хвост капюшона по спине: гнётся цепочкой и вьётся на бегу
+        const tail = part(tube('hoodtail', [[0, 0.32, -0.28], [0, 0.16, -0.5], [0, -0.15, -0.72], [0.02, -0.5, -0.88], [0.04, -0.85, -0.92], [0.05, -1.25, -0.88]], 0.15, 0.04, 10, 24, 0.7), col, { outline: 0.014, map: clothTex(), rough: 0.9 });
+        Hg.add(tail);
+        this.addChain(Hg, [0, 0.18, -0.48], [tail], 'cape', 1.2, 3);
+      }
       const lt = leatherTex();
       Hg.add(part(G.torus(0.355, 0.04, Math.PI * 1.1, 8, 26), 0x7a4626, { pos: [0, 0.03, 0.31], rot: [-0.25, 0, Math.PI / 2 - Math.PI * 0.55], scale: [1.12, 1.24, 0.75], outline: 0.01, map: lt }));
       const patch = part(plate('hoodpatch', [[-0.09, -0.08], [0.1, -0.09], [0.11, 0.07], [-0.08, 0.09]], 0.012, 0.003), 0x8a5230, { outline: false, map: lt });
