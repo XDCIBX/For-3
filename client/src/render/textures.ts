@@ -1074,10 +1074,11 @@ export function chainTex() {
   return make('chain', 256, (g, s) => {
     g.fillStyle = grey(0.35);
     g.fillRect(0, 0, s, s);
-    const step = s / 16;
-    g.lineWidth = 2.2;
-    for (let row = -1; row <= 17; row++) {
-      for (let col = -1; col <= 17; col++) {
+    // 24 кольца в ряд, 30 рядов: узор плитки без шва и мельче прежнего
+    const step = s / 24;
+    g.lineWidth = 1.6;
+    for (let row = -1; row <= 31; row++) {
+      for (let col = -1; col <= 25; col++) {
         const x = col * step + (row % 2 ? step / 2 : 0);
         const y = row * step * 0.8;
         g.strokeStyle = grey(0.95);

@@ -7,6 +7,10 @@ const CAMS = {
   left: { pos: [-3.5, 2.0, 20.5], look: [-3.5, 0.9, 16], fov: 40 },
   right: { pos: [3.5, 2.2, 21], look: [3.5, 1.0, 16], fov: 40 },
   side: { pos: [9, 2.6, 16], look: [0, 0.9, 16], fov: 45 },
+  walkSide: { pos: [-0.2, 1.6, 28], look: [-0.2, 0.9, 16], fov: 38 },
+  walkInf: { pos: [-3.3, 1.1, 22.5], look: [-3.3, 0.75, 16], fov: 36 },
+  walkSp: { pos: [-3.3, 1.05, 9.2], look: [-3.3, 0.75, 14.6], fov: 38 },
+  walkKn: { pos: [2.7, 1.5, 24], look: [2.7, 1.0, 16], fov: 36 },
   oneSide: { pos: [3.6, 1.4, 18.6], look: [0, 0.9, 16], fov: 40 },
   oneFront: { pos: [0, 1.5, 20], look: [0, 0.9, 16], fov: 40 },
   structs: { pos: [0, 7, 36], look: [0, 2, 23], fov: 48 },
@@ -56,6 +60,14 @@ const CAMS = {
       put('bowman', 1.5, 16, 0, (u) => atk(u, 1.3));
       put('knight', 3.6, 15.6, 0, (u) => run(u, 0.37, true, 5.2));
       put('knight', 6.4, 15.6, 0, (u) => atk(u, 0.17));
+    } else if (scene === 'walk') {
+      // Цикл шага: пехота бегом (3.5) и шагом (1.3) в разных фазах, рыцари — шаг, рысь, галоп (вид сбоку)
+      for (let i = 0; i < 5; i++) put('spearman', -5.5 + i * 1.1, 14.6, Math.PI / 2, (u) => run(u, 1 + i * 0.09, true, 3.5));
+      for (let i = 0; i < 4; i++) put('bowman', -5.5 + i * 1.1, 17.2, Math.PI / 2, (u) => run(u, 1 + i * 0.16, true, 1.3));
+      put('knight', 1.2, 17.6, Math.PI / 2, (u) => run(u, 1.2, true, 1.5));
+      put('knight', 4.2, 17.6, Math.PI / 2, (u) => run(u, 1.2, true, 4.2));
+      put('knight', 4.2, 14.4, Math.PI / 2, (u) => run(u, 1.25, true, 5.25));
+      put('knight', 1.2, 14.4, Math.PI / 2, (u) => run(u, 1.32, true, 5.25));
     } else if (scene === 'one') {
       put('spearman', 0, 16, 0, (u) => atk(u, 2.0));
       put('bowman', 1.6, 16, 0, (u) => atk(u, 1.3));

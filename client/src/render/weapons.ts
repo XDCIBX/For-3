@@ -19,14 +19,16 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
   const w = new THREE.Group();
   const glowCol = RARITY_HEX[r];
   // Сталь слегка окрашена редкостью; полированная, но не зеркальная
-  const steelCol = [0xb8bec6, 0xc6d2de, 0xc4bcd8, 0xe6d6a4, 0x9a3a34][rank];
+  const steelCol = [0xb8bec6, 0xc8d3de, 0xb2bccd, 0xe2e6ea, 0x6a2c2a][rank];
+  // Заточенная кромка светлее полотна (у реликвий — раскалённая)
+  const edgeCol = rank >= 4 ? 0xff9a6a : 0xf4f7fa;
   const darkSteel = rank >= 4 ? 0x3a1414 : 0x4a4e56;
-  const trim = rank >= 3 ? LUX[r] : rank >= 1 ? 0xd8b048 : 0x8a6a4a;
+  const trim = rank >= 3 ? LUX[r] : rank >= 1 ? 0xd8b048 : 0x7c8189;
   const leather = rank >= 4 ? 0x2a0a0e : rank >= 3 ? 0x6a1c1c : 0x4a2e1a;
 
   const S = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3) => add(part(geo, steelCol, { pos, rot, scale, outline: false, metal: 0.45, rough: 0.38, map: metalTex() }));
   const D = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3) => add(part(geo, darkSteel, { pos, rot, scale, outline: false, metal: 0.85, rough: 0.4 }));
-  const T = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3) => add(part(geo, trim, { pos, rot, scale, outline: false, metal: rank >= 1 ? 0.75 : 0.3, rough: rank >= 1 ? 0.32 : 0.7 }));
+  const T = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3) => add(part(geo, trim, { pos, rot, scale, outline: false, metal: rank >= 1 ? 0.8 : 0.65, rough: rank >= 1 ? 0.3 : 0.42 }));
   const L = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3, col = leather) => add(part(geo, col, { pos, rot, scale, outline: false, rough: 0.82 }));
   const Wd = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3, col = WOOD) => add(part(geo, col, { pos, rot, scale, outline: false, map: woodTex(), rough: 0.8 }));
   const C = (geo: THREE.BufferGeometry, color: number, pos: V3, rot?: V3, scale?: V3, o: { metal?: number; rough?: number } = {}) => add(part(geo, color, { pos, rot, scale, outline: false, ...o }));
@@ -52,6 +54,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
   /** Навершие: точёный «бублик» с самоцветом в оправе у редких. */
   const pommel = (y: number, rad: number) => {
     T(lathe(`pommel|${rad}`, [[0, -rad * 0.9], [rad * 0.55, -rad * 0.8], [rad, -rad * 0.2], [rad * 0.85, rad * 0.4], [rad * 0.4, rad * 0.75], [0, rad * 0.8]], 14), [0, y, 0]);
+    T(G.torus(rad * 0.93, rad * 0.12, Math.PI * 2, 5, 16), [0, y - rad * 0.1, 0], [Math.PI / 2, 0, 0]);
     if (rank >= 1) {
       T(G.torus(rad * 0.42, rad * 0.1, Math.PI * 2, 6, 14), [0, y, rad * 0.62], [0, 0, 0]);
       add(gem(glowCol, rad * 0.36, [0, y, rad * 0.72], out));
@@ -71,6 +74,12 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
     for (const z of [-1, 1]) C(G.box(wd, len, 0.004), rank >= 4 ? 0x2a0a0a : 0x5a6068, [0, y0 + len / 2, z * thick * 0.42], undefined, undefined, { metal: 0.8, rough: 0.5 });
   };
 
+  /** Клинок с кромкой: тонкий широкий слой светлой стали (спуски) и более толстое узкое полотно. */
+  const edged = (len: number, wd: number, thick: number, o: Parameters<typeof blade>[3], y: number) => {
+    C(blade(len, wd, thick * 0.4, o), edgeCol, [0, y, 0], undefined, undefined, { metal: 0.55, rough: 0.16 });
+    S(blade(Math.round(len * 0.96 * 1000) / 1000, Math.round(wd * 0.72 * 1000) / 1000, thick, o), [0, y, 0]);
+  };
+
   switch (tpl) {
     case 'sword': {
       const len = 0.88 + rank * 0.07;
@@ -80,10 +89,13 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       // Гарда: изогнутые квиллоны с утолщёнными концами
       const gq: Pt[] = [[-0.2, 0.0], [-0.12, 0.02], [-0.05, 0.03], [0.05, 0.03], [0.12, 0.02], [0.2, 0.0], [0.22, 0.04], [0.19, 0.06], [0.1, 0.06], [0.05, 0.075], [-0.05, 0.075], [-0.1, 0.06], [-0.19, 0.06], [-0.22, 0.04]];
       T(plate('swordguard', gq, 0.06, 0.012), [0, 0.1, 0]);
-      if (rank >= 1) for (const s of [-1, 1]) T(G.sphere(0.028, 10, 8), [s * 0.215, 0.135, 0]);
-      // Рикассо и клинок с долом
+      // Наконечники квиллонов, щиток-эскутчеон с лангетами по клинку
+      for (const s of [-1, 1]) T(G.sphere(rank >= 1 ? 0.028 : 0.022, 10, 8), [s * 0.215, 0.135, 0]);
+      T(block(0.08, 0.075, 0.075, 0.012), [0, 0.135, 0]);
+      for (const z of [-1, 1]) T(plate('swordlanget', [[-0.018, 0], [0.018, 0], [0, 0.06]], 0.008, 0.002), [0, 0.165, z * 0.022]);
+      // Рикассо и клинок с долом и светлой заточенной кромкой
       S(block(wd * 0.9, 0.07, 0.04, 0.006), [0, 0.21, 0]);
-      S(blade(len, wd, 0.034, { taper: 0.82, tip: 0.17 }), [0, 0.24, 0]);
+      edged(len, wd, 0.034, { taper: 0.82, tip: 0.17 }, 0.24);
       fuller(0.27, len * 0.66, 0.026, 0.034);
       runes(0.32, 0.24 + len * 0.6, 3 + rank, 0.0175);
       if (rank >= 1) add(gem(glowCol, 0.034, [0, 0.135, 0.04], out));
@@ -103,9 +115,13 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       // Бородовидное лезвие: выдавленный профиль с фаской
       const head: Pt[] = [[0.03, 0.64], [0.12, 0.62], [0.24, 0.52], [0.33, 0.48], [0.36, 0.62], [0.37, 0.78], [0.35, 0.92], [0.3, 0.95], [0.22, 0.86], [0.1, 0.8], [0.03, 0.8]];
       S(plate(`axehead`, head, 0.05, 0.016), [0, 0, 0]);
+      // Светлая заточенная кромка по лезвию
+      const axEdge = tube('axeedge', [[0.33, 0.49, 0], [0.358, 0.62, 0], [0.368, 0.78, 0], [0.348, 0.915, 0]], 0.014, 0.012, 6, 16, 0.45);
+      C(axEdge, edgeCol, [0, 0, 0], undefined, undefined, { metal: 0.55, rough: 0.16 });
       if (rank >= 2) {
         // Двойная секира
         S(plate('axehead', head, 0.05, 0.016), [0, 0, 0], [0, Math.PI, 0]);
+        C(axEdge, edgeCol, [0, 0, 0], [0, Math.PI, 0], undefined, { metal: 0.55, rough: 0.16 });
         for (const z of [-0.027, 0.027]) E(tube('axerune', [[0.12, 0.7, 0], [0.2, 0.66, 0], [0.27, 0.68, 0], [0.3, 0.76, 0]], 0.008, 0.008, 4, 12), glowCol, [0, 0, z], undefined, undefined, 1.2);
       } else if (rank >= 1) {
         // Клевец на обухе
@@ -342,7 +358,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       pommel(-0.14, 0.045);
       // Гарда, загнутая к клинку
       T(tube('dagguard', [[-0.11, 0.16, 0], [-0.07, 0.11, 0], [0, 0.1, 0], [0.07, 0.11, 0], [0.11, 0.16, 0]], 0.016, 0.016, 6, 14), [0, 0, 0]);
-      S(blade(len, 0.085, 0.026, { taper: 0.65, tip: 0.12, leaf: 0.08 }), [0, 0.12, 0]);
+      edged(len, 0.085, 0.026, { taper: 0.65, tip: 0.12, leaf: 0.08 }, 0.12);
       fuller(0.15, len * 0.55, 0.016, 0.026);
       runes(0.18, 0.12 + len * 0.6, 2 + rank, 0.0135, 0.018);
       if (rank >= 3) add(halo(glowCol, 0.104, [0, 0.12 + len * 0.6, 0], out, 0.14));
@@ -353,7 +369,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       pommel(-0.15, 0.05);
       T(plate('wbguard', [[-0.14, 0], [0.14, 0], [0.16, 0.04], [0.06, 0.06], [-0.06, 0.06], [-0.16, 0.04]], 0.06, 0.01), [0, 0.1, 0]);
       // Тесак-сабля: изогнутый клинок с зубцами на обухе
-      S(blade(0.85 + rank * 0.05, 0.13, 0.03, { taper: 0.95, curve: 0.18, tip: 0.2, leaf: 0.12 }), [0, 0.16, 0]);
+      edged(Math.round((0.85 + rank * 0.05) * 100) / 100, 0.13, 0.03, { taper: 0.95, curve: 0.18, tip: 0.2, leaf: 0.12 }, 0.16);
       for (let i = 0; i < 3; i++) {
         const y = 0.36 + i * 0.16;
         const x = -0.06 + 0.18 * ((y - 0.16) / 0.9) ** 2;

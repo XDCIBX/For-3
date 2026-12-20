@@ -5,7 +5,7 @@ import { clothTex, hairTex, leatherTex, metalTex, texturize, woodTex } from './t
 import { bake, releaseBaked, unbake } from './bake';
 import { earShape, footShape, gait, handShape, headShape, legHeight, limb, noseShape, torsoShape, type LegPose } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, furPatch, rivetRing, stitchRing, strands } from './details';
-import { buildAmulet, buildArmor, buildBoots, buildHelmet, buildRing, type Built, type Rig } from './equipment';
+import { buildAmulet, buildArmor, buildBoots, buildHelmet, buildRing, buildShield, RANK, type Built, type Rig } from './equipment';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { lathe } from './forge';
 
@@ -142,6 +142,8 @@ export class HeroModel {
   private aura: THREE.Mesh;
   private buffRing: THREE.Mesh;
   private shieldBubble: THREE.Mesh;
+  /** Щит воина: перестраивается по редкости лат. */
+  private shield: THREE.Group | null = null;
   private trimMeshes: THREE.Mesh[] = [];
   private glowParts: THREE.Object3D[] = [];
   private t = Math.random() * 10;
@@ -152,6 +154,10 @@ export class HeroModel {
   private clawSide = 1;
   private castDur = 0.3;
   private blinkT = 2 + Math.random() * 3;
+  /** Взгляд: глаза изредка переводят взгляд в сторону и обратно (быстрый поворот — саккада). */
+  private gazeT = 1 + Math.random() * 2;
+  private gaze = [0, 0];
+  private gazeCur = [0, 0];
   private popT = 0;
   private deadT = 0;
   /** Время с начала гибели (замирает, пока герой встаёт), как падает: −1 навзничь, 1 ничком; крен. */
@@ -385,12 +391,8 @@ export class HeroModel {
         this.torsoG.add(part(G.box(0.1, 0.14, 0.03), 0x8a96a0, { pos: [Math.sin(a) * 0.3, 0.0, Math.cos(a) * 0.27], rot: [0.15, a, 0], outline: 0.008 }));
       }
       // Щит
-      const shield = new THREE.Group();
-      const disc = part(G.cyl(0.34, 0.34, 0.07, 20), 0xb5452f, { rot: [Math.PI / 2, 0, 0], outline: 0.03 });
-      const rim = part(G.torus(0.34, 0.035, Math.PI * 2, 6, 24), 0xc7ced6, { outline: false });
-      const boss = part(G.sphere(0.1, 12, 8), 0xffc93c, { pos: [0, 0, 0.05], scale: [1, 1, 0.6], outline: 0.02 });
-      const stripe = part(G.box(0.1, 0.6, 0.02), 0xffe08a, { pos: [0, 0, 0.04], outline: false });
-      shield.add(disc, rim, stripe, boss);
+      const shield = (this.shield = new THREE.Group());
+      buildShield(shield, null);
       shield.position.set(-0.08, -0.05, 0.08);
       shield.rotation.y = -Math.PI / 2 + 0.2;
       this.handL.add(shield);
@@ -880,7 +882,7 @@ export class HeroModel {
     this.weapon2?.removeFromParent();
     this.weapon2 = null;
     this.built = { parts: [], glow: [], spin: [] };
-    const rig: Rig = { torso: this.torsoG, head: this.head, armL: this.armL, armR: this.armR, legL: this.legL, legR: this.legR, foreL: this.elbowL, foreR: this.elbowR, shinL: this.kneeL, shinR: this.kneeR, footL: this.ankleL, footR: this.ankleR, shinLen: this.B.shin, foreLen: this.B.fore, torsoMesh: this.torso };
+    const rig: Rig = { torso: this.torsoG, head: this.head, armL: this.armL, armR: this.armR, legL: this.legL, legR: this.legR, foreL: this.elbowL, foreR: this.elbowR, shinL: this.kneeL, shinR: this.kneeR, footL: this.ankleL, footR: this.ankleR, shinLen: this.B.shin, foreLen: this.B.fore, limb: this.B.limb, torsoMesh: this.torso };
 
     // Доспех: своя модель для лат, мантии и кожаного доспеха
     const armor = eq?.armor ?? null;
@@ -888,7 +890,7 @@ export class HeroModel {
     let sleeveCol = this.baseSleeveColor;
     let metal = this.cls === 'warrior';
     let sleeveMap: THREE.Texture | undefined;
-    if (armor) ({ torso: torsoCol, sleeve: sleeveCol, metal, sleeveMap } = buildArmor(rig, armor.tpl, armor.rarity, this.cls, this.built));
+    if (armor) ({ torso: torsoCol, sleeve: sleeveCol, metal, sleeveMap } = buildArmor(rig, armor.tpl, armor.rarity, this.cls, this.built, !!eq?.amulet));
     this.torso.material = toon(torsoCol, metal ? {} : { map: clothTex() });
     for (const sl of this.sleeves) sl.material = toon(sleeveCol, sleeveMap ? { map: sleeveMap, metal: metal ? 0.85 : 0 } : metal ? {} : { map: clothTex() });
     for (const m of this.trimMeshes) {
@@ -902,7 +904,11 @@ export class HeroModel {
     const bm = toon(bc, { rough: 0.55 });
     for (const b of this.bootParts) b.material = bm;
 
-    if (eq?.amulet) buildAmulet(this.torsoG, eq.amulet.tpl, eq.amulet.rarity, this.built);
+    if (this.shield) {
+      this.shield.clear();
+      buildShield(this.shield, armor?.tpl === 'plate' ? armor.rarity : null, this.built);
+    }
+    if (eq?.amulet) buildAmulet(this.torsoG, eq.amulet.tpl, eq.amulet.rarity, this.built, armor ? (armor.tpl === 'plate' && RANK[armor.rarity] >= 2 ? 0.045 : 0.03) : 0);
     if (eq?.ring) buildRing(this.handR, eq.ring.rarity, this.built, eq.ring.tpl);
 
     // Голова: шлем/капюшон заменяет классовый головной убор
@@ -1042,7 +1048,22 @@ export class HeroModel {
     this.blinkT -= dt;
     const blink = this.blinkT < 0.1 && this.blinkT > 0;
     if (this.blinkT < 0) this.blinkT = 2 + Math.random() * 3.5;
-    for (const e of this.eyes) e.scale.y = blink || st.dead ? 0.15 : 1;
+    this.gazeT -= dt;
+    if (this.gazeT < 0) {
+      // Чаще смотрит прямо, иногда — в сторону или чуть вниз
+      const away = Math.random() < 0.55;
+      this.gaze[0] = away ? (Math.random() - 0.5) * 0.7 : 0;
+      this.gaze[1] = away ? (Math.random() - 0.6) * 0.3 : 0;
+      this.gazeT = 0.8 + Math.random() * 2.6;
+    }
+    const gk = Math.min(1, dt * 18);
+    this.gazeCur[0] += (this.gaze[0] - this.gazeCur[0]) * gk;
+    this.gazeCur[1] += (this.gaze[1] - this.gazeCur[1]) * gk;
+    for (const e of this.eyes) {
+      e.scale.y = blink || st.dead ? 0.15 : 1;
+      e.rotation.y = e.position.x * 0.9 + this.gazeCur[0];
+      e.rotation.x = -this.gazeCur[1];
+    }
 
     // Смерть
     if (st.dead) {
