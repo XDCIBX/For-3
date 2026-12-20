@@ -190,7 +190,7 @@ export class HeroModel {
    * Вторичное движение: плащи, подолы, бороды — отдельные кости на пружине. Отстают от тела, раскачиваются
    * на бегу, по инерции догоняют при остановке и повороте.
    */
-  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number }[] = [];
+  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number; amp?: number }[] = [];
   private prevSp = 0;
   /** Свой сдвиг фаз у каждого героя — стоящие рядом не качаются в такт. */
   private idleSeed = Math.random() * 100;
@@ -609,6 +609,28 @@ export class HeroModel {
     }
   }
 
+  /**
+   * Мягкий конец головного убора (шляпа мага, кончик капюшона): цепочка костей вверх от головы с опорами в pts
+   * (в осях головного убора); вершины меша раздаются костям по высоте (первая кость — голова).
+   */
+  private hatChain(parent: THREE.Object3D, mesh: THREE.Mesh, pts: [number, number, number][]) {
+    const chain: THREE.Object3D[] = [this.head];
+    let at: THREE.Object3D = parent;
+    let prev = new THREE.Vector3();
+    for (const [i, p] of pts.entries()) {
+      const pt = new THREE.Vector3(...p);
+      const g = new THREE.Group();
+      g.userData.anim = true;
+      g.position.copy(pt).sub(prev);
+      prev = pt;
+      at.add(g);
+      at = g;
+      chain.push(g);
+      this.flaps.push({ o: g, kind: 'hat', x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: (i + 1) / pts.length, km: 1 - i * 0.2, link: i });
+    }
+    mesh.userData.chain = chain;
+  }
+
   /** Кость на пружине: группа с опорой в pivot, детали переносятся в неё с сохранением места. */
   private addFlap(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Object3D[], kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'): THREE.Group {
     const g = new THREE.Group();
@@ -628,7 +650,7 @@ export class HeroModel {
    * Гибкая деталь на цепочке из n костей (плащ, длинная борода): опоры через равные доли длины len вниз от
    * pivot. Каждое звено — своя пружина; нижние мягче и отстают — деталь идёт волной.
    */
-  private addChain(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Mesh[], kind: 'cape' | 'beard', len: number, n = 3) {
+  private addChain(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Mesh[], kind: 'cape' | 'beard', len: number, n = 3, amp = 1) {
     const links: THREE.Group[] = [];
     let at: THREE.Object3D = parent;
     for (let i = 0; i < n; i++) {
@@ -647,7 +669,7 @@ export class HeroModel {
       o.userData.chain = links;
     }
     const shares = n === 2 ? [0.6, 0.4] : [0.42, 0.33, 0.25];
-    links.forEach((g, i) => this.flaps.push({ o: g, kind, x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: shares[i] ?? 0.2, km: 1 - i * 0.22, link: i }));
+    links.forEach((g, i) => this.flaps.push({ o: g, kind, x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: shares[i] ?? 0.2, km: 1 - i * 0.22, link: i, amp }));
     return links;
   }
 
@@ -916,7 +938,7 @@ export class HeroModel {
       H.add(t);
       tails.push(t);
     }
-    if (fine()) this.addChain(H, [0, 0.02, KZ - 0.02], tails, 'cape', 0.5, 2);
+    if (fine()) this.addChain(H, [0, 0.02, KZ - 0.02], tails, 'cape', 0.5, 2, 0.8);
     // Брови хмурые
     this.browPair(0x1a1210, 0.03, 0.01, -0.12, 0.16);
     // Кожаный жилет поверх серой рубахи: выкроен из формы торса — от пояса до плеч, V-вырез на груди
@@ -1676,7 +1698,12 @@ export class HeroModel {
       buildHelmet(hood, 'hood', 'common', this.built, 0x34303a);
       hood.scale.set(1.08, 1.08, 1.08);
       this.headgear.add(hood);
-      this.headgear.add(part(tube('sumHoodTip', [[0, 0.38, -0.02], [0, 0.56, -0.1], [0, 0.72, -0.2], [0, 0.84, -0.34]], 0.3, 0.02, 12, 16), 0x34303a, { outline: 0.02, map: clothTex() }));
+      if (fine()) {
+        // Длинный мягкий кончик капюшона: поднимается и свисает назад, гнётся цепочкой и качается на бегу
+        const tip = part(tube('sumHoodTip2', [[0, 0.36, -0.02], [0, 0.58, -0.1], [0, 0.76, -0.24], [0, 0.82, -0.42], [0, 0.74, -0.58], [0, 0.56, -0.66]], 0.3, 0.025, 12, 28), 0x34303a, { outline: 0.02, map: clothTex() });
+        this.headgear.add(tip);
+        this.hatChain(this.headgear, tip, [[0, 0.5, -0.06], [0, 0.76, -0.24], [0, 0.8, -0.48]]);
+      } else this.headgear.add(part(tube('sumHoodTip', [[0, 0.38, -0.02], [0, 0.56, -0.1], [0, 0.72, -0.2], [0, 0.84, -0.34]], 0.3, 0.02, 12, 16), 0x34303a, { outline: 0.02, map: clothTex() }));
       this.headgear.add(part(G.torus(0.355, 0.05, Math.PI * 1.1, 8, 26), 0x2c2830, { pos: [0, 0.06, 0.31], rot: [-0.2, 0, Math.PI / 2 - Math.PI * 0.55], scale: [1.1, 1.15, 0.75], outline: 0.01, map: clothTex() }));
     } else if (this.cls === 'mage') {
       // Шляпа с широкими полями и мягким загнутым концом, золотая лента
@@ -1685,23 +1712,8 @@ export class HeroModel {
       H.add(part(lathe('magebrim', [[0.3, 0.24], [0.52, 0.225], [0.7, 0.19], [0.75, 0.17], [0.74, 0.15], [0.52, 0.195], [0.3, 0.205]], 30), col, { outline: 0.02, map: clothTex() }));
       const hat = part(tube('magehat', [[0, 0.22, 0], [0, 0.52, -0.02], [0.02, 0.78, -0.1], [0.1, 0.98, -0.22], [0.28, 1.04, -0.3], [0.42, 0.94, -0.32]], 0.37, 0.03, 16, 28), col, { outline: 0.025, map: clothTex() });
       H.add(hat);
-      if (fine()) {
-        // Мягкий конец шляпы гнётся цепочкой из трёх костей и покачивается на бегу
-        const chain: THREE.Object3D[] = [this.head];
-        let at: THREE.Object3D = H;
-        let prev = new THREE.Vector3();
-        for (const [i, pt] of [new THREE.Vector3(0, 0.5, -0.02), new THREE.Vector3(0.01, 0.72, -0.08), new THREE.Vector3(0.07, 0.92, -0.18)].entries()) {
-          const g = new THREE.Group();
-          g.userData.anim = true;
-          g.position.copy(pt).sub(prev);
-          prev = pt;
-          at.add(g);
-          at = g;
-          chain.push(g);
-          this.flaps.push({ o: g, kind: 'hat', x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: (i + 1) / 3, km: 1 - i * 0.2, link: i });
-        }
-        hat.userData.chain = chain;
-      }
+      // Мягкий конец шляпы гнётся цепочкой из трёх костей и покачивается на бегу
+      if (fine()) this.hatChain(H, hat, [[0, 0.5, -0.02], [0.01, 0.72, -0.08], [0.07, 0.92, -0.18]]);
       H.add(part(G.halfSphere(0.36), col, { pos: [0, 0.22, 0], scale: [1, 0.75, 1], outline: false, map: clothTex() }));
       H.add(part(lathe('mageband', [[0.355, 0.24], [0.348, 0.33]], 24), 0xe2b54a, { outline: false, metal: 0.75, rough: 0.35 }));
     } else {
@@ -1716,7 +1728,7 @@ export class HeroModel {
         // Длинный хвост капюшона по спине: гнётся цепочкой и вьётся на бегу
         const tail = part(tube('hoodtail', [[0, 0.32, -0.28], [0, 0.16, -0.5], [0, -0.15, -0.72], [0.02, -0.5, -0.88], [0.04, -0.85, -0.92], [0.05, -1.25, -0.88]], 0.15, 0.04, 10, 24, 0.7), col, { outline: 0.014, map: clothTex(), rough: 0.9 });
         Hg.add(tail);
-        this.addChain(Hg, [0, 0.18, -0.48], [tail], 'cape', 1.2, 3);
+        this.addChain(Hg, [0, 0.18, -0.48], [tail], 'cape', 1.2, 3, 0.45);
       }
       const lt = leatherTex();
       Hg.add(part(G.torus(0.355, 0.04, Math.PI * 1.1, 8, 26), 0x7a4626, { pos: [0, 0.03, 0.31], rot: [-0.25, 0, Math.PI / 2 - Math.PI * 0.55], scale: [1.12, 1.24, 0.75], outline: 0.01, map: lt }));
@@ -2613,8 +2625,10 @@ export class HeroModel {
       if (f.kind === 'cape') {
         // Висит отвесно (гасит наклон тела), на бегу отлетает назад и полощется
         // Первое звено гасит наклон тела; ниже — полощется волной (фаза отстаёт по звеньям)
-        tx = (f.link === 0 ? -lean * 0.85 : 0) + sp * 0.55 * f.share + Math.sin(t * 8.7 - f.link * 1.3) * (0.03 + 0.05 * f.link) * sp + Math.sin(t * 13.1 - f.link * 2) * 0.02 * sp;
-        tz = -this.yawRate * 0.06 * f.share;
+        // amp < 1 — цепочка на голове (хвост капюшона, концы повязки): голова сама гасит наклон, размах меньше
+        const a = f.amp ?? 1;
+        tx = (f.link === 0 ? -lean * (a < 1 ? 0.4 : 0.85) : 0) + (sp * 0.55 * f.share + Math.sin(t * 8.7 - f.link * 1.3) * (0.03 + 0.05 * f.link) * sp + Math.sin(t * 13.1 - f.link * 2) * 0.02 * sp) * a;
+        tz = -this.yawRate * 0.06 * f.share * (0.5 + a * 0.5);
         K = 40 * f.km;
         D = 5.5 * f.km;
       } else if (f.kind === 'skirt') {

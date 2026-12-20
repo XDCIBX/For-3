@@ -74,10 +74,10 @@ interface Part {
   /** Номер кости (для скелетной склейки персонажа). */
   bone?: number;
   /**
-   * Гибкая деталь (плащ, борода): вершины плавно распределены по цепочке костей сверху вниз по высоте их
-   * опор — деталь гнётся волной, а не поворачивается доской. Задаётся userData.chain = [кость, …] у меша.
+   * Гибкая деталь (плащ, борода, кончик шляпы): вершины плавно распределены по цепочке костей вдоль ломаной
+   * их опор — деталь гнётся волной, а не поворачивается доской. Задаётся userData.chain = [кость, …] у меша.
    */
-  chain?: { bones: number[]; y: number[] };
+  chain?: { bones: number[]; p: [number, number, number][] };
 }
 
 function canBake(m: THREE.Mesh): boolean {
@@ -127,7 +127,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
   const key = parts
     .map((p) => {
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
-      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.y.map((v) => v.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
+      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
     .join('|') + (withUv ? 'uv' : '') + (char ? 'char' : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
   let g = geoCache.get(key);
@@ -198,23 +198,43 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     // Слой массива текстур персонажей (0 — деталь без текстуры)
     if (char) geo.setAttribute('layer', new THREE.BufferAttribute(new Float32Array(n).fill(charLayer(pmap)), 1));
     if (p.chain) {
-      // Гибкая привязка: между соседними опорами вес плавно переходит к нижней кости
-      // Цепочка идёт от опоры вниз (плащ) или вверх (кончик шляпы): во втором случае ось y переворачивается
-      const dir = p.chain.y.length > 1 && p.chain.y[p.chain.y.length - 1] > p.chain.y[0] ? -1 : 1;
+      // Гибкая привязка: вершина проецируется на ближайший отрезок ломаной опор — так получается её место
+      // вдоль цепочки (u). Между соседними опорами вес плавно переходит к следующей кости. Для вертикальной
+      // цепочки (плащ, борода) это просто высота; загнутые детали (свисающий кончик капюшона) гнутся верно.
       const cb = p.chain.bones;
-      const cy = p.chain.y.map((v) => v * dir);
+      const P = p.chain.p.map((v) => new THREE.Vector3(...v));
+      const acc = [0];
+      for (let j = 1; j < P.length; j++) acc.push(acc[j - 1] + P[j].distanceTo(P[j - 1]));
+      const cu = acc.map((a) => -a);
       const si = new Uint16Array(n * 4);
       const sw = new Float32Array(n * 4);
       const pos = geo.attributes.position;
       const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+      const v = new THREE.Vector3();
+      const d = new THREE.Vector3();
       for (let i = 0; i < n; i++) {
-        const y = pos.getY(i) * dir;
-        // s[j] — насколько вершина уже «ниже» опоры j (j ≥ 1)
+        v.fromBufferAttribute(pos, i);
+        let best = Infinity;
+        let u = 0;
+        for (let j = 1; j < P.length; j++) {
+          d.subVectors(P[j], P[j - 1]);
+          const len2 = Math.max(1e-8, d.lengthSq());
+          const t = v.clone().sub(P[j - 1]).dot(d) / len2;
+          // За первой и последней опорой цепочка продолжается прямо
+          const tc = j === 1 && t < 0 ? t : j === P.length - 1 && t > 1 ? t : Math.min(1, Math.max(0, t));
+          const dist = v.distanceToSquared(P[j - 1].clone().addScaledVector(d, Math.min(1, Math.max(0, t))));
+          if (dist < best - 1e-9) {
+            best = dist;
+            u = -(acc[j - 1] + tc * Math.sqrt(len2));
+          }
+        }
+        const y = u;
+        // s[j] — насколько вершина уже «дальше» опоры j (j ≥ 1)
         const w: number[] = [];
         let prev = 1;
         for (let j = 1; j <= cb.length; j++) {
-          const band = j < cb.length ? Math.max(0.03, (cy[j - 1] - cy[j]) * 0.55) : 0;
-          const sj = j < cb.length ? ss((cy[j] + band - y) / (2 * band)) : 0;
+          const band = j < cb.length ? Math.max(0.03, (cu[j - 1] - cu[j]) * 0.55) : 0;
+          const sj = j < cb.length ? ss((cu[j] + band - y) / (2 * band)) : 0;
           w.push(prev - sj);
           prev = sj;
         }
@@ -321,14 +341,14 @@ export function bake(root: THREE.Object3D) {
     }
   };
   walk(root, 0);
-  // Гибкие детали: номера костей цепочки и высоты их опор (в координатах склейки)
+  // Гибкие детали: номера костей цепочки и места их опор (в координатах склейки)
   const pv = new THREE.Vector3();
   for (const p of parts) {
     const chain = p.mesh.userData.chain as THREE.Object3D[] | undefined;
     if (!chain) continue;
     const idx = chain.map((b) => bones.indexOf(b));
     if (idx.some((i) => i < 0)) continue;
-    p.chain = { bones: idx, y: chain.map((b) => pv.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).y) };
+    p.chain = { bones: idx, p: chain.map((b) => pv.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).toArray()) };
   }
   if (parts.length >= 2) {
     const skeleton = new THREE.Skeleton(bones as THREE.Bone[]);
