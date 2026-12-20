@@ -88,8 +88,12 @@ export function torsoFrontZ(x: number, y: number, w = 1, d = 1, stout = 0): numb
   return z * d;
 }
 
-export function torsoShape(w = 1, d = 1, stout = 0): THREE.BufferGeometry {
-  return cached(`torso${w}|${d}|${stout}`, () => {
+/**
+ * cloth — торс одет в ткань: над поясом ткань собирается вертикальными складками (рубаха «напуском»), от подмышек
+ * к поясу тянутся косые складки натяжения, ниже пояса — складки подола. 0 — гладкий (латы, шерсть).
+ */
+export function torsoShape(w = 1, d = 1, stout = 0, cloth = 0): THREE.BufferGeometry {
+  return cached(`torso${w}|${d}|${stout}|${cloth}`, () => {
     const prof: [number, number][] = torsoProfile(stout);
     const g = new THREE.LatheGeometry(
       prof.map(([r, y]) => new THREE.Vector2(r, y)),
@@ -110,6 +114,22 @@ export function torsoShape(w = 1, d = 1, stout = 0): THREE.BufferGeometry {
       }
       // Плечи шире груди
       x *= 1.05 + 0.06 * Math.exp(-(((y - 0.64) / 0.08) ** 2));
+      if (cloth && DETAIL.level >= 2) {
+        const a = Math.atan2(x, z);
+        const r = Math.hypot(x, z);
+        // Напуск над поясом: вертикальные складки, сходящиеся к ремню
+        const blouse = Math.exp(-(((y - 0.21) / 0.07) ** 2));
+        let dr = blouse * (0.006 + 0.009 * Math.max(0, Math.sin(a * 11 + Math.sin(a * 3) * 0.8)));
+        // Складки подола ниже пояса
+        dr += Math.exp(-(((y + 0.05) / 0.08) ** 2)) * 0.008 * Math.sin(a * 9 + 1.3);
+        // Косые складки натяжения от подмышек к поясу (спереди и сзади)
+        const ax = Math.abs(x);
+        const diag = ax - (0.04 + (y - 0.18) * 0.55);
+        if (y > 0.2 && y < 0.58) dr += 0.006 * Math.exp(-((diag / 0.018) ** 2)) * Math.sin(((y - 0.2) / 0.38) * Math.PI);
+        const k = (r + dr * cloth) / Math.max(1e-4, r);
+        x *= k;
+        z *= k;
+      }
       p.setXYZ(i, x * w, y, z * d);
     }
     g.computeVertexNormals();

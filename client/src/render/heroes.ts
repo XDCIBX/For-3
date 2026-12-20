@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
-import { chainTex, clothTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
+import { chainTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
 import { earShape, footShape, gait, handShape, headShape, legHeight, limb, noseShape, torsoFrontZ, torsoShape, type LegPose } from './anatomy';
-import { braid, cape, fine, finest, foldedSkirt, furPatch, rivetRing, stitchRing, strands } from './details';
+import { braid, cape, fine, finest, foldedSkirt, rivetRing, stitchRing, strands } from './details';
 import { buildClassArmor, gearPal } from './classArmor';
 import { buildAmulet, buildBoots, buildHelmet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { block, lathe, plate, tube } from './forge';
+import { beardGeo, shellDome, bootGeo, bootShaft, browGeo, clothLimb, featherGeo, furRing, lipsGeo, lockBundle, muzzleGeo, uvTile, type LockSpec } from './garments';
 
 const SKIN = 0xdfa983;
 /**
@@ -90,23 +91,39 @@ const HELM_COLORS: Record<string, Record<Rarity, number>> = {
 };
 function eye(x: number, iris = 0x5a3a22, lid = SKIN, glowing = false): THREE.Group {
   const g = new THREE.Group();
-  if (fine()) {
-    // Верхнее веко: глаз не «кукольный», взгляд живее
-    const l = new THREE.Mesh(G.halfSphere(0.082), toon(lid, { rough: 0.55 }));
-    l.scale.set(1.04, 0.42, 0.52);
-    l.position.set(0, 0.014, 0.002);
-    l.rotation.x = -0.25;
-    g.add(l);
+  const hi = fine();
+  if (hi) {
+    // Верхнее веко с линией ресниц и мягкое нижнее веко: глаз сидит в глазнице, а не лежит на лице
+    const l = new THREE.Mesh(G.halfSphere(0.08), toon(lid, { rough: 0.55 }));
+    l.scale.set(1.06, 0.4, 0.5);
+    l.position.set(0, 0.016, 0.0);
+    l.rotation.x = -0.32;
+    const lash = new THREE.Mesh(G.torus(0.068, 0.0085, Math.PI * 0.86, 4, 14), toon(glowing ? 0x2a1a24 : 0x1e1410, { rough: 0.7 }));
+    lash.rotation.z = Math.PI * 0.07;
+    lash.scale.set(1.04, 0.62, 1);
+    lash.position.set(0, 0.004, 0.026);
+    const low = new THREE.Mesh(G.torus(0.064, 0.007, Math.PI * 0.8, 3, 12), toon(0xc88a6e, { rough: 0.7 }));
+    low.rotation.z = Math.PI * 1.1;
+    low.scale.set(1.02, 0.45, 1);
+    low.position.set(0, -0.004, 0.022);
+    g.add(l, lash, low);
   }
-  const white = new THREE.Mesh(G.sphere(0.075, 12, 8), toon(0xece6dc, { rough: 0.25 }));
-  white.scale.set(1, 0.55, 0.45);
-  const pupil = new THREE.Mesh(G.sphere(0.04, 10, 8), toon(iris, glowing ? { emissive: iris, emissiveIntensity: 0.9 } : { rough: 0.2 }));
-  pupil.position.set(0, 0, 0.022);
-  pupil.scale.set(1, 1, 0.55);
+  const white = new THREE.Mesh(G.sphere(0.072, 14, 10), toon(0xf0ebe2, { rough: 0.25 }));
+  white.scale.set(1, 0.56, hi ? 0.36 : 0.45);
+  const pupil = new THREE.Mesh(G.sphere(0.038, 12, 8), toon(iris, glowing ? { emissive: iris, emissiveIntensity: 0.9 } : { rough: 0.2 }));
+  pupil.position.set(0, -0.002, hi ? 0.016 : 0.022);
+  pupil.scale.set(1, 1.05, 0.5);
   const dot = new THREE.Mesh(G.sphere(0.018, 8, 6), toon(0x0a0806, { rough: 0.15 }));
-  dot.position.set(0, 0, 0.042);
+  dot.position.set(0, -0.002, hi ? 0.031 : 0.042);
+  dot.scale.set(1, 1, 0.5);
   g.add(white, pupil, dot);
-  g.position.set(x, 0.03, 0.345);
+  if (hi && !glowing) {
+    // Блик — глаз «живой»
+    const spark = new THREE.Mesh(G.sphere(0.008, 6, 4), toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.8 }));
+    spark.position.set(-0.012, 0.012, 0.037);
+    g.add(spark);
+  }
+  g.position.set(x, 0.03, hi ? 0.338 : 0.345);
   g.rotation.y = x * 0.9;
   return g;
 }
@@ -237,16 +254,21 @@ export class HeroModel {
     ] as const) {
       leg.position.x = x;
       this.hips.add(leg);
-      leg.add(part(limb(0.115 * L, 0.078 * L, B.thigh, 0.1), LEG_COL[cls], { pos: [0, 0, 0], ...(cls === 'warrior' ? { map: chainTex(), metal: 0.55, rough: 0.5 } : {}) }));
+      const sd = x > 0 ? 2 : 1;
+      // Штанины: у тканевых классов — складки у колена и на сгибе, у оборотня — шерсть клочьями
+      const thighG = cls === 'werewolf' ? uvTile(limb(0.115 * L, 0.078 * L, B.thigh, 0.1), `wwth${L}`, 3, 2) : cls === 'warrior' ? clothLimb(0.115 * L, 0.078 * L, B.thigh, { amp: 0.035, folds: 3, bunch: 0.85, seed: sd, bulge: 0.1 }) : clothLimb(0.115 * L, 0.078 * L, B.thigh, { amp: 0.08, folds: 4, bunch: 0.2, seed: sd + 4, bulge: 0.1 });
+      leg.add(part(thighG, LEG_COL[cls], { pos: [0, 0, 0], ...(cls === 'warrior' ? { map: chainTex(), metal: 0.55, rough: 0.5 } : {}) }));
       knee.position.y = -B.thigh;
       leg.add(knee);
-      knee.add(part(limb(0.078 * L, 0.055 * L, B.shin, 0.2), LEG_COL[cls], {}));
-      // Голенище сапога
-      const shaft = part(G.cyl(0.072 * L, 0.066 * L, B.shin * 0.55, 12), BOOT_COL[cls], { pos: [0, -B.shin * 0.72, 0] });
+      const shinG = cls === 'werewolf' ? uvTile(limb(0.078 * L, 0.055 * L, B.shin, 0.2), `wwsh${L}`, 3, 2) : clothLimb(0.078 * L, 0.055 * L, B.shin, { amp: cls === 'warrior' ? 0.03 : 0.09, folds: 3, bunch: 0.15, seed: sd + 8, bulge: 0.2 });
+      knee.add(part(shinG, LEG_COL[cls], {}));
+      // Голенище сапога: гармошка у щиколотки, раструб, у лучника и призывателя — отворот
+      const fold = cls === 'archer' || cls === 'summoner' || cls === 'mage' ? 0.28 : 0;
+      const shaft = part(cls === 'werewolf' ? G.cyl(0.072 * L, 0.066 * L, B.shin * 0.55, 12) : bootShaft(0.066 * L, B.shin * 0.58, fold), BOOT_COL[cls], cls === 'werewolf' ? { pos: [0, -B.shin * 0.72, 0] } : { pos: [0, -B.shin + 0.02, 0], map: leatherTex() });
       knee.add(shaft);
       ankle.position.y = -B.shin;
       knee.add(ankle);
-      const foot = part(footShape(L), BOOT_COL[cls], {});
+      const foot = part(cls === 'werewolf' ? footShape(L) : bootGeo(L, { pointy: cls === 'mage' || cls === 'summoner' ? 1 : 0, toe: cls === 'dwarf' ? 1.12 : 1, heel: true }), BOOT_COL[cls], cls === 'werewolf' ? {} : { map: leatherTex() });
       ankle.add(foot);
       this.bootParts.push(shaft, foot);
       if (fine() && cls !== 'werewolf') {
@@ -260,7 +282,8 @@ export class HeroModel {
 
     // Торс: таз, талия, грудная клетка
     this.baseTorsoColor = TORSO_COL[cls];
-    this.torso = part(torsoShape(1, 1.12, B.stout), this.baseTorsoColor, {});
+    const torsoGeo = torsoShape(1, 1.12, B.stout, cls === 'mage' || cls === 'archer' || cls === 'summoner' || cls === 'hunter' ? 1 : 0);
+    this.torso = part(cls === 'werewolf' ? uvTile(torsoGeo, 'wwTorso', 4, 2) : torsoGeo, this.baseTorsoColor, {});
     this.torsoG.add(this.torso);
     const belt = part(G.cyl(0.272, 0.272, 0.09, 20), BELT_COL[cls], { pos: [0, 0.12, 0], scale: [1.02, 1, 0.82] });
     // У воина пряжка стальная, у остальных — латунная
@@ -282,10 +305,14 @@ export class HeroModel {
       this.torsoG.add(arm);
       const sleeve = SLEEVE_COL[cls];
       this.baseSleeveColor = sleeve;
-      const up = part(limb(0.088 * L, 0.066 * L, B.upper, 0.16), sleeve, {});
+      const sd = x > 0 ? 12 : 11;
+      // Рукава: ткань собирается у локтя и запястья, у оборотня — шерсть, у рыцаря — гладкая сталь
+      const upG = cls === 'werewolf' ? uvTile(limb(0.088 * L, 0.066 * L, B.upper, 0.16), `wwup${L}`, 3, 1.5) : cls === 'warrior' ? limb(0.088 * L, 0.066 * L, B.upper, 0.16) : clothLimb(0.088 * L, 0.066 * L, B.upper, { amp: 0.09, folds: 4, bunch: 0.85, seed: sd, bulge: 0.14 });
+      const up = part(upG, sleeve, {});
       elbow.position.y = -B.upper;
       arm.add(up, elbow);
-      const fore = part(limb(0.066 * L, 0.048 * L, B.fore, 0.14), sleeve, {});
+      const foreG = cls === 'werewolf' ? uvTile(limb(0.066 * L, 0.048 * L, B.fore, 0.14), `wwfo${L}`, 3, 1.5) : cls === 'warrior' ? limb(0.066 * L, 0.048 * L, B.fore, 0.14) : clothLimb(0.066 * L, 0.048 * L, B.fore, { amp: 0.1, folds: 4, bunch: 0.25, seed: sd + 3, cuff: 0.6, bulge: 0.12 });
+      const fore = part(foreG, sleeve, {});
       elbow.add(fore);
       this.sleeves.push(up, fore);
       elbow.add(part(handShape(cls === 'werewolf' ? 1.3 : cls === 'dwarf' ? 1.15 : 1, cls === 'werewolf'), HAND_COL[cls] ?? SKIN, { pos: [0, -B.fore - 0.01, 0], rot: [0, x < 0 ? Math.PI : 0, 0] }));
@@ -298,7 +325,8 @@ export class HeroModel {
     this.head.scale.setScalar(B.head);
     this.head.position.y = 0.83 + 0.4 * B.head;
     this.torsoG.add(this.head);
-    const headM = part(headShape(cls === 'werewolf' || cls === 'dwarf' ? 'brute' : 'human'), skin, { rough: 0.6 });
+    // У волка череп шире и ниже — морда вытягивается вперёд
+    const headM = part(headShape(cls === 'werewolf' || cls === 'dwarf' ? 'brute' : 'human'), skin, { rough: 0.6, ...(cls === 'werewolf' ? { scale: [1.08, 0.9, 1] as [number, number, number] } : {}) });
     this.head.add(headM);
     if (cls !== 'werewolf')
       for (const s of [-1, 1]) {
@@ -327,7 +355,8 @@ export class HeroModel {
 
     // Рот: у каждого свой характер (у мага и гнома его прячет борода, у оборотня — морда)
     if (cls === 'warrior' || cls === 'hunter' || cls === 'archer' || cls === 'dwarf') {
-      this.head.add(part(G.box(0.1, 0.022, 0.02), 0x5a2a1a, { pos: [0, -0.18, 0.375], rot: [0, 0, cls === 'warrior' ? 0.12 : 0], outline: false }));
+      if (fine()) this.head.add(part(lipsGeo(0.1, cls === 'dwarf' ? 1.2 : 1, cls === 'archer' ? 0.06 : cls === 'warrior' ? -0.03 : 0), 0xb86a5a, { pos: [0, -0.185, 0.37], rot: [0.1, 0, cls === 'warrior' ? 0.05 : 0], rough: 0.45, outline: false }));
+      else this.head.add(part(G.box(0.1, 0.022, 0.02), 0x5a2a1a, { pos: [0, -0.18, 0.375], rot: [0, 0, cls === 'warrior' ? 0.12 : 0], outline: false }));
     }
     // Отвороты сапог и манжеты на запястьях
     if (cls !== 'werewolf') for (const knee of [this.kneeL, this.kneeR]) {
@@ -345,6 +374,7 @@ export class HeroModel {
     }
 
     this.buildClassParts();
+    if (fine()) this.faceDetails();
     // Брови — плоские брусочки над глазами: находим по месту на голове
     for (const c of this.head.children) {
       const m = c as THREE.Mesh;
@@ -390,6 +420,15 @@ export class HeroModel {
     this.bodyScale.multiplyScalar(this.B.k);
   }
 
+  /** Брови: изогнутые сужающиеся жгуты от переносицы к вискам; в high/ultra — пряди-волоски поверх. */
+  private browPair(col: number, thick: number, arch: number, angle: number, y = 0.16) {
+    for (const s of [-1, 1]) {
+      const b = part(browGeo(0.17, thick, arch, angle, s), col, { pos: [s * 0.04, y, 0.375], rot: [0, s * 0.45, 0], outline: false, rough: 0.8 });
+      this.head.add(b);
+      this.brows.push(b);
+    }
+  }
+
   private buildClassParts() {
     const cls = this.cls;
     if (cls === 'warrior') {
@@ -414,7 +453,7 @@ export class HeroModel {
       for (const s of [-1, 1]) {
         const x = s * 0.36;
         const ph = s > 0 ? Math.PI / 2 : -Math.PI / 2;
-        keep(part(G.halfSphere(0.175), STL, { pos: [x, 0.615, 0], scale: [1.15, 0.85, 1.08], outline: 0.025, ...M }));
+        keep(part(shellDome(0.175, 0.02), STL, { pos: [x, 0.615, 0], scale: [1.15, 0.85, 1.08], outline: 0.025, ...M }));
         for (let i = 0; i < 2; i++)
           keep(part(lathe(`pldlame${i}`, [[0.198 - i * 0.004, 0.0], [0.21 - i * 0.006, -0.075]], 16, ph - 1.5, 3.0), STL, { pos: [x + s * 0.012 * i, 0.62 - i * 0.062, 0], scale: [1.1, 1, 1.05], side: THREE.DoubleSide, outline: 0.015, ...M }));
         if (fine()) {
@@ -473,7 +512,40 @@ export class HeroModel {
       this.buildArcher();
     }
     if (cls === 'warrior') {
-      for (const x of [-0.14, 0.14]) this.head.add(part(G.box(0.15, 0.04, 0.04), 0x4a3020, { pos: [x, 0.16, 0.36], rot: [0, 0, x * 2], outline: false }));
+      this.browPair(0x4a3020, 0.03, 0.02, 0.12, 0.16);
+    }
+  }
+
+  /**
+   * Мелочи лица, чтобы герои не были на одно лицо: морщины на лбу и у глаз у стариков (маг, призыватель),
+   * румянец у гнома и лучника, веснушки у лучника, шрам у охотника.
+   */
+  private faceDetails() {
+    const H = this.head;
+    const cls = this.cls;
+    const LINE = 0xb27a5e;
+    if (cls === 'mage' || cls === 'summoner') {
+      for (const [y, a] of [[0.25, 0.02], [0.3, 0.025]] as const)
+        for (const s of [-1, 1]) H.add(part(browGeo(0.13, 0.008, a, 0.05, s), LINE, { pos: [s * 0.01, y, 0.355], rot: [-0.25, s * 0.35, 0], outline: false }));
+      // «Гусиные лапки» у глаз и носогубные складки
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 2; i++) H.add(part(G.box(0.05, 0.006, 0.006), LINE, { pos: [s * 0.245, 0.035 - i * 0.03, 0.29], rot: [0, s * 0.9, s * (0.3 - i * 0.6)], outline: false }));
+        H.add(part(browGeo(0.1, 0.008, 0.0, 1.6, s), LINE, { pos: [s * 0.075, -0.07, 0.37], rot: [0, s * 0.4, 0], outline: false }));
+      }
+    }
+    if (cls === 'dwarf' || cls === 'archer') {
+      for (const s of [-1, 1]) H.add(part(G.sphere(0.07, 10, 8), cls === 'dwarf' ? 0xe0907a : 0xe6a08a, { pos: [s * 0.2, -0.07, 0.315], scale: [1, 0.7, 0.32], rot: [0, s * 0.55, 0], outline: false, rough: 0.7 }));
+    }
+    if (cls === 'archer' && finest()) {
+      for (let i = 0; i < 14; i++) {
+        const s = i % 2 ? 1 : -1;
+        const a = (i * 2.399) % 1;
+        H.add(part(G.sphere(0.006, 4, 3), 0xa8664a, { pos: [s * (0.1 + a * 0.13), -0.03 - ((i * 0.37) % 1) * 0.06 + a * 0.02, 0.35 - a * 0.05], outline: false }));
+      }
+    }
+    if (cls === 'hunter') {
+      // Шрам через щёку
+      H.add(part(browGeo(0.16, 0.009, 0.01, 1.2, 1), 0xb0685a, { pos: [0.14, 0.0, 0.33], rot: [0, 0.6, 0], outline: false }));
     }
   }
 
@@ -564,7 +636,7 @@ export class HeroModel {
     // Седые волосы до плеч из-под шляпы
     H.add(part(lathe('mageHair2', [[0.36, 0.2], [0.39, 0.06], [0.4, -0.1], [0.38, -0.3], [0.33, -0.5], [0.28, -0.58]], 18, Math.PI * 0.28, Math.PI * 1.44), 0xe8e4dc, { pos: [0, 0.02, -0.04], scale: [1.06, 1, 1.15], map: hairTex(), outline: 0.012 }));
     // Кустистые белые брови
-    for (const x of [-0.14, 0.14]) H.add(part(G.box(0.17, 0.05, 0.05), WHITE, { pos: [x, 0.17, 0.36], rot: [0, 0, -x * 0.6], outline: 0.006 }));
+    this.browPair(WHITE, 0.045, 0.035, 0.28, 0.16);
   }
 
   /**
@@ -610,7 +682,7 @@ export class HeroModel {
       [this.armL, -1],
       [this.armR, 1],
     ] as const) {
-      for (let i = 0; i < 2; i++) keep(part(G.halfSphere(0.15 - i * 0.012), i === 0 ? LEA : LEA_D, { pos: [sd * 0.012, 0.05 - i * 0.065, 0], scale: [1.14, 0.8, 1.1], rot: [0, 0, sd * 0.18], map: lt, outline: 0.016 }), arm);
+      for (let i = 0; i < 2; i++) keep(part(shellDome(0.15 - i * 0.012, 0.016), i === 0 ? LEA : LEA_D, { pos: [sd * 0.012, 0.05 - i * 0.065, 0], scale: [1.14, 0.8, 1.1], rot: [0, 0, sd * 0.18], map: lt, outline: 0.016 }), arm);
       for (let i = 0; i < 3; i++) keep(part(G.sphere(0.014, 6, 4), IRON, { pos: [sd * (0.1 + i * 0.02), 0.02 - i * 0.04, 0.12], outline: false, ...IM }), arm);
       if (fine()) keep(part(stitchRing(0.158, 22, 0.012, 0.004), 0xd8c08a, { pos: [sd * 0.012, 0.056, 0], scale: [1.16, 1, 1.12], rot: [0, 0, sd * 0.15], outline: false }), arm);
     }
@@ -664,8 +736,19 @@ export class HeroModel {
     knife.rotation.set(0.1, 0.7, 0.25);
     T.add(knife);
     // Чёлка из-под капюшона, хмурые брови, сжатые губы
-    for (let i = 0; i < 5; i++) H.add(part(G.cone(0.075, 0.24, 5), 0x5a3420, { pos: [-0.2 + i * 0.1, 0.25, 0.3 - Math.abs(i - 2) * 0.03], rot: [-1.9 + Math.abs(i - 2) * 0.1, 0, (i - 2) * 0.25 + 0.15], scale: [1, 1, 0.5], outline: 0.008 }));
-    for (const x of [-0.14, 0.14]) H.add(part(G.box(0.14, 0.04, 0.04), 0x4a2a18, { pos: [x, 0.17, 0.36], rot: [0, 0, x * 2], outline: false }));
+    {
+      // Чёлка прядями, косо набок, и пряди у висков до скул
+      const fr: LockSpec[] = [];
+      for (let i = 0; i < 7; i++) {
+        const t = i / 6 - 0.5;
+        const x = t * 0.5;
+        const z = 0.33 - t * t * 0.35;
+        fr.push({ pts: [[x, 0.36, z - 0.06], [x + 0.03, 0.3, z + 0.03], [x + 0.07 + t * 0.04, 0.17 - (i % 2) * 0.03, z + 0.04]], facing: [t, 0.3, 1], w: 0.06, thick: 0.7 });
+      }
+      for (const sd of [-1, 1]) for (let i = 0; i < 2; i++) fr.push({ pts: [[sd * (0.3 - i * 0.03), 0.22, 0.2 + i * 0.04], [sd * (0.35 - i * 0.03), 0.05, 0.22 + i * 0.04], [sd * (0.33 - i * 0.04), -0.12 - i * 0.04, 0.22 + i * 0.03]], facing: [sd, 0, 0.6], w: 0.055, thick: 0.6 });
+      H.add(part(fine() ? lockBundle('archFringe', fr) : G.box(0.4, 0.08, 0.05), 0x5a3420, { outline: 0.006, map: hairTex(), ...(fine() ? {} : { pos: [0, 0.26, 0.33] as [number, number, number] }) }));
+    }
+    this.browPair(0x4a2a18, 0.028, 0.03, 0.05, 0.16);
   }
 
   /** Охотник на демонов: повязка на глазах, рожки, татуировки скверны, демонические крылья. */
@@ -685,7 +768,7 @@ export class HeroModel {
     // Концы повязки развеваются сзади
     for (const s of [-1, 1]) H.add(part(G.box(0.07, 0.3, 0.02), 0x1c1820, { pos: [s * 0.06, -0.12, -0.42], rot: [0.4, 0, s * 0.25], outline: 0.012 }));
     // Брови хмурые
-    for (const x of [-0.14, 0.14]) H.add(part(G.box(0.15, 0.035, 0.04), 0x1a1210, { pos: [x, 0.15, 0.37], rot: [0, 0, x * 2], outline: false }));
+    this.browPair(0x1a1210, 0.03, 0.01, -0.12, 0.16);
     // Красный знак на груди: овальная пластина с тёмным «оком» и светящимся зрачком скверны
     const z0 = torsoFrontZ(0, 0.44, 1, 1.12, this.B.stout);
     this.baseAdd(T, part(G.sphere(0.1, 16, 10), 0xc0453c, { pos: [0, 0.44, z0 - 0.004], scale: [0.82, 1.15, 0.22], outline: 0.012, rough: 0.5 }));
@@ -702,7 +785,7 @@ export class HeroModel {
         for (const t of [-0.22, -0.11, 0.11, 0.22]) this.baseAdd(T, part(G.sphere(0.012, 5, 4), 0xb8bec8, { pos: [Math.sin(-a) * t, 0.4 + Math.cos(a) * t, z0 + 0.0], outline: false, metal: 0.9 }));
     // Наплечники: тёмная сталь с красным кантом, костяные шипы
     for (const x of [-0.37, 0.37]) {
-      const pad = part(G.halfSphere(0.165), 0x484d5a, { pos: [x, 0.62, 0], scale: [1.12, 0.78, 1.05], outline: 0.022, metal: 0.7, rough: 0.35, map: metalTex() });
+      const pad = part(shellDome(0.165, 0.02), 0x484d5a, { pos: [x, 0.62, 0], scale: [1.12, 0.78, 1.05], outline: 0.022, metal: 0.7, rough: 0.35, map: metalTex() });
       T.add(pad);
       this.trimMeshes.push(pad);
       const rim = part(G.torus(0.18, 0.014, Math.PI * 2, 4, 22), 0xc0453c, { pos: [x, 0.62, 0], rot: [Math.PI / 2, 0, 0], scale: [1.12, 1.05, 1], outline: false });
@@ -820,7 +903,7 @@ export class HeroModel {
     const R = (y: number) => rT + ((rB - rT) * (top - y)) / h;
     const base = (o: THREE.Object3D, to: THREE.Object3D = T) => this.baseAdd(to, o);
     // Перо: вытянутый лист с острым концом и средней жилкой; растёт из основания (y = 0) вверх
-    const feather = (len: number, w: number) => plate(`sumfeather|${len}|${w}`, [[0, 0], [w * 0.6, len * 0.12], [w, len * 0.45], [w * 0.75, len * 0.75], [w * 0.25, len * 0.95], [0, len], [-w * 0.2, len * 0.9], [-w * 0.7, len * 0.72], [-w, len * 0.45], [-w * 0.6, len * 0.12]], 0.014, 0.004);
+    const feather = (len: number, w: number) => fine() ? featherGeo(len, w, 0.12, 4) : plate(`sumfeather|${len}|${w}`, [[0, 0], [w * 0.6, len * 0.12], [w, len * 0.45], [w * 0.75, len * 0.75], [w * 0.25, len * 0.95], [0, len], [-w * 0.2, len * 0.9], [-w * 0.7, len * 0.72], [-w, len * 0.45], [-w * 0.6, len * 0.12]], 0.014, 0.004);
     const ring = (n: number, r: number, y: number, tilt: number, len: number, w: number, a0 = 0, a1 = Math.PI * 2, skipFront = 0, sz = [1, 1, 1], skipBack = 0) => {
       for (let i = 0; i < n; i++) {
         const a = a0 + ((a1 - a0) * (i + 0.5)) / n;
@@ -829,7 +912,7 @@ export class HeroModel {
         const g = new THREE.Group();
         g.rotation.y = a;
         const k = 0.85 + ((i * 37) % 7) * 0.05;
-        const f = part(feather(len * k, w), FEATH[i % 3], { pos: [0, y, r], rot: [tilt, 0, ((i % 3) - 1) * 0.12], scale: sz as [number, number, number], outline: 0.008, rough: 0.7 });
+        const f = part(feather(Math.round(len * k * 100) / 100, w), FEATH[i % 3], { pos: [0, y, r], rot: [tilt, 0, ((i % 3) - 1) * 0.12], scale: sz as [number, number, number], outline: fine() ? false : 0.008, rough: 0.7 });
         g.add(f);
         base(g);
       }
@@ -855,10 +938,11 @@ export class HeroModel {
     for (const el of [this.elbowL, this.elbowR]) for (const y of [-0.17, -0.205, -0.24]) base(part(G.torus(0.064 * L, 0.016, Math.PI * 2, 5, 14), 0x7a3aa8, { pos: [0, y, 0], rot: [Math.PI / 2 + (y + 0.2) * 3, 0, 0], outline: false, map: cl }), el);
     // Короткая седая борода клином, усы и хмурые брови
     const GREY = 0x8a8690;
-    H.add(part(lathe('sumBeard', [[0, 0.02], [0.2, -0.04], [0.26, -0.18], [0.2, -0.34], [0.08, -0.46], [0, -0.5]], 16), GREY, { pos: [0, -0.2, 0.26], rot: [-0.35, 0, 0], scale: [1.05, 1, 0.6], outline: 0.015, map: hairTex() }));
-    if (fine()) H.add(part(strands('sumBeard2', 10, 0.36, 0.05, 0.3, { fan: 0.2, depth: 0.4, curl: 0.15, jitter: 0.15 }), 0x9a96a0, { pos: [0, -0.15, 0.36], rot: [-0.25, 0, 0], outline: false }));
+    // Борода прядями в два слоя: снизу темнее, сверху светлые пряди клином
+    H.add(part(beardGeo('sum0', { w: 0.3, len: 0.34, n: 13, taper: 0.75, y0: -0.2, rise: 0.2, z0: 0.33, back: 0.22, seed: 3 }), 0x7a7680, { outline: 0.008, map: hairTex() }));
+    H.add(part(beardGeo('sum1', { w: 0.24, len: 0.3, n: 11, taper: 0.8, jut: 0.07, y0: -0.18, rise: 0.16, z0: 0.37, back: 0.2, seed: 4 }), 0x9a96a0, { outline: false, map: hairTex() }));
     for (const s of [-1, 1]) H.add(part(tube(`sumMous${s}`, [[0, -0.12, 0.39], [s * 0.1, -0.14, 0.39], [s * 0.17, -0.2, 0.35]], 0.04, 0.015, 8, 10), GREY, { outline: 0.008, map: hairTex() }));
-    for (const x of [-0.14, 0.14]) H.add(part(G.box(0.15, 0.04, 0.045), 0x5a5660, { pos: [x, 0.16, 0.36], rot: [0, 0, x * 2.2], outline: false }));
+    this.browPair(0x5a5660, 0.038, 0.02, 0.22, 0.16);
     // Короткие седые волосы (видны без капюшона)
     H.add(part(G.sphere(0.41, 18, 12), 0x5a5660, { pos: [0, 0.07, -0.06], scale: [1.03, 0.95, 1], outline: 0.025, map: hairTex() }));
     // Огоньки-духи, кружащие вокруг призывателя
@@ -881,46 +965,101 @@ export class HeroModel {
   private buildWerewolf() {
     const T = this.torsoG;
     const H = this.head;
-    // Вытянутая волчья морда: нос на кончике, клыки торчат из-под губы
-    H.add(part(G.capsule(0.13, 0.2), FUR_LIGHT, { pos: [0, -0.1, 0.42], rot: [Math.PI / 2 - 0.12, 0, 0], scale: [1.05, 1, 0.85], outline: 0.02 }));
-    H.add(part(G.sphere(0.075, 10, 8), 0x1a1210, { pos: [0, -0.05, 0.66], scale: [1.25, 0.85, 1], outline: 0.01 }));
-    H.add(part(G.box(0.16, 0.025, 0.12), 0x3a2414, { pos: [0, -0.2, 0.53], outline: false }));
-    for (const s of [-1, 1]) H.add(part(G.cone(0.028, 0.1, 5), 0xfff6e0, { pos: [s * 0.08, -0.25, 0.55], rot: [Math.PI, 0, 0], outline: 0.006 }));
-    // Высокие острые уши
+    const L = this.B.limb;
+    const hi = fine();
+    // Волчья морда: широкая у черепа, сужается к мочке носа; спинка плоская, переносица переходит в лоб
+    H.add(part(muzzleGeo(0.56, 0.24, 0.09, 0.14), FUR_LIGHT, { pos: [0, -0.07, 0], outline: 0.018 }));
+    // Тёмная полоса по спинке морды ко лбу
+    H.add(part(muzzleGeo(0.48, 0.14, 0.05, 0.18), FUR, { pos: [0, -0.015, 0.005], scale: [0.72, 0.9, 1], outline: false }));
+    // Нижняя челюсть, губа и пасть
+    H.add(part(muzzleGeo(0.42, 0.17, 0.065, 0.16), FUR_LIGHT, { pos: [0, -0.2, 0], scale: [0.95, 0.7, 1], outline: 0.014 }));
+    H.add(part(muzzleGeo(0.42, 0.175, 0.075, 0.17), 0x2a1a1a, { pos: [0, -0.17, 0.01], scale: [0.98, 0.25, 1], outline: false }));
+    // Мочка носа с ноздрями и бликом
+    H.add(part(G.sphere(0.068, 12, 8), 0x161012, { pos: [0, -0.065, 0.72], scale: [1.3, 0.8, 0.95], rough: 0.25, outline: 0.01 }));
+    if (hi) for (const s of [-1, 1]) H.add(part(G.sphere(0.018, 6, 4), 0x050404, { pos: [s * 0.032, -0.08, 0.775], scale: [1.2, 0.7, 0.6], outline: false }));
+    // Клыки сверху и снизу
     for (const s of [-1, 1]) {
-      const outer = part(G.cone(0.14, 0.46, 4), FUR_DARK, { pos: [s * 0.22, 0.46, -0.06], rot: [-0.12, s * 0.25, -s * 0.22], scale: [1, 1, 0.5], outline: 0.02 });
-      const inner = part(G.cone(0.08, 0.3, 4), 0xe8a0a0, { pos: [s * 0.22, 0.43, -0.02], rot: [-0.12, s * 0.25, -s * 0.22], scale: [1, 1, 0.35], outline: false });
-      H.add(outer, inner);
+      H.add(part(G.cone(0.022, 0.09, 6), 0xfff6e0, { pos: [s * 0.08, -0.21, 0.56], rot: [Math.PI + 0.1, 0, 0], outline: 0.005 }));
+      H.add(part(G.cone(0.016, 0.06, 6), 0xfff6e0, { pos: [s * 0.065, -0.175, 0.5], rot: [0, 0, 0], outline: 0.005 }));
+    }
+    if (hi) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) H.add(part(G.cone(0.009, 0.025, 4), 0xf4ead4, { pos: [s * (0.035 + i * 0.022), -0.19, 0.64 - i * 0.045], rot: [Math.PI, 0, 0], outline: false }));
+    // Уши: плоский треугольник с выпуклой спинкой, розовая раковина и пучок светлой шерсти внутри
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Group();
+      ear.position.set(s * 0.21, 0.36, -0.06);
+      ear.rotation.set(-0.15, s * 0.35, -s * 0.28);
+      const outer = part(plate('wwEar', [[-0.13, 0], [-0.04, 0.24], [0, 0.4], [0.05, 0.24], [0.13, 0]], 0.06, 0.02), FUR_DARK, { outline: 0.016 });
+      const inner = part(plate('wwEarIn', [[-0.085, 0.02], [-0.02, 0.2], [0, 0.31], [0.03, 0.2], [0.085, 0.02]], 0.02, 0.006), 0xd89a9a, { pos: [0, 0, 0.028], outline: false });
+      ear.add(outer, inner);
+      if (hi) ear.add(part(lockBundle('wwEarTuft', [-0.05, -0.02, 0.02, 0.05].map((x, i) => ({ pts: [[x * 0.8, 0.0, 0.03], [x * 1.1, 0.1, 0.06], [x * 1.3 + (i % 2 ? 0.01 : -0.01), 0.2, 0.05]] as [number, number, number][], facing: [0, 0, 1] as [number, number, number], w: 0.03 }))), FUR_LIGHT, { outline: false, map: furTex() }));
+      H.add(ear);
       this.ears.push(outer, inner);
     }
-    // Бакенбарды и косматая макушка
-    for (const s of [-1, 1]) H.add(part(G.cone(0.1, 0.24, 5), FUR_LIGHT, { pos: [s * 0.36, -0.12, 0.08], rot: [0, 0, s * 1.9], outline: 0.012 }));
+    // Щёки: пышные светлые бакенбарды, расходящиеся назад и вниз
+    const cheek: LockSpec[] = [];
+    for (const s of [-1, 1])
+      for (let i = 0; i < 6; i++) {
+        const y = -0.02 - i * 0.05;
+        const z = 0.18 - i * 0.03;
+        cheek.push({ pts: [[s * 0.3, y, z], [s * 0.42, y - 0.05, z - 0.08], [s * (0.5 + (i % 2) * 0.04), y - 0.12 - i * 0.01, z - 0.2]], facing: [s, 0, 0.3], w: 0.07 });
+      }
+    H.add(part(lockBundle('wwCheek', cheek), FUR_LIGHT, { outline: false, map: furTex() }));
+    // Грива на макушке: пряди от лба назад и вниз к загривку
+    const mane: LockSpec[] = [];
+    for (let i = 0; i < 9; i++) {
+      const x = (i - 4) * 0.065;
+      const z0 = 0.26 - Math.abs(i - 4) * 0.03;
+      mane.push({ pts: [[x * 0.9, 0.3, z0], [x * 1.0, 0.36, z0 - 0.2], [x * 1.05, 0.28, z0 - 0.44], [x * 1.05, 0.08, z0 - 0.56]], facing: [x * 2, 1, -0.4], w: 0.085 });
+    }
+    // Чёлка над бровями
     for (let i = 0; i < 4; i++) {
-      const tuft = part(G.cone(0.09, 0.22, 5), FUR_DARK, { pos: [(i - 1.5) * 0.1, 0.36, 0.12 - Math.abs(i - 1.5) * 0.06], rot: [-0.5, 0, (i - 1.5) * 0.3], outline: 0.012 });
-      H.add(tuft);
-      this.ears.push(tuft);
+      const x = (i - 1.5) * 0.07;
+      mane.push({ pts: [[x, 0.28, 0.28], [x * 1.2, 0.3, 0.36], [x * 1.4, 0.2, 0.4]], facing: [0, 1, 0.6], w: 0.06 });
     }
+    H.add(part(lockBundle('wwMane', mane), FUR_DARK, { outline: false, map: furTex() }));
     // Хмурые брови
-    for (const x of [-0.14, 0.14]) H.add(part(G.box(0.15, 0.04, 0.05), 0x34383c, { pos: [x, 0.16, 0.36], rot: [0, 0, x * 2], outline: false }));
+    this.browPair(0x34383c, 0.04, 0.0, -0.2, 0.16);
     this.buildWerewolfGear();
-    if (fine()) {
-      // Густая шерсть: плечи, грудь, загривок, предплечья, щёки
-      for (const x of [-0.36, 0.36]) T.add(part(furPatch('wwShoulder', 40, 0.165, 0.085, 0.034, { yMin: 0, yMax: 0.95, down: 1.6 }), FUR, { pos: [x, 0.6, 0], outline: false }));
-      T.add(part(furPatch('wwBelly', 30, 0.22, 0.05, 0.026, { arc: Math.PI * 0.7, yMin: -0.7, yMax: 0.1, down: 1.8 }), FUR_LIGHT, { pos: [0, 0.3, 0.08], scale: [1, 1.1, 0.7], outline: false }));
-      T.add(part(furPatch('wwNape', 34, 0.2, 0.11, 0.036, { arc: Math.PI * 0.9, yMin: 0.1, yMax: 0.9, down: 1.2 }), FUR_DARK, { pos: [0, 0.68, -0.12], rot: [0, Math.PI, 0], outline: false }));
-      for (const el of [this.elbowL, this.elbowR]) el.add(part(furPatch('wwArm', 20, 0.068, 0.06, 0.022, { yMin: -0.4, yMax: 0.5, down: 2 }), FUR, { pos: [0, -0.1, 0], outline: false }));
-      // Усы-вибриссы
-      for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) H.add(part(G.cyl(0.003, 0.002, 0.18, 3), 0xe8dcc8, { pos: [sd * 0.13, -0.1 - i * 0.025, 0.6], rot: [0, 0, sd * (1.35 + i * 0.12)], outline: false }));
+    // Воротник шерсти на шее и загривке; спина лохматая в два слоя разных оттенков
+    T.add(part(furRing('wwCollar', 0.2, 16, 0.2, 0.065, { flare: 0.55, zScale: 0.9, seed: 3 }), FUR_LIGHT, { pos: [0, 0.82, 0.0], outline: false, map: furTex() }));
+    T.add(part(furRing('wwCollar2', 0.24, 12, 0.18, 0.07, { flare: 0.6, zScale: 0.85, seed: 4, offset: 0.5, arc0: Math.PI * 0.45, arcLen: Math.PI * 1.1 }), FUR, { pos: [0, 0.74, -0.02], outline: false, map: furTex() }));
+    if (hi)
+      for (const [y, r, col, sd] of [[0.62, 0.3, FUR, 5], [0.46, 0.3, 0x8a8e92, 6], [0.3, 0.29, FUR, 7]] as const)
+        T.add(part(furRing(`wwBack${sd}`, r, 13, 0.2, 0.06, { flare: 0.12, zScale: 1.05, seed: sd, arc0: Math.PI * 0.6, arcLen: Math.PI * 0.8, offset: sd % 2 ? 0.5 : 0 }), col, { pos: [0, y, -0.02], outline: false, map: furTex() }));
+    // Руки: пучки под наплечником, на локте и над запястьем; ноги: на бедре и под коленом
+    for (const [arm, elbow] of [[this.armL, this.elbowL], [this.armR, this.elbowR]] as const) {
+      arm.add(part(furRing('wwUpA', 0.085 * L, 9, 0.13, 0.05, { flare: 0.5, seed: 8 }), FUR, { pos: [0, -0.07, 0], outline: false, map: furTex() }));
+      if (hi) arm.add(part(furRing('wwUpB', 0.078 * L, 8, 0.12, 0.045, { flare: 0.45, seed: 9, offset: 0.5 }), FUR_LIGHT, { pos: [0, -0.17, 0], outline: false, map: furTex() }));
+      elbow.add(part(furRing('wwElb', 0.07 * L, 8, 0.12, 0.045, { flare: 0.5, seed: 10, arc0: Math.PI * 0.5, arcLen: Math.PI }), 0x8a8e92, { pos: [0, 0.02, 0], outline: false, map: furTex() }));
     }
-    // Клочья шерсти на плечах и рваные штанины
-    for (const x of [-0.37, 0.37]) for (let i = 0; i < 3; i++) T.add(part(G.cone(0.07, 0.18, 5), FUR, { pos: [x * (1 + i * 0.05), 0.68 - i * 0.04, -0.06 + i * 0.07], rot: [0, 0, -Math.sign(x) * (0.8 + i * 0.2)], outline: 0.01 }));
-    for (const knee of [this.kneeL, this.kneeR]) for (let i = 0; i < 3; i++) knee.add(part(G.cone(0.05, 0.12, 4), FUR, { pos: [(i - 1) * 0.06, -0.12, 0.05], rot: [Math.PI, 0, 0], outline: false }));
+    for (const [leg, knee] of [[this.legL, this.kneeL], [this.legR, this.kneeR]] as const) {
+      leg.add(part(furRing('wwThA', 0.11 * L, 10, 0.17, 0.06, { flare: 0.45, seed: 11 }), FUR, { pos: [0, -0.04, 0], outline: false, map: furTex() }));
+      if (hi) leg.add(part(furRing('wwThB', 0.1 * L, 9, 0.15, 0.055, { flare: 0.4, seed: 12, offset: 0.5 }), 0x8a8e92, { pos: [0, -0.18, 0], outline: false, map: furTex() }));
+      knee.add(part(furRing('wwKn', 0.08 * L, 9, 0.13, 0.045, { flare: 0.5, seed: 13 }), FUR_LIGHT, { pos: [0, 0.0, 0], outline: false, map: furTex() }));
+    }
     // Пушистый хвост
     const tail = new THREE.Group();
     tail.userData.anim = true;
-    tail.add(part(G.capsule(0.11, 0.38), FUR, { pos: [0, 0, -0.2], rot: [-1.0, 0, 0], outline: 0.02 }));
-    if (fine()) tail.add(part(furPatch('wwTail', 40, 0.11, 0.07, 0.03, { yMin: -0.9, yMax: 0.9, down: -1.2 }), FUR, { pos: [0, 0.02, -0.22], rot: [-1.0, 0, 0], scale: [1, 2.2, 1], outline: false }));
-    tail.add(part(G.sphere(0.11, 10, 8), FUR_LIGHT, { pos: [0, 0.16, -0.38], outline: 0.015 }));
+    // Пушистый хвост: изогнутый стержень и пряди вдоль него — у корня тёмные, к кончику светлые
+    const tc = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.02, -0.22), new THREE.Vector3(0, -0.12, -0.46), new THREE.Vector3(0, -0.36, -0.6)]);
+    tail.add(part(tube('wwTailCore', tc.points.map((v) => [v.x, v.y, v.z] as [number, number, number]), 0.075, 0.03, 10, 16), FUR, { outline: 0.014, map: furTex() }));
+    for (const [col, k0, k1, n, sd] of [[FUR_DARK, 0.0, 0.5, 14, 30], [FUR, 0.25, 0.8, 16, 31], [FUR_LIGHT, 0.55, 1.0, 12, 32]] as const) {
+      const specs: LockSpec[] = [];
+      for (let i = 0; i < (hi ? n : Math.ceil(n / 2)); i++) {
+        const u = k0 + ((i * 0.618) % 1) * (k1 - k0) * 0.6;
+        const a = i * 2.4 + sd;
+        const p0 = tc.getPointAt(Math.min(0.95, u));
+        const p1 = tc.getPointAt(Math.min(1, u + 0.25));
+        const tg = tc.getTangentAt(Math.min(0.95, u));
+        const side = new THREE.Vector3(Math.cos(a), Math.sin(a) * 0.6, 0);
+        const r = 0.05 + 0.05 * Math.sin(Math.min(1, u) * Math.PI);
+        const q0 = p0.clone().addScaledVector(side, r * 0.6);
+        const q1 = p1.clone().addScaledVector(side, r * 1.4);
+        const q2 = p1.clone().addScaledVector(tg, 0.08).addScaledVector(side, r * 0.8);
+        specs.push({ pts: [[q0.x, q0.y, q0.z], [q1.x, q1.y, q1.z], [q2.x, q2.y, q2.z]], facing: [side.x, side.y, side.z], w: 0.06 });
+      }
+      tail.add(part(lockBundle(`wwTailFur${sd}|${hi}`, specs), col, { outline: false, map: furTex() }));
+    }
     tail.position.set(0, 0.04, -0.2);
     this.tail = tail;
     this.hips.add(tail);
@@ -975,18 +1114,28 @@ export class HeroModel {
       [this.armL, -1],
       [this.armR, 1],
     ] as const) {
-      base(part(G.halfSphere(0.24), ORANGE, { pos: [sd * 0.02, 0.04, 0], scale: [1.2, 0.85, 1.15], rot: [0, 0, sd * 0.28], map: lt, outline: 0.022, rough: 0.55 }), arm);
-      for (const [a, e, len] of [[0, 0.5, 0.23], [0.75, 0.35, 0.18], [-0.75, 0.35, 0.18]] as const) {
-        // Шип стоит по нормали купола: e — высота над краем, a — поворот вокруг плеча
-        const n = new THREE.Vector3(sd * Math.cos(e) * Math.cos(a), Math.sin(e) + 0.25, Math.cos(e) * Math.sin(a)).normalize();
-        const p = n.clone().multiply(new THREE.Vector3(0.27, 0.19, 0.26)).add(new THREE.Vector3(sd * 0.02, 0.04, 0));
+      // Наплечник — группа с наклоном купола: шипы, их основания и заклёпки сидят на самой поверхности
+      const pg = new THREE.Group();
+      pg.position.set(sd * 0.02, 0.04, 0);
+      pg.rotation.z = sd * 0.28;
+      arm.add(pg);
+      base(part(shellDome(0.24, 0.03), ORANGE, { scale: [1.2, 0.85, 1.15], map: lt, outline: 0.022, rough: 0.55 }), pg);
+      const R = new THREE.Vector3(0.24 * 1.2, 0.24 * 0.85, 0.24 * 1.15);
+      for (const [a, e, len] of [[0, 0.55, 0.23], [0.8, 0.4, 0.17], [-0.8, 0.4, 0.17]] as const) {
+        // Точка купола по широте e и долготе a (от бока плеча), нормаль эллипсоида — направление шипа
+        const u = new THREE.Vector3(sd * Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a));
+        const p = u.clone().multiply(R);
+        const n = new THREE.Vector3(u.x / R.x, u.y / R.y, u.z / R.z).normalize();
         const sp = part(G.cone(0.045, len, 8), SPIKE, { outline: 0.008, metal: 0.8, rough: 0.35 });
-        sp.position.copy(p).addScaledVector(n, len / 2 - 0.01);
+        sp.position.copy(p).addScaledVector(n, len / 2);
         sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
-        base(sp, arm);
-        base(part(G.cyl(0.05, 0.055, 0.02, 10), SPIKE, { pos: [p.x, p.y, p.z], rot: [0, 0, 0], outline: false, metal: 0.8 }), arm).quaternion.copy(sp.quaternion);
+        base(sp, pg);
+        const bs = part(G.cyl(0.055, 0.06, 0.025, 10), SPIKE, { outline: false, metal: 0.8 });
+        bs.position.copy(p).addScaledVector(n, 0.006);
+        bs.quaternion.copy(sp.quaternion);
+        base(bs, pg);
       }
-      if (fine()) base(part(rivetRing(0.26, 9, 0.018, Math.PI * 1.1, (sd > 0 ? Math.PI / 2 : -Math.PI / 2) - Math.PI * 0.55), 0x8a8478, { pos: [sd * 0.035, 0.0, 0], scale: [1.1, 1, 1.08], outline: false }), arm);
+      if (fine()) base(part(rivetRing(0.238, 11, 0.018, Math.PI * 1.3, (sd > 0 ? Math.PI / 2 : -Math.PI / 2) - Math.PI * 0.65), 0x8a8478, { pos: [0, 0.012, 0], scale: [1.2, 1, 1.15], outline: false }), pg);
     }
     // Чешуйчатый нагрудник на груди и кожаная окантовка снизу
     base(part(torsoPatch(1, 1.12, st, -0.26, 0.26, 0.44, 0.7, 0.012, 0.85), 0x4f8040, { outline: false, map: scaleTex(), metal: 0.35, rough: 0.35 }));
@@ -1085,8 +1234,17 @@ export class HeroModel {
       else H.add(part(G.capsule(0.055, 0.34), HAIR, { pos: [sd * 0.34, -0.38, -0.1], rot: [0.25, 0, sd * 0.15], outline: 0.012 }));
     }
     // Тёмные усы подковой и хмурые брови
-    for (const sd of [-1, 1]) H.add(part(tube(`dwMous${sd}`, [[0, -0.1, 0.43], [sd * 0.12, -0.12, 0.43], [sd * 0.23, -0.2, 0.39], [sd * 0.28, -0.36, 0.34], [sd * 0.26, -0.5, 0.31]], 0.06, 0.02, 8, 16), MOUS, { outline: 0.012, map: hairTex() }));
-    for (const x of [-0.15, 0.15]) H.add(part(G.box(0.18, 0.06, 0.06), MOUS, { pos: [x, 0.135, 0.37], rot: [0, 0, x * 2.4], outline: 0.008 }));
+    if (fine()) {
+      // Усы подковой — пучок прядей: от носа в стороны и вниз, кончики расходятся
+      const ms: LockSpec[] = [];
+      for (const sd of [-1, 1])
+        for (let i = 0; i < 5; i++) {
+          const o = (i - 2) * 0.018;
+          ms.push({ pts: [[sd * 0.02, -0.1 + o * 0.5, 0.44], [sd * 0.13, -0.12 + o, 0.44], [sd * (0.23 + o * 0.5), -0.21 + o, 0.4], [sd * (0.28 + o), -0.36, 0.35], [sd * (0.25 + o * 1.5), -0.5 - Math.abs(o), 0.32]], facing: [sd * 0.3, 0.2, 1], w: 0.034, thick: 0.9 });
+        }
+      H.add(part(lockBundle('dwMous', ms), MOUS, { outline: 0.008, map: hairTex() }));
+    } else for (const sd of [-1, 1]) H.add(part(tube(`dwMous${sd}`, [[0, -0.1, 0.43], [sd * 0.12, -0.12, 0.43], [sd * 0.23, -0.2, 0.39], [sd * 0.28, -0.36, 0.34], [sd * 0.26, -0.5, 0.31]], 0.06, 0.02, 8, 16), MOUS, { outline: 0.012, map: hairTex() }));
+    this.browPair(MOUS, 0.05, 0.015, -0.1, 0.135);
     // Пузо в стальном нагруднике: выпуклая пластина, рёбра, заклёпки
     base(part(G.sphere(0.3, 18, 14), STL, { pos: [0, 0.24, 0.06], scale: [1.05, 0.95, 0.85], outline: 0.025, ...M }));
     base(part(G.torus(0.29, 0.016, Math.PI * 0.9, 5, 24), STL_D, { pos: [0, 0.42, 0.05], rot: [Math.PI / 2 - 0.35, 0, Math.PI * 0.05], scale: [1.05, 0.8, 1], outline: false, ...M }));
@@ -1113,7 +1271,7 @@ export class HeroModel {
     for (const sd of [-1, 1]) {
       const x = sd * 0.38;
       const ph = sd > 0 ? Math.PI / 2 : -Math.PI / 2;
-      base(part(G.halfSphere(0.2), STL, { pos: [x, 0.6, 0], scale: [1.2, 0.95, 1.12], rot: [0, 0, sd * 0.2], outline: 0.025, ...M }));
+      base(part(shellDome(0.2, 0.022), STL, { pos: [x, 0.6, 0], scale: [1.2, 0.95, 1.12], rot: [0, 0, sd * 0.2], outline: 0.025, ...M }));
       for (let i = 0; i < 2; i++) base(part(lathe(`dwpld${i}`, [[0.22 - i * 0.004, 0.0], [0.235 - i * 0.008, -0.08]], 16, ph - 1.5, 3.0), i ? STL_D : STL, { pos: [x + sd * 0.02 * i, 0.58 - i * 0.07, 0], scale: [1.12, 1, 1.08], outline: 0.015, side: THREE.DoubleSide, ...M }));
       const fin = part(plate('dwPldFin', [[-0.17, 0], [0.17, 0], [0.13, 0.12], [0.02, 0.2], [-0.13, 0.12]], 0.03, 0.01), STL, { outline: 0.012, ...M });
       fin.position.set(x - sd * 0.1, 0.7, 0);
@@ -1198,7 +1356,17 @@ export class HeroModel {
         }
     } else if (this.cls === 'hunter') {
       // Тёмные волосы, изогнутые рога и ирокез
-      this.headgear.add(part(G.sphere(0.415, 18, 12), 0x1a1612, { pos: [0, 0.08, -0.07], scale: [1.03, 0.92, 1], outline: 0.025 }));
+      this.headgear.add(part(G.sphere(0.405, 18, 12), 0x1a1612, { pos: [0, 0.08, -0.07], scale: [1.03, 0.92, 1], outline: 0.025, map: hairTex() }));
+      if (fine()) {
+        // Волосы зачёсаны назад прядями, на висках коротко
+        const hs: LockSpec[] = [];
+        for (let i = 0; i < 9; i++) {
+          const t = i / 8 - 0.5;
+          const x = t * 0.56;
+          hs.push({ pts: [[x * 0.9, 0.4 - t * t * 0.4, 0.27 - t * t * 0.3], [x, 0.53 - t * t * 0.3, 0.0], [x * 1.05, 0.44 - t * t * 0.2, -0.3], [x * 1.0, 0.16, -0.5]], facing: [x * 2, 1, 0.1], w: 0.075, thick: 0.7 });
+        }
+        this.headgear.add(part(lockBundle('dhHair', hs), 0x24201c, { outline: 0.006, map: hairTex() }));
+      }
       // Красные изогнутые рога с тёмными кольцами у основания
       for (const s of [-1, 1]) {
         this.headgear.add(part(tube(`dhHorn${s}`, [[s * 0.24, 0.3, 0.06], [s * 0.36, 0.44, 0.04], [s * 0.42, 0.58, -0.04], [s * 0.38, 0.72, -0.16]], 0.075, 0.012, 8, 16), 0xc0453c, { outline: 0.016, rough: 0.45 }));
@@ -1313,8 +1481,8 @@ export class HeroModel {
     // Без доспеха — свой крой класса: кираса гнома, стальные рукава рыцаря, кожаные рукава гнома, мех оборотня
     const base = !armor || keepOwn;
     const steel = { map: metalTex(), metal: 0.78, rough: 0.3 };
-    const ownTorso = this.cls === 'werewolf' ? { map: hairTex() } : METAL_TORSO[this.cls] ? steel : { map: clothTex() };
-    const ownSleeve = this.cls === 'werewolf' ? { map: hairTex() } : METAL_SLEEVE[this.cls] ? steel : { map: clothTex() };
+    const ownTorso = this.cls === 'werewolf' ? { map: furTex() } : METAL_TORSO[this.cls] ? steel : { map: clothTex() };
+    const ownSleeve = this.cls === 'werewolf' ? { map: furTex() } : METAL_SLEEVE[this.cls] ? steel : { map: clothTex() };
     this.torso.material = toon(torsoCol, base ? ownTorso : metal ? {} : { map: clothTex() });
     for (const sl of this.sleeves) sl.material = toon(sleeveCol, base ? ownSleeve : sleeveMap ? { map: sleeveMap, metal: metal ? 0.85 : 0 } : metal ? {} : { map: clothTex() });
     for (const m of this.trimMeshes) {
@@ -1419,7 +1587,8 @@ export class HeroModel {
       const hair = hairTex();
       const leather = leatherTex();
       const metal = metalTex();
-      for (const hx of [FUR_DARK, 0xb8873a, 0x34383c, 0x3a3e42, FUR, FUR_LIGHT, 0x5a4436, 0x6a4024, 0x4a2a1a, BEARD, 0xb85e20, 0xf3f1ec, 0xe4e0d8, 0x2a1a10, 0x1a1612, 0xe8dcc8, 0xf0e6d4]) table[hx] = hair;
+      for (const hx of [FUR_DARK, FUR, FUR_LIGHT]) table[hx] = furTex();
+      for (const hx of [0xb8873a, 0x34383c, 0x3a3e42, 0x5a4436, 0x6a4024, 0x4a2a1a, BEARD, 0xb85e20, 0xf3f1ec, 0xe4e0d8, 0x2a1a10, 0x1a1612, 0xe8dcc8, 0xf0e6d4]) table[hx] = hair;
       for (const hx of [0x5c6a5e, 0x4a3a2e, 0x34363f, 0x5a3e2e, 0x4a4f52, 0x4a3020, 0x7a5636, 0x9a2a26, 0x6a4428, 0x5a3a22, 0x7a4a26, 0x4a2e1a, 0x3a2414, 0x6a3e22, 0x7a5434]) table[hx] = leather;
       for (const hx of [0xa9b4bf, 0x8e9aa6, 0x8a96a0, 0x9aa6b2, 0x7d8894]) table[hx] = metal;
     }

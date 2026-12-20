@@ -1179,6 +1179,35 @@ export function hairTex() {
   });
 }
 
+/**
+ * Шерсть зверя: короткие густые волоски, сбегающие вниз с лёгким разбросом, тёмный подшёрсток между ними
+ * и светлые кончики — мягкий мех вместо длинных «досок» прядей.
+ */
+export function furTex() {
+  return make('fur', 256, (g, s, r) => {
+    g.fillStyle = grey(0.62);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 24, 0.55, 0.75, [0.08, 0.22]);
+    g.lineCap = 'round';
+    for (let i = 0; i < 2600; i++) {
+      const x = r.range(0, s);
+      const y = r.range(0, s);
+      const len = r.range(5, 13);
+      const a = Math.PI / 2 + r.range(-0.45, 0.45);
+      const v = r.range(0.6, 1);
+      g.strokeStyle = grey(v, r.range(0.45, 0.9));
+      g.lineWidth = r.range(0.6, 1.5);
+      for (const dx of [-s, 0, s])
+        for (const dy of [-s, 0, s]) {
+          g.beginPath();
+          g.moveTo(x + dx, y + dy);
+          g.quadraticCurveTo(x + dx + Math.cos(a) * len * 0.5 + r.range(-1.5, 1.5), y + dy + Math.sin(a) * len * 0.5, x + dx + Math.cos(a) * len, y + dy + Math.sin(a) * len);
+          g.stroke();
+        }
+    }
+  });
+}
+
 /** Перепонка крыла: ветвящиеся прожилки и неровная плотность кожи (тонируется цветом материала). */
 export function membraneTex() {
   return make('membrane', 256, (g, s, r) => {
