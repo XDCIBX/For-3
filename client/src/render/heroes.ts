@@ -203,6 +203,8 @@ export class HeroModel {
   private fidgetT = -1;
   private fidgetI = 0;
   private fidgetNext = 4 + Math.random() * 6;
+  /** Секунд с последнего удара или умения: несколько секунд после боя герой стоит в боевой стойке. */
+  private combatT = 99;
   private accS = 0;
   private prevYaw = NaN;
   private yawRate = 0;
@@ -1963,6 +1965,7 @@ export class HeroModel {
   playCast(s: number) {
     this.castS = s;
     this.castT = 0;
+    this.combatT = 0;
     if (this.cls === 'werewolf' && s === 0) this.clawSide = -this.clawSide;
     const durs: Record<HeroClass, number[]> = {
       warrior: [0.32, 0.4, 0.3, 0.7],
@@ -1980,6 +1983,7 @@ export class HeroModel {
     this.popT = 0.18;
     // Вздрагивание: отшатнулся, голова дёрнулась, плечи развернуло в случайную сторону
     this.hitAge = 0;
+    this.combatT = Math.min(this.combatT, 1.5);
     this.hitSide = Math.random() < 0.5 ? -1 : 1;
   }
 
@@ -2084,8 +2088,11 @@ export class HeroModel {
     let legAmp = 1;
     /** Выпад: левая нога вперёд, правая назад (удары с шагом). */
     let stride = 0;
+    // Боевая стойка после удара: 3 с держится, затем за 1,5 с расслабляется в обычный покой
+    this.combatT += dt;
+    const ready = st.dead || this.castT < this.castDur ? 0 : (1 - mvK) * (this.combatT < 3 ? 1 : Math.max(0, 1 - (this.combatT - 3) / 1.5));
     // Живая стойка: вес медленно переходит с ноги на ногу, плечи поднимаются на вдохе, взгляд блуждает
-    const idleK = (1 - mvK) * (this.castT < this.castDur ? 0.3 : 1) * (st.dead ? 0 : 1);
+    const idleK = (1 - mvK) * (this.castT < this.castDur ? 0.3 : 1) * (st.dead ? 0 : 1) * (1 - ready * 0.75);
     const s0 = this.idleSeed;
     const ws = idleK * (Math.sin(t * 0.42 + s0) * 0.8 + Math.sin(t * 0.17 + s0 * 2) * 0.2);
     const look = idleK * (Math.sin(t * 0.29 + s0 * 3) * 0.24 + Math.sin(t * 0.71 + s0) * 0.07);
@@ -2180,8 +2187,21 @@ export class HeroModel {
         headTilt = P.head;
         bodyRoll += P.roll;
     };
+    // Боевая стойка: присел, подался вперёд, оружие и руки приподняты, локти согнуты
+    if (ready > 0 && k >= 1) {
+      const rd = ready * ready * (3 - 2 * ready);
+      bodyY -= (this.cls === 'werewolf' ? 0.08 : 0.05) * rd;
+      lean += 0.1 * rd;
+      headTilt -= 0.06 * rd;
+      armRx -= (this.cls === 'dwarf' ? 0.15 : 0.28) * rd;
+      armLx -= (this.cls === 'archer' ? 0.35 : 0.22) * rd;
+      if (!Number.isNaN(elbR)) elbR += 0.2 * rd;
+      if (!Number.isNaN(elbL)) elbL += 0.2 * rd;
+      armLz -= 0.06 * rd;
+      armRz += 0.06 * rd;
+    }
     // Дела в покое: постоял несколько секунд — покрутил меч, погладил бороду, принюхался
-    const idleNow = mvK < 0.05 && k >= 1 && !st.dead && !st.stun && !st.frozen && !st.dash && !st.whirl && this.cheerT >= 0.9;
+    const idleNow = mvK < 0.05 && k >= 1 && !st.dead && !st.stun && !st.frozen && !st.dash && !st.whirl && this.cheerT >= 0.9 && this.combatT > 4.5;
     if (!idleNow) {
       this.fidgetT = -1;
       this.idleClock = 0;
