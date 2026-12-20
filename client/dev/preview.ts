@@ -137,7 +137,8 @@ function loop(now: number) {
 }
 // ?freeze=1 — без живого цикла: window.__pose(умение, время) ставит кадр удара на заданный момент
 if (!q.has('freeze')) requestAnimationFrame(loop);
-const still = { speed: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false, demon: q.has('demon'), beast: q.has('beast') };
+// ?speed= действует и в режиме freeze — покадровая съёмка бега
+const still = { speed: Number(q.get('speed') ?? 0), dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false, demon: q.has('demon'), beast: q.has('beast') };
 for (let i = 0; i < 30; i++) heroes.forEach((h) => h.update(1 / 30, still));
 renderer.render(scene, cam);
 (window as unknown as { __pose: (s: number, t: number) => void }).__pose = (s, t) => {

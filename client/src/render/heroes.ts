@@ -179,6 +179,22 @@ export class HeroModel {
   private foldWings: THREE.Group | null = null;
   private demonHead = new THREE.Group();
   private beastK = 0;
+  /**
+   * Вторичное движение: плащи, подолы, бороды — отдельные кости на пружине. Отстают от тела, раскачиваются
+   * на бегу, по инерции догоняют при остановке и повороте.
+   */
+  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number }[] = [];
+  private prevSp = 0;
+  private accS = 0;
+  private prevYaw = NaN;
+  private yawRate = 0;
+  private prevBodyY = 0;
+  private bodyVy = 0;
+  private bodyAy = 0;
+  /** Сглаженный наклон корпуса — чтобы старт и остановка не дёргали тело. */
+  private leanS = 0;
+  /** В длинной мантии: шаг короче (маг — всегда, призыватель — без доспеха из лавки). */
+  private robed = false;
   /** Базовые пропорции тела (гном — коренастый). */
   private bodyScale = new THREE.Vector3(1, 1, 1);
   private built: Built = { parts: [], glow: [], spin: [] };
@@ -375,6 +391,7 @@ export class HeroModel {
 
     this.buildClassParts();
     if (fine()) this.faceDetails();
+    this.makeSkirtFlap();
     // Брови — плоские брусочки над глазами: находим по месту на голове
     for (const c of this.head.children) {
       const m = c as THREE.Mesh;
@@ -549,6 +566,68 @@ export class HeroModel {
     }
   }
 
+  /** Кость на пружине: группа с опорой в pivot, детали переносятся в неё с сохранением места. */
+  private addFlap(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Object3D[], kind: 'cape' | 'skirt' | 'beard'): THREE.Group {
+    const g = new THREE.Group();
+    g.userData.anim = true;
+    g.position.set(...pivot);
+    parent.add(g);
+    for (const o of parts) {
+      o.removeFromParent();
+      o.position.sub(g.position);
+      g.add(o);
+    }
+    this.flaps.push({ o: g, kind, x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: 1, km: 1, link: 0 });
+    return g;
+  }
+
+  /**
+   * Гибкая деталь на цепочке из n костей (плащ, длинная борода): опоры через равные доли длины len вниз от
+   * pivot. Каждое звено — своя пружина; нижние мягче и отстают — деталь идёт волной.
+   */
+  private addChain(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Mesh[], kind: 'cape' | 'beard', len: number, n = 3) {
+    const links: THREE.Group[] = [];
+    let at: THREE.Object3D = parent;
+    for (let i = 0; i < n; i++) {
+      const g = new THREE.Group();
+      g.userData.anim = true;
+      if (i === 0) g.position.set(...pivot);
+      else g.position.set(0, -len / n, 0);
+      at.add(g);
+      at = g;
+      links.push(g);
+    }
+    for (const o of parts) {
+      o.removeFromParent();
+      o.position.sub(links[0].position);
+      links[0].add(o);
+      o.userData.chain = links;
+    }
+    const shares = n === 2 ? [0.6, 0.4] : [0.42, 0.33, 0.25];
+    links.forEach((g, i) => this.flaps.push({ o: g, kind, x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: shares[i] ?? 0.2, km: 1 - i * 0.22, link: i }));
+    return links;
+  }
+
+  /**
+   * Всё, что висит ниже пояса на торсе (подол, юбка, кайма, перья, ножны, кисти пояса), качается вместе —
+   * одной костью с опорой на поясе.
+   */
+  private makeSkirtFlap() {
+    const T = this.torsoG;
+    T.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(T.matrixWorld).invert();
+    const box = new THREE.Box3();
+    const parts: THREE.Object3D[] = [];
+    for (const c of T.children) {
+      if (c.userData.anim || c === this.torso || c === this.head || c === this.headgear) continue;
+      box.setFromObject(c).applyMatrix4(inv);
+      if (box.isEmpty()) continue;
+      const cy = (box.min.y + box.max.y) / 2;
+      if (cy < -0.03 && box.max.y < 0.16) parts.push(c);
+    }
+    if (parts.length) this.addFlap(T, [0, 0.12, 0], parts, 'skirt');
+  }
+
   /** Деталь образа, которая прячется под доспехом из лавки. */
   private baseAdd(to: THREE.Object3D, o: THREE.Object3D) {
     to.add(o);
@@ -625,12 +704,14 @@ export class HeroModel {
     for (const arm of [this.armL, this.armR]) for (const y of [-0.06, -0.18]) base(part(star(0.55), GOLDC, { pos: [0, y, 0.085 * L], outline: false, ...GM }), arm);
     // Длинная белая борода ниже пояса: густая основа и пряди поверх, кончик чуть загнут
     const bd = part(lathe('mageBeardL', [[0, 0.02], [0.2, -0.06], [0.29, -0.3], [0.3, -0.7], [0.25, -1.1], [0.16, -1.45], [0.07, -1.68], [0, -1.75]], 18), WHITE, { pos: [0, -0.2, 0.31], rot: [-0.24, 0, 0], scale: [1, 1, 0.55], outline: 0.02, map: hairTex() });
-    H.add(bd);
-    H.add(part(G.cone(0.06, 0.24, 6), WHITE, { pos: [0.08, -1.82, 0.72], rot: [-0.3, 0, -0.9], outline: 0.01 }));
+    const beard: THREE.Object3D[] = [bd, part(G.cone(0.06, 0.24, 6), WHITE, { pos: [0.08, -1.82, 0.72], rot: [-0.3, 0, -0.9], outline: 0.01 })];
     if (fine()) {
-      H.add(part(strands('mageBeard3', 15, 1.25, 0.07, 0.36, { fan: 0.12, depth: 0.5, curl: 0.12, jitter: 0.12 }), 0xfaf8f4, { pos: [0, -0.16, 0.42], rot: [-0.2, 0, 0], outline: false }));
-      H.add(part(strands('mageBeard4', 9, 0.8, 0.06, 0.24, { fan: 0.14, depth: 0.4, curl: 0.1, jitter: 0.15 }), 0xe4e0d8, { pos: [0, -0.18, 0.46], rot: [-0.18, 0, 0], outline: false }));
+      beard.push(part(strands('mageBeard3', 15, 1.25, 0.07, 0.36, { fan: 0.12, depth: 0.5, curl: 0.12, jitter: 0.12 }), 0xfaf8f4, { pos: [0, -0.16, 0.42], rot: [-0.2, 0, 0], outline: false }));
+      beard.push(part(strands('mageBeard4', 9, 0.8, 0.06, 0.24, { fan: 0.14, depth: 0.4, curl: 0.1, jitter: 0.15 }), 0xe4e0d8, { pos: [0, -0.18, 0.46], rot: [-0.18, 0, 0], outline: false }));
     }
+    H.add(...beard);
+    // Борода на пружине: на бегу отлетает назад и качается
+    this.addFlap(H, [0, -0.18, 0.33], beard, 'beard');
     // Пышные усы, свисающие по бокам
     for (const s of [-1, 1]) H.add(part(tube(`mageMous${s}`, [[0, -0.13, 0.4], [s * 0.12, -0.15, 0.41], [s * 0.22, -0.22, 0.37], [s * 0.27, -0.36, 0.33]], 0.055, 0.016, 8, 12), WHITE, { outline: 0.012, map: hairTex() }));
     // Седые волосы до плеч из-под шляпы
@@ -689,6 +770,8 @@ export class HeroModel {
     // Длинный зелёный плащ от плеч почти до пят: плечи накрыты пелериной капюшона
     const cloak = part(cape(0.62, 1.5, { wrap: 0.16, folds: 4, amp: 0.03, flare: 0.45, lift: 0.18 }), 0x4f7a3a, { pos: [0, 0.74, -0.2], outline: 0.02, map: clothTex(), rough: 0.9 });
     keep(cloak);
+    // Плащ — на цепочке пружин: развевается на бегу волной
+    this.addChain(T, [0, 0.74, -0.2], [cloak], 'cape', 1.5, 3);
     // Колчан: кожаный тубус с зигзагом по устью и стрелами с оранжево-зелёным оперением
     const quiver = new THREE.Group();
     quiver.add(part(lathe('quiver', [[0.085, -0.28], [0.1, -0.24], [0.105, 0.2], [0.118, 0.27], [0.115, 0.29]], 14), LEA, { outline: 0.02, map: lt, side: THREE.DoubleSide }));
@@ -1492,6 +1575,7 @@ export class HeroModel {
     for (const m of this.baseParts) {
       m.visible = !armor;
     }
+    this.robed = this.cls === 'mage' || (this.cls === 'summoner' && !armor);
 
     // Обувь
     const boots = eq?.boots ?? null;
@@ -1608,12 +1692,12 @@ export class HeroModel {
     if (this.cls === 'werewolf' && s === 0) this.clawSide = -this.clawSide;
     const durs: Record<HeroClass, number[]> = {
       warrior: [0.32, 0.4, 0.3, 0.7],
-      mage: [0.3, 0.4, 0.45, 0.8],
+      mage: [0.4, 0.5, 0.6, 0.9],
       archer: [0.28, 0.35, 0.35, 0.6],
-      hunter: [0.22, 0.25, 0.32, 0.7],
-      summoner: [0.3, 0.55, 0.6, 0.45],
+      hunter: [0.3, 0.3, 0.4, 0.7],
+      summoner: [0.4, 0.6, 0.7, 0.5],
       werewolf: [0.34, 0.4, 0.8, 0.9],
-      dwarf: [0.3, 0.45, 0.55, 0.65],
+      dwarf: [0.4, 0.5, 0.6, 0.7],
     };
     this.castDur = durs[this.cls][s];
   }
@@ -1699,10 +1783,18 @@ export class HeroModel {
     let armLz = -0.12;
     let armRz = 0.12;
     let torsoYaw = 0;
-    let lean = sp * 0.12;
+    // Ускорение: при разгоне корпус подаётся вперёд, при остановке — откидывается назад
+    if (dt > 0) {
+      const acc = (sp - this.prevSp) / dt;
+      this.accS += (acc - this.accS) * Math.min(1, dt * 8);
+      this.prevSp = sp;
+    }
+    let lean = sp * 0.12 + runK * mvK * 0.13 + THREE.MathUtils.clamp(this.accS * 0.035, -0.16, 0.16);
     let headTilt = 0;
     let bodyRoll = 0;
     let legAmp = 1;
+    /** Выпад: левая нога вперёд, правая назад (удары с шагом). */
+    let stride = 0;
 
     // Оружие в руке в покое
     if (this.cls === 'warrior') {
@@ -1765,12 +1857,35 @@ export class HeroModel {
       keepL = true;
     }
 
-    // Атаки и умения
+    // Атаки и умения: позы по ключевым кадрам (замах → удар → доводка → возврат). Снаряд вылетает в начале
+    // умения, поэтому удар приходится на первую треть, а возврат — медленный. Значения, не указанные в кадре,
+    // берутся из стойки покоя.
     const k = this.castT / this.castDur;
     if (k < 1) {
       const e = Math.sin(k * Math.PI);
-      const ease = 1 - Math.pow(1 - k, 3);
-      if (this.cls === 'warrior') {
+      const I: PoseK = { rx: armRx, rz: armRz, er: Number.isNaN(elbR) ? 0.25 : elbR, wr: wristR, lx: armLx, lz: armLz, el: Number.isNaN(elbL) ? 0.25 : elbL, wl: wristL, yaw: torsoYaw, lean: 0, stride: 0, y: 0, head: headTilt, roll: 0 };
+      const seq = (frames: [number, Partial<PoseK>][]) => {
+        const v = keyPose(k, frames.map(([kk, f]) => [kk, ...POSE_KEYS.map((n) => f[n] ?? I[n])]));
+        const P = {} as PoseK;
+        POSE_KEYS.forEach((n, i) => (P[n] = v[i]));
+        armRx = P.rx;
+        armRz = P.rz;
+        elbR = P.er;
+        wristR = P.wr;
+        armLx = P.lx;
+        armLz = P.lz;
+        elbL = P.el;
+        wristL = P.wl;
+        torsoYaw = P.yaw;
+        lean += P.lean;
+        stride = P.stride;
+        bodyY += P.y;
+        headTilt = P.head;
+        bodyRoll += P.roll;
+      };
+      const cls = this.cls;
+      const s = this.castS;
+      if (cls === 'warrior') {
         if (this.castS === 0) {
           // Косой рубящий удар: замах за правое плечо, рывок корпусом наискось
           // через себя с доворотом кисти — клинок ведёт остриём вперёд, затем возврат
@@ -1791,59 +1906,41 @@ export class HeroModel {
           armLx = -0.35 - 0.3 * sh;
           elbL = 1.25 + 0.2 * sh;
           bodyY -= 0.05 * Math.max(0, ln) * 4;
-        } else if (this.castS === 1) {
-          armLx = -1.5;
-          lean = 0.5 * e;
-        } else if (this.castS === 3) {
-          armLx = armRx = -2.8 * e;
-          armLz = -0.5 * e;
-          armRz = 0.5 * e;
-          headTilt = -0.4 * e;
+        } else if (s === 1) {
+          // Рывок щитом: щит выставлен вперёд, корпус низко, меч отведён
+          seq([[0, {}], [0.2, { lx: -1.5, lz: 0.3, el: 0.55, lean: 0.5, y: -0.08, stride: 0.35, rx: 0.35, er: 0.7, yaw: -0.3 }], [0.8, { lx: -1.45, lz: 0.25, el: 0.6, lean: 0.45, y: -0.05, stride: 0.3, rx: 0.3, er: 0.6, yaw: -0.25 }], [1, {}]]);
+        } else if (s === 3) {
+          // Боевой клич: присел, затем меч над головой, грудь вперёд, голова запрокинута
+          seq([[0, {}], [0.22, { y: -0.1, lean: 0.2, rx: -0.6, er: 1.3, lx: -0.6, el: 1.4, head: 0.15 }], [0.42, { rx: -2.95, rz: 0.35, er: 0.15, wr: 1.4, lx: -0.45, lz: -0.95, el: 0.7, lean: -0.22, head: -0.38, y: 0.05, stride: 0.25 }], [0.8, { rx: -2.85, rz: 0.4, er: 0.2, wr: 1.35, lx: -0.4, lz: -0.9, el: 0.7, lean: -0.18, head: -0.32, stride: 0.25, roll: 0.03 * Math.sin(k * 60) }], [1, {}]]);
         }
-      } else if (this.cls === 'mage') {
-        if (this.castS === 0) {
-          armRx = -1.6 * e - 0.2;
-          lean = -0.1 * e;
-        } else if (this.castS === 1) {
-          armRx = armLx = -1.5 * e;
-          lean = 0.15 * e;
-        } else if (this.castS === 2) {
-          armLz = -1.4 * e;
-          armRz = 1.4 * e;
-          bodyY += 0.25 * e;
+      } else if (cls === 'mage') {
+        if (s === 0) {
+          // Чародейская стрела: посох взлетает к плечу и выбрасывается шаром к цели, левая ладонь ведёт
+          seq([[0, {}], [0.14, { rx: -2.0, rz: 0.35, er: 0.7, wr: 1.5, lx: -0.7, lz: -0.35, el: 1.3, yaw: 0.3, lean: -0.04, stride: 0.1 }], [0.32, { rx: -1.45, rz: 0.08, er: 0.12, wr: 1.95, lx: -1.15, lz: -0.2, el: 0.55, yaw: -0.25, lean: 0.16, stride: 0.35, y: -0.03 }], [0.6, { rx: -1.3, rz: 0.1, er: 0.3, wr: 1.65, lx: -0.85, lz: -0.2, el: 0.8, yaw: -0.15, lean: 0.1, stride: 0.3 }], [1, {}]]);
+        } else if (s === 1) {
+          // Огненный шар: ладони собирают огонь у груди, затем толчок обеими руками вперёд
+          seq([[0, {}], [0.25, { rx: -0.95, rz: -0.1, er: 1.6, wr: 0.95, lx: -0.95, lz: 0.25, el: 1.7, yaw: 0.35, lean: -0.08, y: -0.05 }], [0.45, { rx: -1.5, rz: 0.05, er: 0.2, wr: 1.7, lx: -1.55, lz: -0.05, el: 0.15, yaw: -0.2, lean: 0.24, stride: 0.4, y: -0.04 }], [0.72, { rx: -1.35, er: 0.35, wr: 1.5, lx: -1.3, el: 0.35, lean: 0.12, stride: 0.35 }], [1, {}]]);
+        } else if (s === 2) {
+          // Ледяная волна: сжался, руки скрещены внизу — и рывком в стороны, тело выпрямляется
+          seq([[0, {}], [0.3, { rx: -0.45, rz: -0.15, er: 1.25, lx: -0.45, lz: 0.15, el: 1.25, y: -0.18, lean: 0.25, head: 0.2 }], [0.5, { rx: -0.35, rz: 1.5, er: 0.1, wr: 0.35, lx: -0.35, lz: -1.5, el: 0.1, y: 0.16, lean: -0.15, head: -0.3 }], [0.75, { rx: -0.3, rz: 1.3, er: 0.2, lx: -0.3, lz: -1.3, el: 0.2, y: 0.04, lean: -0.05 }], [1, {}]]);
         } else {
-          armRx = armLx = -2.9 * e;
-          headTilt = -0.5 * e;
+          // Метеор: посох обеими руками над головой, дрожит от силы, затем рывком указывает на цель
+          seq([[0, {}], [0.3, { rx: -2.9, rz: 0.15, er: 0.3, wr: 2.6, lx: -2.3, lz: -0.45, el: 1.0, head: -0.45, lean: -0.15, y: 0.05 }], [0.52, { rx: -2.95, rz: 0.15, er: 0.3, wr: 2.6, lx: -2.4, lz: -0.45, el: 1.0, head: -0.5, lean: -0.18, y: 0.06, roll: 0.03 * Math.sin(k * 70) }], [0.66, { rx: -1.2, er: 0.1, wr: 2.3, lx: -1.05, el: 0.2, lean: 0.3, head: 0.15, stride: 0.35, y: -0.08 }], [1, {}]]);
         }
-      } else if (this.cls === 'hunter') {
-        if (this.castS === 0) {
-          // Удар правым, затем левым клинком
-          const k1 = Math.min(1, k * 2);
-          const k2 = Math.max(0, k * 2 - 1);
-          armRx = -2.3 + (1 - Math.pow(1 - k1, 3)) * 2.5;
-          armRz = 0.6 - k1 * 0.9;
-          armLx = k < 0.5 ? -1.2 : -2.3 + (1 - Math.pow(1 - k2, 3)) * 2.5;
-          armLz = k < 0.5 ? -0.6 : -0.6 + k2 * 0.9;
-          elbR = 1.4 * (1 - k1) + 0.15;
-          elbL = k < 0.5 ? 1.3 : 1.4 * (1 - k2) + 0.15;
-          torsoYaw = k < 0.5 ? 0.5 - k1 : -0.5 + k2;
-        } else if (this.castS === 1) {
-          armLx = armRx = 0.9;
-          armLz = -0.4;
-          armRz = 0.4;
-          lean = 0.6 * e;
-        } else if (this.castS === 2) {
-          armRx = -1.4;
-          armRz = 1.4 - ease * 2.2;
-          torsoYaw = 0.8 - ease * 1.4;
+      } else if (cls === 'hunter') {
+        if (s === 0) {
+          // Двойной удар: правый клинок сверху наискось, за ним левый навстречу; корпус крутится, шаг вперёд
+          seq([[0, {}], [0.12, { rx: -2.3, rz: 0.7, er: 1.3, lx: -1.0, lz: -0.5, el: 1.2, yaw: 0.5, lean: 0.05 }], [0.32, { rx: -0.4, rz: -0.35, er: 0.15, lx: -2.2, lz: -0.8, el: 1.3, yaw: -0.4, lean: 0.18, stride: 0.25 }], [0.55, { rx: -1.0, rz: 0.3, er: 0.9, lx: -0.4, lz: 0.35, el: 0.15, yaw: 0.4, lean: 0.18, stride: 0.3 }], [0.75, { rx: -0.6, rz: 0.3, er: 0.7, lx: -0.5, lz: 0.1, el: 0.4, yaw: 0.15, lean: 0.1, stride: 0.2 }], [1, {}]]);
+        } else if (s === 1) {
+          seq([[0, {}], [0.3, { y: -0.15, lean: 0.55, rx: 0.9, lx: 0.9, rz: 0.45, lz: -0.45, er: 0.3, el: 0.3 }], [0.8, { y: -0.08, lean: 0.5, rx: 0.9, lx: 0.9, rz: 0.4, lz: -0.4 }], [1, {}]]);
+        } else if (s === 2) {
+          // Летящая глефа: замах поперёк тела и бросок плашмя наружу
+          seq([[0, {}], [0.3, { rx: -1.3, rz: -0.5, er: 1.4, yaw: 0.7, lx: -0.6, lz: -0.4, el: 0.8, y: -0.04 }], [0.5, { rx: -1.4, rz: 1.5, er: 0.1, yaw: -0.6, lean: 0.15, stride: 0.3, lx: -0.3, lz: -0.6 }], [0.75, { rx: -1.1, rz: 1.2, er: 0.2, yaw: -0.4, stride: 0.25, lean: 0.08 }], [1, {}]]);
         } else {
-          armLz = -1.8 * e;
-          armRz = 1.8 * e;
-          armLx = armRx = -0.4 * e;
-          headTilt = -0.5 * e;
-          bodyY += 0.2 * e;
+          // Демоническая форма: сжался, затем выпрямился с рёвом, руки в стороны
+          seq([[0, {}], [0.3, { y: -0.2, lean: 0.35, rx: -0.4, rz: -0.2, er: 1.6, lx: -0.4, lz: 0.2, el: 1.6, head: 0.25 }], [0.55, { y: 0.12, lean: -0.2, rx: -0.5, rz: 1.6, er: 0.3, lx: -0.5, lz: -1.6, el: 0.3, head: -0.5, roll: 0.03 * Math.sin(k * 60) }], [0.8, { y: 0.05, rz: 1.3, lz: -1.3, rx: -0.4, lx: -0.4, lean: -0.1, head: -0.3 }], [1, {}]]);
         }
-      } else if (this.cls === 'werewolf') {
+      } else if (cls === 'werewolf') {
         if (this.castS === 0) {
           // Царапающий удар сбоку, поочерёдно лапами: лапа отведена в сторону на уровне
           // плеча, рывок наискось поперёк корпуса когтями вперёд, доводка и возврат
@@ -1883,64 +1980,41 @@ export class HeroModel {
           bodyY += 0.06 * Math.max(0, lunge);
           bodyRoll = -sd * 0.08 * lunge;
           headTilt = 0.1 * Math.max(0, lunge);
-        } else if (this.castS === 1) {
-          // Присед перед прыжком
-          bodyY -= 0.2 * e;
-          armLx = armRx = 0.8 * e;
-          lean += 0.35 * e;
-        } else if (this.castS === 2) {
-          // Вой: голова запрокинута, лапы разведены
-          headTilt = -0.9 * e;
-          armLz = -1.3 * e;
-          armRz = 1.3 * e;
-          armLx = armRx = 0.4 * e;
-          lean = -0.35 * e;
+        } else if (s === 1) {
+          // Прыжок хищника: глубокий присед, когти назад
+          seq([[0, {}], [0.5, { y: -0.24, lean: 0.45, rx: 0.75, lx: 0.75, rz: 0.55, lz: -0.55, er: 0.9, el: 0.9, head: 0.2 }], [1, { y: -0.1, lean: 0.3, rx: 0.4, lx: 0.4 }]]);
+        } else if (s === 2) {
+          // Вой: набрал воздуха, голова запрокинута, лапы разведены, тело дрожит
+          seq([[0, {}], [0.2, { y: -0.1, lean: 0.3, head: 0.2, rx: -0.2, lx: -0.2, er: 1.2, el: 1.2 }], [0.4, { head: -0.95, lean: -0.35, rz: 1.2, lz: -1.2, rx: 0.3, lx: 0.3, y: 0.05, er: 0.6, el: 0.6 }], [0.82, { head: -0.9, lean: -0.32, rz: 1.15, lz: -1.15, rx: 0.35, lx: 0.35, er: 0.6, el: 0.6, roll: 0.025 * Math.sin(k * 80) }], [1, {}]]);
         } else {
-          // Превращение: тело сотрясает, лапы вверх
-          armLx = armRx = -2.6 * e;
-          armLz = -0.6 * e;
-          armRz = 0.6 * e;
-          bodyRoll = Math.sin(k * 40) * 0.06 * e;
-          headTilt = -0.6 * e;
+          // Превращение: скрючило, затем распрямился, лапы вверх, тело сотрясает
+          seq([[0, {}], [0.25, { y: -0.25, lean: 0.45, rx: -0.2, lx: -0.2, er: 1.8, el: 1.8, rz: 0.2, lz: -0.2, head: 0.3, roll: 0.05 * Math.sin(k * 50) }], [0.6, { y: 0.1, lean: -0.25, rx: -2.6, lx: -2.6, rz: 0.6, lz: -0.6, er: 0.6, el: 0.6, head: -0.6, roll: 0.06 * Math.sin(k * 40) }], [0.85, { rx: -2.2, lx: -2.2, rz: 0.9, lz: -0.9, head: -0.4 }], [1, {}]]);
         }
-      } else if (this.cls === 'dwarf') {
-        if (this.castS === 0) {
-          // Отдача мушкетона
-          armRx = -1.55 + e * 0.5;
-          armLx = -1.45 + e * 0.5;
-          armLz = 0.3;
-          lean = -0.25 * e;
-        } else if (this.castS === 1) {
-          // Бросок бочки левой рукой из-за головы
-          armLx = -2.9 + ease * 3.2;
-          armLz = -0.3;
-          torsoYaw = 0.5 - ease * 0.9;
-        } else if (this.castS === 2) {
-          // Ставит турель: присел, руки вперёд
-          bodyY -= 0.18 * e;
-          armLx = armRx = -1.2 * e;
-          lean = 0.35 * e;
+      } else if (cls === 'dwarf') {
+        if (s === 0) {
+          // Выстрел: приклад к плечу, левая рука под стволом, отдача откидывает тело и задирает ствол
+          seq([[0, {}], [0.16, { rx: -1.0, rz: 0.05, er: 1.45, wr: 0, lx: -1.25, lz: 0.35, el: 0.55, yaw: -0.15, lean: 0.06, stride: 0.25 }], [0.3, { rx: -0.75, er: 1.55, wr: -0.5, lx: -1.05, lz: 0.35, el: 0.7, yaw: -0.05, lean: -0.16, stride: 0.15, y: -0.04, head: -0.12 }], [0.6, { rx: -0.95, er: 1.45, wr: -0.1, lx: -1.2, lz: 0.35, el: 0.6, lean: 0.0, stride: 0.22 }], [1, {}]]);
+        } else if (s === 1) {
+          // Бочка: левой рукой из-за головы, с разворотом корпуса
+          seq([[0, {}], [0.35, { lx: -2.8, lz: -0.4, el: 1.2, yaw: 0.5, lean: -0.15, y: -0.05 }], [0.55, { lx: -0.9, lz: -0.1, el: 0.1, yaw: -0.45, lean: 0.3, stride: 0.35 }], [0.75, { lx: -0.6, el: 0.3, lean: 0.15, stride: 0.3 }], [1, {}]]);
+        } else if (s === 2) {
+          // Турель: присел на колено и ставит обеими руками
+          seq([[0, {}], [0.4, { y: -0.3, lean: 0.4, rx: -0.9, er: 0.4, lx: -1.0, lz: 0.1, el: 0.4, stride: 0.3, head: 0.2 }], [0.75, { y: -0.28, lean: 0.35, rx: -0.7, lx: -0.8, stride: 0.3 }], [1, {}]]);
         } else {
-          // Прыжок и удар прикладом о землю
-          const up = k < 0.5 ? Math.sin(k * 2 * Math.PI * 0.5) : 1 - (k - 0.5) * 2;
-          bodyY += 0.5 * Math.max(0, up);
-          armLx = armRx = k < 0.5 ? -2.8 : -2.8 + (k - 0.5) * 2 * 3.2;
-          lean = k < 0.5 ? -0.2 : 0.35 * e;
+          // Прыжок с ударом прикладом: присел, взлетел с мушкетоном над головой, обрушился
+          seq([[0, {}], [0.15, { y: -0.15, lean: 0.2, rx: -0.8, lx: -0.9 }], [0.45, { y: 0.55, rx: -2.8, er: 0.5, wr: 2.0, lx: -2.7, el: 0.6, lean: -0.2, head: -0.2 }], [0.62, { y: -0.14, rx: -0.6, er: 0.2, wr: 1.0, lx: -0.7, el: 0.3, lean: 0.45, stride: 0.25, head: 0.2 }], [0.8, { y: -0.08, lean: 0.3, stride: 0.2 }], [1, {}]]);
         }
-      } else if (this.cls === 'summoner') {
-        if (this.castS === 0) {
-          armRx = -1.7 * e - 0.2;
-          lean = -0.08 * e;
-        } else if (this.castS === 1 || this.castS === 2) {
-          armLx = armRx = -2.6 * e;
-          armLz = -0.4 * e;
-          armRz = 0.4 * e;
-          headTilt = -0.35 * e;
-          bodyY += 0.15 * e;
+      } else if (cls === 'summoner') {
+        if (s === 0) {
+          // Духовная стрела: тотем описывает дугу сбоку вперёд, левая ладонь толкает дух к цели
+          seq([[0, {}], [0.15, { rx: -0.6, rz: 0.7, er: 1.0, wr: 0.4, lx: -0.4, lz: -0.4, el: 1.5, yaw: 0.45, lean: -0.05 }], [0.32, { rx: -1.6, rz: 0.0, er: 0.15, wr: 1.95, lx: -1.45, lz: -0.1, el: 0.1, yaw: -0.2, lean: 0.18, stride: 0.3 }], [0.6, { rx: -1.3, er: 0.3, wr: 1.6, lx: -1.1, el: 0.4, yaw: -0.1, lean: 0.1, stride: 0.25 }], [1, {}]]);
+        } else if (s === 1 || s === 2) {
+          // Призыв: тотем над головой, затем удар основанием о землю (голем — тяжелее, шире)
+          const g = s === 2 ? 1 : 0;
+          seq([[0, {}], [0.35, { rx: -2.7, rz: 0.2, er: 0.4, wr: 2.3, lx: -2.4, lz: -0.5 - g * 0.4, el: 0.5, head: -0.35, lean: -0.12, y: 0.08 }], [0.55, { rx: -0.7, rz: 0.15, er: 0.3, wr: 0.75, lx: -0.9, lz: -0.4 - g * 0.5, el: 0.6, lean: 0.35 + g * 0.1, y: -0.15 - g * 0.08, stride: 0.3, head: 0.2 }], [0.8, { rx: -0.6, er: 0.4, wr: 0.6, lx: -0.8, lz: -0.4 - g * 0.4, lean: 0.25, y: -0.1, stride: 0.25 }], [1, {}]]);
         } else {
-          armRx = -1.5 * e;
-          armLx = -0.8 * e;
-          lean = 0.15 * e;
+          // Тотем: указывает тотемом место, наклон вперёд
+          seq([[0, {}], [0.3, { rx: -1.9, er: 0.6, wr: 1.9, yaw: 0.3, lx: -0.5, el: 1.0 }], [0.55, { rx: -1.2, er: 0.1, wr: 2.4, lean: 0.25, stride: 0.35, lx: -1.2, lz: -0.4, el: 0.2, yaw: -0.15 }], [1, {}]]);
         }
       } else {
         if ((this.castS === 0 || this.castS === 1) && this.weaponTpl === 'crossbow') {
@@ -2010,16 +2084,37 @@ export class HeroModel {
     const crouch = Math.max(0, -bodyY) + (this.cls === 'werewolf' ? 0.05 + this.beastK * 0.05 : 0);
     if (bodyY < 0) bodyY = 0;
     const B = this.B;
+    // В мантии до пят шаг короче и пятка не взлетает — иначе сапог проходит сквозь подол
+    const robed = this.robed;
+    // Бег: в фазе полёта тело выше всего, когда ноги дальше всего разведены
+    if (this.cls !== 'werewolf') bodyY += runK * mvK * 0.055 * Math.abs(Math.sin(this.walkPhase));
     for (const [pose, ph] of [
       [this.poseL, this.walkPhase],
       [this.poseR, this.walkPhase + Math.PI],
     ] as const) {
       gait(ph, mvK, runK, pose);
       pose.thigh *= legAmp;
+      if (robed) {
+        pose.thigh = pose.thigh > 0 ? pose.thigh * 0.6 : pose.thigh * 0.85;
+        pose.knee *= 0.65;
+        pose.ankle = Math.max(pose.ankle, -(pose.thigh + pose.knee) - 0.2);
+      }
       if (mvK < 0.05) pose.thigh += Math.sin(t * 0.8 + (pose === this.poseL ? 0 : Math.PI)) * 0.025;
       if (crouch > 0) {
         pose.thigh -= crouch * 1.7;
         pose.knee += crouch * 3.3;
+        pose.ankle = -(pose.thigh + pose.knee);
+      }
+      if (stride !== 0 && mvK < 0.5) {
+        // Выпад: передняя нога согнута в колене, задняя отставлена почти прямой
+        const st2 = stride * (1 - mvK * 2);
+        if (pose === this.poseL) {
+          pose.thigh -= st2 * 0.9;
+          pose.knee += st2 * 0.7;
+        } else {
+          pose.thigh += st2 * 0.6;
+          pose.knee += st2 * 0.25;
+        }
         pose.ankle = -(pose.thigh + pose.knee);
       }
     }
@@ -2034,8 +2129,10 @@ export class HeroModel {
 
     // Руки: плечо и локоть; по умолчанию локоть расслабленно согнут, на бегу — сильнее
     const relaxed = (ax: number) => 0.2 + Math.max(0, Math.min(1.6, -ax)) * 0.22 + runK * mvK * 0.95;
-    if (Number.isNaN(elbL)) elbL = relaxed(armLx);
-    if (Number.isNaN(elbR)) elbR = relaxed(armRx);
+    // Локоть работает с запаздыванием за плечом: на бегу предплечье «догоняет» взмах
+    const pump = runK * mvK * 0.28;
+    if (Number.isNaN(elbL)) elbL = relaxed(armLx) + pump * Math.sin(this.walkPhase + Math.PI + 0.9);
+    if (Number.isNaN(elbR)) elbR = relaxed(armRx) + pump * Math.sin(this.walkPhase + 0.9);
     if (st.whirl) elbL = elbR = 0.15;
     if (this.cheerT < 0.9) elbL = elbR = 0.3;
     this.armL.rotation.set(armLx, 0, armLz);
@@ -2046,15 +2143,18 @@ export class HeroModel {
     this.handL.rotation.x = (keepL ? elbL : 0) + wristL;
     // Лук стоит вертикально, а арбалет лежит ровно при любом взмахе плеча; на «Дожде стрел» — вверх
     if (this.cls === 'archer') this.handL.rotation.x = elbL - armLx - (k < 1 && this.castS === 3 ? 1.0 : 0);
-    this.handR.rotation.x = (keepR ? elbR : 0) + wristR;
+    // Мушкетон гнома держится по линии прицела при любом взмахе плеча (как лук лучника)
+    this.handR.rotation.x = this.cls === 'dwarf' ? elbR - armRx - 0.35 + wristR : (keepR ? elbR : 0) + wristR;
 
     // Таз и плечи вращаются навстречу друг другу, таз покачивается
     const ps = Math.sin(this.walkPhase);
     this.hips.rotation.set(0, -ps * 0.14 * mvK, Math.cos(this.walkPhase) * 0.035 * mvK);
     this.torsoG.rotation.set(0, torsoYaw + ps * 0.12 * mvK, -Math.cos(this.walkPhase) * 0.02 * mvK);
     // Голова держит горизонт, слегка гасит наклон корпуса
-    this.head.rotation.set(headTilt - lean * 0.45 + Math.sin(t * 1.3) * 0.02, -ps * 0.06 * mvK, 0);
-    this.body.rotation.set(lean + bodyRoll, this.whirlA, 0);
+    this.head.rotation.set(headTilt - this.leanS * 0.45 + Math.sin(t * 1.3) * 0.02 - runK * mvK * 0.04 * Math.cos(this.walkPhase * 2), -ps * 0.06 * mvK, 0);
+    // Наклон сглажен, кроме ударов и рывков (там поза задана кадрами)
+    this.leanS += (lean - this.leanS) * Math.min(1, dt * (k < 1 || st.dash ? 30 : 7));
+    this.body.rotation.set(this.leanS + bodyRoll, this.whirlA, 0);
     this.torsoG.scale.set(1, breathe, 1);
 
     // Гибель: отшатнулся, колени подогнулись, рухнул навзничь или ничком, подскочил от удара, руки раскинуты.
@@ -2117,9 +2217,12 @@ export class HeroModel {
     this.body.position.y = this.deadT > 0 ? liveY + (deadY * this.body.scale.y - liveY) * this.deadT : liveY;
     this.beastG.visible = this.beastTorso.visible = this.beastHead.visible = this.beastK > 0.05;
     if (this.beastG.visible) this.beastRing?.scale.setScalar(1 + Math.sin(t * 8) * 0.1);
+    this.updateFlaps(dt, sp, st.dead);
     if (this.tail) {
-      this.tail.rotation.y = Math.sin(t * (sp > 0.1 ? 10 : 4)) * 0.35;
-      this.tail.rotation.x = -0.2 + Math.sin(t * 2) * 0.08;
+      // Хвост: на бегу вытягивается назад и мотается в такт шагу, в покое — лениво помахивает
+      const run = Math.min(1, sp * 1.4);
+      this.tail.rotation.y = Math.sin(t * 4) * 0.3 * (1 - run) + Math.sin(this.walkPhase) * 0.25 * run - this.yawRate * 0.08;
+      this.tail.rotation.x = -0.2 + Math.sin(t * 2) * 0.08 * (1 - run) - run * 0.45 + Math.cos(this.walkPhase * 2) * 0.12 * run;
     }
 
     this.stunStars.visible = st.stun && !st.dead;
@@ -2157,6 +2260,66 @@ export class HeroModel {
     this.updateBowDraw(!!this.bowDraw && kk < 0.7 && (this.castS === 0 || this.castS === 1) && !st.dead);
   }
 
+  /** Пружины плащей, подолов и бород: цель — от скорости, наклона и поворота; инерция — от подпрыгивания тела. */
+  private updateFlaps(dt: number, sp: number, dead: boolean) {
+    if (dt <= 0) return;
+    const yaw = this.root.rotation.y;
+    if (!Number.isNaN(this.prevYaw)) {
+      let d = yaw - this.prevYaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yawRate += (d / dt - this.yawRate) * Math.min(1, dt * 10);
+    }
+    this.prevYaw = yaw;
+    const by = this.body.position.y;
+    const vy = (by - this.prevBodyY) / dt;
+    this.bodyAy += ((vy - this.bodyVy) / dt - this.bodyAy) * Math.min(1, dt * 20);
+    this.bodyVy = vy;
+    this.prevBodyY = by;
+    const lean = this.leanS;
+    const t = this.t;
+    const n = Math.max(1, Math.ceil(dt / (1 / 60)));
+    const h = dt / n;
+    for (let i = 0; i < this.flaps.length; i++) {
+      const f = this.flaps[i];
+      let tx: number, tz: number, K: number, D: number;
+      if (f.kind === 'cape') {
+        // Висит отвесно (гасит наклон тела), на бегу отлетает назад и полощется
+        // Первое звено гасит наклон тела; ниже — полощется волной (фаза отстаёт по звеньям)
+        tx = (f.link === 0 ? -lean * 0.85 : 0) + sp * 0.55 * f.share + Math.sin(t * 8.7 - f.link * 1.3) * (0.03 + 0.05 * f.link) * sp + Math.sin(t * 13.1 - f.link * 2) * 0.02 * sp;
+        tz = -this.yawRate * 0.06 * f.share;
+        K = 40 * f.km;
+        D = 5.5 * f.km;
+      } else if (f.kind === 'skirt') {
+        tx = -lean * 0.55 + sp * 0.12;
+        tz = -this.yawRate * 0.03;
+        K = 110;
+        D = 11;
+      } else {
+        // Борода лежит на груди: назад не уходит, при наклоне отвисает вперёд
+        tx = f.link === 0 ? -lean * 0.7 - 0.02 + Math.sin(t * 9 + i) * 0.03 * sp : Math.sin(t * 7 - f.link) * 0.04 * sp - 0.03 * sp;
+        tz = -this.yawRate * 0.04 * f.share;
+        K = 70;
+        D = 7;
+      }
+      if (dead) {
+        tx = 0;
+        tz = 0;
+      }
+      for (let j = 0; j < n; j++) {
+        // Вертикальная инерция: тело идёт вниз — ткань задирается, и наоборот
+        const ax = K * (tx - f.x) - D * f.v + this.bodyAy * (f.kind === 'cape' ? 0.05 : 0.025);
+        f.v += ax * h;
+        f.x += f.v * h;
+        const az = K * (tz - f.z) - D * f.vz;
+        f.vz += az * h;
+        f.z += f.vz * h;
+      }
+      f.x = THREE.MathUtils.clamp(f.x, f.kind === 'beard' ? -0.6 : -0.35, f.kind === 'beard' ? 0.05 : 1.1);
+      f.z = THREE.MathUtils.clamp(f.z, -0.4, 0.4);
+      f.o.rotation.set(f.rx + f.x, 0, f.rz + f.z);
+    }
+  }
+
   /** Позиция наконечника оружия/руки в мировых координатах — для эффектов. */
   handWorld(target: THREE.Vector3): THREE.Vector3 {
     return (this.cls === 'archer' ? this.handL : this.handR).getWorldPosition(target);
@@ -2178,6 +2341,25 @@ export class HeroModel {
     this.root.removeFromParent();
   }
 }
+
+/** Параметры позы удара: плечи (x — вперёд/вверх, z — в сторону), локти, кисти, корпус, выпад, присед, голова. */
+interface PoseK {
+  rx: number;
+  rz: number;
+  er: number;
+  wr: number;
+  lx: number;
+  lz: number;
+  el: number;
+  wl: number;
+  yaw: number;
+  lean: number;
+  stride: number;
+  y: number;
+  head: number;
+  roll: number;
+}
+const POSE_KEYS: (keyof PoseK)[] = ['rx', 'rz', 'er', 'wr', 'lx', 'lz', 'el', 'wl', 'yaw', 'lean', 'stride', 'y', 'head', 'roll'];
 
 /**
  * Поза из ключевых кадров: frames — [доля удара, ...значения], между кадрами

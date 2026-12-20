@@ -73,6 +73,11 @@ interface Part {
   outline: number;
   /** Номер кости (для скелетной склейки персонажа). */
   bone?: number;
+  /**
+   * Гибкая деталь (плащ, борода): вершины плавно распределены по цепочке костей сверху вниз по высоте их
+   * опор — деталь гнётся волной, а не поворачивается доской. Задаётся userData.chain = [кость, …] у меша.
+   */
+  chain?: { bones: number[]; y: number[] };
 }
 
 function canBake(m: THREE.Mesh): boolean {
@@ -122,7 +127,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
   const key = parts
     .map((p) => {
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
-      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
+      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.y.map((v) => v.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
     .join('|') + (withUv ? 'uv' : '') + (char ? 'char' : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
   let g = geoCache.get(key);
@@ -192,7 +197,36 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     geo.setAttribute('pbr', new THREE.BufferAttribute(pbr, 2));
     // Слой массива текстур персонажей (0 — деталь без текстуры)
     if (char) geo.setAttribute('layer', new THREE.BufferAttribute(new Float32Array(n).fill(charLayer(pmap)), 1));
-    if (p.bone !== undefined) {
+    if (p.chain) {
+      // Гибкая привязка: между соседними опорами вес плавно переходит к нижней кости
+      const { bones: cb, y: cy } = p.chain;
+      const si = new Uint16Array(n * 4);
+      const sw = new Float32Array(n * 4);
+      const pos = geo.attributes.position;
+      const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+      for (let i = 0; i < n; i++) {
+        const y = pos.getY(i);
+        // s[j] — насколько вершина уже «ниже» опоры j (j ≥ 1)
+        const w: number[] = [];
+        let prev = 1;
+        for (let j = 1; j <= cb.length; j++) {
+          const band = j < cb.length ? Math.max(0.03, (cy[j - 1] - cy[j]) * 0.55) : 0;
+          const sj = j < cb.length ? ss((cy[j] + band - y) / (2 * band)) : 0;
+          w.push(prev - sj);
+          prev = sj;
+        }
+        // Две самые весомые кости
+        const order = w.map((v, j) => [v, j]).sort((a, b) => b[0] - a[0]);
+        const [a, b] = [order[0], order[1] ?? [0, 0]];
+        const sum = a[0] + b[0] || 1;
+        si[i * 4] = cb[a[1]];
+        si[i * 4 + 1] = cb[b[1]];
+        sw[i * 4] = a[0] / sum;
+        sw[i * 4 + 1] = b[0] / sum;
+      }
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    } else if (p.bone !== undefined) {
       // Жёсткая привязка к одной кости: деталь движется вместе со своей группой (рука, голова…)
       const si = new Uint16Array(n * 4);
       const sw = new Float32Array(n * 4);
@@ -284,6 +318,15 @@ export function bake(root: THREE.Object3D) {
     }
   };
   walk(root, 0);
+  // Гибкие детали: номера костей цепочки и высоты их опор (в координатах склейки)
+  const pv = new THREE.Vector3();
+  for (const p of parts) {
+    const chain = p.mesh.userData.chain as THREE.Object3D[] | undefined;
+    if (!chain) continue;
+    const idx = chain.map((b) => bones.indexOf(b));
+    if (idx.some((i) => i < 0)) continue;
+    p.chain = { bones: idx, y: chain.map((b) => pv.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).y) };
+  }
   if (parts.length >= 2) {
     const skeleton = new THREE.Skeleton(bones as THREE.Bone[]);
     // Все детали — одним мешем: фактуры лежат слоями общего массива текстур (charAtlas.ts)
