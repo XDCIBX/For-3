@@ -470,7 +470,10 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
       // Плащ: у воина — цвета табарда, у мага — звёздный, у охотника — рваный, у оборотня — шкура, гном — без плаща
       if (cls !== 'dwarf') {
         const capeCol = rank >= 4 ? 0x4a0a10 : wolf ? 0x8a7a64 : cl;
-        A(part(lathe(cls === 'hunter' ? 'platecapeR' : 'platecape', [[0.25, 0.74], [0.33, 0.58], [0.4, 0.2], [0.46, -0.2], [0.5, cls === 'hunter' ? -0.3 : -0.4]], 14, Math.PI - 0.72, 1.44), capeCol, { scale: [1, 1, 0.92], outline: false, map: wolf ? leatherTex() : clothTex(), rough: 0.85, side: THREE.DoubleSide }));
+        // userData.cape — герой подвешивает плащ на цепочку костей, и он развевается на бегу
+        const capeM = part(lathe(cls === 'hunter' ? 'platecapeR' : 'platecape', [[0.25, 0.74], [0.33, 0.58], [0.4, 0.2], [0.46, -0.2], [0.5, cls === 'hunter' ? -0.3 : -0.4]], 14, Math.PI - 0.72, 1.44), capeCol, { scale: [1, 1, 0.92], outline: false, map: wolf ? leatherTex() : clothTex(), rough: 0.85, side: THREE.DoubleSide });
+        capeM.userData.cape = true;
+        A(capeM);
         for (const x of [-0.2, 0.2]) A(part(lathe('capeclasp', [[0, -0.01], [0.04, -0.01], [0.045, 0], [0.035, 0.012], [0, 0.015]], 12), tr, { pos: [x, 0.7, 0.14], rot: [Math.PI / 2 - 0.5, 0, 0], outline: false, ...GT }));
       } else {
         // Гном: золотые наручные пластины и рунные камни по поясу
@@ -518,7 +521,9 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
     // у призывателя — золотое оплечье, у гнома — меховой воротник, у воина — стёганый ворот
     if (cls === 'mage' || cls === 'warrior') A(part(lathe('capelet', [[0.18, 0.78], [0.3, 0.7], [0.42, 0.56], [0.45, 0.5]], 22), col, { scale: [1, 1, 0.82], outline: false, map: cloth, side: THREE.DoubleSide }));
     if (cls === 'archer') {
-      A(part(lathe('archcloak', [[0.22, 0.76], [0.34, 0.6], [0.42, 0.2], [0.46, -0.2], [0.5, -0.42]], 14, Math.PI - 0.85, 1.7), new THREE.Color(col).multiplyScalar(0.8).getHex(), { scale: [1, 1, 0.92], outline: false, map: cloth, side: THREE.DoubleSide }));
+      const acl = part(lathe('archcloak', [[0.22, 0.76], [0.34, 0.6], [0.42, 0.2], [0.46, -0.2], [0.5, -0.42]], 14, Math.PI - 0.85, 1.7), new THREE.Color(col).multiplyScalar(0.8).getHex(), { scale: [1, 1, 0.92], outline: false, map: cloth, side: THREE.DoubleSide });
+      acl.userData.cape = true;
+      A(acl);
       A(part(G.sphere(0.23, 14, 10), new THREE.Color(col).multiplyScalar(0.8).getHex(), { pos: [0, 0.74, -0.2], scale: [1.1, 0.7, 0.8], outline: false, map: cloth }));
     }
     if (cls === 'hunter') A(part(lathe('hcollar', [[0.18, 0.74], [0.22, 0.84], [0.27, 0.96]], 18, Math.PI - 1.9, 3.8), col, { outline: false, map: cloth, side: THREE.DoubleSide }));

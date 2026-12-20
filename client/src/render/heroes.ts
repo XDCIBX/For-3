@@ -1632,6 +1632,9 @@ export class HeroModel {
     unbake(this.body);
     // Снимаем всё, что было надето
     for (const o of this.built.parts) o.removeFromParent();
+    // Цепочки плащей прошлого доспеха уходят вместе с ним
+    for (const f of this.flaps) if (f.o.userData.equip) f.o.removeFromParent();
+    this.flaps = this.flaps.filter((f) => !f.o.userData.equip);
     this.weapon.removeFromParent();
     this.weapon2?.removeFromParent();
     this.weapon2 = null;
@@ -1761,6 +1764,13 @@ export class HeroModel {
       this.weapon.add(g);
     }
     this.openHandR?.scale.setScalar(grip ? 0.001 : 1);
+    // Плащи доспехов из лавки — на цепочке пружин, как плащ лучника
+    const capes: THREE.Mesh[] = [];
+    for (const o of this.built.parts) o.traverse((c) => c.userData.cape && capes.push(c as THREE.Mesh));
+    for (const c of capes) {
+      if (!c.parent) continue;
+      for (const g of this.addChain(c.parent, [0, 0.72, -0.24], [c], 'cape', 1.1, 3)) g.userData.equip = true;
+    }
     this.glowParts = [...this.classGlow, ...this.built.glow];
     this.spinParts = [...this.classSpin, ...this.built.spin];
 
