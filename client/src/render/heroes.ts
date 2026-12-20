@@ -157,6 +157,12 @@ export class HeroModel {
   private pawParts: THREE.Object3D[] = [];
   /** Брови, уши, макушка: прячутся под шлемом и капюшоном (иначе прорастают сквозь них). */
   private brows: THREE.Mesh[] = [];
+  /** Кости бровей и их выражение: гнев (удар, умение, бег), испуг (попадание, гибель), удивление (в покое). */
+  private browBones: { g: THREE.Group; s: number; y: number }[] = [];
+  private browAnger = 0;
+  private browWorry = 0;
+  private browRaise = 0;
+  private browRaiseT = 4 + Math.random() * 5;
   private ears: THREE.Mesh[] = [];
   private readonly B: (typeof BUILD)[HeroClass];
   private poseL: LegPose = { thigh: 0, knee: 0, ankle: 0 };
@@ -471,9 +477,15 @@ export class HeroModel {
   /** Брови: изогнутые сужающиеся жгуты от переносицы к вискам; в high/ultra — пряди-волоски поверх. */
   private browPair(col: number, thick: number, arch: number, angle: number, y = 0.16) {
     for (const s of [-1, 1]) {
-      const b = part(browGeo(0.17, thick, arch, angle, s), col, { pos: [s * 0.04, y, 0.375], rot: [0, s * 0.45, 0], outline: false, rough: 0.8 });
-      this.head.add(b);
+      // Каждая бровь — своя кость с опорой у переносицы: хмурится, взлетает «домиком», приподнимается
+      const g = new THREE.Group();
+      g.userData.anim = true;
+      g.position.set(s * 0.04, y, 0.375);
+      const b = part(browGeo(0.17, thick, arch, angle, s), col, { rot: [0, s * 0.45, 0], outline: false, rough: 0.8 });
+      g.add(b);
+      this.head.add(g);
       this.brows.push(b);
+      this.browBones.push({ g, s, y });
     }
   }
 
@@ -2425,6 +2437,24 @@ export class HeroModel {
     this.head.rotation.x -= flinch * 0.32;
     this.head.rotation.z += flinch * this.hitSide * 0.12;
     this.torsoG.scale.set(1, breathe, 1);
+    // Мимика бровей
+    if (this.browBones.length) {
+      this.browRaiseT -= dt;
+      if (this.browRaiseT < -0.7) this.browRaiseT = 4 + Math.random() * 6;
+      const idleFace = k >= 1 && mvK < 0.2 && !st.dead;
+      const raise = idleFace && this.browRaiseT < 0 ? Math.sin((-this.browRaiseT / 0.7) * Math.PI) : 0;
+      const anger = st.dead ? 0 : Math.max(k < 1 ? 1 : 0, runK * mvK * 0.4);
+      const worry = Math.min(1, flinch * 1.6 + (st.dead ? 1 : 0));
+      const bk = Math.min(1, dt * 14);
+      this.browAnger += (anger - this.browAnger) * bk;
+      this.browWorry += (worry - this.browWorry) * Math.min(1, dt * 22);
+      this.browRaise += (raise - this.browRaise) * bk;
+      const A = this.browAnger * (1 - this.browWorry);
+      for (const b of this.browBones) {
+        b.g.position.y = b.y - A * 0.014 + this.browWorry * 0.014 + this.browRaise * 0.022;
+        b.g.rotation.z = b.s * (A * 0.3 - this.browWorry * 0.26);
+      }
+    }
 
     // Гибель: отшатнулся, колени подогнулись, рухнул навзничь или ничком, подскочил от удара, руки раскинуты.
     // Воскрешение — плавный переход из позы лежащего в обычную (deadT убывает)
