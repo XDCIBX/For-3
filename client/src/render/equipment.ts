@@ -566,6 +566,10 @@ export function torsoPatch(w: number, d: number, stout: number, x0: number, x1: 
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  // UV в мировых единицах (×2): фактура ложится с той же плотностью, что на торсе
+  const uv: number[] = [];
+  for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] * 2 + 0.5, pos[i + 1] * 2);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   torsoPatchCache.set(key, g);

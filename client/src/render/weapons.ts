@@ -156,11 +156,15 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
     }
     case 'staff': {
       // Узловатое древко из живого дерева
-      const shaft: [number, number, number][] = [[0, -0.2, 0], [0.01, 0.2, 0.005], [-0.008, 0.6, -0.006], [0.012, 1.0, 0.004], [0, 1.28, 0]];
-      Wd(tube('staffshaft', shaft, 0.05, 0.034, 9, 30), [0, 0, 0]);
+      const shaft: [number, number, number][] = rank === 0
+        ? [[0, -0.22, 0], [0.025, 0.1, 0.01], [-0.02, 0.4, -0.015], [0.03, 0.7, 0.012], [-0.018, 1.0, -0.01], [0.012, 1.2, 0.006], [0, 1.28, 0]]
+        : [[0, -0.2, 0], [0.01, 0.2, 0.005], [-0.008, 0.6, -0.006], [0.012, 1.0, 0.004], [0, 1.28, 0]];
+      Wd(tube(rank === 0 ? 'staffgnarl' : 'staffshaft', shaft, 0.05, 0.034, 9, 30), [0, 0, 0]);
+      // Свитые по древку корни-волокна
+      if (rank === 0) for (const k of [0, 1]) Wd(tube(`staffvine${k}`, Array.from({ length: 9 }, (_, i) => { const y = 0.6 + i * 0.08; const a = i * 0.9 + k * Math.PI; return [Math.cos(a) * 0.045, y, Math.sin(a) * 0.045] as [number, number, number]; }), 0.016, 0.01, 5, 30), [0, 0, 0]);
       for (const y of [0.35, 0.8]) Wd(G.sphere(0.045, 8, 6), [0.01, y, 0], undefined, [1, 0.7, 1]);
       D(lathe('stafffoot', [[0, -0.32], [0.03, -0.3], [0.05, -0.22], [0.048, -0.18]], 10), [0, 0, 0]);
-      for (let i = 0; i < 3; i++) T(G.torus(0.046, 0.012, Math.PI * 2, 5, 14), [0, 0.15 + i * 0.36, 0], [Math.PI / 2, 0, 0]);
+      if (rank > 0) for (let i = 0; i < 3; i++) T(G.torus(0.046, 0.012, Math.PI * 2, 5, 14), [0, 0.15 + i * 0.36, 0], [Math.PI / 2, 0, 0]);
       // Три ветви сплетаются в корону, держащую кристалл
       for (let i = 0; i < 3; i++) {
         const a = (i / 3) * Math.PI * 2;
@@ -169,9 +173,12 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
         Wd(tube(`staffbranch${i}`, [[c * 0.02, 1.22, s * 0.02], [c * 0.11, 1.34, s * 0.11], [c * 0.13, 1.48, s * 0.13], [c * 0.05, 1.6, s * 0.05]], 0.026, 0.01, 6, 16), [0, 0, 0]);
       }
       const cc = rank === 0 ? 0x7fd8ff : glowCol;
-      const crystal = new THREE.Mesh(faceted(new THREE.OctahedronGeometry(0.1, 0)), toon(cc, { emissive: cc, emissiveIntensity: 1.1, rough: 0.1 }));
+      // Простой посох держит голубой шар в узловатых ветвях, редкие и выше — гранёный кристалл
+      const crystal = rank === 0
+        ? new THREE.Mesh(G.sphere(0.12, 16, 12), toon(0xa8e8ff, { emissive: 0x4ab8f0, emissiveIntensity: 0.9, rough: 0.05, metal: 0.1 }))
+        : new THREE.Mesh(faceted(new THREE.OctahedronGeometry(0.1, 0)), toon(cc, { emissive: cc, emissiveIntensity: 1.1, rough: 0.1 }));
       crystal.position.y = 1.43;
-      crystal.scale.set(0.75, 1.5, 0.75);
+      if (rank > 0) crystal.scale.set(0.75, 1.5, 0.75);
       out.glow.push(crystal);
       add(crystal);
       add(halo(cc, 0.192, [0, 1.43, 0], out, 0.14));
@@ -180,12 +187,14 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
         C(G.cyl(0.005, 0.005, 0.2, 3), 0x3a2414, [sx * 0.08, 1.17, 0]);
         T(G.cone(0.025, 0.06, 6), [sx * 0.08, 1.05, 0], [Math.PI, 0, 0]);
       }
-      const runeRing = new THREE.Mesh(G.torus(0.21, 0.012, Math.PI * 2, 4, 24), glow(rank === 0 ? 0x9ae0ff : glowCol, 0.7, false));
-      runeRing.rotation.x = Math.PI / 2 - 0.3;
-      runeRing.position.y = 1.43;
-      runeRing.userData.anim = true;
-      out.spin.push(runeRing);
-      add(runeRing);
+      if (rank > 0) {
+        const runeRing = new THREE.Mesh(G.torus(0.21, 0.012, Math.PI * 2, 4, 24), glow(glowCol, 0.7, false));
+        runeRing.rotation.x = Math.PI / 2 - 0.3;
+        runeRing.position.y = 1.43;
+        runeRing.userData.anim = true;
+        out.spin.push(runeRing);
+        add(runeRing);
+      }
       if (rank >= 2) {
         const orbit = new THREE.Group();
         orbit.userData.anim = true;

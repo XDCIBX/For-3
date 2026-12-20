@@ -37,7 +37,8 @@ const list = (q.get('cls') ?? 'warrior,mage,archer').split(',') as ('warrior' | 
 list.forEach((c, i) => {
   const h = new HeroModel(c);
   h.root.position.x = (i - (list.length - 1) / 2) * 2.4;
-  h.root.rotation.y = Number(q.get('rot') ?? 0.4);
+  // ?rots=0.3,3.4,1.6 — свой поворот у каждого героя (вид спереди, сзади, сбоку)
+  h.root.rotation.y = Number(q.get('rots')?.split(',')[i] ?? q.get('rot') ?? 0.4);
   if (q.get('eq')) {
     const eq = emptyEquip();
     // ?eq=1&r=epic&armor=plate&helm=helm&boots=greaves&amulet=talisman&w=axe,orb,crossbow
