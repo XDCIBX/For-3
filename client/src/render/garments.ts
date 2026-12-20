@@ -529,3 +529,104 @@ export function shellDome(r: number, thick = 0.018, flare = 0.06): THREE.BufferG
     return g;
   });
 }
+
+/**
+ * Обрезка геометрии: остаются треугольники, центр которых проходит keep(x, y, z). Так из формы торса
+ * выкраивается жилет (без подола, с вырезом); key — имя выкройки для кэша.
+ */
+export function clipTris(key: string, src: THREE.BufferGeometry, keep: (x: number, y: number, z: number) => boolean): THREE.BufferGeometry {
+  return cached(`clip|${key}`, () => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    const names = Object.keys(g.attributes);
+    const p = g.attributes.position;
+    const outs: Record<string, number[]> = {};
+    for (const n of names) outs[n] = [];
+    for (let t = 0; t < p.count; t += 3) {
+      const cx = (p.getX(t) + p.getX(t + 1) + p.getX(t + 2)) / 3;
+      const cy = (p.getY(t) + p.getY(t + 1) + p.getY(t + 2)) / 3;
+      const cz = (p.getZ(t) + p.getZ(t + 1) + p.getZ(t + 2)) / 3;
+      if (!keep(cx, cy, cz)) continue;
+      for (const n of names) {
+        const a = g.attributes[n];
+        for (let k = 0; k < 3; k++) for (let c = 0; c < a.itemSize; c++) outs[n].push(a.array[(t + k) * a.itemSize + c]);
+      }
+    }
+    const r = new THREE.BufferGeometry();
+    for (const n of names) r.setAttribute(n, new THREE.Float32BufferAttribute(outs[n], g.attributes[n].itemSize));
+    g.dispose();
+    return r;
+  });
+}
+
+/**
+ * Лента по поверхности (ремень, кант, строчка): ломаная pts в плоскости xy, глубина — zf(x, y) + off.
+ * Ширина w поперёк ломаной; UV — в мировых единицах, фактура не растягивается.
+ */
+export function surfRibbon(key: string, pts: [number, number][], w: number, zf: (x: number, y: number) => number, off = 0.006, n = 16): THREE.BufferGeometry {
+  return cached(`ribbon|${key}`, () => {
+    // Равномерные точки вдоль ломаной
+    const seglen: number[] = [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      seglen.push(l);
+      total += l;
+    }
+    const at = (d: number): [number, number, number, number] => {
+      let i = 0;
+      while (i < seglen.length - 1 && d > seglen[i]) d -= seglen[i++];
+      const k = Math.min(1, d / Math.max(1e-6, seglen[i]));
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      const l = Math.max(1e-6, seglen[i]);
+      return [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, -(y1 - y0) / l, (x1 - x0) / l];
+    };
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= n; i++) {
+      const d = (total * i) / n;
+      const [x, y, nx, ny] = at(d);
+      for (const s of [-1, 1]) {
+        const px = x + nx * s * w * 0.5;
+        const py = y + ny * s * w * 0.5;
+        pos.push(px, py, zf(px, py) + off);
+        uv.push(d * 2, (s + 1) * 0.25 * w * 4);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const a = i * 2;
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/**
+ * Тканевая повязка вокруг головы: лента по профилю prof ([радиус, y]), сзади оттянута (затылок глубже лба),
+ * с мелкими складками-морщинами, где ткань натянута.
+ */
+export function headBand(key: string, prof: [number, number][], back = 1.13, wrinkle = 0.006): THREE.BufferGeometry {
+  return cached(`band|${key}|${back}|${wrinkle}`, () => {
+    const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg(32));
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i);
+      const y = p.getY(i);
+      let z = p.getZ(i);
+      const a = Math.atan2(x, z);
+      const k = 1 + (wrinkle / 0.42) * (Math.sin(a * 7 + y * 40) * 0.6 + Math.sin(a * 13 - y * 25) * 0.4);
+      x *= k;
+      z *= k;
+      if (z < 0) z *= back;
+      p.setXYZ(i, x, y, z);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+}

@@ -9,7 +9,7 @@ import { buildClassArmor, gearPal } from './classArmor';
 import { buildAmulet, buildBoots, buildHelmet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { block, lathe, plate, tube } from './forge';
-import { beardGeo, shellDome, bootGeo, bootShaft, browGeo, clothLimb, featherGeo, furRing, lipsGeo, lockBundle, muzzleGeo, uvTile, type LockSpec } from './garments';
+import { beardGeo, clipTris, headBand, shellDome, bootGeo, bootShaft, browGeo, clothLimb, featherGeo, furRing, lipsGeo, lockBundle, muzzleGeo, surfRibbon, uvTile, type LockSpec } from './garments';
 
 const SKIN = 0xdfa983;
 /**
@@ -876,22 +876,65 @@ export class HeroModel {
   private buildHunter() {
     const T = this.torsoG;
     const H = this.head;
-    // Повязка на глазах со светящимися прорезями
-    // Повязка плотно облегает голову: не толще шлема и капюшона, иначе прорастает сквозь них
-    H.add(part(G.torus(0.385, 0.055, Math.PI * 2, 6, 28), 0x1c1820, { pos: [0, 0.02, 0], rot: [Math.PI / 2 - 0.08, 0, 0], scale: [1.02, 1, 1], outline: 0.02 }));
+    // Повязка на глазах: тканевая лента по форме головы со складками, светящиеся прорези, узел на затылке
+    // и два длинных конца на цепочке костей — развеваются на бегу. Лента плотно облегает голову: не толще
+    // шлема и капюшона, иначе прорастает сквозь них.
+    const BAND = 0x1c1820;
+    if (fine()) {
+      H.add(part(headBand('dh', [[0.408, -0.045], [0.426, -0.022], [0.432, 0.025], [0.428, 0.07], [0.41, 0.092]], 1.14, 0.005), BAND, { rot: [-0.08, 0, 0], outline: 0.012, map: clothTex(), rough: 0.9 }));
+      // Кромки ленты — тонкие валики, ткань подвёрнута
+      for (const [y, r] of [[-0.04, 0.414], [0.088, 0.415]] as const) H.add(part(headBand(`dhe${y}`, [[r - 0.004, y - 0.006], [r + 0.004, y], [r - 0.004, y + 0.006]], 1.14, 0.005), 0x2a2430, { rot: [-0.08, 0, 0], outline: false }));
+    } else H.add(part(G.torus(0.385, 0.055, Math.PI * 2, 6, 28), BAND, { pos: [0, 0.02, 0], rot: [Math.PI / 2 - 0.08, 0, 0], scale: [1.02, 1, 1], outline: 0.02 }));
     for (const x of [-0.14, 0.14]) {
-      const slit = new THREE.Mesh(G.box(0.13, 0.03, 0.03), toon(FEL, { emissive: FEL, emissiveIntensity: 1 }));
-      slit.position.set(x, 0.02, 0.4);
-      slit.rotation.y = x * 0.9;
+      const slit = new THREE.Mesh(G.box(0.13, 0.026, 0.03), toon(FEL, { emissive: FEL, emissiveIntensity: 1 }));
+      slit.position.set(x, 0.026, fine() ? 0.418 : 0.4);
+      slit.rotation.set(0, x * 0.9, -x * 0.5);
       H.add(slit);
       this.classGlow.push(slit);
     }
-    // Концы повязки развеваются сзади
-    for (const s of [-1, 1]) H.add(part(G.box(0.07, 0.3, 0.02), 0x1c1820, { pos: [s * 0.06, -0.12, -0.42], rot: [0.4, 0, s * 0.25], outline: 0.012 }));
+    // Узел на затылке и концы повязки
+    const KZ = fine() ? -0.495 : -0.42;
+    for (const s of [-1, 1]) H.add(part(G.sphere(0.058, 10, 8), BAND, { pos: [s * 0.05, 0.03, KZ], scale: [1, 0.62, 0.5], rot: [0, 0, s * 0.35], outline: 0.01, map: clothTex() }));
+    H.add(part(G.sphere(0.034, 8, 6), 0x2a2430, { pos: [0, 0.028, KZ - 0.012], outline: 0.008 }));
+    const tails: THREE.Mesh[] = [];
+    for (const s of [-1, 1]) {
+      const t = part(fine() ? cape(0.075, 0.52, { wrap: 0, folds: 1, amp: 0.008, flare: 0.35, lift: 0 }) : G.box(0.07, 0.3, 0.02), BAND, { pos: [s * 0.03, fine() ? 0.0 : -0.12, KZ - 0.02], rot: [0.3, s * 0.15, s * 0.22], outline: 0.01, map: clothTex() });
+      H.add(t);
+      tails.push(t);
+    }
+    if (fine()) this.addChain(H, [0, 0.02, KZ - 0.02], tails, 'cape', 0.5, 2);
     // Брови хмурые
     this.browPair(0x1a1210, 0.03, 0.01, -0.12, 0.16);
+    // Кожаный жилет поверх серой рубахи: выкроен из формы торса — от пояса до плеч, V-вырез на груди
+    const st = this.B.stout;
+    const JK: [number, number, number] = [1.05, 1, 1.08];
+    const vcut = (x: number, y: number) => y > 0.47 && Math.abs(x) < (y - 0.47) * 0.85 + 0.012;
+    const Jz = (x: number, y: number) => torsoFrontZ(x, y, 1, 1.12, st) * JK[2];
+    const lt = leatherTex();
+    const JC = 0x2c2e36;
+    const RED = 0x9a2a26;
+    if (fine()) {
+      const jg = clipTris(`dhJerkin${st}`, torsoShape(1, 1.12, st, 0), (x, y, z) => y > 0.09 && y < 0.705 && !(z > 0 && vcut(x, y)));
+      this.baseAdd(T, part(jg, JC, { scale: JK, outline: 0.014, map: lt, rough: 0.55, side: THREE.DoubleSide }));
+      // Красный кант по вырезу и вертикальные швы по бокам груди
+      for (const sd of [-1, 1]) {
+        const vx = (y: number) => sd * ((y - 0.47) * 0.85 + 0.012);
+        this.baseAdd(T, part(surfRibbon(`dhV${sd}${st}`, [[vx(0.475), 0.475], [vx(0.705), 0.705]], 0.022, Jz, 0.004, 10), RED, { outline: false, map: lt }));
+        this.baseAdd(T, part(surfRibbon(`dhSeam${sd}${st}`, [[sd * 0.2, 0.12], [sd * 0.19, 0.4], [sd * 0.21, 0.62]], 0.008, Jz, 0.003, 12), 0x1c1d22, { outline: false }));
+        if (finest())
+          for (let i = 0; i < 9; i++) {
+            const y = 0.14 + i * 0.055;
+            const x = sd * (0.2 + (y > 0.4 ? (y - 0.4) * 0.09 : -0.0)) - sd * 0.016;
+            this.baseAdd(T, part(G.box(0.004, 0.018, 0.003), 0x5a564e, { pos: [x, y, Jz(x, y) + 0.003], outline: false }));
+          }
+      }
+      // Стёганый живот: горизонтальные простроченные валики
+      for (const y of [0.16, 0.22, 0.28]) this.baseAdd(T, part(surfRibbon(`dhQ${y}${st}`, [[-0.2, y], [0.2, y]], 0.01, Jz, 0.002, 14), 0x22232a, { outline: false }));
+      // Высокий ворот жилета сзади и по бокам (спереди — вырез)
+      this.baseAdd(T, part(lathe('dhJcollar', [[0.2, 0.7], [0.215, 0.76], [0.2, 0.82]], 18, Math.PI * 0.32, Math.PI * 1.36), JC, { scale: [1.05, 1, 1.0], side: THREE.DoubleSide, map: lt, outline: 0.012 }));
+    }
     // Красный знак на груди: овальная пластина с тёмным «оком» и светящимся зрачком скверны
-    const z0 = torsoFrontZ(0, 0.44, 1, 1.12, this.B.stout);
+    const z0 = fine() ? Jz(0, 0.44) + 0.004 : torsoFrontZ(0, 0.44, 1, 1.12, st);
     this.baseAdd(T, part(G.sphere(0.1, 16, 10), 0xc0453c, { pos: [0, 0.44, z0 - 0.004], scale: [0.82, 1.15, 0.22], outline: 0.012, rough: 0.5 }));
     this.baseAdd(T, part(G.torus(0.098, 0.012, Math.PI * 2, 4, 20), 0x2a2c34, { pos: [0, 0.44, z0 + 0.012], scale: [0.82, 1.15, 1], outline: false, metal: 0.7 }));
     this.baseAdd(T, part(plate('dhEye', [[-0.06, 0], [0, 0.03], [0.06, 0], [0, -0.03]], 0.01, 0.002), 0x1a1214, { pos: [0, 0.44, z0 + 0.018], outline: false }));
@@ -899,11 +942,27 @@ export class HeroModel {
     pupil.position.set(0, 0.44, z0 + 0.028);
     this.baseAdd(T, pupil);
     this.classGlow.push(pupil);
-    // Ремни-портупея крест-накрест с заклёпками
-    for (const a of [-0.55, 0.55]) this.baseAdd(T, part(G.box(0.055, 0.62, 0.03), 0x24262e, { pos: [0, 0.4, z0 - 0.02], rot: [0, 0, a], outline: 0.01, map: leatherTex() }));
-    if (fine())
-      for (const a of [-0.55, 0.55])
-        for (const t of [-0.22, -0.11, 0.11, 0.22]) this.baseAdd(T, part(G.sphere(0.012, 5, 4), 0xb8bec8, { pos: [Math.sin(-a) * t, 0.4 + Math.cos(a) * t, z0 + 0.0], outline: false, metal: 0.9 }));
+    // Ремни-портупея крест-накрест по поверхности жилета: заклёпки, пряжки у пояса
+    if (fine()) {
+      for (const sd of [-1, 1]) {
+        const pts: [number, number][] = [[sd * 0.25, 0.7], [sd * 0.08, 0.5], [-sd * 0.1, 0.3], [-sd * 0.24, 0.13]];
+        this.baseAdd(T, part(surfRibbon(`dhStrap${sd}${st}`, pts, 0.05, Jz, 0.01, 18), 0x24262e, { outline: 0.008, map: lt }));
+        this.baseAdd(T, part(surfRibbon(`dhStrapE${sd}${st}`, pts, 0.056, Jz, 0.007, 18), 0x5a1c1a, { outline: false }));
+        for (const t of [0.12, 0.3, 0.7, 0.88]) {
+          const i = Math.min(2, Math.floor(t * 3));
+          const k = t * 3 - i;
+          const x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k;
+          const y = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k;
+          this.baseAdd(T, part(G.sphere(0.012, 6, 4), 0xb8bec8, { pos: [x, y, Jz(x, y) + 0.016], outline: false, metal: 0.9 }));
+        }
+        // Пряжка: рамка и язычок
+        const bx = -sd * 0.2;
+        const by = 0.17;
+        const bz = Jz(bx, by) + 0.018;
+        this.baseAdd(T, part(G.torus(0.026, 0.006, Math.PI * 2, 4, 4), 0xb8bec8, { pos: [bx, by, bz], rot: [0, 0, Math.PI / 4], scale: [1, 1.3, 1], outline: false, metal: 0.9, rough: 0.3 }));
+        this.baseAdd(T, part(G.box(0.006, 0.04, 0.006), 0xb8bec8, { pos: [bx, by, bz + 0.004], rot: [0, 0, sd * 0.6], outline: false, metal: 0.9 }));
+      }
+    } else for (const a of [-0.55, 0.55]) this.baseAdd(T, part(G.box(0.055, 0.62, 0.03), 0x24262e, { pos: [0, 0.4, z0 - 0.02], rot: [0, 0, a], outline: 0.01, map: leatherTex() }));
     // Наплечники: тёмная сталь с красным кантом, костяные шипы
     for (const x of [-0.37, 0.37]) {
       const pad = part(shellDome(0.165, 0.02), 0x484d5a, { pos: [x, 0.62, 0], scale: [1.12, 0.78, 1.05], outline: 0.022, metal: 0.7, rough: 0.35, map: metalTex() });
@@ -947,8 +1006,20 @@ export class HeroModel {
       // Зеркалит внутренняя группа: у кости отрицательного масштаба быть не должно
       const m = new THREE.Group();
       w.add(m);
-      m.add(part(plate('dhFold', [[0, 0.12], [0.06, 0.2], [0.1, 0.05], [0.12, -0.25], [0.09, -0.6], [0.05, -0.45], [0.03, -0.62], [-0.01, -0.4], [-0.03, -0.1]], 0.02, 0.006), 0x3a3d48, { outline: 0.015, map: membraneTex(), side: THREE.DoubleSide }));
+      m.add(part(plate('dhFold', [[0, 0.12], [0.06, 0.2], [0.1, 0.05], [0.12, -0.25], [0.09, -0.6], [0.05, -0.45], [0.03, -0.62], [-0.01, -0.4], [-0.03, -0.1]], 0.02, 0.006), 0x3a3442, { outline: 0.015, map: membraneTex(), side: THREE.DoubleSide }));
       m.add(part(tube('dhFoldBone', [[0.06, 0.2, 0.012], [0.1, 0.05, 0.012], [0.12, -0.25, 0.012], [0.09, -0.6, 0.012]], 0.016, 0.008, 5, 10), 0x24262e, { outline: false }));
+      if (fine()) {
+        // Пальцевые кости веером по перепонке и красные прожилки между ними — с обеих сторон перепонки
+        for (const z of [-0.012, 0.012]) {
+          m.add(part(tube(`dhFoldF1${z}`, [[0.1, 0.05, z], [0.07, -0.3, z * 1.2], [0.03, -0.61, z]], 0.012, 0.005, 5, 10), 0x24262e, { outline: false }));
+          m.add(part(tube(`dhFoldF2${z}`, [[0.09, 0.06, z], [0.03, -0.15, z * 1.2], [-0.02, -0.38, z]], 0.011, 0.005, 5, 10), 0x24262e, { outline: false }));
+          for (const [a, b] of [[[0.11, -0.12], [0.06, -0.42]], [[0.06, -0.08], [0.02, -0.3]]] as const)
+            m.add(part(tube(`dhVein${a[0]}${z}`, [[a[0], a[1], z * 0.95], [(a[0] + b[0]) / 2 + 0.012, (a[1] + b[1]) / 2, z], [b[0], b[1], z * 0.95]], 0.004, 0.002, 4, 8), 0x7a2a30, { outline: false }));
+          if (z < 0) m.add(part(tube('dhFoldBoneB', [[0.06, 0.2, z], [0.1, 0.05, z], [0.12, -0.25, z], [0.09, -0.6, z]], 0.016, 0.008, 5, 10), 0x24262e, { outline: false }));
+        }
+        // Коготок на каждом кончике
+        for (const [x, y] of [[0.09, -0.6], [0.03, -0.62], [-0.01, -0.4]] as const) m.add(part(G.cone(0.012, 0.05, 5), 0xd8d2c8, { pos: [x, y - 0.02, 0.012], rot: [0, 0, Math.PI], outline: 0.004 }));
+      }
       m.add(part(G.cone(0.025, 0.09, 5), 0xc0453c, { pos: [0.07, 0.25, 0], rot: [0, 0, -0.3], outline: 0.006 }));
       m.scale.set(sd * 1.05, 0.95, 1.05);
       w.position.set(sd * 0.1, 0.66, -0.27);
@@ -1507,14 +1578,44 @@ export class HeroModel {
       // Тёмные волосы, изогнутые рога и ирокез
       this.headgear.add(part(G.sphere(0.405, 18, 12), 0x1a1612, { pos: [0, 0.08, -0.07], scale: [1.03, 0.92, 1], outline: 0.025, map: hairTex() }));
       if (fine()) {
-        // Волосы зачёсаны назад прядями, на висках коротко
+        // Растрёпанные волосы в несколько слоёв: нижний — зачёсан назад, верхний (светлее) — торчит вверх-назад
+        // гребнем, на висках пряди прикрывают уши, на затылке — вихры наружу, на лоб падают пряди поверх повязки
+        const r = (i: number) => (Math.sin(i * 91.7) * 0.5 + 0.5);
         const hs: LockSpec[] = [];
-        for (let i = 0; i < 9; i++) {
-          const t = i / 8 - 0.5;
-          const x = t * 0.56;
-          hs.push({ pts: [[x * 0.9, 0.4 - t * t * 0.4, 0.27 - t * t * 0.3], [x, 0.53 - t * t * 0.3, 0.0], [x * 1.05, 0.44 - t * t * 0.2, -0.3], [x * 1.0, 0.16, -0.5]], facing: [x * 2, 1, 0.1], w: 0.075, thick: 0.7 });
+        for (let i = 0; i < 11; i++) {
+          const t = i / 10 - 0.5;
+          const x = t * 0.62;
+          hs.push({ pts: [[x * 0.9, 0.38 - t * t * 0.4, 0.28 - t * t * 0.3], [x, 0.54 - t * t * 0.3, 0.02], [x * 1.08, 0.46 - t * t * 0.2, -0.3], [x * 1.04, 0.08 + r(i) * 0.06, -0.485 - r(i) * 0.015]], facing: [x * 2, 1, 0.1], w: 0.07, thick: 0.75 });
         }
         this.headgear.add(part(lockBundle('dhHair', hs), 0x24201c, { outline: 0.006, map: hairTex() }));
+        const top: LockSpec[] = [];
+        for (let i = 0; i < 8; i++) {
+          const z = 0.22 - i * 0.085;
+          const x = (r(i + 20) - 0.5) * 0.12;
+          const up = 0.12 + r(i + 30) * 0.08;
+          top.push({ pts: [[x, 0.48, z], [x * 1.4, 0.56 + up * 0.5, z - 0.08], [x * 1.8 + (r(i) - 0.5) * 0.08, 0.5 + up, z - 0.2]], facing: [1, 0, 0], w: 0.06, thick: 0.9 });
+        }
+        for (let i = 0; i < 10; i++) {
+          const sd = i % 2 ? 1 : -1;
+          const z = 0.15 - Math.floor(i / 2) * 0.12;
+          top.push({ pts: [[sd * 0.14, 0.5, z], [sd * 0.24, 0.52 + r(i + 40) * 0.05, z - 0.12], [sd * 0.33, 0.44 + r(i + 50) * 0.06, z - 0.26]], facing: [sd * 0.6, 1, 0], w: 0.06, thick: 0.85 });
+        }
+        this.headgear.add(part(lockBundle('dhHairTop', top), 0x3a3440, { outline: 0.005, map: hairTex() }));
+        const side: LockSpec[] = [];
+        for (const sd of [-1, 1])
+          for (let i = 0; i < 4; i++) {
+            const z = 0.12 - i * 0.1;
+            side.push({ pts: [[sd * 0.37, 0.24, z], [sd * 0.43, 0.08, z - 0.03], [sd * (0.43 + r(i + sd * 7) * 0.03), -0.1 - r(i) * 0.06, z - 0.06]], facing: [sd, 0, 0.1], w: 0.06, thick: 0.6 });
+          }
+        // Вихры на затылке — кончики отгибаются наружу
+        for (let i = 0; i < 7; i++) {
+          const t = i / 6 - 0.5;
+          side.push({ pts: [[t * 0.5, 0.04, -0.47], [t * 0.56, -0.1, -0.47], [t * 0.72, -0.18 - r(i + 60) * 0.08, -0.43 - r(i) * 0.04]], facing: [0, 0, -1], w: 0.05, thick: 0.5 });
+        }
+        // Пряди на лбу падают поверх повязки
+        for (const [x, dx] of [[-0.14, -0.04], [0.02, 0.05], [0.16, 0.06]] as const)
+          side.push({ pts: [[x, 0.34, 0.33], [x + dx * 0.6, 0.2, 0.43], [x + dx * 1.6, 0.07, 0.455]], facing: [0, 0.3, 1], w: 0.032, thick: 0.5 });
+        this.headgear.add(part(lockBundle('dhHairSide', side), 0x2a2428, { outline: 0.005, map: hairTex() }));
       }
       // Красные изогнутые рога с тёмными кольцами у основания
       for (const s of [-1, 1]) {
@@ -1522,7 +1623,7 @@ export class HeroModel {
         this.headgear.add(part(G.torus(0.07, 0.016, Math.PI * 2, 4, 12), 0x2a2c34, { pos: [s * 0.27, 0.33, 0.06], rot: [Math.PI / 2 - 0.3, 0, -s * 0.7], outline: false }));
         if (fine()) for (let i = 1; i < 4; i++) this.headgear.add(part(G.torus(0.062 - i * 0.012, 0.007, Math.PI * 2, 3, 10), 0x9a2a26, { pos: [s * (0.27 + i * 0.045), 0.36 + i * 0.07, 0.06 - i * 0.025], rot: [Math.PI / 2 - 0.4, 0, -s * 0.6], outline: false }));
       }
-      for (let i = 0; i < 5; i++) this.headgear.add(part(G.cone(0.08, 0.24, 5), 0x1a1612, { pos: [0, 0.42 - i * 0.03, 0.18 - i * 0.13], rot: [-0.4 - i * 0.3, 0, 0], outline: 0.012 }));
+      if (!fine()) for (let i = 0; i < 5; i++) this.headgear.add(part(G.cone(0.08, 0.24, 5), 0x1a1612, { pos: [0, 0.42 - i * 0.03, 0.18 - i * 0.13], rot: [-0.4 - i * 0.3, 0, 0], outline: 0.012 }));
     } else if (this.cls === 'werewolf') {
       // Своя шерсть вместо головного убора
     } else if (this.cls === 'dwarf') {
