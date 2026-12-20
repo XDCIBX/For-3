@@ -4,7 +4,7 @@ import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
 import { chainTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
 import { earShape, footShape, pawShape, PAW_TOES, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoBackZ, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
-import { braid, cape, fine, finest, foldedSkirt, rivetRing, stitchRing, strands } from './details';
+import { braid, cape, fine, finest, foldedSkirt, rivetRing, skirtBand, stitchRing, strands } from './details';
 import { buildClassArmor, gearPal } from './classArmor';
 import { buildAmulet, buildBoots, buildHelmet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
@@ -1161,6 +1161,32 @@ export class HeroModel {
         base(g);
       }
     };
+    if (fine()) {
+      // Кайма подола (широкая фиолетовая полоса и тонкая светлая строчка над ней) и полоса распаха спереди —
+      // лентами по тем же складкам, что и ряса
+      const P = { pos: [0, yc, 0] as [number, number, number], outline: false as const, map: cl };
+      base(part(skirtBand(rT, rB, h, 8, amp, 0.885, 1, -Math.PI, Math.PI), 0x55306f, P));
+      base(part(skirtBand(rT, rB, h, 8, amp, 0.845, 0.862, -Math.PI, Math.PI), 0x9a6ac8, P));
+      base(part(skirtBand(rT, rB, h, 8, amp, 0, 0.885, -0.07, 0.07), 0x55306f, P));
+      for (const a of [-0.075, 0.075]) base(part(skirtBand(rT, rB, h, 8, amp, 0, 0.862, a - 0.008, a + 0.008, 0.008), 0x9a6ac8, P));
+      // Ожерелье шамана: шнур по груди, клыки и фиолетовый камень-подвеска
+      const st = this.B.stout;
+      const fz = (x: number, y: number) => torsoFrontZ(x, y, 1, 1.12, st);
+      const pts: [number, number, number][] = [];
+      for (let i = 0; i <= 10; i++) {
+        const u = i / 10 - 0.5;
+        const x = u * 0.3, y = 0.6 + Math.abs(u) * Math.abs(u) * 0.48;
+        pts.push([x, y, fz(x, y) + 0.012]);
+      }
+      base(part(tube('sumNeck', pts, 0.008, 0.008, 5, 20), 0x3a2a1e, { outline: false }));
+      for (const i of [2, 3, 4, 6, 7, 8]) {
+        const [x, y, z] = pts[i];
+        base(part(G.cone(0.014, 0.06, 6), 0xece2c8, { pos: [x, y - 0.03, z + 0.006], rot: [Math.PI, 0, x * 1.2], outline: 0.004 }));
+      }
+      const [gx, gy, gz] = pts[5];
+      base(part(G.sphere(0.028, 10, 8), 0xa050e8, { pos: [gx, gy - 0.035, gz + 0.012], scale: [1, 1.25, 0.7], outline: 0.006, emissive: 0x7a30c0, emissiveIntensity: 0.6 }));
+      base(part(G.torus(0.03, 0.006, Math.PI * 2, 4, 12), 0xc8b48a, { pos: [gx, gy - 0.035, gz + 0.01], scale: [1, 1.25, 1], outline: false, metal: 0.6 }));
+    }
     // Накидка из перьев: стоячий ворот сзади, два яруса на плечах
     ring(fine() ? 9 : 6, 0.2, 0.78, 0.55, 0.3, 0.06, Math.PI * 0.55, Math.PI * 1.45);
     ring(fine() ? 18 : 10, 0.27, 0.78, Math.PI - 1.05, 0.34, 0.07, 0, Math.PI * 2, 0.35);
@@ -1257,7 +1283,7 @@ export class HeroModel {
       for (let i = 0; i < 6; i++) {
         const y = -0.02 - i * 0.05;
         const z = 0.18 - i * 0.03;
-        cheek.push({ pts: [[s * 0.3, y, z], [s * 0.42, y - 0.05, z - 0.08], [s * (0.5 + (i % 2) * 0.04), y - 0.12 - i * 0.01, z - 0.2]], facing: [s, 0, 0.3], w: 0.07 });
+        cheek.push({ pts: [[s * 0.28, y, z], [s * 0.37, y - 0.06, z - 0.05], [s * (0.43 + (i % 2) * 0.03), y - 0.14 - i * 0.01, z - 0.15]], facing: [s * 0.7, -0.15, 0.7], w: 0.08 - (i % 2) * 0.015 });
       }
     H.add(part(lockBundle('wwCheek', cheek), FUR_LIGHT, { outline: false, map: furTex() }));
     // Грива на макушке: пряди от лба назад и вниз к загривку
@@ -1265,7 +1291,7 @@ export class HeroModel {
     for (let i = 0; i < 9; i++) {
       const x = (i - 4) * 0.065;
       const z0 = 0.26 - Math.abs(i - 4) * 0.03;
-      mane.push({ pts: [[x * 0.9, 0.3, z0], [x * 1.0, 0.36, z0 - 0.2], [x * 1.05, 0.28, z0 - 0.44], [x * 1.05, 0.08, z0 - 0.56]], facing: [x * 2, 1, -0.4], w: 0.085 });
+      mane.push({ pts: [[x * 0.9, 0.3, z0], [x * 1.0, 0.36, z0 - 0.2], [x * 1.05, 0.28, z0 - 0.44], [x * 1.05, 0.08, z0 - 0.56]], facing: [x * 2.5, 0.6, -0.7], w: 0.1 });
     }
     // Чёлка над бровями
     for (let i = 0; i < 4; i++) {
@@ -2097,6 +2123,7 @@ export class HeroModel {
     }
     let lean = sp * 0.12 + runK * mvK * 0.13 + THREE.MathUtils.clamp(this.accS * 0.035, -0.16, 0.16);
     let headTilt = 0;
+    let headYaw = 0;
     let bodyRoll = 0;
     let legAmp = 1;
     /** Выпад: левая нога вперёд, правая назад (удары с шагом). */
@@ -2180,7 +2207,7 @@ export class HeroModel {
     // умения, поэтому удар приходится на первую треть, а возврат — медленный. Значения, не указанные в кадре,
     // берутся из стойки покоя.
     const k = this.castT / this.castDur;
-    const I: PoseK = { rx: armRx, rz: armRz, er: Number.isNaN(elbR) ? 0.25 : elbR, wr: wristR, lx: armLx, lz: armLz, el: Number.isNaN(elbL) ? 0.25 : elbL, wl: wristL, yaw: torsoYaw, lean: 0, stride: 0, y: 0, head: headTilt, roll: 0 };
+    const I: PoseK = { rx: armRx, rz: armRz, er: Number.isNaN(elbR) ? 0.25 : elbR, wr: wristR, lx: armLx, lz: armLz, el: Number.isNaN(elbL) ? 0.25 : elbL, wl: wristL, yaw: torsoYaw, lean: 0, stride: 0, y: 0, head: headTilt, roll: 0, hy: 0 };
     const applyPose = (at: number, frames: [number, Partial<PoseK>][]) => {
         const v = keyPose(at, frames.map(([kk, f]) => [kk, ...POSE_KEYS.map((n) => f[n] ?? I[n])]));
         const P = {} as PoseK;
@@ -2199,6 +2226,7 @@ export class HeroModel {
         bodyY += P.y;
         headTilt = P.head;
         bodyRoll += P.roll;
+        headYaw = P.hy;
     };
     // Боевая стойка: присел, подался вперёд, оружие и руки приподняты, локти согнуты
     if (ready > 0 && k >= 1) {
@@ -2375,18 +2403,20 @@ export class HeroModel {
           headTilt = 0.12;
           lean -= kick * 0.06;
         } else if (this.castS === 0 || this.castS === 1) {
-          // Лучная рука вытянута к цели, лук стоит вертикально; правая рука на уровне
-          // плеча локтем назад натягивает тетиву к щеке, затем отпускает
-          const draw = k < 0.7 ? k / 0.7 : 1 - (k - 0.7) / 0.3;
-          armLx = -1.5;
-          armLz = -0.05;
-          elbL = 0.05;
-          // Плечо отведено в сторону на уровне плеча, предплечье горизонтально к щеке
-          armRx = 0.05 + draw * 0.45;
-          armRz = 1.3;
-          elbR = 2.0 + draw * 0.45;
-          torsoYaw = -0.45;
-          headTilt = 0.05;
+          // Корпус боком к цели (лучное плечо вперёд), лучная рука вытянута, лук стоит вертикально; правая
+          // рука локтем назад натягивает тетиву к подбородку, голова повёрнута вдоль стрелы. Поза подобрана
+          // численно: стрела идёт точно по направлению героя. После выпуска кисть по инерции уходит назад,
+          // лучная рука ещё миг держит лук — и плавный возврат в стойку.
+          const B = { lx: -1.6, lz: 0.15, el: 0.05 };
+          const D = { ...B, rx: -0.5, rz: 1.0, er: 2.8, yaw: 0.8, hy: -0.72, head: 0.06 };
+          applyPose(k, [
+            [0, {}],
+            [0.12, { ...B, rx: -1.35, rz: 0.5, er: 0.9, yaw: 0.6, hy: -0.5, head: 0.03 }],
+            [0.62, D],
+            [0.7, D],
+            [0.8, { lx: -1.52, lz: 0.15, el: 0.1, rx: -0.2, rz: 1.25, er: 2.1, yaw: 0.75, hy: -0.65, head: 0.03 }],
+            [1, {}],
+          ]);
         } else if (this.castS === 3) {
           armLx = -2.4;
           armRx = -2.2;
@@ -2504,7 +2534,7 @@ export class HeroModel {
     this.hips.rotation.set(0, -ps * 0.14 * mvK + ws * 0.06, Math.cos(this.walkPhase) * 0.035 * mvK + ws * 0.05);
     this.torsoG.rotation.set(0, torsoYaw + ps * 0.12 * mvK - ws * 0.05 + look * 0.2, -Math.cos(this.walkPhase) * 0.02 * mvK - ws * 0.065);
     // Голова держит горизонт, слегка гасит наклон корпуса
-    this.head.rotation.set(headTilt - this.leanS * 0.45 + Math.sin(t * 1.3) * 0.02 - runK * mvK * 0.04 * Math.cos(this.walkPhase * 2), -ps * 0.06 * mvK + look, ws * 0.035);
+    this.head.rotation.set(headTilt - this.leanS * 0.45 + Math.sin(t * 1.3) * 0.02 - runK * mvK * 0.04 * Math.cos(this.walkPhase * 2), -ps * 0.06 * mvK + look + headYaw, ws * 0.035);
     // Наклон сглажен, кроме ударов и рывков (там поза задана кадрами)
     this.leanS += (lean - this.leanS) * Math.min(1, dt * (k < 1 || st.dash ? 30 : 7));
     this.hitAge += dt;
@@ -2651,7 +2681,7 @@ export class HeroModel {
     }
     // Лучник натягивает тетиву до выстрела, затем отпускает
     const kk = this.castT / this.castDur;
-    this.updateBowDraw(!!this.bowDraw && kk < 0.7 && (this.castS === 0 || this.castS === 1) && !st.dead);
+    this.updateBowDraw(!!this.bowDraw && kk > 0.1 && kk < 0.7 && (this.castS === 0 || this.castS === 1) && !st.dead);
   }
 
   /** Пружины плащей, подолов и бород: цель — от скорости, наклона и поворота; инерция — от подпрыгивания тела. */
@@ -2774,8 +2804,10 @@ interface PoseK {
   y: number;
   head: number;
   roll: number;
+  /** Поворот головы (к цели, вдоль стрелы). */
+  hy: number;
 }
-const POSE_KEYS: (keyof PoseK)[] = ['rx', 'rz', 'er', 'wr', 'lx', 'lz', 'el', 'wl', 'yaw', 'lean', 'stride', 'y', 'head', 'roll'];
+const POSE_KEYS: (keyof PoseK)[] = ['rx', 'rz', 'er', 'wr', 'lx', 'lz', 'el', 'wl', 'yaw', 'lean', 'stride', 'y', 'head', 'roll', 'hy'];
 
 const FIDGET_DUR = 2.4;
 type Frames = [number, Partial<PoseK>][];

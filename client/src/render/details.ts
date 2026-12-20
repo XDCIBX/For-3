@@ -47,6 +47,44 @@ export function foldedSkirt(rTop: number, rBot: number, h: number, folds = 10, a
 }
 
 /**
+ * Полоса по поверхности foldedSkirt (те же параметры): кайма подола или полоса распаха. t0..t1 — доли высоты
+ * сверху вниз, a0..a1 — угол (0 — спереди, +z), lift — отступ наружу. Повторяет складки, не висит в воздухе.
+ */
+export function skirtBand(rTop: number, rBot: number, h: number, folds: number, amp: number, t0: number, t1: number, a0: number, a1: number, lift = 0.006): THREE.BufferGeometry {
+  return cached(`skband|${rTop}|${rBot}|${h}|${folds}|${amp}|${t0}|${t1}|${a0}|${a1}|${lift}`, () => {
+    const na = Math.max(4, Math.ceil((Math.abs(a1 - a0) / (Math.PI * 2)) * Math.max(folds * 8, seg(32))));
+    const nt = Math.max(1, Math.ceil((t1 - t0) * 12));
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= nt; j++) {
+      const t = t0 + ((t1 - t0) * j) / nt;
+      for (let i = 0; i <= na; i++) {
+        const a = a0 + ((a1 - a0) * i) / na;
+        const wave = Math.sin(a * folds) * 0.7 + Math.sin(a * folds * 2.3 + 1.3) * 0.3;
+        const r = rTop + (rBot - rTop) * t + wave * amp * t * t + lift;
+        const y = h / 2 - t * h - (wave * 0.5 + 0.5) * amp * 0.8 * t * t * t;
+        pos.push(Math.sin(a) * r, y, Math.cos(a) * r);
+        uv.push((a - a0) * 2, (t - t0) * h * 4);
+      }
+    }
+    const w = na + 1;
+    for (let j = 0; j < nt; j++)
+      for (let i = 0; i < na; i++) {
+        const q = j * w + i;
+        if (a1 > a0) idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
+        else idx.push(q, q + 1, q + w, q + 1, q + w + 1, q + w);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/**
  * Плащ: лист, повторяющий спину (края загибаются вперёд), со складками, расширяется к низу.
  * Начало координат — середина верхнего края; лист висит вниз (−y), спиной к −z.
  * v0..v1 — какую часть по высоте строить (для каймы по низу).
