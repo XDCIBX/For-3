@@ -199,13 +199,16 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     if (char) geo.setAttribute('layer', new THREE.BufferAttribute(new Float32Array(n).fill(charLayer(pmap)), 1));
     if (p.chain) {
       // Гибкая привязка: между соседними опорами вес плавно переходит к нижней кости
-      const { bones: cb, y: cy } = p.chain;
+      // Цепочка идёт от опоры вниз (плащ) или вверх (кончик шляпы): во втором случае ось y переворачивается
+      const dir = p.chain.y.length > 1 && p.chain.y[p.chain.y.length - 1] > p.chain.y[0] ? -1 : 1;
+      const cb = p.chain.bones;
+      const cy = p.chain.y.map((v) => v * dir);
       const si = new Uint16Array(n * 4);
       const sw = new Float32Array(n * 4);
       const pos = geo.attributes.position;
       const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
       for (let i = 0; i < n; i++) {
-        const y = pos.getY(i);
+        const y = pos.getY(i) * dir;
         // s[j] — насколько вершина уже «ниже» опоры j (j ≥ 1)
         const w: number[] = [];
         let prev = 1;

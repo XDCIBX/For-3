@@ -183,7 +183,7 @@ export class HeroModel {
    * Вторичное движение: плащи, подолы, бороды — отдельные кости на пружине. Отстают от тела, раскачиваются
    * на бегу, по инерции догоняют при остановке и повороте.
    */
-  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number }[] = [];
+  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number }[] = [];
   private prevSp = 0;
   /** Свой сдвиг фаз у каждого героя — стоящие рядом не качаются в такт. */
   private idleSeed = Math.random() * 100;
@@ -237,6 +237,8 @@ export class HeroModel {
   private gaze = [0, 0];
   private gazeCur = [0, 0];
   private popT = 0;
+  private hitAge = 9;
+  private hitSide = 1;
   private deadT = 0;
   /** Время с начала гибели (замирает, пока герой встаёт), как падает: −1 навзничь, 1 ничком; крен. */
   private dieT = 0;
@@ -589,7 +591,7 @@ export class HeroModel {
   }
 
   /** Кость на пружине: группа с опорой в pivot, детали переносятся в неё с сохранением места. */
-  private addFlap(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Object3D[], kind: 'cape' | 'skirt' | 'beard'): THREE.Group {
+  private addFlap(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Object3D[], kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'): THREE.Group {
     const g = new THREE.Group();
     g.userData.anim = true;
     g.position.set(...pivot);
@@ -1413,6 +1415,8 @@ export class HeroModel {
 
   private buildHeadgear(it: Item | null) {
     this.headgear.clear();
+    // Качающиеся части старого шлема (плюмаж) уходят вместе с ним
+    this.flaps = this.flaps.filter((f) => f.kind !== 'plume' && f.kind !== 'hat');
     const r = it?.rarity ?? 'common';
     const glowing = r === 'relic' || r === 'legendary' || r === 'epic';
     if (this.cls === 'warrior') {
@@ -1441,8 +1445,9 @@ export class HeroModel {
       H.add(part(lathe('bgorget1', [[0.405, -0.29], [0.45, -0.4]], 22), STL, { side: THREE.DoubleSide, outline: 0.02, ...M }));
       H.add(part(lathe('bgorget2', [[0.44, -0.385], [0.53, -0.49]], 22), STL, { side: THREE.DoubleSide, outline: 0.02, ...M }));
       if (fine()) H.add(part(rivetRing(0.448, 12, 0.015), 0xd6dde3, { pos: [0, -0.39, 0], outline: false }));
-      // Плюмаж: держатель на макушке и пышный завиток красных перьев назад
+      // Плюмаж: держатель на макушке и пышный завиток красных перьев назад (перья качаются — своя кость)
       H.add(part(G.cyl(0.045, 0.06, 0.08, 10), 0xc7ced6, { pos: [0, 0.56, -0.01], outline: 0.01, metal: 0.85, rough: 0.25 }));
+      const plumeAt = H.children.length;
       const curl = (dx: number, k: number): [number, number, number][] => [
         [dx * 0.3, 0.57, 0.0],
         [dx, 0.7, -0.04 * k],
@@ -1462,6 +1467,7 @@ export class HeroModel {
           H.add(part(tube(`plumeup${s}`, c.slice(0, 3), 0.04, 0.12, 8, 10, 0.75), 0xa82a20, { outline: 0.015, map: clothTex(), rough: 0.85 }));
           H.add(part(tube(`plumedn${s}`, c.slice(2), 0.12, 0.03, 8, 20, 0.75), 0xa82a20, { outline: 0.015, map: clothTex(), rough: 0.85 }));
         }
+      this.addFlap(H, [0, 0.58, 0], H.children.slice(plumeAt), 'plume');
     } else if (this.cls === 'hunter') {
       // Тёмные волосы, изогнутые рога и ирокез
       this.headgear.add(part(G.sphere(0.405, 18, 12), 0x1a1612, { pos: [0, 0.08, -0.07], scale: [1.03, 0.92, 1], outline: 0.025, map: hairTex() }));
@@ -1512,7 +1518,25 @@ export class HeroModel {
       const col = 0x6c44a8;
       const H = this.headgear;
       H.add(part(lathe('magebrim', [[0.3, 0.24], [0.52, 0.225], [0.7, 0.19], [0.75, 0.17], [0.74, 0.15], [0.52, 0.195], [0.3, 0.205]], 30), col, { outline: 0.02, map: clothTex() }));
-      H.add(part(tube('magehat', [[0, 0.22, 0], [0, 0.52, -0.02], [0.02, 0.78, -0.1], [0.1, 0.98, -0.22], [0.28, 1.04, -0.3], [0.42, 0.94, -0.32]], 0.37, 0.03, 16, 28), col, { outline: 0.025, map: clothTex() }));
+      const hat = part(tube('magehat', [[0, 0.22, 0], [0, 0.52, -0.02], [0.02, 0.78, -0.1], [0.1, 0.98, -0.22], [0.28, 1.04, -0.3], [0.42, 0.94, -0.32]], 0.37, 0.03, 16, 28), col, { outline: 0.025, map: clothTex() });
+      H.add(hat);
+      if (fine()) {
+        // Мягкий конец шляпы гнётся цепочкой из трёх костей и покачивается на бегу
+        const chain: THREE.Object3D[] = [this.head];
+        let at: THREE.Object3D = H;
+        let prev = new THREE.Vector3();
+        for (const [i, pt] of [new THREE.Vector3(0, 0.5, -0.02), new THREE.Vector3(0.01, 0.72, -0.08), new THREE.Vector3(0.07, 0.92, -0.18)].entries()) {
+          const g = new THREE.Group();
+          g.userData.anim = true;
+          g.position.copy(pt).sub(prev);
+          prev = pt;
+          at.add(g);
+          at = g;
+          chain.push(g);
+          this.flaps.push({ o: g, kind: 'hat', x: 0, v: 0, z: 0, vz: 0, rx: 0, rz: 0, share: (i + 1) / 3, km: 1 - i * 0.2, link: i });
+        }
+        hat.userData.chain = chain;
+      }
       H.add(part(G.halfSphere(0.36), col, { pos: [0, 0.22, 0], scale: [1, 0.75, 1], outline: false, map: clothTex() }));
       H.add(part(lathe('mageband', [[0.355, 0.24], [0.348, 0.33]], 24), 0xe2b54a, { outline: false, metal: 0.75, rough: 0.35 }));
     } else {
@@ -1740,6 +1764,9 @@ export class HeroModel {
 
   pop() {
     this.popT = 0.18;
+    // Вздрагивание: отшатнулся, голова дёрнулась, плечи развернуло в случайную сторону
+    this.hitAge = 0;
+    this.hitSide = Math.random() < 0.5 ? -1 : 1;
   }
 
   /** Запустить «дело в покое» (0 или 1) — само запускается после нескольких секунд без движения. */
@@ -2221,6 +2248,8 @@ export class HeroModel {
     // Лук стоит вертикально, а арбалет лежит ровно при любом взмахе плеча; на «Дожде стрел» — вверх
     if (this.cls === 'archer') this.handL.rotation.x = elbL - armLx - (k < 1 && this.castS === 3 ? 1.0 : 0);
     // Мушкетон гнома держится по линии прицела при любом взмахе плеча (как лук лучника)
+    // Посох на бегу держится почти отвесно, а не валится вперёд с наклоном корпуса и взмахом руки
+    if (keepR && k >= 1 && this.fidgetT < 0 && (this.cls === 'mage' || this.cls === 'summoner')) wristR -= (this.leanS + armRx + 0.2) * 0.75;
     this.handR.rotation.x = this.cls === 'dwarf' ? elbR - armRx - 0.35 + wristR : (keepR ? elbR : 0) + wristR;
 
     // Таз и плечи вращаются навстречу друг другу, таз покачивается
@@ -2231,7 +2260,13 @@ export class HeroModel {
     this.head.rotation.set(headTilt - this.leanS * 0.45 + Math.sin(t * 1.3) * 0.02 - runK * mvK * 0.04 * Math.cos(this.walkPhase * 2), -ps * 0.06 * mvK + look, ws * 0.035);
     // Наклон сглажен, кроме ударов и рывков (там поза задана кадрами)
     this.leanS += (lean - this.leanS) * Math.min(1, dt * (k < 1 || st.dash ? 30 : 7));
-    this.body.rotation.set(this.leanS + bodyRoll, this.whirlA, 0);
+    this.hitAge += dt;
+    const ha = this.hitAge;
+    const flinch = (ha < 0.05 ? ha / 0.05 : Math.exp(-(ha - 0.05) * 9)) * (k < 1 ? 0.4 : 1) * (st.dead ? 0 : 1);
+    this.body.rotation.set(this.leanS + bodyRoll - flinch * 0.16, this.whirlA, flinch * this.hitSide * 0.06);
+    this.torsoG.rotation.y += flinch * this.hitSide * 0.2;
+    this.head.rotation.x -= flinch * 0.32;
+    this.head.rotation.z += flinch * this.hitSide * 0.12;
     this.torsoG.scale.set(1, breathe, 1);
 
     // Гибель: отшатнулся, колени подогнулись, рухнул навзничь или ничком, подскочил от удара, руки раскинуты.
@@ -2283,7 +2318,7 @@ export class HeroModel {
     if (this.popT > 0) {
       this.popT -= dt;
       const p = Math.max(0, this.popT / 0.18);
-      this.body.scale.set(1 + p * 0.12, 1 - p * 0.12, 1 + p * 0.12);
+      this.body.scale.set(1 + p * 0.06, 1 - p * 0.06, 1 + p * 0.06);
     } else this.body.scale.setScalar(1);
     // Пропорции класса и рост в звериной форме
     const beastOn = !!st.beast && !st.dead;
@@ -2371,6 +2406,18 @@ export class HeroModel {
         tz = -this.yawRate * 0.03;
         K = 110;
         D = 11;
+      } else if (f.kind === 'hat') {
+        // Кончик шляпы: отстаёт при разгоне, качается от шагов и поворотов
+        tx = -(sp * 0.12 + lean * 0.25) * f.share + Math.sin(t * 6 - f.link) * 0.05 * sp * f.share;
+        tz = -this.yawRate * 0.05 * f.share + Math.sin(t * 1.1 + f.link) * 0.02;
+        K = 50 * f.km;
+        D = 4.5 * f.km;
+      } else if (f.kind === 'plume') {
+        // Плюмаж (масса позади опоры): встречный воздух задирает хвост назад и вверх, на бегу трепещет
+        tx = sp * 0.32 + lean * 0.15 + Math.sin(t * 11 + i) * 0.06 * sp;
+        tz = -this.yawRate * 0.05 + Math.sin(t * 7.3) * 0.03 * sp;
+        K = 55;
+        D = 4.5;
       } else {
         // Борода лежит на груди: назад не уходит, при наклоне отвисает вперёд
         tx = f.link === 0 ? -lean * 0.7 - 0.02 + Math.sin(t * 9 + i) * 0.03 * sp : Math.sin(t * 7 - f.link) * 0.04 * sp - 0.03 * sp;
@@ -2391,7 +2438,7 @@ export class HeroModel {
         f.vz += az * h;
         f.z += f.vz * h;
       }
-      f.x = THREE.MathUtils.clamp(f.x, f.kind === 'beard' ? -0.6 : -0.35, f.kind === 'beard' ? 0.05 : 1.1);
+      f.x = f.kind === 'plume' || f.kind === 'hat' ? THREE.MathUtils.clamp(f.x, -0.4, 0.55) : THREE.MathUtils.clamp(f.x, f.kind === 'beard' ? -0.6 : -0.35, f.kind === 'beard' ? 0.05 : 1.1);
       f.z = THREE.MathUtils.clamp(f.z, -0.4, 0.4);
       f.o.rotation.set(f.rx + f.x, 0, f.rz + f.z);
     }
