@@ -129,6 +129,9 @@ function eye(x: number, iris = 0x5a3a22, lid = SKIN, glowing = false): THREE.Gro
 }
 
 /** Модель героя: реалистичные пропорции, процедурная анимация, видимая экипировка. */
+const _sq = new THREE.Quaternion();
+const _sv = new THREE.Vector3();
+
 export class HeroModel {
   readonly cls: HeroClass;
   readonly root = new THREE.Group();
@@ -190,7 +193,7 @@ export class HeroModel {
    * Вторичное движение: плащи, подолы, бороды — отдельные кости на пружине. Отстают от тела, раскачиваются
    * на бегу, по инерции догоняют при остановке и повороте.
    */
-  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number; amp?: number }[] = [];
+  private flaps: { o: THREE.Object3D; kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat' | 'sleeve'; x: number; v: number; z: number; vz: number; rx: number; rz: number; share: number; km: number; link: number; amp?: number }[] = [];
   private prevSp = 0;
   /** Свой сдвиг фаз у каждого героя — стоящие рядом не качаются в такт. */
   private idleSeed = Math.random() * 100;
@@ -205,6 +208,8 @@ export class HeroModel {
   private fidgetNext = 4 + Math.random() * 6;
   /** Секунд с последнего удара или умения: несколько секунд после боя герой стоит в боевой стойке. */
   private combatT = 99;
+  /** Остаток переступания ногами после разворота на месте. */
+  private turnStep = 0;
   private accS = 0;
   private prevYaw = NaN;
   private yawRate = 0;
@@ -634,7 +639,7 @@ export class HeroModel {
   }
 
   /** Кость на пружине: группа с опорой в pivot, детали переносятся в неё с сохранением места. */
-  private addFlap(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Object3D[], kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat'): THREE.Group {
+  private addFlap(parent: THREE.Object3D, pivot: [number, number, number], parts: THREE.Object3D[], kind: 'cape' | 'skirt' | 'beard' | 'plume' | 'hat' | 'sleeve'): THREE.Group {
     const g = new THREE.Group();
     g.userData.anim = true;
     g.position.set(...pivot);
@@ -764,9 +769,12 @@ export class HeroModel {
       [this.elbowL, -1],
       [this.elbowR, 1],
     ] as const) {
-      base(part(lathe('magesleeve', [[0.068 * L, 0], [0.1 * L, -0.08], [0.15 * L, -0.17], [0.175 * L, -0.22]], 16), ROBE, { pos: [0, -this.B.fore * 0.25, 0], map: cl, side: THREE.DoubleSide, outline: 0.012 }), el);
-      base(part(lathe('magecuff', [[0.158 * L + 0.004, -0.15], [0.177 * L + 0.004, -0.22]], 16), GOLDC, { pos: [0, -this.B.fore * 0.25, 0], side: THREE.DoubleSide, outline: false, ...GM }), el);
-      for (const a of [0.6, 2.4, 4.2]) base(part(star(0.6), GOLDC, { pos: [Math.sin(a * sd) * 0.13 * L, -this.B.fore * 0.25 - 0.09, Math.cos(a * sd) * 0.13 * L], rot: [-0.4, a * sd, 0], outline: false, ...GM }), el);
+      const sl: THREE.Object3D[] = [];
+      sl.push(base(part(lathe('magesleeve', [[0.068 * L, 0], [0.1 * L, -0.08], [0.15 * L, -0.17], [0.175 * L, -0.22]], 16), ROBE, { pos: [0, -this.B.fore * 0.25, 0], map: cl, side: THREE.DoubleSide, outline: 0.012 }), el));
+      sl.push(base(part(lathe('magecuff', [[0.158 * L + 0.004, -0.15], [0.177 * L + 0.004, -0.22]], 16), GOLDC, { pos: [0, -this.B.fore * 0.25, 0], side: THREE.DoubleSide, outline: false, ...GM }), el));
+      for (const a of [0.6, 2.4, 4.2]) sl.push(base(part(star(0.6), GOLDC, { pos: [Math.sin(a * sd) * 0.13 * L, -this.B.fore * 0.25 - 0.09, Math.cos(a * sd) * 0.13 * L], rot: [-0.4, a * sd, 0], outline: false, ...GM }), el));
+      // Рукав-колокол на пружине: свисает к земле, когда рука поднята, и отстаёт при взмахе
+      this.addFlap(el, [0, -this.B.fore * 0.25, 0], sl, 'sleeve');
     }
     for (const arm of [this.armL, this.armR]) for (const y of [-0.06, -0.18]) base(part(star(0.55), GOLDC, { pos: [0, y, 0.085 * L], outline: false, ...GM }), arm);
     // Длинная белая борода ниже пояса: густая основа и пряди поверх, кончик чуть загнут
@@ -2048,7 +2056,12 @@ export class HeroModel {
     } else this.deadT = Math.max(0, this.deadT - dt * 3);
 
     const sp = st.frozen || st.stun ? 0 : Math.min(1.2, st.speed);
-    this.walkPhase += dt * (4 + sp * 9) * (sp > 0.05 ? 1 : 0);
+    // Разворот на месте: ноги переступают ещё 0,35 с после быстрого поворота, а не «скользят» по кругу
+    const turnK = sp < 0.05 && !st.dead ? THREE.MathUtils.clamp((Math.abs(this.yawRate) - 1.5) / 5, 0, 1) : 0;
+    if (turnK > 0.05) this.turnStep = 0.35;
+    else this.turnStep = Math.max(0, this.turnStep - dt);
+    const stepK = Math.min(1, this.turnStep / 0.15);
+    this.walkPhase += dt * (4 + sp * 9) * (sp > 0.05 ? 1 : 0) + dt * 11 * stepK * (sp > 0.05 ? 0 : 1);
     // Ступня ударяет о землю раз в полцикла
     const fall = Math.floor(this.walkPhase / Math.PI);
     if (fall !== this.lastFall) {
@@ -2426,7 +2439,7 @@ export class HeroModel {
       [this.poseL, this.walkPhase],
       [this.poseR, this.walkPhase + Math.PI],
     ] as const) {
-      gait(ph, mvK, runK, pose);
+      gait(ph, Math.max(mvK, stepK * 0.32), runK, pose);
       pose.thigh *= legAmp;
       if (robed) {
         pose.thigh = pose.thigh > 0 ? pose.thigh * 0.6 : pose.thigh * 0.85;
@@ -2683,6 +2696,14 @@ export class HeroModel {
         tz = -this.yawRate * 0.05 * f.share + Math.sin(t * 1.1 + f.link) * 0.02;
         K = 50 * f.km;
         D = 4.5 * f.km;
+      } else if (f.kind === 'sleeve') {
+        // Направление «вниз» мира в осях предплечья: колокол поворачивается к нему наполовину
+        f.o.parent!.getWorldQuaternion(_sq).invert();
+        _sv.set(0, -1, 0).applyQuaternion(_sq);
+        tx = THREE.MathUtils.clamp(Math.atan2(-_sv.z, Math.max(0.3, -_sv.y)) * 0.5, -0.45, 0.45);
+        tz = THREE.MathUtils.clamp(Math.atan2(_sv.x, Math.max(0.3, -_sv.y)) * 0.5, -0.45, 0.45);
+        K = 45;
+        D = 4;
       } else if (f.kind === 'plume') {
         // Плюмаж (масса позади опоры): встречный воздух задирает хвост назад и вверх, на бегу трепещет
         tx = sp * 0.32 + lean * 0.15 + Math.sin(t * 11 + i) * 0.06 * sp;
@@ -2702,14 +2723,14 @@ export class HeroModel {
       }
       for (let j = 0; j < n; j++) {
         // Вертикальная инерция: тело идёт вниз — ткань задирается, и наоборот
-        const ax = K * (tx - f.x) - D * f.v + this.bodyAy * (f.kind === 'cape' ? 0.05 : 0.025);
+        const ax = K * (tx - f.x) - D * f.v + this.bodyAy * (f.kind === 'cape' ? 0.05 : f.kind === 'sleeve' ? 0 : 0.025);
         f.v += ax * h;
         f.x += f.v * h;
         const az = K * (tz - f.z) - D * f.vz;
         f.vz += az * h;
         f.z += f.vz * h;
       }
-      f.x = f.kind === 'plume' || f.kind === 'hat' ? THREE.MathUtils.clamp(f.x, -0.4, 0.55) : THREE.MathUtils.clamp(f.x, f.kind === 'beard' ? -0.6 : -0.35, f.kind === 'beard' ? 0.05 : 1.1);
+      f.x = f.kind === 'plume' || f.kind === 'hat' || f.kind === 'sleeve' ? THREE.MathUtils.clamp(f.x, -0.4, 0.55) : THREE.MathUtils.clamp(f.x, f.kind === 'beard' ? -0.6 : -0.35, f.kind === 'beard' ? 0.05 : 1.1);
       f.z = THREE.MathUtils.clamp(f.z, -0.4, 0.4);
       f.o.rotation.set(f.rx + f.x, 0, f.rz + f.z);
     }
