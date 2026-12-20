@@ -177,6 +177,7 @@ export class HeroModel {
   private demonTorso = new THREE.Group();
   /** Сложенные крылья охотника за спиной: в демонической форме сжимаются (их место занимают раскрытые). */
   private foldWings: THREE.Group | null = null;
+  private foldW: THREE.Group[] = [];
   private demonHead = new THREE.Group();
   private beastK = 0;
   /**
@@ -188,6 +189,9 @@ export class HeroModel {
   /** Свой сдвиг фаз у каждого героя — стоящие рядом не качаются в такт. */
   private idleSeed = Math.random() * 100;
   private idleClock = 0;
+  /** Нижняя челюсть оборотня и её раскрытие. */
+  private jaw: THREE.Group | null = null;
+  private jawA = 0;
   /** Раскрытая правая кисть — сжимается в ноль, когда кулак держит древко. */
   private openHandR: THREE.Mesh | null = null;
   private fidgetT = -1;
@@ -239,6 +243,7 @@ export class HeroModel {
   private popT = 0;
   private hitAge = 9;
   private hitSide = 1;
+  private flinchNow = 0;
   private deadT = 0;
   /** Время с начала гибели (замирает, пока герой встаёт), как падает: −1 навзничь, 1 ничком; крен. */
   private dieT = 0;
@@ -939,12 +944,18 @@ export class HeroModel {
     fw.userData.anim = true;
     for (const sd of [-1, 1]) {
       const w = new THREE.Group();
-      w.add(part(plate('dhFold', [[0, 0.12], [0.06, 0.2], [0.1, 0.05], [0.12, -0.25], [0.09, -0.6], [0.05, -0.45], [0.03, -0.62], [-0.01, -0.4], [-0.03, -0.1]], 0.02, 0.006), 0x3a3d48, { outline: 0.015, map: membraneTex(), side: THREE.DoubleSide }));
-      w.add(part(tube('dhFoldBone', [[0.06, 0.2, 0.012], [0.1, 0.05, 0.012], [0.12, -0.25, 0.012], [0.09, -0.6, 0.012]], 0.016, 0.008, 5, 10), 0x24262e, { outline: false }));
-      w.add(part(G.cone(0.025, 0.09, 5), 0xc0453c, { pos: [0.07, 0.25, 0], rot: [0, 0, -0.3], outline: 0.006 }));
-      w.scale.set(sd * 1.05, 0.95, 1.05);
+      // Зеркалит внутренняя группа: у кости отрицательного масштаба быть не должно
+      const m = new THREE.Group();
+      w.add(m);
+      m.add(part(plate('dhFold', [[0, 0.12], [0.06, 0.2], [0.1, 0.05], [0.12, -0.25], [0.09, -0.6], [0.05, -0.45], [0.03, -0.62], [-0.01, -0.4], [-0.03, -0.1]], 0.02, 0.006), 0x3a3d48, { outline: 0.015, map: membraneTex(), side: THREE.DoubleSide }));
+      m.add(part(tube('dhFoldBone', [[0.06, 0.2, 0.012], [0.1, 0.05, 0.012], [0.12, -0.25, 0.012], [0.09, -0.6, 0.012]], 0.016, 0.008, 5, 10), 0x24262e, { outline: false }));
+      m.add(part(G.cone(0.025, 0.09, 5), 0xc0453c, { pos: [0.07, 0.25, 0], rot: [0, 0, -0.3], outline: 0.006 }));
+      m.scale.set(sd * 1.05, 0.95, 1.05);
       w.position.set(sd * 0.1, 0.66, -0.27);
       w.rotation.set(0.18, sd * -0.25, sd * -0.08);
+      // Каждое крыло — своя кость: в покое чуть подрагивает, на бегу прижимается и подпрыгивает
+      w.userData.anim = true;
+      this.foldW.push(w);
       fw.add(w);
     }
     T.add(fw);
@@ -1087,16 +1098,28 @@ export class HeroModel {
     H.add(part(muzzleGeo(0.56, 0.24, 0.09, 0.14), FUR_LIGHT, { pos: [0, -0.07, 0], outline: 0.018 }));
     // Тёмная полоса по спинке морды ко лбу
     H.add(part(muzzleGeo(0.48, 0.14, 0.05, 0.18), FUR, { pos: [0, -0.015, 0.005], scale: [0.72, 0.9, 1], outline: false }));
-    // Нижняя челюсть, губа и пасть
-    H.add(part(muzzleGeo(0.42, 0.17, 0.065, 0.16), FUR_LIGHT, { pos: [0, -0.2, 0], scale: [0.95, 0.7, 1], outline: 0.014 }));
+    // Нижняя челюсть — своя кость: пасть раскрывается в вое, ударах, превращении и на бегу (дышит)
+    const jaw = new THREE.Group();
+    jaw.userData.anim = true;
+    jaw.position.set(0, -0.17, 0.08);
+    H.add(jaw);
+    this.jaw = jaw;
+    const J = (o: THREE.Object3D) => {
+      o.position.sub(jaw.position);
+      jaw.add(o);
+    };
+    J(part(muzzleGeo(0.42, 0.17, 0.065, 0.16), FUR_LIGHT, { pos: [0, -0.2, 0], scale: [0.95, 0.7, 1], outline: 0.014 }));
+    // Тёмное нёбо остаётся сверху, язык и дно пасти — на челюсти
     H.add(part(muzzleGeo(0.42, 0.175, 0.075, 0.17), 0x2a1a1a, { pos: [0, -0.17, 0.01], scale: [0.98, 0.25, 1], outline: false }));
+    J(part(muzzleGeo(0.38, 0.15, 0.06, 0.18), 0x3a1418, { pos: [0, -0.185, 0.02], scale: [0.9, 0.22, 1], outline: false }));
+    if (hi) J(part(G.sphere(0.07, 10, 6), 0xc8566a, { pos: [0, -0.19, 0.42], scale: [0.9, 0.25, 2.2], outline: false, rough: 0.35 }));
     // Мочка носа с ноздрями и бликом
     H.add(part(G.sphere(0.068, 12, 8), 0x161012, { pos: [0, -0.065, 0.72], scale: [1.3, 0.8, 0.95], rough: 0.25, outline: 0.01 }));
     if (hi) for (const s of [-1, 1]) H.add(part(G.sphere(0.018, 6, 4), 0x050404, { pos: [s * 0.032, -0.08, 0.775], scale: [1.2, 0.7, 0.6], outline: false }));
     // Клыки сверху и снизу
     for (const s of [-1, 1]) {
       H.add(part(G.cone(0.022, 0.09, 6), 0xfff6e0, { pos: [s * 0.08, -0.21, 0.56], rot: [Math.PI + 0.1, 0, 0], outline: 0.005 }));
-      H.add(part(G.cone(0.016, 0.06, 6), 0xfff6e0, { pos: [s * 0.065, -0.175, 0.5], rot: [0, 0, 0], outline: 0.005 }));
+      J(part(G.cone(0.016, 0.06, 6), 0xfff6e0, { pos: [s * 0.065, -0.175, 0.5], rot: [0, 0, 0], outline: 0.005 }));
     }
     if (hi) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) H.add(part(G.cone(0.009, 0.025, 4), 0xf4ead4, { pos: [s * (0.035 + i * 0.022), -0.19, 0.64 - i * 0.045], rot: [Math.PI, 0, 0], outline: false }));
     // Уши: плоский треугольник с выпуклой спинкой, розовая раковина и пучок светлой шерсти внутри
@@ -2281,6 +2304,7 @@ export class HeroModel {
     this.hitAge += dt;
     const ha = this.hitAge;
     const flinch = (ha < 0.05 ? ha / 0.05 : Math.exp(-(ha - 0.05) * 9)) * (k < 1 ? 0.4 : 1) * (st.dead ? 0 : 1);
+    this.flinchNow = flinch;
     this.body.rotation.set(this.leanS + bodyRoll - flinch * 0.16, this.whirlA, flinch * this.hitSide * 0.06);
     this.torsoG.rotation.y += flinch * this.hitSide * 0.2;
     this.head.rotation.x -= flinch * 0.32;
@@ -2347,6 +2371,16 @@ export class HeroModel {
     this.body.position.y = this.deadT > 0 ? liveY + (deadY * this.body.scale.y - liveY) * this.deadT : liveY;
     this.beastG.visible = this.beastTorso.visible = this.beastHead.visible = this.beastK > 0.05;
     if (this.beastG.visible) this.beastRing?.scale.setScalar(1 + Math.sin(t * 8) * 0.1);
+    if (this.jaw) {
+      // Пасть: раскрыта в вое и превращении, оскал при ударе, дыхание на бегу и в покое
+      let open: number;
+      if (k < 1) open = this.castS === 2 ? (k > 0.3 && k < 0.85 ? 0.6 : 0.12) : this.castS === 3 ? (k > 0.4 ? 0.55 : 0.2) : 0.32 * Math.sin(k * Math.PI);
+      else if (runK * mvK > 0.3) open = 0.14 + Math.sin(this.walkPhase * 2) * 0.05;
+      else open = 0.03 + Math.max(0, Math.sin(t * 2.2)) * 0.04;
+      if (st.dead) open = 0.3;
+      this.jawA += (open - this.jawA) * Math.min(1, dt * 14);
+      this.jaw.rotation.x = this.jawA;
+    }
     this.updateFlaps(dt, sp, st.dead);
     if (this.tail) {
       // Хвост: на бегу вытягивается назад и мотается в такт шагу, в покое — лениво помахивает
@@ -2370,6 +2404,12 @@ export class HeroModel {
     const demon = !!st.demon && !st.dead;
     this.demonG.visible = this.demonTorso.visible = this.demonHead.visible = demon;
     if (this.foldWings) this.foldWings.scale.setScalar(demon ? 0.001 : 1);
+    this.foldW.forEach((w, i) => {
+      const sd = i ? 1 : -1;
+      const run = runK * mvK;
+      w.rotation.y = sd * (-0.25 - run * 0.12 + Math.sin(t * 1.7 + i * 1.3) * 0.04 * idleK + Math.max(0, Math.sin(t * 0.37 + i)) ** 8 * 0.18 * idleK);
+      w.rotation.x = 0.18 + run * (0.1 + Math.abs(Math.sin(this.walkPhase)) * 0.08) + this.flinchNow * 0.25;
+    });
     if (demon) {
       const flap = Math.sin(t * 7) * 0.35;
       if (this.wings[0]) this.wings[0].rotation.y = 0.4 + flap;
