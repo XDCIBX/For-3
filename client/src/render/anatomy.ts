@@ -88,6 +88,25 @@ export function torsoFrontZ(x: number, y: number, w = 1, d = 1, stout = 0): numb
   return z * d;
 }
 
+/** Глубина спины торса torsoShape(w, d, stout) в точке (x, y): отрицательная z, с выпуклостью лопаток. */
+export function torsoBackZ(x: number, y: number, w = 1, d = 1, stout = 0): number {
+  const prof = torsoProfile(stout);
+  let r = 0;
+  for (let i = 1; i < prof.length; i++) {
+    const [r0, y0] = prof[i - 1];
+    const [r1, y1] = prof[i];
+    if (y >= y0 && y <= y1) {
+      r = r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+      break;
+    }
+  }
+  const xr = x / w / (1.05 + 0.06 * Math.exp(-(((y - 0.64) / 0.08) ** 2)));
+  const sn = Math.min(1, Math.abs(xr) / Math.max(1e-4, r));
+  let z = -r * Math.sqrt(1 - sn * sn) * 0.74 * 0.92;
+  z -= 0.015 * Math.exp(-(((y - 0.55) / 0.12) ** 2)) * Math.exp(-(((Math.abs(xr) - 0.13) / 0.1) ** 2));
+  return z * d;
+}
+
 /**
  * cloth — торс одет в ткань: над поясом ткань собирается вертикальными складками (рубаха «напуском»), от подмышек
  * к поясу тянутся косые складки натяжения, ниже пояса — складки подола. 0 — гладкий (латы, шерсть).

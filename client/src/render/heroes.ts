@@ -3,7 +3,7 @@ import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
 import { chainTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
-import { earShape, footShape, pawShape, PAW_TOES, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
+import { earShape, footShape, pawShape, PAW_TOES, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoBackZ, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, rivetRing, stitchRing, strands } from './details';
 import { buildClassArmor, gearPal } from './classArmor';
 import { buildAmulet, buildBoots, buildHelmet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
@@ -1466,6 +1466,27 @@ export class HeroModel {
     const ORANGE = 0xd4702e;
     const cl = clothTex();
     const base = (o: THREE.Object3D, to: THREE.Object3D = T) => this.baseAdd(to, o);
+    if (fine()) {
+      // Спина лат: хребтовый гребень, кожаные ремни крест-накрест с пряжками, ряд заклёпок по низу пластины
+      const Bz = (x: number, y: number) => torsoBackZ(x, y, 1, 1.12, st);
+      const spine: [number, number, number][] = [];
+      for (let i = 0; i <= 8; i++) {
+        const y = 0.2 + i * 0.06;
+        spine.push([0, y, Bz(0, y) - 0.008]);
+      }
+      base(part(tube('dwSpine', spine, 0.016, 0.016, 6, 16), STL_D, { outline: false, ...M }));
+      for (const sd of [-1, 1]) {
+        const pts: [number, number][] = [[sd * 0.2, 0.74], [sd * 0.08, 0.5], [-sd * 0.12, 0.28], [-sd * 0.26, 0.14]];
+        base(part(surfRibbon(`dwBackStrap${sd}${st}`, pts, 0.05, Bz, -0.012, 18), 0x5a3420, { outline: false, map: leatherTex(), side: THREE.DoubleSide }));
+        const bx = sd * 0.15;
+        const by = 0.58;
+        base(part(G.torus(0.024, 0.006, Math.PI * 2, 4, 4), 0xc8a24a, { pos: [bx, by, Bz(bx, by) - 0.02], rot: [0, 0, Math.PI / 4], scale: [1, 1.25, 1], outline: false, metal: 0.85, rough: 0.3 }));
+      }
+      for (let i = 0; i < 9; i++) {
+        const x = -0.28 + i * 0.07;
+        base(part(G.sphere(0.014, 6, 4), 0xd0d4d8, { pos: [x, 0.17, Bz(x, 0.17) - 0.006], outline: false, metal: 0.9, rough: 0.3 }));
+      }
+    }
     // Рыжие косы обрамляют лицо: от висков по щекам под подбородок — звенья косы вдоль кривой
     const path = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.4, 0.14, 0.06),

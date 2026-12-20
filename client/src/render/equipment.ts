@@ -4,6 +4,7 @@ import { G, RARITY_HEX, addOutline, faceted, glow, part, toon } from './toon';
 import { footShape, torsoFrontZ } from './anatomy';
 import { chainTex, clothTex, leatherTex, metalTex, woodTex } from './textures';
 import { block, lathe, plate, tube, wrap } from './forge';
+import { DETAIL } from './detail';
 
 /**
  * Детальные модели экипировки, видимые на герое. Каждый шаблон предмета
@@ -212,6 +213,19 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
     const hood = part(geo, col, { pos: [0, 0.04, -0.03], outline: false, map: cl, rough: 0.92, side: THREE.DoubleSide });
     hood.scale.set(1.02, 1.05, 1.06);
     add(g, out, hood);
+  }
+  if (DETAIL.level >= 2) {
+    // Шов по середине капюшона ото лба к затылку и мягкие складки на затылке: купол перестаёт быть шаром
+    const on = (th: number, az: number, r = 0.474): [number, number, number] => [Math.sin(th) * Math.sin(az) * r * 1.02, Math.cos(th) * r * 1.05 + 0.04, Math.sin(th) * Math.cos(az) * r * 1.06 - 0.03];
+    const seam: [number, number, number][] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = -0.75 + i * 0.27;
+      seam.push(on(Math.abs(t), t < 0 ? 0 : Math.PI));
+    }
+    add(g, out, part(tube('hoodseam', seam, 0.009, 0.009, 5, 30), new THREE.Color(col).multiplyScalar(0.72).getHex(), { outline: false, map: cl }));
+    for (const sd of [-1, 1])
+      for (const [a0, a1, t0, t1] of [[0.55, 0.3, 1.95, 1.05], [0.95, 0.7, 1.85, 1.15]] as const)
+        add(g, out, part(tube(`hoodfold${sd}${a0}`, [on(t0, Math.PI + sd * a0, 0.47), on((t0 + t1) / 2, Math.PI + sd * (a0 + a1) / 2, 0.476), on(t1, Math.PI + sd * a1, 0.47)], 0.012, 0.002, 5, 10), col, { outline: false, map: cl }));
   }
   // Мягкий отворот по краю выреза
   // Дуга обрамляет лицо сверху: от одной скулы через лоб к другой (центр дуги — вверху)
