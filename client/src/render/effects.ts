@@ -1181,9 +1181,9 @@ export class Effects {
       }
       return;
     }
-    this.flash(x, 0.8, z, 0xffffff, 1.1 * big, 0.2);
-    this.fx.burst(x, 0.6, z, { n: Math.round(12 * big), speed: 2 * big, up: 1.5, life: 1.0, size: 0.6 * big, grow: 0.8, colors: [0xf2efe6, 0xd8d0c8], drag: 2.5, alpha: 0.7 }, false);
-    this.fx.burst(x, 0.8, z, { n: Math.round(8 * big), speed: 1.5, up: 3, life: 0.8, size: 0.16, colors: [0xffe14a, 0xffffff], drag: 1 });
+    // Тело падает само (анимация гибели модели) — здесь только брызги удара и несколько искр награды,
+    // без «облачка», которое прятало бы падение
+    this.fx.burst(x, 0.9, z, { n: Math.round(5 * big), speed: 1.2, up: 2.2, life: 0.6, size: 0.12, colors: [0xffe14a, 0xffffff], drag: 1 });
     if (kind === 'skeleton') this.fx.burst(x, 0.8, z, { n: 10, speed: 3, up: 4, life: 1, size: 0.18, colors: [0xf2ebd6], gravity: 12 }, false);
     if (kind === 'slime') this.fx.burst(x, 0.5, z, { n: 14, speed: 3, up: 3, life: 0.8, size: 0.25, colors: [0x8aff6a, 0x5ad04a], gravity: 10 }, false);
     if (kind === 'troll') {
@@ -1249,6 +1249,66 @@ export class Effects {
       col.material.opacity = 1 - k;
     });
     this.fx.burst(x, 0.2, z, { n: 30, speed: 1, up: 5, life: 1.0, size: 0.25, colors: [0xfff0a0, 0xffffff], drag: 1, radius: 0.8 });
+  }
+
+  /**
+   * Обломки: доски, щепа или камни разлетаются, падают по дуге, подскакивают и раскатываются, потом уходят в землю.
+   * h — с какой высоты, spread — разлёт, n — сколько; kind 'wood' — доски, 'stone' — тёсаные камни.
+   */
+  debris(x: number, z: number, o: { kind: 'wood' | 'stone'; n: number; h: number; spread: number; up?: number; dir?: number }) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const cols = o.kind === 'wood' ? [0x7a4e26, 0x8a5a2b, 0x5a3a22, 0x9a6a3a] : [0x9a9088, 0x8a8078, 0xaaa298, 0x7a7068];
+    const mats = cols.map((c) => toon(c, { rough: 0.9 }));
+    const bits: { m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; rest: boolean }[] = [];
+    const n = Math.round(o.n * (this.fx.density > 1.2 ? 1 : 0.6));
+    for (let i = 0; i < n; i++) {
+      const sz = [0.14, 0.2, 0.26, 0.32][(i * 7) % 4];
+      const geo = o.kind === 'wood' ? G.box(sz * 0.5, sz * 0.25, sz * 3) : G.dodeca(sz * 0.8);
+      const m = new THREE.Mesh(geo, mats[i % mats.length]);
+      m.castShadow = false;
+      const a = (o.dir ?? Math.random() * Math.PI * 2) + (o.dir !== undefined ? (Math.random() - 0.5) * 2.2 : 0);
+      const r = Math.random() * o.spread * 0.4;
+      m.position.set(Math.cos(a) * r, o.h * (0.3 + Math.random() * 0.7), Math.sin(a) * r);
+      m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      const sp = o.spread * (0.6 + Math.random() * 0.9);
+      bits.push({ m, v: new THREE.Vector3(Math.cos(a) * sp, (o.up ?? 3) * (0.5 + Math.random()), Math.sin(a) * sp), w: new THREE.Vector3(Math.random() * 10 - 5, Math.random() * 10 - 5, Math.random() * 10 - 5), rest: false });
+      g.add(m);
+    }
+    this.add(g, 3.2, (k, dt) => {
+      for (const b of bits) {
+        if (!b.rest) {
+          b.v.y -= 18 * dt;
+          b.m.position.addScaledVector(b.v, dt);
+          b.m.rotation.x += b.w.x * dt;
+          b.m.rotation.y += b.w.y * dt;
+          b.m.rotation.z += b.w.z * dt;
+          if (b.m.position.y < 0.06) {
+            // Подскок с потерей скорости; медленный — ложится
+            b.m.position.y = 0.06;
+            if (Math.abs(b.v.y) < 1.6) {
+              b.rest = true;
+              if (Math.random() < 0.35) this.fx.burst(x + b.m.position.x, 0.1, z + b.m.position.z, { n: 1, speed: 0.4, up: 0.3, life: 0.5, size: 0.3, grow: 0.5, colors: [0xd8c8a8], drag: 3, alpha: 0.4 }, false);
+            } else {
+              b.v.y = -b.v.y * 0.35;
+              b.v.x *= 0.5;
+              b.v.z *= 0.5;
+              b.w.multiplyScalar(0.5);
+            }
+          }
+        }
+        if (k > 0.75) b.m.position.y = 0.06 - (k - 0.75) * 0.8;
+      }
+    });
+  }
+
+  /** Удар о землю павшего тела или рухнувшего сооружения: пыль по кругу, у тяжёлых — встряска. */
+  thud(x: number, z: number, power: number) {
+    this.fx.burst(x, 0.1, z, { n: Math.round(4 + power * 7), speed: 0.8 + power * 0.9, up: 0.35 + power * 0.15, life: 0.7 + power * 0.2, size: 0.35 + power * 0.2, grow: 0.7, colors: [0xd8c8a8, 0xc8b898, 0xb8a888], drag: 3, alpha: 0.5, radius: 0.2 + power * 0.25 }, false);
+    if (power >= 2) {
+      this.ring(x, z, power * 1.6, 0xd8c8a8, 0.6, 0.08, 0.3, 0.5);
+      this.shake = Math.max(this.shake, Math.min(0.7, power * 0.18));
+    }
   }
 
   dust(x: number, z: number, n = 6) {

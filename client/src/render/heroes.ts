@@ -154,6 +154,13 @@ export class HeroModel {
   private blinkT = 2 + Math.random() * 3;
   private popT = 0;
   private deadT = 0;
+  /** Время с начала гибели (замирает, пока герой встаёт), как падает: −1 навзничь, 1 ничком; крен. */
+  private dieT = 0;
+  private dieDir = -1;
+  private dieSide = 0;
+  private dieHit = false;
+  /** Тело ударилось о землю (движок поднимает пыль и сбрасывает). */
+  impact = 0;
   private cheerT = 99;
   private whirlA = 0;
   private equipKey = '';
@@ -1038,8 +1045,16 @@ export class HeroModel {
     for (const e of this.eyes) e.scale.y = blink || st.dead ? 0.15 : 1;
 
     // Смерть
-    if (st.dead) this.deadT = Math.min(1, this.deadT + dt * 3);
-    else this.deadT = Math.max(0, this.deadT - dt * 4);
+    if (st.dead) {
+      if (this.deadT === 0) {
+        this.dieT = 0;
+        this.dieDir = Math.random() < 0.62 ? -1 : 1;
+        this.dieSide = (Math.random() - 0.5) * 0.7;
+        this.dieHit = false;
+      }
+      this.dieT += dt;
+      this.deadT = Math.min(1, this.deadT + dt * 14);
+    } else this.deadT = Math.max(0, this.deadT - dt * 3);
 
     const sp = st.frozen || st.stun ? 0 : Math.min(1.2, st.speed);
     this.walkPhase += dt * (4 + sp * 9) * (sp > 0.05 ? 1 : 0);
@@ -1422,10 +1437,49 @@ export class HeroModel {
     this.body.rotation.set(lean + bodyRoll, this.whirlA, 0);
     this.torsoG.scale.set(1, breathe, 1);
 
-    // Мёртв — падает на спину
+    // Гибель: отшатнулся, колени подогнулись, рухнул навзничь или ничком, подскочил от удара, руки раскинуты.
+    // Воскрешение — плавный переход из позы лежащего в обычную (deadT убывает)
+    let deadY = 0;
     if (this.deadT > 0) {
-      this.body.rotation.x = -Math.PI / 2 * this.deadT;
-      this.body.position.y = 0.3 * this.deadT;
+      const d = this.dieT;
+      const dir = this.dieDir;
+      const w = this.deadT;
+      const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+      const mix = (a: number, b: number) => a + (b - a) * w;
+      const recoil = d < 0.14 ? ss(d / 0.14) : 1 - ss((d - 0.14) / 0.3);
+      const buckle = ss((d - 0.08) / 0.42);
+      const fall = Math.min(1, Math.pow(Math.max(0, d - 0.3) / 0.44, 2));
+      const lk = Math.min(1, Math.max(0, (d - 0.74) / 0.22));
+      const land = d > 0.74 ? Math.sin(lk * Math.PI) * (1 - lk) : 0;
+      const lie = ss((d - 0.74) / 0.4);
+      if (fall >= 1 && !this.dieHit && st.dead) {
+        this.dieHit = true;
+        this.impact = 1;
+      }
+      const thL = -buckle * 0.85 * (1 - lie * 0.65) - lie * 0.1;
+      const thR = -buckle * 0.55 * (1 - lie * 0.65) + lie * 0.2;
+      const knL = buckle * 1.6 * (1 - lie * 0.6);
+      const knR = buckle * 1.2 * (1 - lie * 0.5);
+      this.legL.rotation.set(mix(this.legL.rotation.x, thL), 0, mix(this.legL.rotation.z, -lie * 0.12));
+      this.legR.rotation.set(mix(this.legR.rotation.x, thR), 0, mix(this.legR.rotation.z, lie * 0.18));
+      this.kneeL.rotation.x = mix(this.kneeL.rotation.x, knL);
+      this.kneeR.rotation.x = mix(this.kneeR.rotation.x, knR);
+      this.ankleL.rotation.x = mix(this.ankleL.rotation.x, -(thL + knL) * (1 - fall) + lie * 0.5);
+      this.ankleR.rotation.x = mix(this.ankleR.rotation.x, -(thR + knR) * (1 - fall) + lie * 0.5);
+      // Корпус и голова: откидываются при ударе, на земле голова повёрнута набок
+      this.torsoG.rotation.set(mix(this.torsoG.rotation.x, -recoil * 0.4 + dir * buckle * 0.3 * (1 - fall)), mix(this.torsoG.rotation.y, recoil * this.dieSide), mix(this.torsoG.rotation.z, 0));
+      this.hips.rotation.set(0, mix(this.hips.rotation.y, 0), mix(this.hips.rotation.z, 0));
+      this.head.rotation.set(mix(this.head.rotation.x, -recoil * 0.55 + lie * dir * 0.3), mix(this.head.rotation.y, lie * (this.dieSide >= 0 ? 1.1 : -1.1)), 0);
+      // Руки взлетают и раскидываются по земле
+      const back = dir < 0;
+      // Лежащий: руки вдоль земли, раскинуты в стороны (не торчат вверх)
+      this.armL.rotation.set(mix(this.armL.rotation.x, (-0.4 - recoil * 1.2) * (1 - lie) + lie * (back ? 0.2 : -0.2)), 0, mix(this.armL.rotation.z, -recoil * 0.4 * (1 - lie) - lie * 1.15));
+      this.armR.rotation.set(mix(this.armR.rotation.x, (-0.5 - recoil * 0.9) * (1 - lie) + lie * (back ? 0.15 : -0.15)), 0, mix(this.armR.rotation.z, recoil * 0.4 * (1 - lie) + lie * 1.0));
+      this.elbowL.rotation.x = mix(this.elbowL.rotation.x, -0.7 * (1 - lie) - 0.25);
+      this.elbowR.rotation.x = mix(this.elbowR.rotation.x, -0.5 * (1 - lie) - 0.35);
+      this.body.rotation.set(mix(this.body.rotation.x, dir * ((Math.PI / 2) * fall - land * 0.14)), mix(this.body.rotation.y, this.body.rotation.y), mix(this.body.rotation.z, this.dieSide * fall));
+      const legDrop = B.thigh + B.shin - Math.max(legHeight(thL, knL, B.thigh, B.shin), legHeight(thR, knR, B.thigh, B.shin));
+      deadY = -legDrop * (1 - fall) + 0.28 * fall;
     }
 
     // Отскок при ударе
@@ -1439,7 +1493,8 @@ export class HeroModel {
     this.beastK += ((beastOn ? 1 : 0) - this.beastK) * Math.min(1, dt * 5);
     const grow = 1 + this.beastK * 0.3;
     this.body.scale.multiply(this.bodyScale).multiplyScalar(grow);
-    if (this.deadT <= 0) this.body.position.y = bodyY - drop * this.body.scale.y;
+    const liveY = bodyY - drop * this.body.scale.y;
+    this.body.position.y = this.deadT > 0 ? liveY + (deadY * this.body.scale.y - liveY) * this.deadT : liveY;
     this.beastG.visible = this.beastTorso.visible = this.beastHead.visible = this.beastK > 0.05;
     if (this.beastG.visible) this.beastRing?.scale.setScalar(1 + Math.sin(t * 8) * 0.1);
     if (this.tail) {

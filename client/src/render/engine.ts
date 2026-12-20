@@ -824,10 +824,17 @@ export class Engine {
               break;
             case 'gatefall':
             case 'collapse':
-              // Ворота разбиты, башня или требушет рухнули: удар о землю и туча пыли
-              this.effects.slam(e.x, e.z, e.r ?? 3);
-              this.effects.dust(e.x, e.z, e.k === 'gatefall' ? 26 : 18);
-              this.effects.explosion(e.x, e.z, (e.r ?? 3) * 0.6);
+              // Ворота разбиты, башня или требушет рушатся: летят доски и камни, клубится пыль (удар о землю —
+              // когда модель упадёт, см. impact)
+              this.effects.debris(e.x, e.z, e.k === 'gatefall' ? { kind: 'wood', n: 22, h: 2.4, spread: 4, up: 4 } : { kind: 'stone', n: 26, h: 4.5, spread: 3.5, up: 3 });
+              if (e.k === 'collapse') this.effects.debris(e.x, e.z, { kind: 'wood', n: 8, h: 4, spread: 3, up: 3 });
+              this.effects.dust(e.x, e.z, e.k === 'gatefall' ? 18 : 14);
+              this.effects.shake = Math.max(this.effects.shake, 0.35);
+              break;
+            case 'lance':
+              // Рыцарь с разгона: удар копытами и клинком — пыль и короткая волна
+              this.effects.dust(e.x, e.z, 8);
+              this.effects.ring(e.x, e.z, 1.8, 0xfff0c0, 0.3, 0.08, 0.3, 0.6);
               break;
             case 'roll':
               this.effects.roll(e.x, e.z, e.rot ?? 0);
@@ -1129,6 +1136,10 @@ export class Engine {
         demon: fst.includes('m'),
         beast: fst.includes('v'),
       });
+      if (v.model.impact) {
+        if (root.visible) this.effects.thud(root.position.x, root.position.z, 1);
+        v.model.impact = 0;
+      }
       // Искры с кончика редкого и магического оружия
       if (v.model.weaponSparkle > 0 && root.visible && p.al && Math.random() < dt * 2.2 * v.model.weaponSparkle) {
         const tp = v.model.weaponTip(this.tmpV);
@@ -1169,7 +1180,11 @@ export class Engine {
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const v = this.dying[i];
       v.model.update(dt, { moving: false, windup: false, stun: false, frozen: false, burn: false, slow: false, spawning: false });
-      if (v.model.dying > 0.75) {
+      if (v.model.impact) {
+        this.effects.thud(v.model.root.position.x, v.model.root.position.z, v.model.impact);
+        v.model.impact = 0;
+      }
+      if (v.model.dying > v.model.deathTime) {
         v.model.root.removeFromParent();
         this.dying.splice(i, 1);
         this.releaseMob(v);
@@ -1189,8 +1204,10 @@ export class Engine {
         root.rotation.y = v.rot;
         v.bar.group.rotation.y = -v.rot;
       }
-      const moving = Math.hypot(v.tx - v.fx, v.tz - v.fz) > 0.02 && now - v.t0 < 200;
-      v.model.update(dt, moving);
+      const step = Math.hypot(v.tx - v.fx, v.tz - v.fz);
+      const moving = step > 0.02 && now - v.t0 < 200;
+      if (v.model instanceof UnitModel) v.model.update(dt, moving, moving ? step / 0.05 : 0);
+      else v.model.update(dt, moving);
       v.bar.update(dt);
       if (v.info.k === 'wolf' && Math.random() < dt * 6) this.fx.glow({ x: root.position.x + (Math.random() - 0.5) * 0.5, y: 0.4 + Math.random() * 0.5, z: root.position.z + (Math.random() - 0.5) * 0.5, vy: 0.8, life: 0.6, size: 0.14, color: 0x6ff0ff });
       if (v.info.k === 'totem' && Math.random() < dt * 5) {
@@ -1202,6 +1219,13 @@ export class Engine {
     for (let i = this.fading.length - 1; i >= 0; i--) {
       const v = this.fading[i];
       v.model.update(dt, false);
+      if (v.model instanceof UnitModel && v.model.impact) {
+        // Тело или сооружение ударилось о землю
+        const r = v.model.root.position;
+        this.effects.thud(r.x, r.z, v.model.impact);
+        if (v.model.kind === 'tower') this.effects.debris(r.x, r.z, { kind: 'stone', n: 30, h: 2, spread: 4.5, up: 2.5 });
+        v.model.impact = 0;
+      }
       if (v.model.dying > (v.model instanceof UnitModel ? v.model.deathTime : 0.45)) {
         v.model.dispose();
         this.fading.splice(i, 1);

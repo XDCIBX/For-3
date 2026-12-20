@@ -8,7 +8,7 @@ const CAMS = {
   closeB: { pos: [-1.2, 1.5, 18.2], look: [-1.2, 1.0, 16], fov: 40 },
   closeK: { pos: [1.6, 2.0, 19.6], look: [1.4, 1.4, 16], fov: 42 },
   closeC: { pos: [4.6, 2.2, 19.6], look: [4.4, 0.9, 16], fov: 42 },
-  side: { pos: [7.5, 2.2, 15.5], look: [0, 1.1, 16], fov: 42 },
+  side: { pos: [6.5, 2.0, 15.6], look: [0, 1.2, 15.8], fov: 40 },
   structs: { pos: [0, 6, 33], look: [0, 2.5, 22], fov: 45 },
 };
 (async () => {

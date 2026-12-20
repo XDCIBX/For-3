@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WALL_C, type MinionKind } from '@game/shared';
 import { G, blobShadow, glow, part } from './toon';
-import { barkTex, boardTex, chainTex, clothTex, hideTex, leatherTex, metalTex, quiltTex, shingleTex, stoneTex, woodTex } from './textures';
+import { barkTex, boardTex, chainTex, clothTex, hairTex, hideTex, leatherTex, metalTex, quiltTex, shingleTex, stoneTex, woodTex } from './textures';
 import { bake, bakeStatic, releaseBaked } from './bake';
 import { blade, block, lathe, plate, tube } from './forge';
 import { earShape, footShape, handShape, headShape, limb, noseShape, torsoShape } from './anatomy';
@@ -41,7 +41,7 @@ function shade(hex: number, k: number): number {
 }
 
 const SKINS = [0xd9a27a, 0xc88e64, 0xe0ac84, 0xb07a52];
-const HAIRS = [0x3a2616, 0x6a4424, 0x1e1a18, 0x9a6a3a];
+const HAIRS = [0x5a3a20, 0x7a5028, 0x3a2a1c, 0xa0703a];
 const CHAIN = 0x8e9aa6;
 const BEAM = 0x6a4428;
 
@@ -241,9 +241,12 @@ export function gateModel(lvl: number, color: number): THREE.Group {
     g.add(part(G.box(0.1, 0.6, 0.02), GOLD, { pos: [0, hgt * 0.62, 0.2], metal: 0.85, outline: false }));
     g.add(part(G.box(0.5, 0.1, 0.02), GOLD, { pos: [0, hgt * 0.62 + 0.12, 0.2], metal: 0.85, outline: false }));
   }
-  // Брус-засов изнутри на скобах
-  g.add(beam(w * 1.7, 0.18, 0.16, DARK_WOOD, { pos: [0, hgt * 0.5, -0.17] }));
-  for (const x of [-w * 0.5, w * 0.5]) g.add(part(G.box(0.08, 0.28, 0.24), IRON, { pos: [x, hgt * 0.5, -0.14], metal: 0.7, outline: false }));
+  // Брус-засов изнутри на скобах (своя группа — при разрушении падает вместе со створками)
+  const bar = new THREE.Group();
+  bar.userData.leaf = 0;
+  bar.add(beam(w * 1.7, 0.18, 0.16, DARK_WOOD, { pos: [0, hgt * 0.5, -0.17] }));
+  for (const x of [-w * 0.5, w * 0.5]) bar.add(part(G.box(0.08, 0.28, 0.24), IRON, { pos: [x, hgt * 0.5, -0.14], metal: 0.7, outline: false }));
+  g.add(bar);
   return g;
 }
 
@@ -263,6 +266,10 @@ export interface Rig {
   handL: THREE.Group;
   handR: THREE.Group;
   foreL: THREE.Group;
+  /** Колени (голени — дочерние кости бёдер) и локти. */
+  knees: THREE.Group[];
+  elbowL: THREE.Group;
+  elbowR: THREE.Group;
 }
 
 export interface InfOpts {
@@ -292,17 +299,25 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
   const HIP = 0.97;
   const skin = SKINS[Math.floor(o.v * 97) % SKINS.length];
   const legs: THREE.Group[] = [];
+  const knees: THREE.Group[] = [];
   for (const s of [-1, 1]) {
     const leg = new THREE.Group();
     leg.userData.anim = true;
     leg.position.set(s * 0.13, HIP, 0);
     leg.add(part(limb(0.11, 0.076, 0.45, 0.1), o.legs, { map: cloth, outline: false }));
-    leg.add(part(limb(0.076, 0.056, 0.42, 0.2), o.legs, { pos: [0, -0.45, 0], map: cloth, outline: false }));
-    leg.add(part(G.cyl(0.078, 0.07, 0.3, 10), o.boots, { pos: [0, -0.73, 0], map: leather, outline: false }));
-    leg.add(part(G.torus(0.08, 0.018, Math.PI * 2, 4, 12), shade(o.boots, 0.8), { pos: [0, -0.58, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
-    leg.add(part(footShape(1), o.boots, { pos: [0, -0.87, 0], map: leather, outline: false }));
+    // Голень с сапогом сгибается в колене
+    const knee = new THREE.Group();
+    knee.userData.anim = true;
+    knee.position.y = -0.45;
+    leg.add(knee);
+    knee.add(part(G.sphere(0.075, 8, 6), o.legs, { pos: [0, 0.01, 0.01], map: cloth, outline: false }));
+    knee.add(part(limb(0.076, 0.056, 0.42, 0.2), o.legs, { map: cloth, outline: false }));
+    knee.add(part(G.cyl(0.078, 0.07, 0.3, 10), o.boots, { pos: [0, -0.28, 0], map: leather, outline: false }));
+    knee.add(part(G.torus(0.08, 0.018, Math.PI * 2, 4, 12), shade(o.boots, 0.8), { pos: [0, -0.13, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
+    knee.add(part(footShape(1), o.boots, { pos: [0, -0.42, 0], map: leather, outline: false }));
     B.add(leg);
     legs.push(leg);
+    knees.push(knee);
   }
   const torso = new THREE.Group();
   torso.userData.anim = true;
@@ -334,12 +349,20 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
     head.add(part(noseShape(1), shade(skin, 0.92), { pos: [0, -0.01, 0.385], rot: [0.15, 0, 0], outline: false }));
     head.add(part(G.box(0.1, 0.022, 0.02), 0x6a2a1a, { pos: [0, -0.18, 0.37], outline: false }));
     const hair = HAIRS[Math.floor(o.v * 13) % HAIRS.length];
-    if (o.v > 0.55) head.add(part(strands(`beard${Math.floor(o.v * 3)}`, 10, 0.22, 0.045, 0.32, { fan: 0.25, curl: 0.3 }), hair, { pos: [0, -0.2, 0.26], outline: false }));
-    else if (o.v > 0.3) head.add(part(G.box(0.2, 0.04, 0.04), hair, { pos: [0, -0.12, 0.39], rot: [0, 0, 0], outline: false }));
+    if (o.v > 0.55) {
+      // Окладистая борода и усы: сплошные, по форме подбородка
+      const long = o.v > 0.8 ? 0.12 : 0;
+      // Борода по нижней челюсти — от висков к подбородку, рот и щёки открыты
+      head.add(part(lathe(`beard2${long}`, [[0.375, -0.12], [0.385, -0.24], [0.33, -0.37 - long * 0.5], [0.18, -0.49 - long], [0, -0.53 - long]], 14, -Math.PI * 0.5, Math.PI), hair, { pos: [0, 0, 0.015], map: hairTex(), outline: false }));
+      head.add(part(G.capsule(0.035, 0.16), hair, { pos: [0, -0.11, 0.38], rot: [0, 0, Math.PI / 2], map: hairTex(), outline: false }));
+    } else if (o.v > 0.3) head.add(part(G.capsule(0.03, 0.15), hair, { pos: [0, -0.12, 0.385], rot: [0, 0, Math.PI / 2], outline: false }));
+    // Волосы из-под шлема на висках и затылке
+    head.add(part(lathe('hairband', [[0.425, 0.12], [0.445, 0.0], [0.43, -0.14], [0.38, -0.26]], 14, Math.PI * 0.32, Math.PI * 1.36), hair, { map: hairTex(), outline: false }));
   }
   const arms: THREE.Group[] = [];
   const hands: THREE.Group[] = [];
   let foreL = new THREE.Group();
+  let foreR = new THREE.Group();
   for (const [i, s] of [[0, -1], [1, 1]] as const) {
     const arm = new THREE.Group();
     arm.userData.anim = true;
@@ -347,6 +370,7 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
     arm.rotation.z = s * 0.06;
     arm.add(part(limb(0.088, 0.066, 0.32, 0.16), o.sleeve, { map: o.sleeveMap ?? cloth, outline: false }));
     const elbow = new THREE.Group();
+    elbow.userData.anim = true;
     elbow.position.y = -0.32;
     elbow.rotation.x = o.bend[i];
     arm.add(elbow);
@@ -354,14 +378,16 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
     elbow.add(part(G.torus(0.055, 0.016, Math.PI * 2, 4, 12), 0x5a3a22, { pos: [0, -0.27, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
     elbow.add(part(handShape(1), skin, { pos: [0, -0.31, 0], rot: [0, s < 0 ? Math.PI : 0, 0], outline: false }));
     const hand = new THREE.Group();
+    hand.userData.anim = true;
     hand.position.set(0, -0.38, 0.01);
     elbow.add(hand);
     torso.add(arm);
     arms.push(arm);
     hands.push(hand);
     if (s < 0) foreL = elbow;
+    else foreR = elbow;
   }
-  return { body: B, legs, armL: arms[0], armR: arms[1], head, torso, handL: hands[0], handR: hands[1], foreL };
+  return { body: B, legs, armL: arms[0], armR: arms[1], head, torso, handL: hands[0], handR: hands[1], foreL, knees, elbowL: foreL, elbowR: foreR };
 }
 
 /** Круглый щит: доски в цвет хозяина, железный обод, умбон, полоса-узор. */
@@ -384,8 +410,24 @@ function buildSpearman(B: THREE.Group, color: number, v = Math.random()): Rig {
   for (const s of [-1, 1]) r.torso.add(part(G.halfSphere(0.12), STEEL, { pos: [s * 0.34, 0.66, 0], scale: [1.1, 0.7, 1.1], rot: [0, 0, s * -0.3], metal: 0.8, map: metalTex(), outline: false }));
   // Кольчужный капюшон и шапель
   r.head.add(part(lathe('coif', [[0.36, -0.48], [0.43, -0.3], [0.45, -0.05], [0.43, 0.16], [0.32, 0.34], [0.12, 0.44], [0, 0.46]], 16, Math.PI * 0.28, Math.PI * 1.44), CHAIN, { map: chainTex(), metal: 0.7, outline: false }));
-  r.head.add(part(lathe('kettle', [[0.62, 0.04], [0.6, 0.08], [0.46, 0.14], [0.44, 0.3], [0.36, 0.45], [0.18, 0.54], [0, 0.56]], 18), STEEL, { pos: [0, 0.06, 0], metal: 0.85, map: metalTex(), outline: false }));
-  r.head.add(part(G.torus(0.45, 0.02, Math.PI * 2, 4, 20), shade(STEEL, 0.8), { pos: [0, 0.22, 0], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
+  const hv = Math.floor(v * 7) % 3;
+  if (hv === 0) {
+    // Шапель с широкими полями
+    r.head.add(part(lathe('kettle', [[0.62, 0.04], [0.6, 0.08], [0.46, 0.14], [0.44, 0.3], [0.36, 0.45], [0.18, 0.54], [0, 0.56]], 18), STEEL, { pos: [0, 0.06, 0], metal: 0.85, map: metalTex(), outline: false }));
+    r.head.add(part(G.torus(0.45, 0.02, Math.PI * 2, 4, 20), shade(STEEL, 0.8), { pos: [0, 0.22, 0], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
+  } else if (hv === 1) {
+    // Остроконечный шлем с наносником и клёпаными полосами
+    r.head.add(part(lathe('nasal', [[0.47, 0.06], [0.47, 0.14], [0.44, 0.32], [0.32, 0.5], [0.14, 0.64], [0, 0.7]], 16), STEEL, { metal: 0.85, map: metalTex(), outline: false }));
+    r.head.add(part(G.torus(0.47, 0.025, Math.PI * 2, 4, 20), shade(STEEL, 0.75), { pos: [0, 0.08, 0], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
+    r.head.add(part(G.box(0.07, 0.3, 0.05), shade(STEEL, 0.85), { pos: [0, -0.04, 0.46], metal: 0.85, outline: false }));
+    if (fine()) for (let i = 0; i < 4; i++) r.head.add(part(G.box(0.04, 0.5, 0.03), shade(STEEL, 0.7), { pos: [Math.sin((i * Math.PI) / 2) * 0.36, 0.36, Math.cos((i * Math.PI) / 2) * 0.36], rot: [Math.cos((i * Math.PI) / 2) * -0.62, 0, Math.sin((i * Math.PI) / 2) * 0.62], metal: 0.8, outline: false }));
+  } else {
+    // Круглый шлем-цервельер с назатыльником и плюмажем-кисточкой в цвет хозяина
+    r.head.add(part(lathe('cerv', [[0.47, -0.08], [0.47, 0.12], [0.44, 0.3], [0.33, 0.46], [0.16, 0.55], [0, 0.57]], 16), STEEL, { metal: 0.88, map: metalTex(), outline: false }));
+    r.head.add(part(lathe('cervNeck', [[0.48, -0.06], [0.52, -0.3], [0.5, -0.36]], 14, Math.PI * 0.6, Math.PI * 0.8), STEEL, { metal: 0.85, map: metalTex(), outline: false }));
+    r.head.add(part(G.cyl(0.035, 0.05, 0.12, 8), GOLD, { pos: [0, 0.6, 0], metal: 0.85, outline: false }));
+    r.head.add(part(strands('cervPlume', 6, 0.3, 0.04, 0.15, { fan: 0.3, curl: 0.3 }), color, { pos: [0, 0.66, -0.02], rot: [-2.6, 0, 0], map: clothTex(), outline: false }));
+  }
   // Щит на левом предплечье — лицом вперёд
   const sh = roundShield(color);
   sh.position.set(-0.13, -0.3, 0.2);
@@ -399,8 +441,12 @@ function buildSpearman(B: THREE.Group, color: number, v = Math.random()): Rig {
   if (fine()) sp.add(part(strands('tassel', 6, 0.14, 0.012, 0.05), color, { pos: [0, 0, 1.78], outline: false }));
   sp.rotation.x = 0.62;
   r.handR.add(sp);
-  r.armR.rotation.x = -0.55;
-  r.armL.rotation.x = -0.6;
+  // Стоит «вольно»: копьё стоймя, щит у бедра (боевую стойку задаёт UnitModel)
+  r.armR.rotation.x = -0.25;
+  r.elbowR.rotation.x = -1.2;
+  r.handR.rotation.x = -0.74;
+  r.armL.rotation.x = -0.45;
+  r.elbowL.rotation.x = -0.5;
   return r;
 }
 
@@ -437,21 +483,26 @@ function buildBowman(B: THREE.Group, color: number, v = Math.random()): Rig {
   for (const sy of [-1, 1]) bow.add(part(tube(`string${sy}`, [[0, sy * 0.78, -0.22], [0, 0, -0.4]], 0.005, 0.005, 3, 2), 0xeeeeee, { outline: false }));
   bow.rotation.x = 1.4;
   r.handL.add(bow);
-  // Стрела на тетиве
+  // Стрела на тетиве — кость у лука: после выстрела «исчезает» (кость сжимается), к новому выстрелу появляется
   const arrow = new THREE.Group();
-  arrow.add(part(G.cyl(0.008, 0.008, 0.7, 4), 0xc8a070, { rot: [Math.PI / 2, 0, 0], outline: false }));
-  arrow.add(part(G.cone(0.02, 0.06, 4), 0x8a8e96, { pos: [0, 0, 0.37], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
-  arrow.position.set(0, 0, 0.02);
-  arrow.rotation.x = 2.25;
-  r.handR.add(arrow);
-  r.armL.rotation.x = -1.35;
-  r.armR.rotation.x = -1.0;
-  r.armR.rotation.y = 0.35;
+  arrow.userData.anim = true;
+  arrow.add(part(G.cyl(0.009, 0.009, 0.72, 4), 0xc8a070, { pos: [0, 0, -0.04], rot: [Math.PI / 2, 0, 0], outline: false }));
+  arrow.add(part(G.cone(0.022, 0.07, 4), 0x8a8e96, { pos: [0, 0, 0.35], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
+  for (let i = 0; i < 3; i++) arrow.add(part(G.box(0.004, 0.035, 0.1), i ? 0xeeeeee : color, { pos: [Math.sin((i * Math.PI * 2) / 3) * 0.015, Math.cos((i * Math.PI * 2) / 3) * 0.015, -0.34], rot: [0, 0, (-i * Math.PI * 2) / 3], outline: false }));
+  arrow.position.set(0.03, 0, 0);
+  arrow.rotation.x = 1.4;
+  arrow.name = 'arrow';
+  r.handL.add(arrow);
+  // Стоит «вольно»: лук опущен
+  r.armL.rotation.x = -0.45;
+  r.elbowL.rotation.x = -0.35;
+  r.armR.rotation.x = -0.15;
+  r.elbowR.rotation.x = -0.5;
   return r;
 }
 
 /** Рыцарь на коне: боевой конь с попоной и налобником, всадник в латах и сюрко, топфхельм с плюмажем, каплевидный щит и меч. */
-function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[]): { armR: THREE.Group; head: THREE.Group; neck: THREE.Group; rider: THREE.Group } {
+function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[], lows: THREE.Group[] = []): { armR: THREE.Group; armL: THREE.Group; head: THREE.Group; neck: THREE.Group; hhead: THREE.Group; rider: THREE.Group } {
   const horse = 0x6a4a32;
   const mane = 0x2a1a10;
   const hide = hideTex();
@@ -475,24 +526,38 @@ function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[]): { armR
   neck.userData.anim = true;
   neck.position.set(0, 1.3, 0.6);
   neck.add(part(limb(0.21, 0.13, 0.66, 0.08), horse, { rot: [Math.PI + 0.6, 0, 0], scale: [0.75, 1, 1], map: hide, outline: false }));
-  const hb = new THREE.Vector3(0, 0.55, 0.36);
-  neck.add(part(limb(0.15, 0.085, 0.56, 0.05), horse, { pos: [hb.x, hb.y, hb.z], rot: [-0.98, 0, 0], scale: [0.72, 1, 1], map: hide, outline: false }));
-  neck.add(part(G.sphere(0.1, 10, 8), shade(horse, 0.85), { pos: [0, 0.25, 0.8], scale: [0.78, 0.8, 1.1], outline: false }));
+  // Голова коня — своя кость на макушке шеи: череп вдоль −y, морда, ноздри, глаза, уши, налобник и уздечка
+  const hhead = new THREE.Group();
+  hhead.userData.anim = true;
+  hhead.position.set(0, 0.55, 0.36);
+  hhead.rotation.x = -0.72;
+  neck.add(hhead);
+  hhead.add(part(limb(0.15, 0.09, 0.56, 0.05), horse, { scale: [0.7, 1, 0.95], map: hide, outline: false }));
+  hhead.add(part(G.sphere(0.13, 12, 8), horse, { pos: [0, -0.06, -0.02], scale: [0.78, 1, 1.05], map: hide, outline: false }));
+  hhead.add(part(G.sphere(0.1, 10, 8), shade(horse, 0.82), { pos: [0, -0.56, -0.01], scale: [0.8, 0.85, 1.1], outline: false }));
+  // Нижняя челюсть и щёки
+  hhead.add(part(G.sphere(0.1, 10, 8), horse, { pos: [0, -0.2, -0.07], scale: [0.95, 1.3, 0.8], map: hide, outline: false }));
   for (const s of [-1, 1]) {
-    neck.add(part(G.sphere(0.03, 6, 4), 0x0a0806, { pos: [s * 0.1, 0.48, 0.48], outline: false }));
-    neck.add(part(G.cone(0.04, 0.16, 5), horse, { pos: [s * 0.06, 0.69, 0.34], rot: [-0.3, 0, s * -0.25], outline: false }));
-    neck.add(part(G.sphere(0.018, 5, 4), 0x0a0806, { pos: [s * 0.04, 0.24, 0.9], outline: false }));
+    hhead.add(part(G.sphere(0.034, 8, 6), 0x0a0806, { pos: [s * 0.1, -0.14, 0.05], outline: false }));
+    hhead.add(part(G.sphere(0.012, 5, 4), 0xffffff, { pos: [s * 0.122, -0.13, 0.07], outline: false }));
+    hhead.add(part(G.cone(0.045, 0.18, 6), horse, { pos: [s * 0.065, 0.1, -0.02], rot: [-0.25, 0, s * -0.3], map: hide, outline: false }));
+    hhead.add(part(G.cone(0.025, 0.12, 5), 0x3a2416, { pos: [s * 0.065, 0.09, 0.0], rot: [-0.25, 0, s * -0.3], outline: false }));
+    hhead.add(part(G.sphere(0.022, 6, 4), 0x0a0806, { pos: [s * 0.045, -0.64, 0.04], outline: false }));
+    // Кольца удил
+    hhead.add(part(G.torus(0.035, 0.008, Math.PI * 2, 4, 10), IRON, { pos: [s * 0.075, -0.52, -0.05], rot: [0, Math.PI / 2, 0], metal: 0.8, outline: false }));
   }
-  // Налобник, оголовье, поводья
-  neck.add(part(G.box(0.15, 0.44, 0.03), STEEL, { pos: [0, 0.43, 0.6], rot: [2.16, 0, 0], metal: 0.85, map: metalTex(), outline: false }));
-  neck.add(part(G.torus(0.09, 0.012, Math.PI * 2, 4, 12), 0x3a2414, { pos: [0, 0.27, 0.74], rot: [0.55, 0, 0], scale: [0.85, 1, 1], outline: false }));
-  for (const s of [-1, 1]) neck.add(part(tube(`rein${s}`, [[s * 0.08, 0.27, 0.74], [s * 0.15, 0.2, 0.35], [s * 0.16, 0.32, -0.05]], 0.008, 0.008, 3, 6), 0x3a2414, { outline: false }));
+  // Налобник (шанфрон) на лицевой стороне, оголовье
+  hhead.add(part(plate('chanfron', [[-0.09, 0.08], [0.09, 0.08], [0.07, -0.3], [0.035, -0.44], [-0.035, -0.44], [-0.07, -0.3]], 0.02, 0.006), STEEL, { pos: [0, -0.04, 0.085], rot: [0.06, 0, 0], metal: 0.88, map: metalTex(), outline: false }));
+  hhead.add(part(G.cone(0.025, 0.1, 6), GOLD, { pos: [0, -0.02, 0.11], rot: [Math.PI / 2, 0, 0], metal: 0.85, outline: false }));
+  hhead.add(part(G.torus(0.1, 0.012, Math.PI * 2, 4, 14), 0x3a2414, { pos: [0, -0.02, 0], rot: [Math.PI / 2, 0, 0], scale: [0.85, 1.1, 1], outline: false }));
+  hhead.add(part(G.torus(0.085, 0.011, Math.PI * 2, 4, 14), 0x3a2414, { pos: [0, -0.47, 0.0], rot: [Math.PI / 2, 0, 0], scale: [0.95, 1.15, 1], outline: false }));
+  for (const s of [-1, 1]) neck.add(part(tube(`rein${s}`, [[s * 0.08, 0.14, 0.72], [s * 0.15, 0.15, 0.35], [s * 0.16, 0.3, -0.05]], 0.008, 0.008, 3, 6), 0x3a2414, { outline: false }));
   // Грива
   if (fine()) for (let i = 0; i < 5; i++) {
     const t = i / 4;
     neck.add(part(strands('mane', 7, 0.2, 0.025, 0.1, { fan: 0.15, curl: 0.1 }), mane, { pos: [-0.05, 0.08 + t * 0.48, -0.08 + t * 0.32], rot: [0, 0, -0.5], outline: false }));
   } else neck.add(part(G.box(0.05, 0.5, 0.18), mane, { pos: [-0.02, 0.32, 0.06], rot: [0.6, 0, 0], outline: false }));
-  neck.add(part(strands('forelock', 5, 0.14, 0.02, 0.08), mane, { pos: [0, 0.68, 0.42], rot: [0.7, 0, 0], outline: false }));
+  hhead.add(part(strands('forelock', 5, 0.14, 0.02, 0.08), mane, { pos: [0, 0.07, 0.07], rot: [0.5, 0, 0], outline: false }));
   B.add(neck);
   // Хвост
   B.add(part(tube('tail', [[0, 1.3, -0.82], [0, 1.22, -1.0], [0, 0.95, -1.1], [0, 0.62, -1.06]], 0.085, 0.03, 6, 10), mane, { outline: false }));
@@ -504,12 +569,19 @@ function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[]): { armR
     leg.userData.anim = true;
     leg.position.set(x, 0.92, z);
     leg.add(part(limb(hind ? 0.14 : 0.12, 0.068, 0.44, 0.18), horse, { map: hide, outline: false }));
-    leg.add(part(limb(0.058, 0.05, 0.34, 0.05), horse, { pos: [0, -0.44, hind ? -0.03 : 0], map: hide, outline: false }));
-    leg.add(part(G.sphere(0.065, 8, 6), shade(horse, 0.9), { pos: [0, -0.78, 0], outline: false }));
-    if (fine()) leg.add(part(G.cone(0.08, 0.1, 8), 0xe8dcc8, { pos: [0, -0.82, 0], rot: [Math.PI, 0, 0], outline: false }));
-    leg.add(part(G.cyl(0.065, 0.085, 0.1, 10), 0x2a2420, { pos: [0, -0.87, 0.01], outline: false }));
+    // Пясть с копытом — своя кость: нога сгибается в запястье (скакательном суставе)
+    const low = new THREE.Group();
+    low.userData.anim = true;
+    low.position.set(0, -0.44, hind ? -0.03 : 0);
+    leg.add(low);
+    low.add(part(G.sphere(0.066, 8, 6), horse, { map: hide, outline: false }));
+    low.add(part(limb(0.058, 0.05, 0.34, 0.05), horse, { map: hide, outline: false }));
+    low.add(part(G.sphere(0.065, 8, 6), shade(horse, 0.9), { pos: [0, -0.34, 0], outline: false }));
+    if (fine()) low.add(part(G.cone(0.08, 0.1, 8), 0xe8dcc8, { pos: [0, -0.38, 0], rot: [Math.PI, 0, 0], outline: false }));
+    low.add(part(G.cyl(0.065, 0.085, 0.1, 10), 0x2a2420, { pos: [0, -0.43, 0.01], outline: false }));
     B.add(leg);
     legs.push(leg);
+    lows.push(low);
   }
   // Всадник в пропорциях героя
   const rider = new THREE.Group();
@@ -529,10 +601,10 @@ function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[]): { armR
   rider.add(part(G.cyl(0.13, 0.16, 0.14, 12), STEEL, { pos: [0, 0.8, 0], metal: 0.85, map: steel, outline: false }));
   // Ноги в латах вдоль боков коня
   for (const s of [-1, 1]) {
-    rider.add(part(tube(`kthigh${s}`, [[s * 0.18, 0, 0.02], [s * 0.45, -0.1, 0.3], [s * 0.62, -0.16, 0.42]], 0.11, 0.08, 8, 6), STEEL, { map: steel, metal: 0.8, outline: false }));
-    rider.add(part(G.sphere(0.09, 8, 6), STEEL, { pos: [s * 0.62, -0.16, 0.44], metal: 0.85, outline: false }));
-    rider.add(part(tube(`kshin${s}`, [[s * 0.62, -0.16, 0.42], [s * 0.64, -0.45, 0.32], [s * 0.64, -0.7, 0.22]], 0.075, 0.06, 8, 6), STEEL, { map: steel, metal: 0.8, outline: false }));
-    rider.add(part(footShape(0.95), STEEL, { pos: [s * 0.64, -0.72, 0.2], metal: 0.8, outline: false }));
+    rider.add(part(tube(`kthigh2${s}`, [[s * 0.17, 0, 0.02], [s * 0.42, -0.12, 0.3], [s * 0.55, -0.2, 0.42]], 0.11, 0.08, 8, 6), STEEL, { map: steel, metal: 0.8, outline: false }));
+    rider.add(part(G.sphere(0.09, 8, 6), STEEL, { pos: [s * 0.55, -0.2, 0.44], metal: 0.85, outline: false }));
+    rider.add(part(tube(`kshin2${s}`, [[s * 0.55, -0.2, 0.42], [s * 0.58, -0.48, 0.3], [s * 0.6, -0.72, 0.2]], 0.075, 0.06, 8, 6), STEEL, { map: steel, metal: 0.8, outline: false }));
+    rider.add(part(footShape(0.95), STEEL, { pos: [s * 0.6, -0.74, 0.18], metal: 0.8, outline: false }));
   }
   // Топфхельм с прорезью и плюмажем
   const head = new THREE.Group();
@@ -549,6 +621,7 @@ function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[]): { armR
   rider.add(head);
   // Левая рука держит поводья, щит на предплечье
   const armL = new THREE.Group();
+  armL.userData.anim = true;
   armL.position.set(-0.34, 0.6, 0);
   armL.rotation.x = -0.7;
   armL.add(part(limb(0.09, 0.068, 0.32, 0.16), STEEL, { map: steel, metal: 0.8, outline: false }));
@@ -589,7 +662,7 @@ function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[]): { armR
   armR.add(elR);
   armR.rotation.x = -0.3;
   rider.add(armR);
-  return { armR, head, neck, rider };
+  return { armR, armL, head, neck, hhead, rider };
 }
 
 /** Катапульта на колёсах: рама на брусьях с фаской, колёса со спицами и ободом, жгут у оси, ложка с камнем, ворот, вымпел. */
@@ -653,7 +726,26 @@ export function soldierFigure(kind: 'spearman' | 'bowman' | 'knight' | 'catapult
 const STRUCT = new Set<MinionKind>(['tower', 'gate', 'treb']);
 export const isUnitKind = (k: MinionKind) => k === 'spearman' || k === 'bowman' || k === 'knight' || k === 'catapult' || STRUCT.has(k);
 
-/** Модель отряда или сооружения осады (тот же интерфейс, что у помощников призывателя). */
+/** Поза руки: поворот плеча (x, y, z) и сгиб локтя. */
+type ArmPose = [number, number, number, number];
+const sstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const mixPose = (a: ArmPose, b: ArmPose, k: number): ArmPose => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
+// Лучник: правая рука по ходу выстрела — у колчана, у лука (накладывает стрелу), у щеки (натянул)
+// (подобраны решением обратной кинематики: кисть у колчана за плечом, у тетивы, у подбородка, локоть в сторону)
+const BOW_QUIVER: ArmPose = [-1.9, -0.9, 1.9, -1.7];
+const BOW_NOCK: ArmPose = [-1.6, -0.9, -0.6, -1.1];
+const BOW_DRAW: ArmPose = [-1.3, -1.1, 1.8, -2.1];
+const BOW_LOOSE: ArmPose = [-1.3, -1.3, 2.0, -1.5];
+const BOW_REST: ArmPose = [-0.15, 0, 0, -0.5];
+
+/**
+ * Модель отряда или сооружения осады (тот же интерфейс, что у помощников призывателя).
+ * Пехота шагает с коленями, в бою встаёт в стойку (копьё наперевес, щит перед собой; лучник — боком, лук поднят),
+ * бьёт с замахом; вздрагивает от попаданий; гибнет по-настоящему: отшатывается, подгибает колени, падает навзничь
+ * или ничком, подскакивает от удара о землю, лежит и уходит в землю. Конь рыцаря скачет с подгибанием ног и
+ * заваливается на бок. Сооружения рушатся: створки ворот срываются и падают, башня трескается, оседает и
+ * разваливается, требушет заваливается (обломки и пыль — engine/effects).
+ */
 export class UnitModel {
   readonly kind: MinionKind;
   readonly root = new THREE.Group();
@@ -662,21 +754,36 @@ export class UnitModel {
   readonly fixed: boolean;
   private body = new THREE.Group();
   private legs: THREE.Group[] = [];
+  private knees: THREE.Group[] = [];
   private wheels: THREE.Group[] = [];
   private armR: THREE.Group | null = null;
   private armL: THREE.Group | null = null;
+  private elbowR: THREE.Group | null = null;
+  private elbowL: THREE.Group | null = null;
+  private handR: THREE.Group | null = null;
+  private arrow: THREE.Object3D | null = null;
   private head: THREE.Group | null = null;
   private neck: THREE.Group | null = null;
+  private hhead: THREE.Group | null = null;
   private torso: THREE.Group | null = null;
   private lever: THREE.Group | null = null;
   private anim = newAnim();
   private leaves: THREE.Object3D[] = [];
   private t = Math.random() * 10;
-  private walk = 0;
+  private walk = Math.random() * 6;
+  private gait = 0;
+  private fight = 0;
   private atkT = 9;
   private popT = 0;
   private appearT = 0;
   private aimRot = 0;
+  private baseScale = 1;
+  /** Как падает: −1 — навзничь, 1 — ничком; крен вбок. */
+  private dieDir = Math.random() < 0.6 ? -1 : 1;
+  private dieSide = (Math.random() - 0.5) * 0.6;
+  private impactDone = false;
+  /** Удар о землю при гибели (движок поднимает пыль и обломки и сбрасывает флаг). */
+  impact = 0;
   dying = 0;
 
   /** x, z — где стоит сооружение (по нему башня понимает, куда «наружу»); lvl — уровень постройки хозяина. */
@@ -703,13 +810,17 @@ export class UnitModel {
       if (kind === 'spearman') this.rig(buildSpearman(this.body, color));
       else if (kind === 'bowman') this.rig(buildBowman(this.body, color));
       else if (kind === 'knight') {
-        const k = buildKnight(this.body, color, this.legs);
+        const k = buildKnight(this.body, color, this.legs, this.knees);
         this.armR = k.armR;
+        this.armL = k.armL;
         this.head = k.head;
         this.neck = k.neck;
+        this.hhead = k.hhead;
         this.torso = k.rider;
+        this.torso.userData.y = this.torso.position.y;
       } else this.lever = buildCatapult(this.body, color, this.wheels);
-      this.body.scale.setScalar(kind === 'catapult' ? 1 : kind === 'knight' ? 0.9 : 0.9 * INF_K);
+      this.baseScale = kind === 'catapult' ? 1 : kind === 'knight' ? 0.9 : 0.9 * INF_K;
+      this.body.scale.setScalar(this.baseScale);
       this.height = kind === 'knight' ? 2.75 : kind === 'catapult' ? 1.9 : 1.75;
     }
     if (this.fixed) {
@@ -721,12 +832,15 @@ export class UnitModel {
 
   private rig(r: Rig) {
     this.legs = r.legs;
+    this.knees = r.knees;
     this.armL = r.armL;
     this.armR = r.armR;
+    this.elbowL = r.elbowL;
+    this.elbowR = r.elbowR;
+    this.handR = r.handR;
     this.head = r.head;
     this.torso = r.torso;
-    this.armL.userData.base = this.armL.rotation.x;
-    this.armR.userData.base = this.armR.rotation.x;
+    this.arrow = r.handL.getObjectByName('arrow') ?? null;
   }
 
   dispose() {
@@ -740,7 +854,7 @@ export class UnitModel {
   }
 
   pop() {
-    this.popT = 0.15;
+    this.popT = 0.28;
   }
 
   /** Куда целится сооружение (поворот в мире). */
@@ -748,85 +862,289 @@ export class UnitModel {
     this.aimRot = rot;
   }
 
-  update(dt: number, moving: boolean) {
+  private setArm(arm: THREE.Group, el: THREE.Group, p: ArmPose) {
+    arm.rotation.set(p[0], p[1], p[2]);
+    el.rotation.x = p[3];
+  }
+
+  /** speed — скорость в мире (ед./с): по ней частота шага и переход коня в галоп. */
+  update(dt: number, moving: boolean, speed = moving ? 3.5 : 0) {
     this.t += dt;
     this.atkT += dt;
     this.appearT = Math.min(1, this.appearT + dt * 3);
     const t = this.t;
     const k = this.kind;
-    if (moving) this.walk += dt * (k === 'knight' ? 11 : k === 'catapult' ? 3 : 9);
-    const sw = moving ? Math.sin(this.walk) : 0;
-    if (k === 'spearman' || k === 'bowman') {
-      this.legs.forEach((l, i) => (l.rotation.x = sw * 0.7 * (i === 0 ? 1 : -1)));
-      this.body.position.y = moving ? Math.abs(sw) * 0.04 : 0;
-      const a = this.atkT;
-      if (k === 'spearman') {
-        // Выпад копьём
-        const th = a < 0.4 ? Math.sin((a / 0.4) * Math.PI) : 0;
-        this.armR!.rotation.x = this.armR!.userData.base - th * 0.5;
-        this.armR!.position.z = th * 0.25;
-        this.torso!.rotation.x = th * 0.18;
-      } else {
-        // Натянуть тетиву и отпустить
-        const draw = a < 0.5 ? Math.min(1, a / 0.35) : a < 0.6 ? 1 - (a - 0.5) / 0.1 : 0;
-        this.armR!.rotation.x = this.armR!.userData.base + draw * 0.4;
-        this.armR!.position.z = -draw * 0.18;
+    this.gait += ((moving && !this.dying ? 1 : 0) - this.gait) * Math.min(1, dt * 8);
+    this.fight += ((this.atkT < 2.6 ? 1 : 0) - this.fight) * Math.min(1, dt * 4);
+    if (moving) this.walk += dt * (k === 'knight' ? 4 + speed * 1.5 : k === 'catapult' ? 3 : 4 + speed * 1.45);
+    if (this.popT > 0) this.popT = Math.max(0, this.popT - dt);
+    const fl = this.popT > 0 ? Math.sin((this.popT / 0.28) * Math.PI) : 0;
+    if (!this.dying) {
+      if (k === 'spearman' || k === 'bowman') this.animFoot(t, fl);
+      else if (k === 'knight') this.animKnight(t, fl, speed);
+      else if (k === 'catapult') {
+        this.wheels.forEach((w) => (w.rotation.x = this.walk * 0.9));
+        // Ложка взмывает вперёд и медленно опускается
+        const a = this.atkT;
+        const sw2 = a < 0.25 ? a / 0.25 : a < 2.2 ? 1 - (a - 0.25) / 1.95 : 0;
+        this.lever!.rotation.x = 0.1 + sw2 * 1.7;
+        this.body.rotation.z = fl * 0.04;
+      } else if (k === 'tower') {
+        for (const ar of this.anim.archers) ar.rotation.y = lerpAng(ar.rotation.y, this.aimRot, Math.min(1, dt * 6));
+        this.anim.flags.forEach((o, i) => (o.rotation.y = (o.userData.ry ??= o.rotation.y) + Math.sin(t * 2.6 + i) * 0.18));
+        this.body.rotation.z = fl * 0.012;
+      } else if (k === 'treb') {
+        // Требушет разворачивается к цели и мечет
+        this.body.rotation.y = lerpAng(this.body.rotation.y, this.aimRot, Math.min(1, dt * 1.5));
+        const a = this.atkT;
+        const base = this.lever!.userData.base as number;
+        const sw2 = a < 0.45 ? a / 0.45 : a < 3.5 ? 1 - (a - 0.45) / 3.05 : 0;
+        this.lever!.rotation.x = base + sw2 * 2.2;
+      } else if (k === 'gate') {
+        // Удар тарана или камня: створки вздрагивают внутрь
+        for (const l of this.leaves) l.rotation.y = fl * 0.06 * (l.userData.leaf as number);
       }
-      this.armL!.rotation.x = this.armL!.userData.base + (k === 'spearman' ? sw * 0.15 : 0);
-      this.head!.rotation.y = Math.sin(t * 0.7) * 0.12;
-    } else if (k === 'knight') {
-      // Конь идёт рысью: диагональные пары ног вместе
-      this.legs.forEach((l, i) => (l.rotation.x = sw * 0.6 * (i === 0 || i === 3 ? 1 : -1)));
-      this.body.position.y = moving ? Math.abs(Math.sin(this.walk)) * 0.07 : Math.sin(t * 1.4) * 0.01;
-      this.neck!.rotation.x = (moving ? Math.sin(this.walk * 2) * 0.06 : Math.sin(t * 0.9) * 0.05) - 0.02;
-      const a = this.atkT;
-      const sl = a < 0.5 ? Math.sin((a / 0.5) * Math.PI) : 0;
-      this.armR!.rotation.x = -0.3 - (a < 0.18 ? (a / 0.18) * 1.8 : a < 0.5 ? 1.8 - ((a - 0.18) / 0.32) * 2.4 : 0) * (a < 0.5 ? 1 : 0);
-      this.torso!.rotation.y = -sl * 0.3;
-      this.head!.rotation.y = Math.sin(t * 0.6) * 0.1;
-    } else if (k === 'catapult') {
-      this.wheels.forEach((w) => (w.rotation.x = this.walk * 0.9));
-      // Ложка взмывает вперёд и медленно опускается
-      const a = this.atkT;
-      const sw2 = a < 0.25 ? a / 0.25 : a < 2.2 ? 1 - (a - 0.25) / 1.95 : 0;
-      this.lever!.rotation.x = 0.1 + sw2 * 1.7;
-    } else if (k === 'tower') {
-      for (const ar of this.anim.archers) ar.rotation.y = lerpAng(ar.rotation.y, this.aimRot, Math.min(1, dt * 6));
-      this.anim.flags.forEach((o, i) => (o.rotation.y = (o.userData.ry ??= o.rotation.y) + Math.sin(t * 2.6 + i) * 0.18));
-    } else if (k === 'treb') {
-      // Требушет разворачивается к цели и мечет
-      this.body.rotation.y = lerpAng(this.body.rotation.y, this.aimRot, Math.min(1, dt * 1.5));
-      const a = this.atkT;
-      const base = this.lever!.userData.base as number;
-      const sw2 = a < 0.45 ? a / 0.45 : a < 3.5 ? 1 - (a - 0.45) / 3.05 : 0;
-      this.lever!.rotation.x = base + sw2 * 2.2;
     }
-    // Появление; гибель: солдат падает, сооружение рушится и уходит в землю
     let s = this.appearT < 1 ? 0.3 + 0.7 * (1 - Math.pow(1 - this.appearT, 3)) : 1;
     if (this.dying > 0) {
       this.dying += dt;
       const d = this.dying;
-      if (this.fixed) {
-        this.body.position.y = -Math.min(1, d * 0.9) * this.height * 0.8;
-        this.body.rotation.z = Math.sin(d * 9) * 0.05 * (1 - Math.min(1, d));
-        for (const l of this.leaves) l.rotation.x = Math.min(1.5, d * 2.5);
-        if (d > 1.0) s *= Math.max(0, 1 - (d - 1.0) * 3);
-      } else {
-        this.body.rotation.x = -Math.min(1.4, d * 4);
-        this.body.position.y = -Math.max(0, d - 0.4) * 0.6;
-        if (d > 0.6) s *= Math.max(0, 1 - (d - 0.6) * 3);
-      }
-    }
-    if (this.popT > 0) {
-      this.popT -= dt;
-      s *= 1 + (this.popT / 0.15) * (this.fixed ? 0.03 : 0.1);
-    }
+      if (k === 'spearman' || k === 'bowman') this.dieFoot(d);
+      else if (k === 'knight') this.dieKnight(d);
+      else if (k === 'catapult') this.dieCatapult(d);
+      else if (k === 'gate') this.dieGate(d);
+      else if (k === 'tower') this.dieTower(d);
+      else this.dieTreb(d);
+      if (d > this.deathTime - 0.25) s *= Math.max(0, (this.deathTime - d) / 0.25);
+    } else if (this.popT > 0 && this.fixed) s *= 1 + fl * 0.015;
     this.root.scale.setScalar(Math.max(0.001, s));
   }
 
-  /** Сколько длится гибель (рушится сооружение дольше, чем падает солдат). */
+  /** Пехота: шаг с коленями, стойка, удары, вздрагивание. */
+  private animFoot(t: number, fl: number) {
+    const g = this.gait;
+    const f = this.fight;
+    const w = this.walk;
+    const a = this.atkT;
+    const spear = this.kind === 'spearman';
+    // Шаг: бедро вперёд-назад, колено сгибается на выносе ноги; в бою — стойка, ноги врозь, чуть присел
+    for (let i = 0; i < 2; i++) {
+      const p = w + i * Math.PI;
+      const stance = (i === 0 ? -0.2 : 0.24) * f * (1 - g);
+      this.legs[i].rotation.x = -Math.sin(p) * 0.6 * g + stance;
+      this.knees[i].rotation.x = 0.06 + g * Math.max(0, Math.cos(p)) * 1.05 + f * (1 - g) * 0.28;
+    }
+    this.body.position.y = g * Math.abs(Math.sin(w)) * 0.035 - f * (1 - g) * 0.025;
+    const T = this.torso!;
+    T.rotation.set(f * 0.1 + g * 0.05 + Math.sin(t * 1.7) * 0.015 - fl * 0.3, g * Math.sin(w) * 0.1, Math.sin(t * 0.8) * 0.015 * (1 - g));
+    T.position.z = 0;
+    const H = this.head!;
+    H.rotation.set(-fl * 0.25 - T.rotation.x * 0.5, f > 0.5 ? -T.rotation.y : Math.sin(t * 0.6) * 0.25, 0);
+    if (spear) {
+      // Копьё: вольно — стоймя, в бою — наперевес; выпад — замах назад и укол с шагом вперёд
+      const rest: ArmPose = [-0.25 - g * Math.sin(w) * 0.12, 0, 0, -1.2];
+      const guard: ArmPose = [-0.75, 0, 0, -0.9];
+      let pr = mixPose(rest, guard, f);
+      let hand = -0.74 + (0.91 + 0.74) * f;
+      let push = 0;
+      if (a < 0.62) {
+        const wind = sstep(a / 0.16);
+        const thrust = a < 0.16 ? 0 : a < 0.28 ? sstep((a - 0.16) / 0.12) : 1 - sstep((a - 0.28) / 0.34);
+        const back = a < 0.16 ? wind : a < 0.28 ? 1 - thrust : 0;
+        push = -0.14 * back + 0.4 * thrust;
+        pr = [pr[0] - 0.3 * thrust + 0.15 * back, pr[1], pr[2], pr[3] + 0.35 * thrust];
+        hand -= 0.15 * thrust;
+        T.rotation.x += 0.22 * thrust - 0.05 * back;
+        T.rotation.y += 0.28 * back - 0.25 * thrust;
+        this.legs[0].rotation.x -= 0.35 * thrust;
+        this.knees[0].rotation.x += 0.3 * thrust;
+        this.body.position.z = 0.12 * thrust;
+      } else this.body.position.z = 0;
+      this.setArm(this.armR!, this.elbowR!, pr);
+      this.armR!.position.z = push;
+      this.handR!.rotation.x = hand;
+      // Щит: вольно — у бедра, в бою — перед собой; при попадании прикрывается выше
+      this.setArm(this.armL!, this.elbowL!, mixPose([-0.45 + g * Math.sin(w) * 0.2, 0, 0, -0.5], [-0.95 - fl * 0.3, 0, 0.1, -1.05], f));
+    } else {
+      // Лучник: вольно — лук опущен; в бою — боком к цели, лук поднят, правая рука ходит по кругу выстрела
+      T.rotation.y += f * 0.3;
+      H.rotation.y = -T.rotation.y * 0.9;
+      this.setArm(this.armL!, this.elbowL!, mixPose([-0.45 + g * Math.sin(w) * 0.15, 0, 0, -0.35], [-1.42, 0, -0.08, -0.08], f));
+      let pr: ArmPose;
+      let show = 1;
+      if (a < 0.12) {
+        pr = mixPose(BOW_DRAW, BOW_LOOSE, sstep(a / 0.12));
+        show = 0;
+      } else if (a < 0.55) {
+        pr = mixPose(BOW_LOOSE, BOW_QUIVER, sstep((a - 0.12) / 0.43));
+        show = 0;
+      } else if (a < 0.8) {
+        pr = mixPose(BOW_QUIVER, BOW_NOCK, sstep((a - 0.55) / 0.25));
+        show = a > 0.68 ? 1 : 0;
+      } else pr = mixPose(BOW_NOCK, BOW_DRAW, sstep((a - 0.8) / 0.45));
+      this.setArm(this.armR!, this.elbowR!, mixPose(mixPose(BOW_REST, [-0.15 + g * Math.sin(w) * -0.2, 0, 0, -0.5], g), pr, f));
+      if (this.arrow) this.arrow.scale.setScalar(f > 0.5 ? Math.max(0.001, show) : 1);
+    }
+  }
+
+  /** Рыцарь: рысь или галоп с подгибанием ног, кивок головы коня, всадник подаётся вперёд и рубит сверху. */
+  private animKnight(t: number, fl: number, speed: number) {
+    const g = this.gait;
+    const w = this.walk;
+    const gallop = Math.min(1, Math.max(0, (speed - 4.4) / 0.6));
+    // Ноги: [перед-лев, перед-прав, зад-лев, зад-прав]; рысь — диагональные пары, галоп — пары вразнобой
+    const trot = [0, Math.PI, Math.PI, 0];
+    const gal = [0, 0.55, Math.PI, Math.PI + 0.55];
+    for (let i = 0; i < 4; i++) {
+      const p = w + trot[i] + (gal[i] - trot[i]) * gallop;
+      const amp = 0.5 + gallop * 0.2;
+      this.legs[i].rotation.x = -Math.sin(p) * amp * g;
+      this.knees[i].rotation.x = g * Math.max(0, Math.cos(p)) * (i < 2 ? 1.2 : 0.8);
+    }
+    this.body.position.y = g * Math.abs(Math.sin(w)) * (0.06 + gallop * 0.05) + Math.sin(t * 1.4) * 0.01 * (1 - g);
+    this.body.rotation.x = g * gallop * Math.sin(w) * 0.06;
+    this.neck!.rotation.x = (g ? Math.sin(w * (gallop ? 1 : 2) + 1) * (0.06 + gallop * 0.06) * g : 0) + Math.sin(t * 0.9) * 0.05 * (1 - g) - fl * 0.2;
+    this.hhead!.rotation.x = -0.72 + Math.max(0, Math.sin(t * 0.37)) * Math.sin(t * 3.1) * 0.12 * (1 - g);
+    const R = this.torso!;
+    // Всадник: на скаку приподнимается в стременах и подаётся вперёд
+    R.position.y = (R.userData.y as number) - g * Math.abs(Math.sin(w)) * 0.05;
+    let rx = gallop * 0.22 * g - fl * 0.22;
+    let ry = 0;
+    const a = this.atkT;
+    let arm = -0.3 - this.fight * 0.25;
+    if (a < 0.7) {
+      // Замах над головой и рубящий удар наискось вниз
+      const up = a < 0.2 ? sstep(a / 0.2) : 0;
+      const cut = a < 0.2 ? 0 : a < 0.36 ? sstep((a - 0.2) / 0.16) : 1 - sstep((a - 0.36) / 0.34);
+      arm = arm - 2.4 * up + (a >= 0.2 ? -2.4 * (1 - cut) * (a < 0.36 ? 1 : 0) + 0.3 * cut : 0);
+      ry = 0.35 * up - 0.4 * cut;
+      rx += 0.25 * cut - 0.1 * up;
+    }
+    this.armR!.rotation.set(arm, 0, a < 0.7 && a > 0.2 ? -0.3 : 0);
+    this.armL!.rotation.x = -0.7 - this.fight * 0.25 - fl * 0.3;
+    R.rotation.set(rx, ry, 0);
+    this.head!.rotation.y = Math.sin(t * 0.6) * 0.1 * (1 - this.fight);
+  }
+
+  /** Земля: один раз за гибель отмечаем удар (сила — для пыли). */
+  private hit(power: number) {
+    if (this.impactDone) return;
+    this.impactDone = true;
+    this.impact = power;
+  }
+
+  /** Пехотинец: отшатнулся, колени подогнулись, падает (навзничь или ничком), подскок, лежит, уходит в землю. */
+  private dieFoot(d: number) {
+    const dir = this.dieDir;
+    const B = this.body;
+    const T = this.torso!;
+    const recoil = d < 0.14 ? sstep(d / 0.14) : 1 - sstep((d - 0.14) / 0.3);
+    const buckle = sstep((d - 0.08) / 0.4);
+    const fall = Math.min(1, Math.pow(Math.max(0, d - 0.28) / 0.42, 2));
+    const land = d > 0.7 ? Math.sin(Math.min(1, (d - 0.7) / 0.22) * Math.PI) * (1 - Math.min(1, (d - 0.7) / 0.22)) : 0;
+    if (fall >= 1) this.hit(1);
+    const lie = sstep((d - 0.7) / 0.35);
+    // Колени: подгибаются, у лежащего — расслаблены
+    for (let i = 0; i < 2; i++) {
+      this.knees[i].rotation.x = buckle * (1.25 + i * 0.2) * (1 - lie) + lie * (dir < 0 ? 0.35 + i * 0.25 : 0.1 + i * 0.1);
+      this.legs[i].rotation.x = -buckle * (0.55 + i * 0.25) * (1 - lie * 0.7) + (i ? lie * 0.25 : -lie * 0.1);
+    }
+    const sink = d > 1.9 ? (d - 1.9) * 0.45 : 0;
+    B.position.set(0, -buckle * 0.22 * (1 - fall) + fall * 0.1 - sink, dir * fall * 0.2);
+    B.rotation.set(dir * (fall * 1.5 - land * 0.12), 0, this.dieSide * fall);
+    T.rotation.set(-recoil * 0.35 * (dir < 0 ? 1 : 0.5) + dir * buckle * 0.25 * (1 - fall), recoil * 0.2 * this.dieSide * 3, 0);
+    T.position.z = 0;
+    this.head!.rotation.set(-recoil * 0.5 + lie * dir * 0.3, lie * this.dieSide * 1.2, 0);
+    // Руки взлетают при отшатывании и раскидываются по земле
+    const up = recoil * 0.9;
+    const splay = lie;
+    // Лежащий: руки вдоль земли, раскинуты в стороны (не торчат вверх)
+    this.armR!.rotation.set((-0.4 - up) * (1 - splay) + splay * -dir * 0.2, 0, splay * 0.9);
+    this.armL!.rotation.set((-0.5 - up * 0.7) * (1 - splay) + splay * -dir * 0.15, 0, -splay * 1.0);
+    this.elbowR!.rotation.x = -0.6 * (1 - splay) - 0.2;
+    this.elbowL!.rotation.x = -0.5 * (1 - splay) - 0.15;
+    if (this.handR && this.kind === 'spearman') this.handR.rotation.x = 0.4 + splay * 0.6;
+  }
+
+  /** Конь рыцаря: вскидывается, ноги подгибаются, заваливается на бок вместе с всадником. */
+  private dieKnight(d: number) {
+    const side = this.dieSide >= 0 ? 1 : -1;
+    const B = this.body;
+    const rear = d < 0.25 ? sstep(d / 0.25) : 1 - sstep((d - 0.25) / 0.3);
+    const fold = sstep((d - 0.15) / 0.5);
+    const roll = Math.min(1, Math.pow(Math.max(0, d - 0.35) / 0.5, 2));
+    if (roll >= 1) this.hit(1.8);
+    const land = d > 0.85 ? Math.sin(Math.min(1, (d - 0.85) / 0.22) * Math.PI) * (1 - Math.min(1, (d - 0.85) / 0.22)) : 0;
+    for (let i = 0; i < 4; i++) {
+      this.legs[i].rotation.x = (i < 2 ? -1 : 1) * fold * 0.9 * (1 - roll * 0.5) - rear * (i < 2 ? 0.5 : 0);
+      this.knees[i].rotation.x = fold * (i < 2 ? 1.6 : -1.3) * (1 - roll * 0.4);
+    }
+    const sink = d > 2.0 ? (d - 2.0) * 0.5 : 0;
+    B.position.y = -fold * 0.42 * (1 - roll * 0.4) + roll * 0.15 - sink;
+    B.rotation.set(-rear * 0.25, 0, side * (roll * 1.4 - land * 0.1));
+    this.neck!.rotation.x = -rear * 0.5 + fold * 0.6 * (1 - roll) + roll * 0.2;
+    this.hhead!.rotation.x = -0.72 + roll * 0.5;
+    const R = this.torso!;
+    R.rotation.set(-rear * 0.4 + roll * 0.2, 0, side * roll * 0.5);
+    this.armR!.rotation.set(-0.3 - rear * 1.5, 0, roll * 1.0);
+    this.armL!.rotation.x = -0.7 - rear * 1.0;
+  }
+
+  /** Катапульта: ось ломается, рама кренится, ложка падает. */
+  private dieCatapult(d: number) {
+    const k = Math.min(1, Math.pow(d / 0.45, 2));
+    if (k >= 1) this.hit(1.4);
+    const sink = d > 1.6 ? (d - 1.6) * 0.4 : 0;
+    this.body.rotation.set(-k * 0.12, 0, this.dieSide * 0.8 + k * 0.28 * (this.dieSide >= 0 ? 1 : -1));
+    this.body.position.y = -k * 0.25 - sink;
+    this.lever!.rotation.x = 0.1 + Math.max(0, 1.2 - d * 3) + k * -0.2;
+    this.wheels.forEach((w, i) => (w.rotation.z = (i % 2 ? 1 : -1) * k * 0.5));
+  }
+
+  /** Ворота: створки вздрагивают, срываются с петель и падают плашмя внутрь. */
+  private dieGate(d: number) {
+    const shake = d < 0.35 ? Math.sin(d * 60) * 0.05 * (1 - d / 0.35) : 0;
+    const fall = Math.min(1, Math.pow(Math.max(0, d - 0.25) / 0.55, 2));
+    if (fall >= 1) this.hit(2.4);
+    const land = d > 0.8 ? Math.sin(Math.min(1, (d - 0.8) / 0.2) * Math.PI) * (1 - Math.min(1, (d - 0.8) / 0.2)) * 0.08 : 0;
+    this.leaves.forEach((l, i) => {
+      const s = l.userData.leaf as number;
+      // Каждая створка — со своей задержкой: проворачивается на петле и валится на землю
+      const f = Math.min(1, Math.pow(Math.max(0, d - 0.25 - i * 0.08) / 0.55, 2));
+      l.rotation.set(-f * 1.5 + land, s * (shake * 4 + f * 0.5), s * f * 0.15);
+      l.position.z = -f * 0.25;
+    });
+    this.body.position.y = d > 2.2 ? -(d - 2.2) * 0.5 : 0;
+    this.body.rotation.z = shake * 0.2;
+    void fall;
+  }
+
+  /** Башня: трясётся, кренится наружу и обрушивается, оседая в облако пыли. */
+  private dieTower(d: number) {
+    const shake = Math.sin(d * 47) * 0.03 * Math.max(0, 1 - d / 1.0);
+    const tilt = Math.min(1, Math.pow(Math.max(0, d - 0.35) / 1.1, 2));
+    if (d > 1.0) this.hit(3);
+    this.body.rotation.set(tilt * 0.45 + shake, 0, shake + tilt * 0.15 * (this.dieSide >= 0 ? 1 : -1));
+    // Оседает не сразу: сначала кренится, потом проваливается в облако пыли
+    this.body.position.y = -Math.pow(sstep((d - 0.5) / 2.0), 1.4) * this.height * 0.9;
+    const squash = 1 - sstep((d - 0.8) / 1.4) * 0.35;
+    this.body.scale.set(1 + (1 - squash) * 0.3, squash, 1 + (1 - squash) * 0.3);
+  }
+
+  /** Требушет: рычаг срывается, рама валится набок. */
+  private dieTreb(d: number) {
+    const k = Math.min(1, Math.pow(Math.max(0, d - 0.15) / 0.65, 2));
+    if (k >= 1) this.hit(2);
+    const base = this.lever!.userData.base as number;
+    this.lever!.rotation.x = base + Math.min(2.4, d * 6) * (1 - k * 0.6);
+    this.body.rotation.z = (this.dieSide >= 0 ? 1 : -1) * k * 1.25;
+    this.body.position.y = k * 0.3 - (d > 2.0 ? (d - 2.0) * 0.6 : 0);
+  }
+
+  /** Сколько длится гибель: тело лежит, потом уходит в землю; сооружение рушится дольше. */
   get deathTime(): number {
-    return this.fixed ? 1.4 : 0.95;
+    const k = this.kind;
+    return k === 'tower' ? 3.0 : k === 'gate' ? 3.0 : k === 'treb' ? 2.8 : k === 'knight' ? 2.9 : k === 'catapult' ? 2.4 : 2.6;
   }
 }
 

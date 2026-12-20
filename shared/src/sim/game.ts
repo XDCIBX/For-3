@@ -343,6 +343,9 @@ export class Game {
   private pidCounter = 1;
   /** Удар наносит помощник (в ПвП их урон по героям снижен). */
   private minionStrike = false;
+  /** Осада: сколько отрядов хозяина бьёт цель («хозяин|цель») и «фронт» штурма — пересчитывается каждый тик. */
+  private unitTgtCount = new Map<string, number>();
+  private siegeFront = new Map<string, number>();
   /** Идёт обычная атака (умение 0) — её урон от силы атаки, а не от силы умений. */
   private basicAttack = false;
   private dirty = true;
@@ -991,7 +994,13 @@ export class Game {
     else this.damageMob(t.m, v, false, null);
   }
 
-  /** Поведение отряда или сооружения в осаде. */
+  /**
+   * Поведение отряда или сооружения в осаде. Цели выбираются с оценкой: катапульты — по укреплениям, копейщики —
+   * по рыцарям, рыцари — по стрелкам и катапультам, добивают раненых, на одну цель лезут не толпой. Стрелки бьют
+   * только по открытой линии огня и отходят от рукопашных. Штурмующие идут строем: передние ждут отставших,
+   * стрелки держатся за пехотой. Через стену не ломятся: пока ворота целы — цели по ту сторону стены не для
+   * рукопашных; ворота пали — путь к цели лежит через проём. Рыцарь с разгона бьёт сильнее.
+   */
   private updateUnit(n: Minion, dt: number) {
     const u = n.u!;
     const def = UNITS[u.kind];
@@ -1002,20 +1011,46 @@ export class Game {
     const build = (t: Target) => t.kind === 'n' && !!t.n.u && STRUCTURES.includes(t.n.u.kind);
     const gap = (t: Target) => Math.hypot(t.x - n.x, t.z - n.z) - t.rad - n.radius;
     const ranged = def.range > 3;
+    const gateUp = [...this.minions.values()].some((m) => m.u?.kind === 'gate');
+    const inside = (x: number, z: number) => Math.hypot(x - WALL_C.x, z - WALL_C.z) < WALL_R;
+    const meIn = inside(n.x, n.z);
+    const tc = this.unitTgtCount;
     let tgt: Target | undefined = n.target !== null ? enemies.find((t) => this.targetId(t) === n.target) : undefined;
     if (!tgt || n.retarget <= 0) {
-      n.retarget = 0.4;
+      n.retarget = 0.35 + (n.id % 5) * 0.03;
       tgt = undefined;
-      let bd = Infinity;
-      const aggro = n.speed === 0 ? def.range : u.side === 'd' ? 11 : 9;
+      let bs = Infinity;
+      const aggro = n.speed === 0 ? def.range : u.kind === 'catapult' ? def.range + 2 : u.side === 'd' ? 12 : ranged ? def.range + 1 : 10;
       for (const t of enemies) {
-        let g = gap(t);
+        const g = gap(t);
+        if (g > aggro) continue;
         if (def.minRange && g < def.minRange) continue;
-        // Катапульты бьют по стенам и башням, солдаты сначала дерутся с солдатами и героем
-        if (u.kind === 'catapult') g += build(t) ? -6 : 4;
-        else if (build(t) && t.kind === 'n' && t.n.u?.kind !== 'gate') g += 3;
-        if (g < aggro && g < bd) {
-          bd = g;
+        const isB = build(t);
+        // По укреплениям бьют катапульты; рукопашные — по воротам и по башне, если стоят вплотную; стрелки — нет
+        if (isB && u.kind !== 'catapult' && n.speed > 0) {
+          const bk = t.kind === 'n' ? t.n.u?.kind : undefined;
+          if (u.kind === 'bowman' || (bk !== 'gate' && g > 1.5)) continue;
+        }
+        // Через целые ворота и стену рукопашным не дотянуться
+        if (n.speed > 0 && !isB && gateUp && !ranged && inside(t.x, t.z) !== meIn) continue;
+        // Стрелок — только по открытой линии огня (укрепления сами стоят на стене)
+        if (ranged && !isB && u.kind !== 'catapult' && shotBlocked(n.x, n.z, t.x, t.z, 0.15, this.obstacles)) continue;
+        let sc = g;
+        const tk = t.kind === 'n' ? t.n.u?.kind : t.kind === 'p' ? 'hero' : undefined;
+        if (u.kind === 'catapult') sc += isB ? -8 : 6;
+        else if (isB) sc += tk === 'gate' ? (ranged ? 7 : 1.5) : ranged ? 6 : 4;
+        if (u.kind === 'spearman' && tk === 'knight') sc -= 2.5;
+        if (u.kind === 'knight' && (tk === 'bowman' || tk === 'catapult')) sc -= 2.5;
+        if (u.kind === 'bowman' && (tk === 'bowman' || tk === 'hero')) sc -= 1.5;
+        // Добить раненого
+        if (t.kind === 'n' && !isB) sc -= (1 - t.n.hp / t.n.maxHp) * 2.5;
+        else if (t.kind === 'p') sc -= (1 - t.p.hp / t.p.stats.maxHp) * 2.5;
+        // На одну цель не толпой: рукопашных вокруг одной цели — не больше трёх
+        const busy = (tc.get(n.owner + '|' + this.targetId(t)) ?? 0) - (n.target === this.targetId(t) ? 1 : 0);
+        if (!ranged && !isB) sc += Math.max(0, busy - 2) * 1.6;
+        else if (!ranged && tk === 'gate') sc += busy * 0.15;
+        if (sc < bs) {
+          bs = sc;
           tgt = t;
         }
       }
@@ -1026,48 +1061,87 @@ export class Game {
       if (tgt && n.atkCd <= 0) this.unitAttack(n, tgt, def);
       return;
     }
+    // Путь через стену — только через проём ворот (пока они целы, к цели по ту сторону не пройти)
+    const route = (gx: number, gz: number): { x: number; z: number } => {
+      if (inside(gx, gz) === meIn || Math.hypot(n.x - GATE_POS.x, n.z - GATE_POS.z) < 2.2) return { x: gx, z: gz };
+      return { x: GATE_POS.x, z: GATE_POS.z + (meIn ? -0.5 : 0.5) };
+    };
     let goal: { x: number; z: number } | null = null;
+    let pace = 1;
     if (tgt) {
       const g = gap(tgt);
-      // Защитник далеко от своего поста не уходит
-      if (u.side === 'd' && Math.hypot(n.x - u.home.x, n.z - u.home.z) > 14 && g > def.range) goal = u.home;
-      else if (g > def.range) goal = tgt;
-      else if (n.atkCd <= 0) this.unitAttack(n, tgt, def);
       n.rot = Math.atan2(tgt.x - n.x, tgt.z - n.z);
+      // Стрелок отходит от рукопашного врага, если тот вплотную
+      let threat: Target | undefined;
+      if (ranged) for (const e of enemies) if (!build(e) && (e.kind === 'p' || (e.kind === 'n' && e.n.u && UNITS[e.n.u.kind].range < 3)) && gap(e) < 2.2) threat = e;
+      if (threat && u.kind === 'bowman') {
+        const dx = n.x - threat.x;
+        const dz = n.z - threat.z;
+        const l = Math.hypot(dx, dz) || 1;
+        goal = { x: n.x + (dx / l) * 3, z: n.z + (dz / l) * 3 };
+        if (n.atkCd <= 0 && g <= def.range) this.unitAttack(n, tgt, def);
+      } else if (u.side === 'd' && Math.hypot(n.x - u.home.x, n.z - u.home.z) > 14 && g > def.range) goal = u.home;
+      else if (g > def.range * (ranged ? 0.92 : 1)) {
+        // К воротам и башне рукопашные встают вдоль, а не все в одну точку
+        if (build(tgt) && !ranged) goal = route(tgt.x + ((n.id % 5) - 2) * 0.8, tgt.z + Math.sign(n.z - tgt.z || 1) * tgt.rad * 0.5);
+        else goal = route(tgt.x, tgt.z);
+        // Рыцарь разгоняется, пока скачет к цели
+        if (u.kind === 'knight') {
+          n.pulse = Math.min(8, n.pulse + n.speed * dt);
+          if (n.pulse > 2.5) pace = 1.25;
+        }
+      } else if (n.atkCd <= 0) this.unitAttack(n, tgt, def);
     } else if (u.side === 'a') {
       // Штурм: к воротам, а за ними — на площадь; катапульты встают на расстоянии выстрела
       const gate = [...this.minions.values()].find((m) => m.owner !== n.owner && m.u?.kind === 'gate');
-      if (gate) goal = u.kind === 'catapult' && Math.hypot(gate.x - n.x, gate.z - n.z) < def.range - 1 ? null : gate;
-      else goal = PLAZA;
-    } else if (Math.hypot(n.x - u.home.x, n.z - u.home.z) > 1.5) goal = u.home;
-    if (goal) {
+      if (gate) goal = u.kind === 'catapult' && Math.hypot(gate.x - n.x, gate.z - n.z) < def.range - 1 ? null : { x: gate.x + ((n.id % 5) - 2) * 0.9, z: gate.z + 1.5 };
+      else goal = route(PLAZA.x, PLAZA.z);
+      // Строй: передние ждут отставших, стрелки и катапульты держатся позади пехоты
+      const f = this.siegeFront.get(n.owner);
+      if (goal && f) {
+        const prog = this.assaultLeft(n, gate);
+        const want = u.kind === 'bowman' ? f + 5 : u.kind === 'catapult' ? f + 7 : f - 1;
+        if (prog < want - 1.5) pace = prog < want - 3.5 ? 0 : 0.35;
+      }
+      if (u.kind !== 'knight') n.pulse = 0;
+    } else {
+      // Защитники: ворота трещат или пали — рукопашные встают за проёмом, стрелки держат площадь
+      const gate = [...this.minions.values()].find((m) => m.owner === n.owner && m.u?.kind === 'gate');
+      const breach = !gate || gate.hp < gate.maxHp * 0.5;
+      const slot = (n.id % 5) - 2;
+      const post = breach && !ranged && u.kind !== 'catapult' ? { x: GATE_POS.x + slot * 1.3, z: GATE_POS.z - 3.2 - Math.abs(slot) * 0.4 } : u.home;
+      if (Math.hypot(n.x - post.x, n.z - post.z) > 1.2) goal = post;
+      n.pulse = 0;
+    }
+    if (goal && pace > 0) {
       let mx = goal.x - n.x;
       let mz = goal.z - n.z;
-      const l0 = Math.hypot(mx, mz) || 1;
-      mx /= l0;
-      mz /= l0;
-      if (!tgt || !ranged) n.rot = Math.atan2(mx, mz);
-      // Обход препятствий, как у мобов
-      for (const o of obstaclesNear(this.obstacles, n.x, n.z)) {
-        if (o.kind === 'gate' && tgt === undefined) continue;
-        const ox = o.x - n.x;
-        const oz = o.z - n.z;
-        const along = ox * mx + oz * mz;
-        if (along <= 0 || along > 2.2 + o.r) continue;
-        const lat = ox * mz - oz * mx;
-        const clear = o.r + n.radius + 0.25;
-        if (Math.abs(lat) < clear) {
-          const side = lat > 0 ? -1 : 1;
-          const w = (1 - Math.abs(lat) / clear) * 1.4;
-          const px = mz * side;
-          const pz = -mx * side;
-          mx += px * w;
-          mz += pz * w;
+      const l0 = Math.hypot(mx, mz);
+      if (l0 > 0.05) {
+        mx /= l0;
+        mz /= l0;
+        if (!tgt || !ranged) n.rot = Math.atan2(mx, mz);
+        // Обход препятствий, как у мобов
+        for (const o of obstaclesNear(this.obstacles, n.x, n.z)) {
+          if (o.kind === 'gate' && tgt === undefined) continue;
+          const ox = o.x - n.x;
+          const oz = o.z - n.z;
+          const along = ox * mx + oz * mz;
+          if (along <= 0 || along > 2.2 + o.r) continue;
+          const lat = ox * mz - oz * mx;
+          const clear = o.r + n.radius + 0.25;
+          if (Math.abs(lat) < clear) {
+            const side = lat > 0 ? -1 : 1;
+            const w = (1 - Math.abs(lat) / clear) * 1.4;
+            mx += mz * side * w;
+            mz += -mx * side * w;
+          }
         }
+        const l = Math.hypot(mx, mz) || 1;
+        const st = Math.min(l0, n.speed * pace * dt);
+        n.x += (mx / l) * st;
+        n.z += (mz / l) * st;
       }
-      const l = Math.hypot(mx, mz) || 1;
-      n.x += (mx / l) * n.speed * dt;
-      n.z += (mz / l) * n.speed * dt;
     }
     // Не стоим друг в друге
     for (const m of this.minions.values()) {
@@ -1088,12 +1162,46 @@ export class Game {
     n.z = pos.z;
   }
 
+  /** Сколько штурмующему отряду идти до цели штурма: до ворот, пока они целы, иначе через проём до площади. */
+  private assaultLeft(n: Minion, gate: Minion | undefined): number {
+    if (gate) return Math.hypot(gate.x - n.x, gate.z + 1.5 - n.z);
+    if (Math.hypot(n.x - WALL_C.x, n.z - WALL_C.z) < WALL_R) return Math.hypot(PLAZA.x - n.x, PLAZA.z - n.z);
+    return Math.hypot(GATE_POS.x - n.x, GATE_POS.z - n.z) + Math.hypot(PLAZA.x - GATE_POS.x, PLAZA.z - GATE_POS.z);
+  }
+
+  /** Перед ходом отрядов: сколько своих бьёт каждую цель и где «фронт» штурма (среднее расстояние пехоты до цели). */
+  private prepUnits() {
+    this.unitTgtCount.clear();
+    this.siegeFront.clear();
+    const acc = new Map<string, [number, number]>();
+    for (const m of this.minions.values()) {
+      if (!m.u || m.speed === 0) continue;
+      if (m.target !== null) {
+        const key = m.owner + '|' + m.target;
+        this.unitTgtCount.set(key, (this.unitTgtCount.get(key) ?? 0) + 1);
+      }
+      if (m.u.side !== 'a' || m.u.kind === 'bowman' || m.u.kind === 'catapult') continue;
+      const gate = [...this.minions.values()].find((g) => g.owner !== m.owner && g.u?.kind === 'gate');
+      const a = acc.get(m.owner) ?? [0, 0];
+      a[0] += this.assaultLeft(m, gate);
+      a[1]++;
+      acc.set(m.owner, a);
+    }
+    for (const [o, [sum, k]] of acc) this.siegeFront.set(o, sum / k);
+  }
+
   private unitAttack(n: Minion, t: Target, def: (typeof UNITS)[UnitKind]) {
     n.atkCd = def.cd * this.rng.range(0.9, 1.1);
     n.rot = Math.atan2(t.x - n.x, t.z - n.z);
     this.events.push({ e: 'natk', id: n.id });
     let v = def.dmg * this.rng.range(0.9, 1.1);
     if (def.vsKnight && t.kind === 'n' && t.n.u?.kind === 'knight') v *= def.vsKnight;
+    // Рыцарь с разгона: первый удар сильнее
+    if (n.u?.kind === 'knight' && n.pulse > 3) {
+      v *= 1.6;
+      this.events.push({ e: 'fx', k: 'lance', x: r2(t.x), z: r2(t.z), rot: r2(n.rot) });
+    }
+    if (n.u?.kind === 'knight') n.pulse = 0;
     if (def.aoe) {
       // Камень летит по дуге: место падения видно заранее
       const d = Math.hypot(t.x - n.x, t.z - n.z);
@@ -1939,6 +2047,7 @@ export class Game {
   private updateMinions(dt: number) {
     const obs = this.obstacles;
     const bound = this.bound;
+    if (this.phase === 'siege') this.prepUnits();
     for (const n of [...this.minions.values()]) {
       if (n.u) {
         if (this.minions.has(n.id)) this.updateUnit(n, dt);

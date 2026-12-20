@@ -197,6 +197,11 @@ export class MobModel {
   private poseR: LegPose = { thigh: 0, knee: 0, ankle: 0 };
   private spawnK = 0;
   dying = 0;
+  /** Как падает: −1 навзничь, 1 ничком; крен вбок; удар о землю (движок поднимает пыль и сбрасывает). */
+  private dieDir = Math.random() < 0.6 ? -1 : 1;
+  private dieSide = (Math.random() - 0.5) * 0.6;
+  private dieHit = false;
+  impact = 0;
   private stars = new THREE.Group();
   private ice: THREE.Mesh;
   readonly height: number;
@@ -792,11 +797,100 @@ export class MobModel {
     this.inner.rotation.set(0, 0, 0);
     this.inner.scale.setScalar(1);
     this.inner.position.set(0, 0, 0);
+    this.dieDir = Math.random() < 0.6 ? -1 : 1;
+    this.dieSide = (Math.random() - 0.5) * 0.6;
+    this.dieHit = false;
+    this.impact = 0;
     this.stars.visible = false;
     this.ice.visible = false;
     this.windT = this.throwT = this.catchT = 99;
     this.wasOut = this.wasWind = false;
     if (this.weapon) this.weapon.visible = true;
+  }
+
+  /** Тяжёлые (боссы) падают медленнее и грузнее. */
+  private get heavy(): boolean {
+    return this.kind === 'troll' || this.kind === 'ogre' || this.kind === 'treant' || this.kind === 'dragon';
+  }
+
+  /** Сколько длится гибель до исчезновения: тело падает, лежит и уходит в землю. */
+  get deathTime(): number {
+    return this.kind === 'ember' ? 0.8 : this.kind === 'dragon' ? 4.2 : this.heavy ? 3.0 : 2.3;
+  }
+
+  private landed(power: number) {
+    if (this.dieHit) return;
+    this.dieHit = true;
+    this.impact = power;
+  }
+
+  /**
+   * Гибель. Гуманоиды: отшатнулся, колени подогнулись, падает навзничь или ничком, подскок от удара о землю,
+   * руки раскинуты; звери и драконы заваливаются на бок; слизень растекается лужей; огненный сгусток гаснет.
+   * Полежав, тело уходит в землю.
+   */
+  private animDeath(d0: number) {
+    const I = this.inner;
+    const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    const slow = this.kind === 'dragon' ? 1.8 : this.heavy ? 1.35 : 1;
+    const d = d0 / slow;
+    const end = this.deathTime / slow;
+    const sink = d > end - 0.7 ? (d - (end - 0.7)) / 0.7 : 0;
+    const power = this.kind === 'dragon' ? 4 : this.heavy ? 2.4 : this.kind === 'goblin' ? 0.6 : 1;
+    if (this.kind === 'ember') {
+      // Гаснет: вспыхивает, сжимается и опадает
+      const k = Math.min(1, d0 / 0.8);
+      I.scale.setScalar(Math.max(0.01, (1 + Math.sin(k * Math.PI) * 0.3) * (1 - k)));
+      I.position.y = -k * 0.3;
+      return;
+    }
+    if (this.slime) {
+      // Растекается лужей и впитывается
+      const k = ss(d / 0.35);
+      if (k >= 1) this.landed(0.5);
+      this.slime.position.set(0, 0, 0);
+      this.slime.scale.set(1 + k * 0.7, Math.max(0.05, 1 - k * 0.85), 1 + k * 0.7);
+      I.position.y = -sink * 0.25;
+      if (sink > 0) I.scale.set(1, Math.max(0.01, 1 - sink), 1);
+      return;
+    }
+    const fall = Math.min(1, Math.pow(Math.max(0, d - 0.28) / 0.44, 2));
+    const lk = Math.min(1, Math.max(0, (d - 0.72) / 0.22));
+    const land = d > 0.72 ? Math.sin(lk * Math.PI) * (1 - lk) : 0;
+    if (fall >= 1) this.landed(power);
+    if (this.rig) {
+      const r = this.rig;
+      const dir = this.dieDir;
+      const recoil = d < 0.14 ? ss(d / 0.14) : 1 - ss((d - 0.14) / 0.3);
+      const buckle = ss((d - 0.08) / 0.42);
+      const lie = ss((d - 0.72) / 0.4);
+      const thL = -buckle * 0.8 * (1 - lie * 0.65);
+      const thR = -buckle * 0.5 * (1 - lie * 0.6) + lie * 0.2;
+      const knL = buckle * 1.5 * (1 - lie * 0.6);
+      const knR = buckle * 1.15 * (1 - lie * 0.5);
+      r.legL.rotation.set(thL, 0, -lie * 0.15);
+      r.legR.rotation.set(thR, 0, lie * 0.2);
+      r.kneeL.rotation.x = knL;
+      r.kneeR.rotation.x = knR;
+      r.torso.rotation.set(-recoil * 0.4 + dir * buckle * 0.3 * (1 - fall), recoil * this.dieSide, 0);
+      r.head.rotation.set(-recoil * 0.5 + lie * dir * 0.3, lie * (this.dieSide >= 0 ? 1 : -1), 0);
+      const back = dir < 0;
+      // Лежащий: руки вдоль земли, раскинуты в стороны
+      r.armL.rotation.set((-0.4 - recoil * 1.1) * (1 - lie) + lie * (back ? 0.2 : -0.2), 0, -recoil * 0.3 * (1 - lie) - lie * 1.1);
+      r.armR.rotation.set((-0.5 - recoil * 0.9) * (1 - lie) + lie * (back ? 0.15 : -0.15), 0, recoil * 0.3 * (1 - lie) + lie * 1.0);
+      r.elbowL.rotation.x = -0.7 * (1 - lie) - 0.2;
+      r.elbowR.rotation.x = -0.5 * (1 - lie) - 0.3;
+      const drop = r.thigh + r.shin - Math.max(legHeight(thL, knL, r.thigh, r.shin), legHeight(thR, knR, r.thigh, r.shin));
+      r.body.position.y = 0;
+      I.rotation.set(dir * ((Math.PI / 2) * fall - land * 0.13), 0, this.dieSide * fall);
+      I.position.set(0, (-drop * (1 - fall) + 0.22 * fall) * this.scale - sink * 0.5 * this.scale, 0);
+      return;
+    }
+    // Звери, дракончики, дракон: подкашиваются и заваливаются на бок
+    const side = this.dieSide >= 0 ? 1 : -1;
+    const stag = d < 0.3 ? Math.sin((d / 0.3) * Math.PI) : 0;
+    I.rotation.set(-stag * 0.15 + fall * 0.1, 0, side * (fall * 1.45 - land * 0.1));
+    I.position.set(0, -ss((d - 0.1) / 0.4) * 0.15 * (1 - fall) + fall * this.height * 0.12 - sink * this.height * 0.35, 0);
   }
 
   /** Мировая позиция пасти (дракон и дракончики) — оттуда вырывается огонь. */
@@ -828,10 +922,7 @@ export class MobModel {
 
     if (this.dying > 0) {
       this.dying += dt;
-      const k = Math.min(1, this.dying / 0.7);
-      this.inner.rotation.x = -k * Math.PI / 2;
-      this.inner.scale.setScalar(Math.max(0.01, 1 - k * 0.8));
-      this.inner.position.y = -k * 0.4;
+      this.animDeath(this.dying);
       return;
     }
 
