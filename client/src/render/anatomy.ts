@@ -261,21 +261,58 @@ export function gripShape(ro = 0.03, size = 1): THREE.BufferGeometry {
 }
 
 /** Кисть от запястья (y = 0) вниз: ладонь, слегка согнутые пальцы, большой палец. */
-export function handShape(size = 1, claws = false): THREE.BufferGeometry {
-  return cached(`hand${size}|${claws}`, () => {
+export function handShape(size = 1, claws = false, curl = 1): THREE.BufferGeometry {
+  return cached(`hand${size}|${claws}|${curl}`, () => {
     const s = size;
     const parts: THREE.BufferGeometry[] = [];
-    const palm = new THREE.BoxGeometry(0.1 * s, 0.11 * s, 0.045 * s, 1, 1, 1).translate(0, -0.06 * s, 0);
-    parts.push(palm);
-    for (let i = 0; i < 4; i++) {
-      const x = (-0.036 + i * 0.024) * s;
-      const len = (i === 1 || i === 2 ? 0.075 : 0.062) * s;
-      const f = new THREE.CapsuleGeometry(0.011 * s, len, 2, 6).translate(0, -len / 2, 0).rotateX(0.55).translate(x, -0.115 * s, 0.004 * s);
-      parts.push(f);
-      if (claws) parts.push(new THREE.ConeGeometry(0.012 * s, 0.05 * s, 5).rotateX(Math.PI - 0.3).translate(x, -0.17 * s, 0.05 * s));
+    if (DETAIL.level < 2) {
+      parts.push(new THREE.BoxGeometry(0.1 * s, 0.11 * s, 0.045 * s, 1, 1, 1).translate(0, -0.06 * s, 0));
+      for (let i = 0; i < 4; i++) {
+        const x = (-0.036 + i * 0.024) * s;
+        const len = (i === 1 || i === 2 ? 0.075 : 0.062) * s;
+        parts.push(new THREE.CapsuleGeometry(0.011 * s, len, 2, 6).translate(0, -len / 2, 0).rotateX(0.55 * curl).translate(x, -0.115 * s, 0.004 * s));
+        if (claws) parts.push(new THREE.ConeGeometry(0.012 * s, 0.05 * s, 5).rotateX(Math.PI - 0.3).translate(x, -0.17 * s, 0.05 * s));
+      }
+      parts.push(new THREE.CapsuleGeometry(0.013 * s, 0.05 * s, 2, 6).rotateZ(0.7).rotateX(0.5).translate(0.05 * s, -0.06 * s, 0.02 * s));
+    } else {
+      // Ладонь: скруглённая, к пальцам шире, тыльная сторона чуть выпуклая; костяшки — бугорки по краю
+      const palm = new THREE.SphereGeometry(0.05 * s, 12, 8);
+      const pp = palm.attributes.position;
+      for (let i = 0; i < pp.count; i++) {
+        const y = pp.getY(i);
+        const k = 1 + Math.max(0, -y / (0.05 * s)) * 0.12;
+        pp.setXYZ(i, pp.getX(i) * k, y * 1.12, pp.getZ(i) * 0.46);
+      }
+      palm.computeVertexNormals();
+      parts.push(palm.translate(0, -0.066 * s, 0));
+      // Пальцы: две фаланги, каждая сгибается к ладони (−z); средние длиннее, мизинец короче и тоньше
+      const LEN = [0.034, 0.042, 0.04, 0.03];
+      for (let i = 0; i < 4; i++) {
+        const x = (-0.036 + i * 0.024) * s;
+        const r = (i === 3 ? 0.0095 : 0.011) * s;
+        const l1 = LEN[i] * s;
+        const l2 = LEN[i] * 0.8 * s;
+        const b1 = (0.3 + i * 0.03) * curl;
+        const b2 = 0.55 * curl;
+        const spread = (i - 1.5) * 0.05;
+        const place = (g: THREE.BufferGeometry) => g.rotateX(b2).translate(0, -l1, 0).rotateX(b1).rotateZ(spread).translate(x, -0.112 * s, 0.002 * s);
+        parts.push(new THREE.CapsuleGeometry(r, l1, 3, 8).translate(0, -l1 / 2, 0).rotateX(b1).rotateZ(spread).translate(x, -0.112 * s, 0.002 * s));
+        parts.push(place(new THREE.CapsuleGeometry(r * 0.92, l2, 3, 8).translate(0, -l2 / 2, 0)));
+        parts.push(new THREE.SphereGeometry(r * 1.15, 6, 4).translate(x, -0.108 * s, 0.008 * s));
+        if (claws) parts.push(place(new THREE.ConeGeometry(0.012 * s, 0.05 * s, 5).rotateX(Math.PI).translate(0, -l2 - 0.022 * s, 0)));
+      }
+      // Большой палец: от основания ладони вбок и к ладони, две фаланги
+      const t1 = 0.03 * s;
+      const t2 = 0.028 * s;
+      const tc = 0.35 * curl;
+      parts.push(new THREE.CapsuleGeometry(0.014 * s, t1, 2, 6).translate(0, -t1 / 2, 0).rotateZ(0.75).rotateX(0.35).translate(0.04 * s, -0.04 * s, -0.006 * s));
+      parts.push(new THREE.CapsuleGeometry(0.012 * s, t2, 2, 6).translate(0, -t2 / 2, 0).rotateZ(0.25 - tc * 0.5).rotateX(0.35 + tc).translate(0, -t1, 0).rotateZ(0.75).rotateX(0.35).translate(0.04 * s, -0.04 * s, -0.006 * s));
     }
-    parts.push(new THREE.CapsuleGeometry(0.013 * s, 0.05 * s, 2, 6).rotateZ(0.7).rotateX(0.5).translate(0.05 * s, -0.06 * s, 0.02 * s));
-    const g = mergeGeometries(parts.map((x) => x.toNonIndexed()))!;
+    const g = mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => {
+      // Склейка требует одинаковых атрибутов
+      for (const n of Object.keys(x.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv') x.deleteAttribute(n);
+      return x;
+    }))!;
     g.computeVertexNormals();
     return g;
   });

@@ -349,7 +349,9 @@ export class HeroModel {
       const fore = part(foreG, sleeve, {});
       elbow.add(fore);
       this.sleeves.push(up, fore);
-      const openHand = part(handShape(cls === 'werewolf' ? 1.3 : cls === 'dwarf' ? 1.15 : 1, cls === 'werewolf'), HAND_COL[cls] ?? SKIN, { pos: [0, -B.fore - 0.01, 0], rot: [0, x < 0 ? Math.PI : 0, 0] });
+      // Сгиб пальцев: держащая рука (лук, клинки, ствол мушкетона, щит) сжата сильнее, свободная — расслаблена
+      const curl = cls === 'hunter' || cls === 'dwarf' || (x < 0 && cls === 'archer') ? 1.9 : x < 0 && cls === 'warrior' ? 1.6 : cls === 'werewolf' ? 1.3 : 1;
+      const openHand = part(handShape(cls === 'werewolf' ? 1.3 : cls === 'dwarf' ? 1.15 : 1, cls === 'werewolf', curl), HAND_COL[cls] ?? SKIN, { pos: [0, -B.fore - 0.01, 0], rot: [0, x < 0 ? Math.PI : 0, 0] });
       elbow.add(openHand);
       if (x > 0) this.openHandR = openHand;
       hand.position.set(0, -B.fore - 0.07, 0.01);
@@ -1456,6 +1458,8 @@ export class HeroModel {
           ms.push({ pts: [[sd * 0.02, -0.1 + o * 0.5, 0.44 + dz], [sd * 0.13, -0.12 + o, 0.445 + dz], [sd * (0.23 + o * 0.5), -0.21 + o, 0.405 + dz], [sd * (0.28 + o), -0.36, 0.355 + dz], [sd * (0.25 + o * 1.5), -0.48 - Math.abs(o) - tl, 0.325 + dz]], facing: [sd * 0.3, 0.2, 1], w: 0.021, thick: 1.3 });
         }
       H.add(part(lockBundle('dwMous', ms), MOUS, { outline: 0.008, map: hairTex() }));
+      // Плотная основа под прядями — без просветов между ними
+      for (const sd of [-1, 1]) H.add(part(tube(`dwMousCore${sd}`, [[0, -0.105, 0.43], [sd * 0.12, -0.125, 0.432], [sd * 0.22, -0.2, 0.395], [sd * 0.265, -0.34, 0.345], [sd * 0.245, -0.44, 0.318]], 0.045, 0.012, 8, 16), 0x141010, { outline: false, map: hairTex() }));
     } else for (const sd of [-1, 1]) H.add(part(tube(`dwMous${sd}`, [[0, -0.1, 0.43], [sd * 0.12, -0.12, 0.43], [sd * 0.23, -0.2, 0.39], [sd * 0.28, -0.36, 0.34], [sd * 0.26, -0.5, 0.31]], 0.06, 0.02, 8, 16), MOUS, { outline: 0.012, map: hairTex() }));
     this.browPair(MOUS, 0.05, 0.015, -0.1, 0.135);
     // Пузо в стальном нагруднике: выпуклая пластина, рёбра, заклёпки
