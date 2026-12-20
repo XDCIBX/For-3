@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { HeroClass, Rarity } from '@game/shared';
 import { G, RARITY_HEX, addOutline, faceted, glow, part, toon } from './toon';
-import { footShape } from './anatomy';
+import { footShape, torsoFrontZ } from './anatomy';
 import { chainTex, clothTex, leatherTex, metalTex, quiltTex, scaleTex, woodTex } from './textures';
 import { block, lathe, plate, tube, wrap } from './forge';
 
@@ -459,14 +459,15 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
 
 // ================================================================== Обувь
 
-export function buildBoots(rig: Rig, tpl: string, r: Rarity, out: Built): number {
+/** plain — отделка в тон стали (латные ноги воина без вещи из лавки). */
+export function buildBoots(rig: Rig, tpl: string, r: Rarity, out: Built, plain = false): number {
   const rank = RANK[r];
   const greaves = tpl === 'greaves';
-  const color = greaves ? (rank >= 1 ? 0x4a3020 : 0x8a6a4a) : { common: 0xc8a46a, rare: 0x6a4428, epic: 0x34557f, legendary: 0x7a2a1a, relic: 0x8a1020 }[r];
+  const color = greaves ? (plain ? 0x8d97a1 : rank >= 1 ? 0x4a3020 : 0x8a6a4a) : { common: 0xc8a46a, rare: 0x6a4428, epic: 0x34557f, legendary: 0x7a2a1a, relic: 0x8a1020 }[r];
   const SL = rig.shinLen;
   const K = rig.limb ?? 1;
   const st = STEEL[r];
-  const tr = PTRIM[r];
+  const tr = plain ? 0x8e98a2 : PTRIM[r];
   const M = { metal: 0.78, rough: rank >= 3 ? 0.24 : 0.3, map: metalTex() };
   const GT = { metal: 0.95, rough: 0.26 };
   const lt = leatherTex();
@@ -633,7 +634,20 @@ export function buildRing(hand: THREE.Object3D, r: Rarity, out: Built, tpl = 'ri
 export function buildShield(g: THREE.Group, r: Rarity | null, out?: Built) {
   const put = (o: THREE.Object3D) => (out ? add(g, out, o) : g.add(o));
   const rank = r ? RANK[r] : 0;
-  if (!r || rank === 0) {
+  if (!r) {
+    // Рыцарский щит (базовый воин): стальная окантовка, поле в четверти (жёлтое и красное), выпуклый крест-паттэ
+    const heater: [number, number][] = [[-0.28, 0.34], [0.28, 0.34], [0.285, 0.08], [0.25, -0.1], [0.17, -0.26], [0, -0.42], [-0.17, -0.26], [-0.25, -0.1], [-0.285, 0.08]];
+    const big = heater.map(([x, y]) => [x * 1.1, y * 1.08 - 0.004] as [number, number]);
+    put(part(plate('kheaterrim', big, 0.05, 0.014), 0xa9b2bb, { pos: [0, 0, -0.012], outline: 0.025, metal: 0.78, rough: 0.3, map: metalTex() }));
+    put(part(plate('kheater', heater, 0.05, 0.008), 0xe0b450, { outline: false, rough: 0.6 }));
+    for (const [sx, sy] of [[1, 1], [-1, -1]] as const) {
+      const q = clipQuadrant(heater, sx, sy);
+      put(part(plate(`kquarter${sx}`, q, 0.012, 0.002), 0xc0412e, { pos: [0, 0, 0.022], outline: false, rough: 0.6 }));
+    }
+    put(part(plate('kcross', crossPattee(0.035, 0.085, 0.22, 0.3, 0.2), 0.022, 0.007), 0xa8321f, { pos: [0, -0.02, 0.03], outline: false, rough: 0.5 }));
+    return;
+  }
+  if (rank === 0) {
     put(part(G.cyl(0.34, 0.34, 0.06, 22), 0x9a4a2c, { rot: [Math.PI / 2, 0, 0], outline: 0.03, map: woodTex(), rough: 0.8 }));
     for (const x of [-0.17, 0, 0.17]) put(part(G.box(0.008, x === 0 ? 0.66 : 0.6, 0.012), 0x4a2a18, { pos: [x + 0.085, 0, 0.031], outline: false }));
     put(part(G.box(0.62, 0.035, 0.014), 0x6a6e74, { pos: [0, 0.12, 0.032], outline: false, metal: 0.7, rough: 0.45 }));
@@ -665,4 +679,84 @@ export function buildShield(g: THREE.Group, r: Rarity | null, out?: Built) {
     // Золотые лилии по углам
     for (const x of [-0.16, 0.16]) put(part(plate('fleur', [[0, 0.05], [0.02, 0.01], [0.045, 0.02], [0.02, -0.02], [0, -0.05], [-0.02, -0.02], [-0.045, 0.02], [-0.02, 0.01]], 0.01, 0.003), tr, { pos: [x, 0.24, 0.027], outline: false, metal: 0.95, rough: 0.26 }));
   }
+}
+
+/** Четверть многоугольника (x·sx ≥ 0, y·sy ≥ 0) — отсечение двумя полуплоскостями. */
+function clipQuadrant(poly: [number, number][], sx: number, sy: number): [number, number][] {
+  const clip = (pts: [number, number][], f: (p: [number, number]) => number) => {
+    const res: [number, number][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const fa = f(a);
+      const fb = f(b);
+      if (fa >= 0) res.push(a);
+      if (fa >= 0 !== fb >= 0) {
+        const t = fa / (fa - fb);
+        res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    return res;
+  };
+  return clip(clip(poly, (p) => p[0] * sx), (p) => p[1] * sy);
+}
+
+/** Контур креста-паттэ: a — полуширина у середины, b — у концов, длины лучей вверх, вниз и в стороны. */
+export function crossPattee(a: number, b: number, up: number, down: number, side: number): [number, number][] {
+  return [
+    [-a, a], [-b, up], [b, up], [a, a],
+    [side, b], [side, -b], [a, -a],
+    [b, -down], [-b, -down], [-a, -a],
+    [-side, -b], [-side, b],
+  ];
+}
+
+const torsoCrossCache = new Map<string, THREE.BufferGeometry>();
+/**
+ * Крест-паттэ, облегающий грудь торса torsoShape(w, d, stout): каждый луч — сетка, вершины которой
+ * положены на поверхность груди (плоский крест на выпуклой груди уходил бы краями внутрь).
+ */
+export function torsoCross(w: number, d: number, stout: number, cx: number, cy: number, k = 1): THREE.BufferGeometry {
+  const key = `${w}|${d}|${stout}|${cx}|${cy}|${k}`;
+  const hit = torsoCrossCache.get(key);
+  if (hit) return hit;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const a = 0.045 * k;
+  const b = 0.1 * k;
+  const arms: [number, number, number][] = [
+    [0, 1, 0.17 * k],
+    [0, -1, 0.21 * k],
+    [1, 0, 0.15 * k],
+    [-1, 0, 0.15 * k],
+  ];
+  const NU = 8;
+  const NV = 4;
+  for (const [dx, dy, len] of arms) {
+    const base = pos.length / 3;
+    for (let i = 0; i <= NU; i++) {
+      const u = i / NU;
+      // Луч расширяется к концу с вогнутыми краями
+      const hw = a + (b - a) * Math.pow(u, 1.7);
+      for (let j = 0; j <= NV; j++) {
+        const v = (j / NV) * 2 - 1;
+        const x = cx + dx * u * len - dy * v * hw;
+        const y = cy + dy * u * len + dx * v * hw;
+        pos.push(x, y, torsoFrontZ(x, y, w, d, stout) + 0.009);
+      }
+    }
+    for (let i = 0; i < NU; i++)
+      for (let j = 0; j < NV; j++) {
+        const p0 = base + i * (NV + 1) + j;
+        const p1 = p0 + NV + 1;
+        // Обход против часовой стрелки при взгляде спереди (поперёк луча — нормаль (−dy, dx))
+        idx.push(p0, p1, p0 + 1, p1, p1 + 1, p0 + 1);
+      }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  torsoCrossCache.set(key, g);
+  return g;
 }

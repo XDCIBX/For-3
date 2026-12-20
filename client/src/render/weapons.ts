@@ -23,7 +23,8 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
   // Заточенная кромка светлее полотна (у реликвий — раскалённая)
   const edgeCol = rank >= 4 ? 0xff9a6a : 0xf4f7fa;
   const darkSteel = rank >= 4 ? 0x3a1414 : 0x4a4e56;
-  const trim = rank >= 3 ? LUX[r] : rank >= 1 ? 0xd8b048 : 0x7c8189;
+  // Простой меч воина — с бронзовой гардой и навершием, прочее простое оружие — с железной отделкой
+  const trim = rank >= 3 ? LUX[r] : rank >= 1 ? 0xd8b048 : tpl === 'sword' ? 0xa8783e : 0x7c8189;
   const leather = rank >= 4 ? 0x2a0a0e : rank >= 3 ? 0x6a1c1c : 0x4a2e1a;
 
   const S = (geo: THREE.BufferGeometry, pos: V3, rot?: V3, scale?: V3) => add(part(geo, steelCol, { pos, rot, scale, outline: false, metal: 0.45, rough: 0.38, map: metalTex() }));

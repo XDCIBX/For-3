@@ -50,22 +50,47 @@ export function limb(rTop: number, rBot: number, len: number, bulge = 0.12, n = 
 }
 
 /** Торс: таз, талия, грудная клетка, покатые плечи; спина плоская, грудь вперёд. */
+/** Профиль торса (радиус, высота) — общий для формы и для деталей, ложащихся на грудь. */
+function torsoProfile(stout: number): [number, number][] {
+  return [
+    [0.0, -0.16],
+    [0.17, -0.14],
+    [0.245, -0.05],
+    [0.255, 0.06],
+    [0.24 + stout * 0.05, 0.2],
+    [0.25 + stout * 0.05, 0.3],
+    [0.28 + stout * 0.03, 0.42],
+    [0.295, 0.53],
+    [0.29, 0.62],
+    [0.25, 0.7],
+    [0.15, 0.765],
+    [0.0, 0.785],
+  ];
+}
+
+/** Передняя поверхность торса torsoShape(w, d, stout): z в точке (x, y) — чтобы герб или крест облегал грудь. */
+export function torsoFrontZ(x: number, y: number, w = 1, d = 1, stout = 0): number {
+  const prof = torsoProfile(stout);
+  let r = 0;
+  for (let i = 1; i < prof.length; i++) {
+    const [r0, y0] = prof[i - 1];
+    const [r1, y1] = prof[i];
+    if (y >= y0 && y <= y1) {
+      r = r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+      break;
+    }
+  }
+  const xr = x / w / (1.05 + 0.06 * Math.exp(-(((y - 0.64) / 0.08) ** 2)));
+  const sn = Math.min(1, Math.abs(xr) / Math.max(1e-4, r));
+  let z = r * Math.sqrt(1 - sn * sn) * 0.74;
+  const chest = Math.exp(-(((y - 0.52) / 0.13) ** 2)) * Math.exp(-(((Math.abs(xr) - 0.13) / 0.12) ** 2));
+  z += 0.035 * chest + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
+  return z * d;
+}
+
 export function torsoShape(w = 1, d = 1, stout = 0): THREE.BufferGeometry {
   return cached(`torso${w}|${d}|${stout}`, () => {
-    const prof: [number, number][] = [
-      [0.0, -0.16],
-      [0.17, -0.14],
-      [0.245, -0.05],
-      [0.255, 0.06],
-      [0.24 + stout * 0.05, 0.2],
-      [0.25 + stout * 0.05, 0.3],
-      [0.28 + stout * 0.03, 0.42],
-      [0.295, 0.53],
-      [0.29, 0.62],
-      [0.25, 0.7],
-      [0.15, 0.765],
-      [0.0, 0.785],
-    ];
+    const prof: [number, number][] = torsoProfile(stout);
     const g = new THREE.LatheGeometry(
       prof.map(([r, y]) => new THREE.Vector2(r, y)),
       seg(20),
