@@ -6,9 +6,11 @@ import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { buildCreature, type Creature } from './dragons';
 import { footShape, gait, handShape, headShape, legHeight, limb, torsoShape, type LegPose } from './anatomy';
 import { cape, fine, finest, foldedSkirt, furPatch, ribcage, rivetRing, strands } from './details';
-import { barkTex, chainTex, clothTex, hairTex, leafTex, leatherTex, metalTex, texturize, woodTex } from './textures';
+import { barkTex, chainTex, clothTex, furTex, hairTex, leafCardTex, leafTex, leatherTex, metalTex, texturize, woodTex } from './textures';
 import { buildWild } from './wilds';
 import { lathe, plate } from './forge';
+import { leafCards } from './rocks';
+import { furRing } from './garments';
 
 export interface MobAnimInput {
   moving: boolean;
@@ -101,6 +103,51 @@ function eyePair(head: THREE.Group, x: number, y: number, z: number, r: number, 
 function shrinkHead(r: Rig, headR: number, k: number) {
   r.head.scale.setScalar(k);
   r.head.position.y -= headR * 0.85 * (1 - k);
+}
+
+/**
+ * Узловатый ствол: цилиндр с продольными бороздами коры, наплывами и лёгким скручиванием.
+ * prof(t) — радиус по высоте (t = 0 снизу … 1 сверху); y0..y1 — высота.
+ */
+function gnarled(y0: number, y1: number, prof: (t: number) => number, seed: number, ridges = 9, twist = 0.6, capTop = false): THREE.BufferGeometry {
+  const nv = fine() ? 28 : 12;
+  const ny = fine() ? 16 : 6;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= ny; i++) {
+    const t = i / ny;
+    const y = y0 + (y1 - y0) * t;
+    const r0 = prof(t);
+    for (let j = 0; j <= nv; j++) {
+      const a = (j / nv) * Math.PI * 2;
+      const tw = a + t * twist;
+      // Борозды: острые гребни, широкие впадины; наплывы — медленный шум
+      const ridge = Math.pow(Math.abs(Math.sin(tw * ridges * 0.5 + seed)), 0.6) - 0.5;
+      const knot = Math.sin(a * 2 + seed * 3.1 + t * 5.3) * Math.sin(t * 7.1 + seed + a) * 0.5;
+      const r = r0 * (1 + ridge * 0.16 + knot * 0.08) * (capTop && i === ny ? 0.0 : 1);
+      pos.push(Math.sin(a) * r, y, Math.cos(a) * r);
+      uv.push((j / nv) * 2, ((y - y0) / Math.max(0.01, 2 * Math.PI * r0)) * 2);
+    }
+  }
+  for (let i = 0; i < ny; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * (nv + 1) + j, b = a + nv + 1;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Ветка от точки a к b: сужающийся узловатый цилиндр. */
+function branchTo(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, col: number, seed: number): THREE.Mesh {
+  const len = a.distanceTo(b);
+  const m = part(gnarled(0, len, (t) => THREE.MathUtils.lerp(r0, r1, t), seed, 6, 0.4), col, { map: barkTex(), outline: false });
+  m.position.copy(a);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return m;
 }
 
 function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: number; bodyH: number; headR: number; legLen: number; armLen: number; armR: number; hipW: number; bones?: boolean; barefoot?: boolean; stout?: number; noTorso?: boolean }): Rig {
@@ -583,7 +630,18 @@ export class MobModel {
           const a = -0.9 + (i / 8) * 1.8;
           r.torso.add(part(G.cone(0.03, 0.1, 5), 0xf0e4c8, { pos: [Math.sin(a) * 0.36, cy - 0.12 - Math.cos(a) * 0.08, Math.cos(a) * 0.34], rot: [Math.PI + 0.3, 0, 0], outline: false }));
         }
-        r.torso.add(part(G.halfSphere(0.3), 0x7a5a3a, { pos: [-0.42, cy - 0.02, 0], rot: [0, 0, 0.5], scale: [1.1, 0.6, 1.1], map: hairTex(), outline: false }));
+        if (fine()) {
+          // Шкура зверя на левом плече: космы прядей и лапа, перекинутая через грудь
+          r.torso.add(part(G.halfSphere(0.26), 0x6a4a2e, { pos: [-0.4, cy - 0.02, 0], rot: [0, 0, 0.5], scale: [1.1, 0.5, 1.1], map: furTex(), outline: false }));
+          r.torso.add(part(furRing('ogPelt', 0.24, 14, 0.24, 0.1, { flare: 0.25, jitter: 0.4, seed: 21 }), 0x7a5a3a, { pos: [-0.42, cy + 0.06, 0], rot: [0, 0, 0.5], map: furTex(), outline: false }));
+          r.torso.add(part(furRing('ogPelt2', 0.2, 12, 0.2, 0.09, { flare: 0.2, jitter: 0.4, seed: 22, offset: 0.5 }), 0x5a3e24, { pos: [-0.4, cy - 0.06, 0], rot: [0, 0, 0.5], map: furTex(), outline: false }));
+          r.torso.add(part(G.capsule(0.05, 0.4), 0x6a4a2e, { pos: [-0.12, cy - 0.12, 0.4], rot: [0, 0, 1.0], map: furTex(), outline: false }));
+          for (let k = 0; k < 3; k++) r.torso.add(part(G.cone(0.015, 0.06, 4), 0xf0e4c8, { pos: [0.06 + k * 0.03, cy - 0.27 - k * 0.012, 0.42], rot: [Math.PI, 0, 0], outline: false }));
+          // Шрамы на брюхе и пупок
+          r.torso.add(part(G.capsule(0.007, 0.18), 0x9a6448, { pos: [0.12, 0.38, 0.47], rot: [0, 0, 0.7], outline: false }));
+          r.torso.add(part(G.capsule(0.006, 0.12), 0x9a6448, { pos: [-0.18, 0.5, 0.42], rot: [0.2, 0, -0.5], outline: false }));
+          r.torso.add(part(G.sphere(0.025, 6, 4), 0x7a5232, { pos: [0, 0.26, 0.48], scale: [1, 1.4, 0.5], outline: false }));
+        } else r.torso.add(part(G.halfSphere(0.3), 0x7a5a3a, { pos: [-0.42, cy - 0.02, 0], rot: [0, 0, 0.5], scale: [1.1, 0.6, 1.1], map: hairTex(), outline: false }));
         if (fine()) for (const el of [r.elbowL, r.elbowR]) for (const y of [-0.15, -0.3]) el.add(part(G.torus(0.14, 0.02, Math.PI * 2, 4, 12), 0x4a3020, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
         // Дубина: бревно с сучками и железными шипами
         const club = new THREE.Group();
@@ -601,46 +659,101 @@ export class MobModel {
         break;
       }
       case 'treant': {
-        // Древень: ожившее дерево — кора, корни-ноги, ветви-руки, крона с цветами, светящиеся глаза в дупле
+        // Древень: ожившее дерево — узловатый ствол в бороздах коры, лицо в наплыве ствола, корни-ноги,
+        // ветви-руки с сучьями, крона из веток с листвой (листовые карточки на high/ultra), мох и лишайник
         const bark = 0x6a4a30;
         const barkDk = 0x4a3220;
+        const moss = 0x5a7a34;
         const r = biped({ skin: bark, torsoCol: bark, legCol: barkDk, bodyR: 0.42, bodyH: 0.62, headR: 0.32, legLen: 0.66, armLen: 0.9, armR: 0.12, hipW: 0.19, barefoot: true });
         const cy = r.chestY;
-        // Наросты коры и мох
-        for (let i = 0; i < 10; i++) {
-          const a = i * 0.63;
-          r.torso.add(part(G.box(0.09, 0.5 + (i % 3) * 0.12, 0.08), barkDk, { pos: [Math.cos(a) * 0.38, cy - 0.3 + (i % 2) * 0.1, Math.sin(a) * 0.34], rot: [0, -a, (i % 2 ? 0.1 : -0.1)], outline: false, map: barkTex() }));
-        }
-        for (const [x, y, z] of [[0.25, cy - 0.05, 0.25], [-0.3, cy - 0.35, 0.2], [0.1, cy + 0.05, -0.32]]) r.torso.add(part(G.ico(0.13, 1), 0x5a8a3a, { pos: [x, y, z], scale: [1.2, 0.5, 1], outline: false, map: leafTex() }));
-        // Дупло-лицо
+        // Ствол поверх анатомического торса: шире у бёдер, перехват в поясе, мощная грудь, сужение к шее
+        r.torso.add(
+          part(
+            gnarled(-0.02, cy + 0.3, (t) => 0.4 - 0.07 * Math.sin(t * Math.PI * 1.1) + 0.06 * Math.sin(t * Math.PI * 2.2) - Math.max(0, t - 0.8) * 0.9, 1.7, 11, 0.8),
+            bark,
+            { map: barkTex(), outline: false },
+          ),
+        );
+        // Наплывы-капы на стволе и дупло на груди
+        for (const [x, y, z, s] of [[0.32, cy - 0.45, 0.28, 0.13], [-0.36, cy - 0.15, 0.2, 0.1], [0.05, cy - 0.7, -0.42, 0.15]] as const)
+          r.torso.add(part(G.sphere(s, 10, 8), barkDk, { pos: [x, y, z], scale: [1.2, 0.9, 0.7], map: barkTex(), outline: false }));
+        r.torso.add(part(G.sphere(0.1, 10, 8), 0x140c06, { pos: [-0.14, cy - 0.38, 0.43], scale: [0.8, 1.3, 0.35], outline: false }));
+        // Мох на плечах и пояснице
+        // Мох — россыпью мелких подушек, а не «блинами»
+        for (const [x, y, z, s] of [[0.28, cy + 0.12, 0.08, 0.2], [-0.3, cy + 0.1, -0.05, 0.22], [0.1, cy - 0.85, 0.36, 0.16], [-0.2, cy - 0.5, -0.4, 0.18]] as const)
+          for (let k = 0; k < (fine() ? 4 : 1); k++)
+            r.torso.add(part(G.ico(s * (k ? 0.5 : 0.75), 1), k % 2 ? 0x6a8a3a : moss, { pos: [x + Math.sin(k * 2.3) * s * 0.6, y - k * 0.02, z + Math.cos(k * 2.3) * s * 0.5], scale: [1.2, 0.55, 1.1], outline: false, map: leafTex() }));
+        // Голова — продолжение ствола: наплыв лица, надбровная дуга, впадины глаз со свечением, пасть-дупло
         shrinkHead(r, 0.32, 0.9);
-        r.head.add(part(G.cyl(0.3, 0.36, 0.5, 9), bark, { outline: 0.02, map: barkTex() }));
-        // Дупло-рот и брови-наросты на поверхности ствола (были утоплены внутрь цилиндра)
-        r.head.add(part(G.sphere(0.13, 10, 8), 0x1a1008, { pos: [0, -0.1, 0.31], scale: [1.3, 0.7, 0.4], outline: false }));
-        for (const sd of [-1, 1]) r.head.add(part(G.sphere(0.055, 8, 6), 0xd0ff6a, { pos: [sd * 0.11, 0.08, 0.3], emissive: 0x9aff3a, emissiveIntensity: 1.6, outline: false }));
-        for (const sd of [-1, 1]) r.head.add(part(G.box(0.16, 0.05, 0.08), barkDk, { pos: [sd * 0.1, 0.15, 0.33], rot: [0.2, 0, sd * 0.25], outline: false }));
-        // Крона: шапки листвы, ветки, цветы
+        r.head.add(part(gnarled(-0.36, 0.34, (t) => 0.36 - 0.06 * t + 0.03 * Math.sin(t * 9), 4.2, 8, 0.5), bark, { map: barkTex(), outline: false }));
+        for (const sd of [-1, 1]) {
+          // Надбровный нарост — косой, к переносице ниже (хмурый взгляд)
+          r.head.add(part(G.capsule(0.055, 0.14), barkDk, { pos: [sd * 0.12, 0.14, 0.31], rot: [0.3, sd * 0.35, sd * (Math.PI / 2 - 0.35)], map: barkTex(), outline: false }));
+          r.head.add(part(G.sphere(0.075, 10, 8), 0x120a04, { pos: [sd * 0.13, 0.05, 0.31], scale: [1.1, 0.7, 0.45], outline: false }));
+          r.head.add(part(G.sphere(0.034, 8, 6), 0xd0ff6a, { pos: [sd * 0.13, 0.045, 0.335], emissive: 0x9aff3a, emissiveIntensity: 2.0, outline: false }));
+        }
+        r.head.add(part(G.cone(0.06, 0.16, 6), barkDk, { pos: [0, -0.05, 0.38], rot: [Math.PI / 2 - 0.4, 0, 0], map: barkTex(), outline: false }));
+        r.head.add(part(G.sphere(0.13, 12, 8), 0x0e0804, { pos: [0, -0.2, 0.3], scale: [1.35, 0.6, 0.45], outline: false }));
+        if (fine()) {
+          // Зубы-щепки по краю пасти и борода из мха
+          for (let k = 0; k < 5; k++) r.head.add(part(G.cone(0.02, 0.07, 4), 0x8a6a44, { pos: [(k - 2) * 0.06, -0.16, 0.35], rot: [Math.PI, 0, (k - 2) * 0.1], outline: false }));
+          r.head.add(part(strands('treantBeard', 9, 0.3, 0.05, 0.3, { fan: 0.6, depth: 0.15, curl: 0.2 }), 0x5a6a38, { pos: [0, -0.3, 0.24], rot: [0.2, 0, 0], outline: false }));
+        }
+        // Крона: ветви из макушки, на концах — комки листвы
         const crown = new THREE.Group();
-        for (const [x, y, z, s] of [[0, 0.65, 0, 0.62], [0.45, 0.48, 0.05, 0.44], [-0.45, 0.5, -0.05, 0.46], [0.1, 0.95, -0.15, 0.4], [-0.05, 0.5, -0.4, 0.42]] as const) crown.add(part(G.ico(s, 1), 0x4f8a34, { pos: [x, y, z], map: leafTex(), outline: 0.03 }));
-        for (const sd of [-1, 1]) crown.add(part(G.cyl(0.04, 0.07, 0.6, 6), barkDk, { pos: [sd * 0.25, 0.32, 0], rot: [0, 0, -sd * 0.7], outline: false, map: barkTex() }));
-        if (fine()) for (let i = 0; i < 8; i++) crown.add(part(G.sphere(0.05, 6, 4), i % 2 ? 0xf0a0c0 : 0xffe080, { pos: [Math.cos(i * 0.8) * 0.5, 0.55 + (i % 3) * 0.18, Math.sin(i * 0.8) * 0.45], outline: false }));
+        const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+        const tips: [THREE.Vector3, number][] = [];
+        const brs: [THREE.Vector3, THREE.Vector3, number][] = [
+          [V(0, 0.3, 0), V(0.05, 1.05, -0.05), 0.11],
+          [V(0.1, 0.3, 0), V(0.6, 0.8, 0.05), 0.08],
+          [V(-0.1, 0.3, 0), V(-0.62, 0.78, -0.05), 0.08],
+          [V(0, 0.3, -0.08), V(-0.05, 0.75, -0.55), 0.07],
+          [V(0.05, 0.3, 0.05), V(0.3, 0.9, 0.35), 0.06],
+        ];
+        brs.forEach(([a, b, w], i) => {
+          crown.add(branchTo(a, b, w, w * 0.35, barkDk, i * 1.3));
+          tips.push([b, 0.34 + w * 2]);
+          if (fine()) {
+            // Сучья с развилки
+            const mid = a.clone().lerp(b, 0.6);
+            const tw = b.clone().add(V(Math.sin(i * 2.1) * 0.3, 0.15, Math.cos(i * 2.1) * 0.3));
+            crown.add(branchTo(mid, tw, w * 0.45, w * 0.12, barkDk, i + 7));
+            tips.push([tw, 0.22]);
+          }
+        });
+        const balls: [number, number, number, number][] = [[0, 0.85, 0, 0.5], ...tips.map(([p, rr]) => [p.x, p.y, p.z, rr] as [number, number, number, number])];
+        for (const [x, y, z, rr] of balls) crown.add(part(G.ico(rr * (fine() ? 0.82 : 1), 1), 0x44752c, { pos: [x, y, z], scale: [1, 0.8, 1], map: leafTex(), outline: false }));
+        if (fine()) {
+          const cards = new THREE.Mesh(leafCards(balls, finest() ? 110 : 70, 0.55, 31), new THREE.MeshStandardMaterial({ color: 0x86b850, map: leafCardTex(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 }));
+          cards.userData.noBake = true;
+          crown.add(cards);
+          for (let i = 0; i < 10; i++) crown.add(part(G.sphere(0.045, 6, 4), i % 2 ? 0xf0a0c0 : 0xffe080, { pos: [Math.cos(i * 0.8) * 0.55, 0.65 + (i % 3) * 0.18, Math.sin(i * 0.8) * 0.5], outline: false }));
+        }
         r.head.add(crown);
-        // Руки-ветви: пальцы-сучья
+        // Руки-ветви: узловатые, сучья-пальцы, побеги с листьями
+        for (const [el, arm] of [[r.elbowL, r.armL], [r.elbowR, r.armR]] as const) {
+          arm.add(part(gnarled(-0.47, 0.06, (t) => 0.13 + 0.03 * Math.sin(t * 6), 2.2, 6, 0.4), bark, { map: barkTex(), outline: false }));
+          el.add(part(gnarled(-0.42, 0.02, (t) => 0.1 + 0.025 * t, 3.3, 6, 0.4), bark, { map: barkTex(), outline: false }));
+          if (fine()) el.add(branchTo(V(0, -0.2, 0), V(0.18, 0.1, -0.1), 0.035, 0.01, barkDk, 5));
+        }
         for (const h of [r.handL, r.handR]) {
-          for (let k = 0; k < 4; k++) h.add(part(G.cone(0.04, 0.32, 5), barkDk, { pos: [(k - 1.5) * 0.05, -0.12, 0.03], rot: [0.3, 0, (k - 1.5) * 0.3], outline: false }));
+          for (let k = 0; k < 4; k++) {
+            const a = V((k - 1.5) * 0.05, -0.04, 0.02);
+            h.add(branchTo(a, a.clone().add(V((k - 1.5) * 0.09, -0.3 - (k % 2) * 0.06, 0.06 + (k === 0 ? 0.08 : 0))), 0.04, 0.01, barkDk, k));
+          }
           h.add(part(G.ico(0.12, 1), 0x5a8a3a, { pos: [0, 0.02, -0.08], scale: [1, 0.6, 1], map: leafTex(), outline: false }));
         }
-        // Корни у стоп
-        // Корни расходятся от лодыжки вниз и в стороны, кончиками в землю (раньше торчали вбок над стопой)
-        const up = new THREE.Vector3(0, 1, 0);
-        for (const kn of [r.kneeL, r.kneeR]) for (let k = 0; k < 5; k++) {
-          const a = k * 1.26 + 0.3;
-          const d = new THREE.Vector3(Math.cos(a) * Math.sin(1.0), -Math.cos(1.0), Math.sin(a) * Math.sin(1.0));
-          const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d));
-          const len = 0.36 + (k % 2) * 0.08;
-          kn.add(part(G.cone(0.06, len, 5), barkDk, { pos: [d.x * len * 0.45, -r.shin + d.y * len * 0.45, d.z * len * 0.45], rot: [e.x, e.y, e.z], outline: false, map: barkTex() }));
+        // Корни у стоп: расходятся от лодыжки вниз и в стороны, кончиками в землю
+        for (const kn of [r.kneeL, r.kneeR]) {
+          kn.add(part(gnarled(-r.shin - 0.05, 0.04, (t) => 0.15 - 0.03 * t + 0.02 * Math.sin(t * 8), 6.1, 7, 0.5), barkDk, { map: barkTex(), outline: false }));
+          for (let k = 0; k < 6; k++) {
+            const a = k * 1.05 + 0.3;
+            const d = new THREE.Vector3(Math.cos(a) * Math.sin(1.1), -Math.cos(1.1), Math.sin(a) * Math.sin(1.1));
+            const len = 0.36 + (k % 2) * 0.1;
+            const base = V(0, -r.shin + 0.05, 0);
+            kn.add(branchTo(base, base.clone().addScaledVector(d, len), 0.07, 0.015, barkDk, k + 11));
+          }
         }
-        // Ствол, руки и ноги — в коре (гладкая «кожа» читалась как глина)
         texturize(r.body, { [bark]: barkTex(), [barkDk]: barkTex() }, (hex, map) => toon(hex, { map }));
         scale = 1.85;
         r.body.scale.setScalar(scale);

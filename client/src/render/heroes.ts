@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
-import { chainTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
+import { chainTex, ringTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
 import { earShape, footShape, pawShape, PAW_TOES, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoBackZ, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, rivetRing, skirtBand, stitchRing, strands } from './details';
@@ -131,6 +131,18 @@ function eye(x: number, iris = 0x5a3a22, lid = SKIN, glowing = false): THREE.Gro
 /** Модель героя: реалистичные пропорции, процедурная анимация, видимая экипировка. */
 const _sq = new THREE.Quaternion();
 const _sv = new THREE.Vector3();
+
+const auraMats = new Map<number, THREE.MeshBasicMaterial>();
+/** Мягкое кольцо-свечение под героем в цвет редкости снаряжения. */
+function auraMat(hex: number) {
+  let m = auraMats.get(hex);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color: hex, map: ringTex(), transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    m.userData.noAO = true;
+    auraMats.set(hex, m);
+  }
+  return m;
+}
 
 export class HeroModel {
   readonly cls: HeroClass;
@@ -458,7 +470,8 @@ export class HeroModel {
     this.ice.visible = false;
     this.root.add(this.ice);
 
-    this.aura = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 40).rotateX(-Math.PI / 2), glow(0xffb321, 0.7));
+    // Аура редких вещей: мягкое свечение у ног (градиентное кольцо), а не неоновый обод
+    this.aura = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3).rotateX(-Math.PI / 2), auraMat(0xffb321));
     this.aura.position.y = 0.05;
     this.aura.visible = false;
     this.root.add(this.aura);
@@ -1993,7 +2006,7 @@ export class HeroModel {
     const legendaryCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'legendary').length : 0;
     const epicCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'epic').length : 0;
     this.aura.visible = relicCount > 0 || legendaryCount > 0 || epicCount >= 2;
-    (this.aura.material as THREE.MeshBasicMaterial) = relicCount > 0 ? glow(0xff2a2a, 0.7, false) : glow(legendaryCount > 0 ? 0xffb321 : 0xbe6bff, 0.6);
+    this.aura.material = auraMat(relicCount > 0 ? 0xff3a2a : legendaryCount > 0 ? 0xffb321 : 0xb070ff);
   }
 
   playCast(s: number) {

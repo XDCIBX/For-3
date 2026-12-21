@@ -1030,6 +1030,155 @@ export function scaleTex() {
   });
 }
 
+/**
+ * Веточка с листьями на прозрачном фоне — «листовые карточки» крон (альфа-тест). Серым: цвет даёт экземпляр.
+ */
+export function leafCardTex() {
+  return make(
+    'leafCard',
+    256,
+    (g, s, r) => {
+      g.clearRect(0, 0, s, s);
+      const leaf = (x: number, y: number, a: number, l: number, v: number) => {
+        const w = l * r.range(0.34, 0.46);
+        g.save();
+        g.translate(x, y);
+        g.rotate(a);
+        const grd = g.createLinearGradient(0, -w, 0, w);
+        grd.addColorStop(0, grey(Math.min(1, v + 0.18)));
+        grd.addColorStop(0.5, grey(v));
+        grd.addColorStop(1, grey(v * 0.72));
+        g.fillStyle = grd;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.quadraticCurveTo(l * 0.45, -w * 1.5, l, 0);
+        g.quadraticCurveTo(l * 0.45, w * 1.5, 0, 0);
+        g.fill();
+        g.strokeStyle = grey(v * 0.62, 0.7);
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(l * 0.9, 0);
+        g.stroke();
+        g.restore();
+      };
+      // Несколько веточек от центра к краям: листья вдоль каждой, к концу мельче
+      const twigs = 7;
+      for (let t = 0; t < twigs; t++) {
+        const a0 = (t / twigs) * Math.PI * 2 + r.range(-0.3, 0.3);
+        const len = s * r.range(0.32, 0.46);
+        g.strokeStyle = grey(0.3);
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(s / 2, s / 2);
+        const ex = s / 2 + Math.cos(a0) * len, ey = s / 2 + Math.sin(a0) * len;
+        g.lineTo(ex, ey);
+        g.stroke();
+        const n = 6;
+        for (let k = 1; k <= n; k++) {
+          const f = k / n;
+          const x = s / 2 + Math.cos(a0) * len * f, y = s / 2 + Math.sin(a0) * len * f;
+          const l = s * (0.13 - f * 0.05) * r.range(0.85, 1.15);
+          for (const sd of [-1, 1]) leaf(x, y, a0 + sd * r.range(0.5, 0.95), l, r.range(0.5, 0.86));
+        }
+        leaf(ex, ey, a0 + r.range(-0.2, 0.2), s * 0.08, r.range(0.6, 0.86));
+      }
+      // Плотная середина
+      for (let k = 0; k < 14; k++) leaf(s / 2 + r.range(-s * 0.12, s * 0.12), s / 2 + r.range(-s * 0.12, s * 0.12), r.range(0, Math.PI * 2), s * r.range(0.09, 0.14), r.range(0.42, 0.7));
+    },
+    false,
+  );
+}
+
+/**
+ * Восточный ковёр (цветной): красное поле, кайма из нескольких полос с узором, медальон в центре, мелкие
+ * мотивы по полю и шерстяная «ворсинка». Рисуется в круге — под овальный ковёр таверны.
+ */
+export function rugTex() {
+  return make(
+    'rug',
+    512,
+    (g, s, r) => {
+      const c = s / 2;
+      const ring = (r0: number, col: string) => {
+        g.fillStyle = col;
+        g.beginPath();
+        g.arc(c, c, r0, 0, Math.PI * 2);
+        g.fill();
+      };
+      ring(c, '#2a1a3a');
+      ring(c * 0.97, '#c89a3a');
+      ring(c * 0.93, '#1e2a4a');
+      // Узор каймы: ромбы и точки по кругу
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const x = c + Math.cos(a) * c * 0.86, y = c + Math.sin(a) * c * 0.86;
+        g.save();
+        g.translate(x, y);
+        g.rotate(a);
+        g.fillStyle = i % 2 ? '#d8a848' : '#b8343a';
+        g.beginPath();
+        g.moveTo(-9, 0);
+        g.lineTo(0, -6);
+        g.lineTo(9, 0);
+        g.lineTo(0, 6);
+        g.fill();
+        g.restore();
+      }
+      ring(c * 0.79, '#c89a3a');
+      ring(c * 0.76, '#8e1e26');
+      // Мелкие мотивы по полю
+      for (let i = 0; i < 70; i++) {
+        const a = r.range(0, Math.PI * 2), d = Math.sqrt(r.next()) * c * 0.66;
+        if (d < c * 0.36) continue;
+        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d;
+        g.fillStyle = r.next() < 0.5 ? '#d8a848' : '#2a3a5a';
+        g.save();
+        g.translate(x, y);
+        g.rotate(a);
+        for (let k = 0; k < 4; k++) {
+          g.rotate(Math.PI / 2);
+          g.beginPath();
+          g.ellipse(0, 4, 2, 4, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+      }
+      // Медальон: звезда из лепестков в кольцах
+      ring(c * 0.36, '#c89a3a');
+      ring(c * 0.33, '#1e2a4a');
+      for (let i = 0; i < 12; i++) {
+        g.save();
+        g.translate(c, c);
+        g.rotate((i / 12) * Math.PI * 2);
+        g.fillStyle = i % 2 ? '#b8343a' : '#d8a848';
+        g.beginPath();
+        g.ellipse(0, c * 0.17, c * 0.05, c * 0.13, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+      ring(c * 0.08, '#d8a848');
+      ring(c * 0.045, '#8e1e26');
+      // Ворс: мелкий шум яркости и потёртость к центру
+      const img = g.getImageData(0, 0, s, s);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const n = 0.86 + r.next() * 0.2;
+        d[i] = Math.min(255, d[i] * n);
+        d[i + 1] = Math.min(255, d[i + 1] * n);
+        d[i + 2] = Math.min(255, d[i + 2] * n);
+      }
+      g.putImageData(img, 0, 0);
+      const wear = g.createRadialGradient(c, c, 0, c, c, c * 0.5);
+      wear.addColorStop(0, 'rgba(255,230,200,0.12)');
+      wear.addColorStop(1, 'rgba(255,230,200,0)');
+      g.fillStyle = wear;
+      g.fillRect(0, 0, s, s);
+    },
+    false,
+  );
+}
+
 /** Шлифованный металл: продольные риски и лёгкие пятна — клинки и латы оживают на свету. */
 export function metalTex() {
   return make('metal', 256, (g, s, r) => {

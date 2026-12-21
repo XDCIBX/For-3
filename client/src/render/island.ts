@@ -5,14 +5,15 @@ import { CityModel } from './town';
 import { MerchantModel } from './soldiers';
 import { ChickenModel, ChimneySmoke, PeasantModel } from './farmfolk';
 import { G, addOutline, faceted, glow, instancedOutline, part, swayToon, toon } from './toon';
-import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, foliageTex, grassTex, trackTex, hideTex, leafTex, normalFor, plasterTex, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
+import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, foliageTex, grassTex, trackTex, hideTex, leafCardTex, leafTex, normalFor, plasterTex, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
 import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, shadeHex as shade, wbox, wcyl, windowPart } from './architecture';
 import { lathe, tube } from './forge';
 import { fine } from './details';
 import { bakeStatic } from './bake';
+import { boulderGeo, leafCards } from './rocks';
 import { splitInstanced, splitMesh } from './chunks';
 import { DETAIL, count } from './detail';
-import { Flame, makeSun, portalMaterial, skyTexture, waterMaterial, type Stage } from './env';
+import { Flame, makeSun, motes, portalMaterial, skyTexture, waterMaterial, type Stage } from './env';
 import type { Particles } from './particles';
 
 /** Форма береговой линии (одинаковая для земли, пены и воды). */
@@ -281,6 +282,10 @@ export class IslandStage implements Stage {
     this.buildCamp(rng);
     if (this.open) this.buildOpenCamps(rng);
     this.buildDistant(rng);
+    // Пыльца и пушинки в лучах солнца вокруг героя (high/ultra)
+    if (DETAIL.level >= 2) {
+      this.scene.add(motes({ count: DETAIL.level >= 3 ? 260 : 150, color: 0xfff2c0, color2: 0xe8ffd0, size: 0.07, area: 36, height: 5, rise: 0.06, drift: 1.2, flicker: 0.6 }));
+    }
 
     // Неподвижные декорации склеиваем по участкам карты
     bakeStatic(this.scene, 12);
@@ -631,25 +636,25 @@ export class IslandStage implements Stage {
     switch (o.kind) {
       case 'rock': {
         const g = new THREE.Group();
-        const geo = faceted(new THREE.DodecahedronGeometry(1, 0));
-        const m = new THREE.Mesh(geo, toon(rng.pick([0x9ea3a8, 0x8f959b, 0xa9a59a]), { map: rockTex() }));
-        m.scale.set(o.r * 1.1, o.r * rng.range(0.7, 1.05), o.r * 1.0);
-        m.position.y = o.r * 0.35;
-        m.rotation.set(rng.range(0, 1), o.rot, rng.range(0, 0.5));
+        const mossy = rng.chance(0.65);
+        const tint = rng.pick([0x8c8e8c, 0x86888a, 0x958f84]);
+        const m = new THREE.Mesh(boulderGeo(Math.round(o.x * 7 + o.z * 13), mossy), toon(tint, { map: rockTex(), vertexColors: true }));
+        m.scale.set(o.r * 1.15, o.r * rng.range(0.75, 1.05), o.r * 1.05);
+        m.position.y = o.r * 0.3;
+        m.rotation.set(0, o.rot, 0);
         m.castShadow = m.receiveShadow = true;
-        addOutline(m, 0.04);
         g.add(m);
-        const moss = new THREE.Mesh(geo, toon(0x5a8a3e, { map: leafTex() }));
-        moss.scale.set(o.r * 0.85, o.r * 0.3, o.r * 0.8);
-        moss.position.y = o.r * 0.75;
-        moss.rotation.copy(m.rotation);
-        if (rng.chance(0.6)) g.add(moss);
-        if (rng.chance(0.5)) {
-          const small = new THREE.Mesh(geo, toon(0x9ea3a8, { map: rockTex() }));
-          small.scale.setScalar(o.r * 0.35);
-          small.position.set(o.r * 0.9, o.r * 0.12, o.r * 0.4);
-          addOutline(small, 0.03);
-          g.add(small);
+        // Осколки у подножия
+        const n = rng.int(1, 3);
+        for (let i = 0; i < n; i++) {
+          const a = rng.range(0, Math.PI * 2);
+          const sm = new THREE.Mesh(boulderGeo(i * 31 + Math.round(o.x), false), toon(tint, { map: rockTex(), vertexColors: true }));
+          const k = o.r * rng.range(0.18, 0.34);
+          sm.scale.set(k * 1.2, k * 0.8, k);
+          sm.position.set(Math.cos(a) * o.r * 1.05, k * 0.25, Math.sin(a) * o.r * 1.05);
+          sm.rotation.y = rng.range(0, 6);
+          sm.castShadow = DETAIL.level >= 2;
+          g.add(sm);
         }
         g.position.set(o.x, 0, o.z);
         s.add(g);
@@ -742,18 +747,23 @@ export class IslandStage implements Stage {
       true,
     );
     // Лиственные кроны — много неровных комков разного размера
+    const balls: Record<number, [number, number, number, number][]> = {};
     const lumps = (n: number, r: number, h: number, cy: number, seed: number) => {
       const rr = new Rng(seed);
-      const parts: THREE.BufferGeometry[] = [new THREE.IcosahedronGeometry(r * 0.75, 1).translate(0, cy, 0)];
+      const bl: [number, number, number, number][] = [[0, cy, 0, r * 0.75]];
       for (let i = 0; i < n; i++) {
         const a = rr.range(0, Math.PI * 2);
         const d = rr.range(0.35, 0.85) * r;
-        parts.push(new THREE.IcosahedronGeometry(r * rr.range(0.38, 0.6), 1).translate(Math.cos(a) * d, cy + rr.range(-0.45, 0.6) * h, Math.sin(a) * d));
+        bl.push([Math.cos(a) * d, cy + rr.range(-0.45, 0.6) * h, Math.sin(a) * d, r * rr.range(0.38, 0.6)]);
       }
-      return mergeGeometries(parts)!;
+      balls[seed] = bl;
+      return mergeGeometries(bl.map(([x, y, z, br]) => new THREE.IcosahedronGeometry(br, 1).translate(x, y, z)))!;
     };
     const oakFoliage = organic(lumps(11, 1.6, 1.2, 2.75, 7), 0.12, 0.42, false);
     const birchFoliage = organic(lumps(8, 1.15, 1.3, 3.05, 11), 0.1, 0.48, false);
+    const cardsN = [0, 0, 70, 110][DETAIL.level];
+    const oakCards = cardsN ? leafCards(balls[7], cardsN, 1.0, 71) : null;
+    const birchCards = cardsN ? leafCards(balls[11], Math.round(cardsN * 0.7), 0.8, 113) : null;
     // Нормали — наполовину «облаком»: крона читается объёмом, но комки видны
     for (const g of [oakFoliage, birchFoliage]) {
       const p = g.attributes.position;
@@ -777,9 +787,9 @@ export class IslandStage implements Stage {
       new THREE.CylinderGeometry(0.035, 0.07, 0.9, 6).rotateZ(-0.7).translate(0.3, 2.3, 0),
     ])!;
     const defs = [
-      { trees: byVar[0], foliage: pineFoliage, trunk: trunkGeo, fcol: [0x2a5a3a, 0x30663f, 0x264f34], tcol: 0x7a4a26 },
-      { trees: byVar[1], foliage: oakFoliage, trunk: trunkGeo, fcol: [0x4a7a35, 0x568a3c, 0x3f6c30, 0x6a8a3c], tcol: 0x80522a },
-      { trees: byVar[2], foliage: birchFoliage, trunk: birchTrunk, fcol: [0x7a9038, 0x8f923a, 0x6a8636], tcol: 0xf2efe6 },
+      { trees: byVar[0], foliage: pineFoliage, cards: null as THREE.BufferGeometry | null, trunk: trunkGeo, fcol: [0x2f6a40, 0x367447, 0x2c5e3a], tcol: 0x7a4a26 },
+      { trees: byVar[1], foliage: oakFoliage, cards: oakCards, trunk: trunkGeo, fcol: [0x4a7a35, 0x568a3c, 0x3f6c30, 0x6a8a3c], tcol: 0x80522a },
+      { trees: byVar[2], foliage: birchFoliage, cards: birchCards, trunk: birchTrunk, fcol: [0x7a9038, 0x8f923a, 0x6a8636], tcol: 0xf2efe6 },
     ];
     const c = new THREE.Color();
     for (const d of defs) {
@@ -798,6 +808,19 @@ export class IslandStage implements Stage {
       });
       foliage.castShadow = trunk.castShadow = true;
       foliage.receiveShadow = trunk.receiveShadow = true;
+      if (d.cards) {
+        const cMat = swayToon(0xffffff, 0.045, { map: leafCardTex(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true }, true);
+        const cards = new THREE.InstancedMesh(d.cards, cMat, d.trees.length);
+        for (let i = 0; i < d.trees.length; i++) {
+          foliage.getMatrixAt(i, dummy.matrix);
+          cards.setMatrixAt(i, dummy.matrix);
+          // Листва на карточках чуть светлее и теплее комков — край кроны ловит солнце
+          cards.setColorAt(i, c.set(d.fcol[i % d.fcol.length]).multiplyScalar(1.12));
+        }
+        cards.castShadow = DETAIL.level >= 3;
+        cards.receiveShadow = true;
+        this.scene.add(cards);
+      }
       this.scene.add(foliage, trunk, instancedOutline(foliage, 0.05, 0.035, true), instancedOutline(trunk, 0.04));
       if (d.tcol === 0xf2efe6) {
         // Тёмные полоски берёзы
@@ -935,6 +958,23 @@ export class IslandStage implements Stage {
     berries.count = nb;
     bushes.castShadow = true;
     this.scene.add(bushes, berries, instancedOutline(bushes, 0.035, 0));
+    if (DETAIL.level >= 2 && n > 0) {
+      // Листовые карточки по поверхности куста — рваный лиственный край вместо гладкого шара
+      const bl: [number, number, number, number][] = [[0, 0.45, 0, 0.6], [0.5, 0.35, 0.1, 0.45], [-0.45, 0.32, -0.1, 0.42]];
+      const cards = new THREE.InstancedMesh(
+        leafCards(bl, DETAIL.level >= 3 ? 34 : 22, 0.5, 57),
+        swayToon(0xffffff, 0.05, { map: leafCardTex(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true }),
+        n,
+      );
+      for (let i = 0; i < n; i++) {
+        bushes.getMatrixAt(i, dummy.matrix);
+        cards.setMatrixAt(i, dummy.matrix);
+        bushes.getColorAt(i, gc);
+        cards.setColorAt(i, gc.multiplyScalar(1.15));
+      }
+      cards.receiveShadow = true;
+      this.scene.add(cards);
+    }
 
     // Грибы и камешки
     const mushN = Math.round(count(50) * this.dens);

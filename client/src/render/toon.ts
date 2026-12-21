@@ -70,7 +70,7 @@ export function surfaceOf(hex: number, o: ToonOpts = {}): Surface {
 }
 
 /** Цвета кожи мобов: на «высоком» и «ультра» они получают текстуру шкуры с рельефом. */
-const HIDE_HEX = new Set([0x7a8f4a, 0x5f7438, 0x7d8a86, 0x8e9a92, 0x6a7f40, 0x6f7c78, 0x52662e]);
+const HIDE_HEX = new Set([0x7a8f4a, 0x5f7438, 0x7d8a86, 0x8e9a92, 0x6a7f40, 0x6f7c78, 0x52662e, 0xb08a5a, 0xc09a6a]);
 
 export function toon(color: THREE.ColorRepresentation, o: ToonOpts = {}): THREE.MeshStandardMaterial {
   if (!o.map && !o.vertexColors && DETAIL.level >= 2 && typeof color === 'number' && HIDE_HEX.has(color)) o = { ...o, map: hideTex() };
@@ -252,6 +252,8 @@ export function outlineMaterial(thickness: number, sway = 0, fade = false) {
 /** Тун-материал с покачиванием на ветру (для крон деревьев, травы). fade — просвечивание перед героем. */
 export function swayToon(color: THREE.ColorRepresentation, amount: number, opts: THREE.MeshStandardMaterialParameters = {}, fade = false): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: natural(new THREE.Color(color)), roughness: 0.82, metalness: 0, envMapIntensity: 0.7, ...opts });
+  // Качается на ветру в шейдере — в проход затенения (AO) не идёт: там оно стоит неподвижно
+  m.userData.noAO = true;
   if (opts.map && !opts.normalMap) {
     m.normalMap = normalFor(opts.map);
     m.normalScale.set(0.5, 0.5);

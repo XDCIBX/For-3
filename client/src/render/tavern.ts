@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { G, glow, part, toon } from './toon';
-import { repeated, rockTex, sandTex, stoneTex, texturize, woodTex } from './textures';
+import { repeated, rockTex, rugTex, sandTex, stoneTex, texturize, woodTex } from './textures';
+import { fine } from './details';
 import { bakeStatic } from './bake';
 import { Flame, canvasLabel, makeSun, type Stage } from './env';
 import type { Particles } from './particles';
@@ -52,16 +53,25 @@ export class TavernStage implements Stage {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 12).rotateX(-Math.PI / 2), toon(0xa8743f, { map: repeated(woodTex(), 4, 3) }));
     floor.receiveShadow = true;
     s.add(floor);
-    // Ковёр
-    const rug = new THREE.Mesh(new THREE.CircleGeometry(2.6, 32).rotateX(-Math.PI / 2), toon(0xa8323a));
+    // Ковёр с узором; на краях — бахрома из кисточек
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48).rotateX(-Math.PI / 2), toon(0xffffff, { map: rugTex(), rough: 0.95 }));
     rug.scale.set(1.5, 1, 0.8);
     rug.position.set(0, 0.02, 1.8);
     rug.receiveShadow = true;
     s.add(rug);
-    const rugIn = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.15, 32).rotateX(-Math.PI / 2), toon(0xffc93c));
-    rugIn.scale.set(1.5, 1, 0.8);
-    rugIn.position.set(0, 0.03, 1.8);
-    s.add(rugIn);
+    if (fine()) {
+      const tassel = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.02, 0.16, 4).rotateZ(Math.PI / 2).translate(0.08, 0, 0), toon(0xd8c8a0), 90);
+      const dm = new THREE.Object3D();
+      for (let i = 0; i < 90; i++) {
+        const a = (i / 90) * Math.PI * 2;
+        dm.position.set(Math.cos(a) * 2.6 * 1.5, 0.025, 1.8 + Math.sin(a) * 2.6 * 0.8);
+        dm.rotation.set(0, -Math.atan2(Math.sin(a) * 0.8 / 1.5, Math.cos(a)) , 0);
+        dm.updateMatrix();
+        tassel.setMatrixAt(i, dm.matrix);
+      }
+      tassel.receiveShadow = true;
+      s.add(tassel);
+    }
 
     // Стены
     const wallCol = 0xd8c0a0;

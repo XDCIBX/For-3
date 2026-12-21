@@ -3,8 +3,9 @@ import { Rng, type Obstacle, type WorldData } from '@game/shared';
 import { G, TIME, faceted, part, toon } from './toon';
 import { normalFor, rockTex } from './textures';
 import { bakeStatic } from './bake';
+import { boulderGeo } from './rocks';
 import { DETAIL, count } from './detail';
-import { makeSun, skyTexture, type Stage } from './env';
+import { makeSun, motes, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
 
 /**
@@ -74,6 +75,73 @@ export function lavaMaterial(scale = 0.35): THREE.ShaderMaterial {
   });
 }
 
+/**
+ * Сеть трещин как у остывшей лавы: ячейки Вороного — плиты корки, их границы — раскалённые швы.
+ * vEdge(p) — разность двух ближайших расстояний (F2 − F1): у шва близко к нулю.
+ */
+const VORO_GLSL = /* glsl */ `
+  vec2 lvHash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+  float lvHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float lvNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(lvHash(i), lvHash(i + vec2(1, 0)), u.x), mix(lvHash(i + vec2(0, 1)), lvHash(i + vec2(1, 1)), u.x), u.y);
+  }
+  float vEdge(vec2 x) {
+    vec2 n = floor(x), f = fract(x);
+    float d1 = 8.0, d2 = 8.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 g = vec2(float(i), float(j));
+      vec2 r = g + lvHash2(n + g) * 0.85 + 0.075 - f;
+      float d = length(r);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    return d2 - d1;
+  }
+`;
+
+/**
+ * Базальт логова (скалы, сталагмиты, арки пещер): тёмный камень, по которому в мировых координатах идут
+ * светящиеся жилы — те же «швы» Вороного, спроецированные с трёх сторон по нормали. Жар неравномерный: где-то
+ * жилы раскалены, где-то едва тлеют. На «низком» — без жил (только цвет).
+ */
+const basaltCache = new Map<string, THREE.MeshStandardMaterial>();
+export function basaltMaterial(color: number, heat = 1): THREE.MeshStandardMaterial {
+  const key = `${DETAIL.level}|${color}|${heat}`;
+  const hit = basaltCache.get(key);
+  if (hit) return hit;
+  const m = new THREE.MeshStandardMaterial({ color, map: rockTex(), roughness: 0.78, metalness: 0.05, envMapIntensity: 0.35, normalMap: normalFor(rockTex(), 3), normalScale: new THREE.Vector2(1.1, 1.1), flatShading: false });
+  basaltCache.set(key, m);
+  if (DETAIL.level < 2) return m;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.time = TIME;
+    sh.vertexShader = 'varying vec3 vLW;\nvarying vec3 vLN;\n' + sh.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+      vLW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vLN = normalize(mat3(modelMatrix) * objectNormal);`,
+    );
+    sh.fragmentShader = 'uniform float time;\nvarying vec3 vLW;\nvarying vec3 vLN;\n' + VORO_GLSL + sh.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      {
+        vec3 w = abs(vLN); w = w / (w.x + w.y + w.z);
+        float e = vEdge(vLW.zy * 0.9) * w.x + vEdge(vLW.xz * 0.9 + 7.3) * w.y + vEdge(vLW.xy * 0.9 + 3.1) * w.z;
+        float hot = smoothstep(0.25, 0.75, lvNoise(vLW.xz * 0.11 + vLW.y * 0.2)) * ${heat.toFixed(2)};
+        // Внизу камень горячее (жар от пола), к вершине жилы гаснут
+        hot *= 1.0 - smoothstep(0.6, 3.2, vLW.y) * 0.75;
+        float core = 1.0 - smoothstep(0.0, 0.045, e);
+        float halo = 1.0 - smoothstep(0.0, 0.2, e);
+        float pulse = 0.8 + 0.2 * sin(time * 1.6 + vLW.x * 0.7 + vLW.z * 0.5);
+        diffuseColor.rgb *= 1.0 - halo * 0.45;
+        totalEmissiveRadiance += (vec3(2.6, 0.75, 0.12) * core + vec3(0.55, 0.09, 0.015) * halo * halo) * hot * pulse;
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => `basalt-${heat.toFixed(2)}`;
+  return m;
+}
+
 export class LairStage implements Stage {
   readonly name = 'lair';
   readonly scene = new THREE.Scene();
@@ -88,12 +156,18 @@ export class LairStage implements Stage {
   constructor(world: WorldData) {
     this.world = world;
     const s = this.scene;
-    s.fog = new THREE.Fog(0x4a1e12, 45, 130);
-    s.background = skyTexture('#1e0a06', '#4a1a0c', '#7a2a10');
-    s.add(new THREE.HemisphereLight(0xffc0a0, 0x5a2a18, 1.3));
-    // Свет из жерла вулкана над головой: тусклый, оранжевый
-    this.sun = makeSun(3.3, 0xffd4a8, [-18, 46, 20], 40, 2048);
+    // Дымная багровая мгла: дальние стены кратера тонут в ней
+    s.fog = new THREE.Fog(0x2a0e08, 38, 118);
+    s.background = skyTexture('#0c0403', '#2a0c06', '#5a1a08');
+    // Сверху — тусклый пепельный свет из жерла, снизу — жар лавы, подсвечивающий всё оранжевым
+    s.add(new THREE.HemisphereLight(0xb08070, 0x8a2a08, 1.05));
+    // Свет из жерла вулкана над головой: тёплый, приглушённый
+    this.sun = makeSun(2.5, 0xffc290, [-18, 46, 20], 40, 2048);
     s.add(this.sun, this.sun.target);
+    // Контровой свет от лавового моря за стенами: огненная кромка по силуэтам героев и чудовищ
+    const rim = new THREE.DirectionalLight(0xff5a18, 1.5);
+    rim.position.set(20, 9, -34);
+    s.add(rim);
 
     const rng = new Rng(world.seed + 333);
     this.buildGround();
@@ -129,12 +203,14 @@ export class LairStage implements Stage {
     const uvs: number[] = [];
     const idx: number[] = [];
     const c = new THREE.Color();
-    const basalt = new THREE.Color(0x66574e);
-    const ash = new THREE.Color(0x8a7a6c);
-    const scorch = new THREE.Color(0x40322c);
-    const wallC = new THREE.Color(0x52423a);
+    const basalt = new THREE.Color(0x3c3330);
+    const ash = new THREE.Color(0x5e524b);
+    const scorch = new THREE.Color(0x1e1716);
+    const wallC = new THREE.Color(0x2e2522);
     const gold = new THREE.Color(0x8a6a2a);
     const { pond, ruins, spawns } = this.world;
+    // На высоком и ультра трещины рисует шейдер (чёткие швы плит), на низком — свечение по вершинам
+    const fine = DETAIL.level >= 2;
     const caveAngles = spawns.map((sp) => Math.atan2(sp.z, sp.x));
     const push = (x: number, y: number, z: number, glowV: number) => {
       pos.push(x, y, z);
@@ -171,7 +247,7 @@ export class LairStage implements Stage {
         if (gd < 5) c.lerp(gold, (1 - gd / 5) * 0.6);
         // Свечение: трещины, кромка лавового озера, жар у основания стен
         let gl = 0;
-        if (rr < R - 0.5) gl = Math.max(0, 1 - crack(x, z) / 0.075) * (0.5 + 0.5 * Math.max(0, noise(x * 0.5 + 3, z * 0.5)));
+        if (rr < R - 0.5 && !fine) gl = Math.max(0, 1 - crack(x, z) / 0.075) * (0.5 + 0.5 * Math.max(0, noise(x * 0.5 + 3, z * 0.5)));
         const pd = Math.hypot(x - pond.x, z - pond.z);
         if (pd < pond.r + 2.2) {
           gl = Math.max(gl, Math.max(0, 1 - (pd - pond.r) / 2.2) * 0.8);
@@ -205,14 +281,39 @@ export class LairStage implements Stage {
       sh.vertexShader = 'attribute float glow;\nvarying float vGlow;\nvarying vec2 vXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\nvXZ = position.xz;');
       sh.fragmentShader =
         'uniform float time;\nvarying float vGlow;\nvarying vec2 vXZ;\n' +
+        (fine ? VORO_GLSL : '') +
         sh.fragmentShader.replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
           float pulse = 0.75 + 0.25 * sin(time * 1.7 + vXZ.x * 0.4 + vXZ.y * 0.3);
-          totalEmissiveRadiance += vec3(1.6, 0.42, 0.06) * vGlow * vGlow * pulse;`,
+          totalEmissiveRadiance += vec3(1.6, 0.42, 0.06) * vGlow * vGlow * pulse;
+          #ifdef LAIR_CRACKS
+          {
+            // Плиты остывшей корки и раскалённые швы между ними; крупная сеть и мелкая внутри плит
+            vec2 q = vXZ + vec2(lvNoise(vXZ * 0.35), lvNoise(vXZ * 0.35 + 9.1)) * 1.4;
+            float e1 = vEdge(q * 0.42);
+            float e2 = vEdge(q * 1.15 + 4.7);
+            float r = length(vXZ);
+            // Раскалённые зоны — пятнами; вне их швы остывшие: тёмные бороздки без свечения
+            float zone = smoothstep(0.6, 0.86, lvNoise(vXZ * 0.075 + 2.0)) * (1.0 - smoothstep(LAIR_R - 3.0, LAIR_R, r));
+            float wcore = mix(0.012, 0.05, zone);
+            float core = 1.0 - smoothstep(0.0, wcore, e1);
+            float halo = 1.0 - smoothstep(0.0, mix(0.08, 0.24, zone), e1);
+            float fineC = (1.0 - smoothstep(0.0, 0.03, e2)) * 0.5;
+            float flow = 0.7 + 0.3 * sin(time * 1.3 + lvNoise(vXZ * 0.6 + time * 0.15) * 6.0);
+            // Пепел и сажа пятнами по плитам
+            float ash = smoothstep(0.45, 0.8, lvNoise(vXZ * 0.33 + 7.3));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.38, 0.36), ash * 0.35 * (1.0 - zone));
+            diffuseColor.rgb *= 1.0 - halo * (0.35 + 0.3 * zone) - fineC * 0.45 - core * 0.3 * (1.0 - zone);
+            totalEmissiveRadiance += (vec3(2.0, 0.52, 0.08) * core + vec3(0.36, 0.06, 0.01) * halo * halo + vec3(0.9, 0.22, 0.04) * fineC * zone) * zone * flow;
+            // Остывающие швы на краю зон — тусклое тление
+            totalEmissiveRadiance += vec3(0.3, 0.05, 0.01) * core * smoothstep(0.42, 0.6, lvNoise(vXZ * 0.075 + 2.0)) * (1.0 - zone);
+          }
+          #endif`,
         );
     };
-    mat.customProgramCacheKey = () => 'lair-ground';
+    if (fine) (mat as THREE.MeshStandardMaterial & { defines: Record<string, string> }).defines = { LAIR_CRACKS: "", LAIR_R: R.toFixed(1) };
+    mat.customProgramCacheKey = () => `lair-ground-${fine}`;
     const ground = new THREE.Mesh(geo, mat);
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -241,30 +342,49 @@ export class LairStage implements Stage {
         // Сталагмит: несколько неровных конусов, темнее к основанию
         const g = new THREE.Group();
         const h = (2.2 + o.variant * 0.8) * o.scale;
-        g.add(part(jagged(new THREE.ConeGeometry(o.r * 1.15, h, 8, 3), 0.12, o.x + o.z), 0x3a302a, { pos: [0, h / 2, 0], rough: 0.9 }));
-        for (let i = 0; i < 2; i++) {
+        const main = new THREE.Mesh(jagged(new THREE.ConeGeometry(o.r * 1.15, h, 10, 6), 0.12, o.x + o.z), basaltMaterial(0x3a302c));
+        main.position.y = h / 2;
+        g.add(main);
+        for (let i = 0; i < 3; i++) {
           const a = rng.range(0, Math.PI * 2);
-          const hh = h * rng.range(0.35, 0.55);
-          g.add(part(jagged(new THREE.ConeGeometry(o.r * 0.55, hh, 7, 2), 0.1, a), 0x4a3c34, { pos: [Math.cos(a) * o.r * 0.8, hh / 2, Math.sin(a) * o.r * 0.8], rough: 0.9 }));
+          const hh = h * rng.range(0.3, 0.55);
+          const m = new THREE.Mesh(jagged(new THREE.ConeGeometry(o.r * rng.range(0.4, 0.6), hh, 8, 3), 0.12, a), basaltMaterial(0x4a3e38));
+          m.position.set(Math.cos(a) * o.r * 0.85, hh / 2, Math.sin(a) * o.r * 0.85);
+          m.rotation.set(Math.sin(a) * 0.15, 0, Math.cos(a) * 0.15);
+          g.add(m);
         }
+        for (const m of g.children) (m as THREE.Mesh).castShadow = (m as THREE.Mesh).receiveShadow = true;
         g.position.set(o.x, 0, o.z);
         g.rotation.y = o.rot;
         s.add(g);
         break;
       }
       case 'rock': {
-        const geo = jagged(new THREE.DodecahedronGeometry(o.r * 1.05, 1), 0.14, o.x * 3 + o.z);
-        const m = new THREE.Mesh(geo, toon(0x2a2220, { map: rockTex(), rough: 0.88 }));
-        m.scale.set(1, 0.75, 1);
-        m.position.set(o.x, o.r * 0.45, o.z);
-        m.rotation.y = o.rot;
+        // Глыба базальта: основной блок со сколами и пара обломков рядом; жилы лавы — в материале
+        // Валун со сколами (плоские грани читаются сверху), чуть вытянут и приплюснут
+        const m = new THREE.Mesh(boulderGeo(Math.round(o.x * 11 + o.z * 5), false), basaltMaterial(0x2e2624));
+        m.scale.set(o.r * 1.15, o.r * rng.range(0.7, 0.95), o.r * 1.0);
+        m.position.set(o.x, o.r * 0.3, o.z);
+        m.rotation.set(0, o.rot, 0);
         m.castShadow = m.receiveShadow = true;
         s.add(m);
-        // Тлеющая трещина на глыбе
-        const vein = new THREE.Mesh(G.box(o.r * 1.4, 0.04, 0.06), toon(0xff6a1a, { emissive: 0xff5a10, emissiveIntensity: 1.4 }));
-        vein.position.set(o.x, o.r * 0.55, o.z);
-        vein.rotation.set(0.4, o.rot + 0.7, 0.2);
-        s.add(vein);
+        for (let i = 0; i < 2; i++) {
+          const a = o.rot + i * 2.4 + rng.range(-0.5, 0.5);
+          const rr = o.r * rng.range(0.28, 0.42);
+          const c = new THREE.Mesh(boulderGeo(i * 17 + Math.round(o.z * 3), false), basaltMaterial(0x3a302c, 0.6));
+          c.position.set(o.x + Math.cos(a) * (o.r + rr * 0.6), rr * 0.3, o.z + Math.sin(a) * (o.r + rr * 0.6));
+          c.rotation.set(0, a * 2, 0);
+          c.scale.set(rr * 1.1, rr * 0.75, rr);
+          c.castShadow = c.receiveShadow = true;
+          s.add(c);
+        }
+        if (DETAIL.level < 2) {
+          // Тлеющая трещина на глыбе (на высоком и ультра жилы рисует материал)
+          const vein = new THREE.Mesh(G.box(o.r * 1.4, 0.04, 0.06), toon(0xff6a1a, { emissive: 0xff5a10, emissiveIntensity: 1.4 }));
+          vein.position.set(o.x, o.r * 0.55, o.z);
+          vein.rotation.set(0.4, o.rot + 0.7, 0.2);
+          s.add(vein);
+        }
         break;
       }
       case 'hoard':
@@ -349,7 +469,12 @@ export class LairStage implements Stage {
       g.add(mouth);
       for (let i = 0; i <= 6; i++) {
         const t = (i / 6) * Math.PI;
-        g.add(part(jagged(new THREE.DodecahedronGeometry(0.75, 0), 0.15, i + a), 0x3a2e28, { pos: [Math.cos(t) * 2.8, Math.sin(t) * 2.8, 0], rough: 0.9 }));
+        {
+          const st = new THREE.Mesh(jagged(new THREE.DodecahedronGeometry(0.8, 1), 0.18, i + a), basaltMaterial(0x30282a, 0.8));
+          st.position.set(Math.cos(t) * 2.8, Math.sin(t) * 2.8, 0);
+          st.rotation.set(i, i * 2, 0);
+          g.add(st);
+        }
       }
       // Тлеющие глаза во тьме
       for (const x of [-0.5, 0.5]) {
@@ -427,18 +552,39 @@ export class LairStage implements Stage {
     // Мелкие обломки базальта
     const pebGeo = faceted(new THREE.DodecahedronGeometry(0.16, 0));
     const pebN = count(260);
-    const pebbles = new THREE.InstancedMesh(pebGeo, toon(0x2a2220, { rough: 0.9 }), pebN);
+    const pebbles = new THREE.InstancedMesh(pebGeo, basaltMaterial(0x2c2422, 0.35), pebN);
+    pebbles.castShadow = DETAIL.level >= 3;
     const dm = new THREE.Object3D();
     let k = 0;
+    // Обломки лежат осыпями — у глыб, сталагмитов и подножия стен, а не ровной россыпью по всему полу
+    const anchors = this.world.obstacles.filter((o) => o.kind === 'rock' || o.kind === 'stalagmite');
     for (let tries = 0; tries < pebN * 4 && k < pebN; tries++) {
-      const a = rng.range(0, Math.PI * 2);
-      const d = Math.sqrt(rng.next()) * (R - 0.5);
-      const x = Math.cos(a) * d;
-      const z = Math.sin(a) * d;
-      if (!free(x, z, 0.3)) continue;
-      dm.position.set(x, 0.04, z);
+      let x: number, z: number, sc: number;
+      const pick = rng.next();
+      if (pick < 0.55 && anchors.length) {
+        const o = anchors[(rng.next() * anchors.length) | 0];
+        const a = rng.range(0, Math.PI * 2);
+        const d = o.r + 0.15 + Math.pow(rng.next(), 1.8) * 2.2;
+        x = o.x + Math.cos(a) * d;
+        z = o.z + Math.sin(a) * d;
+        sc = rng.range(0.6, 2.2) * (1.4 - (d - o.r) / 2.6);
+      } else if (pick < 0.85) {
+        const a = rng.range(0, Math.PI * 2);
+        const d = R - Math.pow(rng.next(), 1.5) * 3.5;
+        x = Math.cos(a) * d;
+        z = Math.sin(a) * d;
+        sc = rng.range(0.7, 2.4);
+      } else {
+        const a = rng.range(0, Math.PI * 2);
+        const d = Math.sqrt(rng.next()) * (R - 0.5);
+        x = Math.cos(a) * d;
+        z = Math.sin(a) * d;
+        sc = rng.range(0.4, 1.0);
+      }
+      if (!free(x, z, 0.3) || Math.hypot(x, z) > R + 0.3) continue;
+      dm.position.set(x, 0.03 * sc, z);
       dm.rotation.set(rng.range(0, 3), rng.range(0, 3), 0);
-      dm.scale.setScalar(rng.range(0.5, 1.6));
+      dm.scale.set(sc, sc * rng.range(0.5, 0.9), sc);
       dm.updateMatrix();
       pebbles.setMatrixAt(k++, dm.matrix);
     }
@@ -462,6 +608,11 @@ export class LairStage implements Stage {
     }
     embers.count = k;
     s.add(embers);
+    // Искры поднимаются от трещин, хлопья пепла кружат (всё в шейдере)
+    if (DETAIL.level >= 2) {
+      s.add(motes({ count: DETAIL.level >= 3 ? 320 : 180, color: 0xff7a20, color2: 0xffc060, size: 0.08, area: 34, height: 9, rise: 0.9, drift: 0.8, flicker: 0.7 }));
+      s.add(motes({ count: DETAIL.level >= 3 ? 160 : 90, color: 0x5a524e, color2: 0x8a807a, size: 0.09, area: 34, height: 8, rise: -0.25, drift: 1.6, additive: false, flicker: 0 }));
+    }
     // Дымящие трещины
     for (let i = 0; i < 2 + DETAIL.level * 2; i++) {
       const a = rng.range(0, Math.PI * 2);

@@ -1,5 +1,6 @@
 // Просмотрщик моделей для разработки: /dev/preview.html
 import * as THREE from 'three';
+import { installGrade } from '../src/render/grade';
 import { HeroModel } from '../src/render/heroes';
 import { buildWeapon } from '../src/render/weapons';
 import { MobModel } from '../src/render/mobs';
@@ -14,7 +15,8 @@ if (detailQ >= 1 && detailQ <= 3) DETAIL.level = detailQ as 1 | 2 | 3;
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+installGrade();
+renderer.toneMapping = THREE.CustomToneMapping;
 renderer.toneMappingExposure = 0.95;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8cc4ea);
@@ -111,6 +113,15 @@ if (q.has('zoom')) {
   cam.position.multiplyScalar(z);
   cam.position.y = Math.max(cam.position.y, 1.2);
   cam.lookAt(0, Number(q.get('ly') ?? 1), 0);
+}
+// ?el=55 — камера сверху под этим углом (как в игре), расстояние сохраняется
+if (q.has('el')) {
+  const ly = Number(q.get('ly') ?? 1);
+  const d = cam.position.distanceTo(new THREE.Vector3(0, ly, 0));
+  const e = (Number(q.get('el')) * Math.PI) / 180;
+  const az = Math.atan2(cam.position.x, cam.position.z);
+  cam.position.set(Math.sin(az) * Math.cos(e) * d, ly + Math.sin(e) * d, Math.cos(az) * Math.cos(e) * d);
+  cam.lookAt(0, ly, 0);
 }
 let last = performance.now();
 const cast = q.get('cast');

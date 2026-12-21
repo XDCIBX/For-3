@@ -249,7 +249,36 @@ export class ArenaStage implements Stage {
     g.setIndex(idx);
     g.computeVertexNormals();
     const tex = repeated(sandTex(), 1, 1);
-    const floor = new THREE.Mesh(g, toon(0xd2b086, { map: tex, vertexColors: true }));
+    const floorMat = toon(0xd2b086, { map: tex, vertexColors: true }).clone();
+    if (fine()) {
+      // Песок вблизи: дуги от граблей, мелкая рябь, пятна влажного и сухого песка
+      floorMat.onBeforeCompile = (sh) => {
+        sh.vertexShader = 'varying vec2 vSXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSXZ = position.xz;');
+        sh.fragmentShader =
+          `varying vec2 vSXZ;
+          float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float sNoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(mix(sHash(i), sHash(i + vec2(1, 0)), u.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), u.x), u.y); }
+          ` +
+          sh.fragmentShader.replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+            {
+              float rr = length(vSXZ);
+              float macro = sNoise(vSXZ * 0.18) * 0.6 + sNoise(vSXZ * 0.53 + 3.1) * 0.4;
+              diffuseColor.rgb *= 0.9 + 0.18 * macro;
+              // Дуги граблей по кругу, рваные шумом; местами затоптаны
+              float rake = sin(rr * 11.0 + sNoise(vSXZ * 0.7) * 2.5) * 0.5 + 0.5;
+              float keep = smoothstep(0.45, 0.75, sNoise(vSXZ * 0.12 + 7.0));
+              diffuseColor.rgb *= 1.0 - rake * 0.06 * keep;
+              // Мелкая рябь
+              diffuseColor.rgb *= 0.97 + 0.03 * sin(vSXZ.x * 7.0 + sNoise(vSXZ * 2.0) * 4.0);
+            }`,
+          );
+      };
+      floorMat.customProgramCacheKey = () => 'arena-sand';
+    }
+    const floor = new THREE.Mesh(g, floorMat);
     floor.receiveShadow = true;
     floor.userData.dynamic = true;
     s.add(floor);

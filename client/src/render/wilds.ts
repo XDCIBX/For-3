@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { G, part } from './toon';
-import { hairTex, hideTex } from './textures';
+import { furTex, hairTex, hideTex } from './textures';
+import { furRing } from './garments';
 import { fine } from './details';
 import type { Creature, CreatureInput } from './dragons';
 
@@ -80,7 +81,8 @@ class DireWolf implements Creature {
     const fur = [0x7a7570, 0x5e5a56, 0x8a7a66][Math.floor(Math.random() * 3)];
     const dark = new THREE.Color(fur).multiplyScalar(0.6).getHex();
     const belly = new THREE.Color(fur).lerp(new THREE.Color(0xe8dcc8), 0.45).getHex();
-    const map = hairTex();
+    // Мех: на high/ultra — фактура шерсти (hairTex даёт «доски») и кольца прядей по телу
+    const map = fine() ? furTex() : hairTex();
     const g = this.group;
     g.add(this.body);
     this.body.position.y = 0.95;
@@ -100,6 +102,18 @@ class DireWolf implements Creature {
       B.add(part(G.cone(0.1, h, 5), i < 4 ? dark : fur, { pos: [0, 0.27 - i * 0.012, z], rot: [-0.9 - i * 0.05, 0, 0], map, outline: false }));
     }
     if (fine()) for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) B.add(part(G.cone(0.05, 0.17, 5), fur, { pos: [sd * 0.24, 0.02 - i * 0.04, 0.42 - i * 0.12], rot: [-0.9, 0, sd * 2.4], map, outline: false }));
+    if (fine()) {
+      // Пряди шерсти кольцами вдоль тела, стекают к хвосту: густой воротник, спина, круп
+      const ring = (key: string, r: number, n: number, len: number, w: number, z: number, y: number, col: number, o: Parameters<typeof furRing>[5] = {}) =>
+        B.add(part(furRing(key, r, n, len, w, { flare: 0.1, curl: 0.05, zScale: 1, jitter: 0.3, ...o }), col, { pos: [0, y, z], rot: [Math.PI / 2, 0, 0], scale: [0.95, 1, 1], map, outline: false }));
+      ring('dwRuff', 0.27, 18, 0.34, 0.11, 0.62, 0.14, dark, { flare: 0.3, seed: 2 });
+      ring('dwRuff2', 0.31, 16, 0.32, 0.12, 0.48, 0.08, fur, { flare: 0.22, seed: 3, offset: 0.5, arc0: Math.PI * 0.25, arcLen: Math.PI * 1.5 });
+      ring('dwChest', 0.33, 15, 0.3, 0.12, 0.26, 0.04, fur, { seed: 4, arc0: Math.PI * 0.3, arcLen: Math.PI * 1.4 });
+      ring('dwBack', 0.29, 14, 0.3, 0.12, 0.0, 0.02, dark, { seed: 5, offset: 0.5, arc0: Math.PI * 0.4, arcLen: Math.PI * 1.2 });
+      ring('dwHaunch', 0.27, 14, 0.28, 0.12, -0.26, 0.02, fur, { seed: 6, arc0: Math.PI * 0.35, arcLen: Math.PI * 1.3 });
+      // Светлая шерсть на груди свисает вниз
+      B.add(part(furRing('dwBib', 0.14, 9, 0.22, 0.07, { flare: 0.25, seed: 7, arc0: -Math.PI * 0.4, arcLen: Math.PI * 0.8 }), belly, { pos: [0, -0.08, 0.52], map, outline: false }));
+    }
     // Голова: широкий череп, длинная морда, уши торчком, челюсть с клыками
     this.head.position.set(0, 0.22, 0.72);
     const H = this.head;
@@ -124,6 +138,9 @@ class DireWolf implements Creature {
     // Хвост
     this.tail.position.set(0, 0.1, -0.62);
     this.tail.add(part(G.cone(0.13, 0.62, 7), fur, { pos: [0, -0.06, -0.28], rot: [-2.3, 0, 0], map, outline: 0.02 }));
+    if (fine())
+      for (let i = 0; i < 3; i++)
+        this.tail.add(part(furRing(`dwTail${i}`, 0.11 - i * 0.025, 9, 0.24 - i * 0.03, 0.07, { flare: 0.4, jitter: 0.4, seed: 11 + i, offset: i % 2 ? 0.5 : 0 }), i % 2 ? dark : fur, { pos: [0, -0.02 - i * 0.12, -0.05 - i * 0.15], rot: [-2.3, 0, 0], map, outline: false }));
     B.add(this.tail);
     for (const [x, z, f] of [[-0.18, 0.42, true], [0.18, 0.42, true], [-0.17, -0.42, false], [0.17, -0.42, false]] as const) {
       this.legs.push(leg(B, x, -0.1, z, { upper: f ? 0.42 : 0.45, lower: f ? 0.38 : 0.42, r: 0.085, col: f ? fur : dark, foot: 0x3a3430, front: f, paw: true, map }));

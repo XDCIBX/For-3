@@ -30,37 +30,209 @@ export interface Creature {
   update(dt: number, s: CreatureInput): void;
 }
 
+/**
+ * Перепонка крыла: веер полотнищ между костями. Каждое полотнище — сетка от вершины (запястья) к кромке;
+ * кромка между кончиками пальцев — вогнутый фестон, а сама перепонка провисает между костями (sag), поэтому
+ * на ней ложатся свет и тень, как на натянутой коже. Плоскость крыла — XZ, провисание — вниз по y.
+ */
+function membraneGeo(sag: number): THREE.BufferGeometry {
+  const fineM = fine();
+  const rows = fineM ? 7 : 2;
+  const cols = fineM ? 12 : 4;
+  const W: [number, number] = [0.42, 0.2];
+  const S: [number, number] = [0, 0.06];
+  const tips: [number, number][] = [[1.0, -0.02], [0.86, -0.32], [0.5, -0.52], [0.16, -0.5]];
+  const B: [number, number] = [0.0, -0.16];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const bez = (a: [number, number], c: [number, number], b: [number, number], t: number): [number, number] => [
+    (1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0],
+    (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1],
+  ];
+  // Полотнище: вершина apex, кромка — кривая от a к b с контрольной точкой c; провисание к середине
+  const panel = (apex: [number, number], a: [number, number], c: [number, number], b: [number, number], sg: number) => {
+    const base = pos.length / 3;
+    for (let r = 0; r <= rows; r++) {
+      const t = r / rows;
+      for (let q = 0; q <= cols; q++) {
+        const u = q / cols;
+        const e = bez(a, c, b, u);
+        const x = apex[0] + (e[0] - apex[0]) * t;
+        const z = apex[1] + (e[1] - apex[1]) * t;
+        const len = Math.hypot(e[0] - apex[0], e[1] - apex[1]);
+        const y = -sg * Math.sin(Math.PI * u) * Math.sin(Math.PI * 0.5 * t) * len;
+        pos.push(x, y, z);
+        uv.push(x * 1.6, z * 1.6);
+      }
+    }
+    for (let r = 0; r < rows; r++)
+      for (let q = 0; q < cols; q++) {
+        const i0 = base + r * (cols + 1) + q;
+        const i1 = i0 + cols + 1;
+        idx.push(i0, i1, i0 + 1, i0 + 1, i1, i1 + 1);
+      }
+  };
+  const inward = (a: [number, number], b: [number, number], k: number): [number, number] => {
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    return [mx + (W[0] - mx) * k, mz + (W[1] - mz) * k];
+  };
+  // Передний клин: запястье — кромка — кончик первого пальца
+  panel(W, [0.72, 0.17], [0.88, 0.1], tips[0], sag * 0.3);
+  for (let i = 0; i < 3; i++) panel(W, tips[i], inward(tips[i], tips[i + 1], 0.42), tips[i + 1], sag);
+  panel(W, tips[3], inward(tips[3], B, 0.3), B, sag * 0.8);
+  // Плечевое полотнище: плечо — запястье — тело
+  panel(S, W, [0.25, -0.02], B, sag * 0.5);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 /** Перепончатое крыло: плечо в начале координат, размах вдоль +x, задняя кромка — к −z. */
-function wing(span: number, membrane: number, bone: number): THREE.Group {
+function wing(span: number, membrane: number, bone: number, side = 1): THREE.Group {
   const g = new THREE.Group();
-  const pts: [number, number][] = [[0, 0.06], [0.42, 0.2], [0.72, 0.16], [1.0, -0.02], [0.86, -0.32], [0.66, -0.22], [0.5, -0.52], [0.32, -0.3], [0.16, -0.5], [0.04, -0.28], [0, -0.16]];
-  const shape = new THREE.Shape();
-  shape.moveTo(pts[0][0], pts[0][1]);
-  for (const p of pts.slice(1)) shape.lineTo(p[0], p[1]);
-  const geo = new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2);
+  const geo = membraneGeo(0.09);
+  if (side < 0) {
+    // Левое крыло — зеркальная геометрия, а не отрицательный масштаб группы: иначе склейка выворачивает
+    // кости наизнанку (видны задние грани, кости светлеют)
+    geo.scale(-1, 1, 1);
+    const ix = geo.index!;
+    for (let i = 0; i < ix.count; i += 3) {
+      const a = ix.getX(i + 1);
+      ix.setX(i + 1, ix.getX(i + 2));
+      ix.setX(i + 2, a);
+    }
+  }
   // На высоком и ультра — перепонка с прожилками, слегка просвечивает (подсвечена изнутри)
-  const memb = new THREE.Mesh(geo, toon(membrane, fine() ? { side: THREE.DoubleSide, rough: 0.7, map: membraneTex(), emissive: 0x3a0804, emissiveIntensity: 0.6 } : { side: THREE.DoubleSide, rough: 0.7 }));
+  const memb = new THREE.Mesh(geo, toon(membrane, fine() ? { side: THREE.DoubleSide, rough: 0.62, map: membraneTex(), emissive: 0x3a0804, emissiveIntensity: 0.6 } : { side: THREE.DoubleSide, rough: 0.7 }));
   memb.userData.noBake = true;
+  memb.castShadow = true;
   const inner = new THREE.Group();
   inner.add(memb);
-  // Кости крыла: плечевая, кисть и пальцы-спицы
-  const boneTo = (x0: number, z0: number, x1: number, z1: number, r: number) => {
+  // Кости крыла: плечевая, предплечье и пальцы-спицы; толще у основания, к кончикам тоньше
+  const boneTo = (x0: number, z0: number, x1: number, z1: number, r0: number, r1: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
-    const b = part(G.cyl(r * 0.6, r, len, 6), bone, { rough: 0.6 });
-    b.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2);
+    const b = part(G.cyl(r1, r0, len, 7), bone, { rough: 0.88 });
+    b.position.set((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
     // Цилиндр вдоль y → кладём вдоль отрезка в плоскости крыла
     b.rotation.order = 'YXZ';
     b.rotation.set(Math.PI / 2, Math.atan2(x1 - x0, z1 - z0), 0);
     inner.add(b);
   };
-  boneTo(0, 0.06, 0.42, 0.2, 0.032);
-  boneTo(0.42, 0.2, 1.0, -0.02, 0.022);
-  boneTo(0.42, 0.2, 0.86, -0.32, 0.016);
-  boneTo(0.42, 0.2, 0.5, -0.52, 0.016);
-  boneTo(0.42, 0.2, 0.16, -0.5, 0.014);
-  inner.add(part(G.cone(0.04, 0.12, 5), 0xe8dcc0, { pos: [0.44, 0.03, 0.24], rot: [-Math.PI / 2, 0, 0] }));
+  boneTo(0, 0.06, 0.42, 0.2, 0.05, 0.034);
+  boneTo(0.42, 0.2, 1.0, -0.02, 0.028, 0.008);
+  boneTo(0.42, 0.2, 0.86, -0.32, 0.022, 0.007);
+  boneTo(0.42, 0.2, 0.5, -0.52, 0.02, 0.006);
+  boneTo(0.42, 0.2, 0.16, -0.5, 0.018, 0.006);
+  // Сустав запястья и коготь «большого пальца» на передней кромке
+  inner.add(part(G.sphere(0.045, 10, 8), bone, { pos: [0.42, 0.012, 0.2], scale: [1.2, 0.9, 1], rough: 0.85 }));
+  inner.add(part(G.cone(0.03, 0.12, 6), 0xe8dcc0, { pos: [0.44, 0.03, 0.27], rot: [-Math.PI / 2 + 0.3, 0, -0.3], rough: 0.4 }));
+  if (fine()) {
+    // Когти на кончиках пальцев
+    for (const [x, z, a] of [[1.0, -0.02, -1.4], [0.86, -0.32, -2.1], [0.5, -0.52, -2.7]] as const)
+      inner.add(part(G.cone(0.012, 0.06, 5), 0x1a1210, { pos: [x, 0.012, z], rot: [Math.PI / 2, a, 0], rough: 0.3 }));
+  }
+  if (side < 0)
+    for (const c of inner.children) {
+      if (c === memb) continue;
+      // Отражение через плоскость YZ: x → −x, повороты вокруг y и z меняют знак (симметричные детали)
+      c.position.x *= -1;
+      c.rotation.y *= -1;
+      c.rotation.z *= -1;
+    }
   inner.scale.setScalar(span);
   g.add(inner);
+  return g;
+}
+
+/** Профиль туловища дракона вдоль z: полуширина, полувысота, сдвиг центра. Катмулл-Ром по ключам. */
+const TORSO_KEYS: [number, number, number, number][] = [
+  [-2.8, 0.22, 0.22, 0.05],
+  [-2.3, 0.66, 0.64, 0.05],
+  [-1.25, 1.0, 0.94, 0.12],
+  [-0.1, 0.88, 0.86, 0.0],
+  [1.05, 1.2, 1.14, 0.08],
+  [1.85, 1.0, 0.98, 0.3],
+  [2.45, 0.66, 0.64, 0.52],
+  [2.75, 0.2, 0.2, 0.55],
+];
+function torsoProfile(z: number): [number, number, number] {
+  const K = TORSO_KEYS;
+  let i = 0;
+  while (i < K.length - 2 && z > K[i + 1][0]) i++;
+  const t = THREE.MathUtils.clamp((z - K[i][0]) / (K[i + 1][0] - K[i][0]), 0, 1);
+  const out: [number, number, number] = [0, 0, 0];
+  for (let c = 1; c <= 3; c++) {
+    const p0 = K[Math.max(0, i - 1)][c], p1 = K[i][c], p2 = K[i + 1][c], p3 = K[Math.min(K.length - 1, i + 2)][c];
+    const t2 = t * t, t3 = t2 * t;
+    out[c - 1] = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  }
+  return out;
+}
+/**
+ * Туловище дракона одной лепкой: широкая грудная клетка, поджарая талия, мощный таз, плоское брюхо и
+ * гребень хребта, рёбра проступают по бокам. Вместо капсулы и шара — форма читается сверху.
+ */
+function dragonTorso(): THREE.BufferGeometry {
+  const nz = fine() ? 40 : 18;
+  const nv = fine() ? 32 : 14;
+  const z0 = TORSO_KEYS[0][0], z1 = TORSO_KEYS[TORSO_KEYS.length - 1][0];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= nz; i++) {
+    const u = i / nz;
+    const z = z0 + (z1 - z0) * u;
+    let [w, h, y0] = torsoProfile(z);
+    // Концы стягиваются в точку — их закрывают шея и хвост
+    const cap = Math.pow(Math.sin(Math.PI * u), 0.28);
+    w *= cap;
+    h *= cap;
+    for (let j = 0; j <= nv; j++) {
+      const v = (j / nv) * Math.PI * 2;
+      const c = Math.cos(v), sn = Math.sin(v);
+      let x = w * c;
+      let y: number;
+      if (sn >= 0) {
+        // Спина: чуть «домиком» к хребту
+        y = h * Math.pow(sn, 0.85) + 0.07 * h * Math.exp(-c * c * 18);
+      } else {
+        // Брюхо плоское и широкое
+        y = -h * Math.pow(-sn, 0.62) * 0.94;
+        x *= 1 + 0.06 * -sn;
+      }
+      // Рёбра по бокам грудной клетки
+      if (fine() && z > -0.6 && z < 1.7) {
+        const side = Math.exp(-Math.pow((sn + 0.1) / 0.55, 2));
+        const rib = Math.max(0, Math.sin((z + 0.6) * 9.5)) * 0.035 * side * Math.sin(((z + 0.6) / 2.3) * Math.PI);
+        x += Math.sign(c) * rib * Math.abs(c);
+      }
+      pos.push(x, y + y0, z);
+      uv.push(j / nv * 2, (z - z0) / 3.3);
+    }
+  }
+  for (let i = 0; i < nz; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * (nv + 1) + j, b = a + nv + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // Шов по окружности: нормали первой и последней колонки усредняем
+  const n = g.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i <= nz; i++) {
+    const a = i * (nv + 1), b = a + nv;
+    const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b);
+    const l = Math.hypot(x, y, z) || 1;
+    n.setXYZ(a, x / l, y / l, z / l);
+    n.setXYZ(b, x / l, y / l, z / l);
+  }
   return g;
 }
 
@@ -349,9 +521,8 @@ class Drake implements Creature {
     }
     // Крылья
     for (const sd of [-1, 1]) {
-      const w = wing(1.45, spit ? 0x6a9a3a : 0xc8582a, spit ? 0x2a4018 : 0x5a1a0a);
+      const w = wing(1.45, spit ? 0x6a9a3a : 0xc8582a, spit ? 0x2a4018 : 0x5a1a0a, sd);
       w.userData.anim = true;
-      w.scale.x = sd;
       w.position.set(sd * 0.17, 0.2, 0.2);
       this.body.add(w);
       this.wings.push(w);
@@ -451,16 +622,30 @@ class Dragon implements Creature {
     B.position.y = hipY;
 
     // Туловище: мощная грудь, брюхо в пластинах, хребет в шипах
-    B.add(part(G.capsule(1.0, 2.3), red, { rot: [Math.PI / 2, 0, 0], scale: [1.05, 0.95, 1], map, rough: 0.5 }));
-    B.add(part(G.sphere(1.15, 20, 14), red, { pos: [0, 0.15, 1.1], scale: [1, 0.95, 1.05], map, rough: 0.5 }));
-    for (let i = 0; i < 7; i++) {
-      const z = 1.6 - i * 0.5;
-      B.add(part(G.cyl(0.55 - Math.abs(i - 2) * 0.05, 0.55 - Math.abs(i - 2) * 0.05, 0.4, 14), belly, { pos: [0, -0.82 + Math.abs(i - 2) * 0.03, z], rot: [Math.PI / 2, 0, 0], scale: [1.2, 1, 0.35], rough: 0.6 }));
+    B.add(part(dragonTorso(), red, { map, rough: 0.5 }));
+    // Мышцы плеч и бёдер — под ними крепятся лапы
+    for (const sd of [-1, 1]) {
+      B.add(part(G.sphere(0.52, 16, 12), red, { pos: [sd * 0.84, -0.12, 1.26], scale: [0.5, 1.0, 0.9], rot: [0.3, 0, sd * 0.2], map, rough: 0.5 }));
+      B.add(part(G.sphere(0.62, 16, 12), red, { pos: [sd * 0.82, -0.12, -1.16], scale: [0.46, 1.05, 0.95], rot: [-0.25, 0, sd * 0.15], map, rough: 0.5 }));
     }
-    for (let i = 0; i < 9; i++) B.add(part(G.cone(0.16 - i * 0.008, 0.6 - i * 0.03, 6), 0x2a0a06, { pos: [0, 1.0 - Math.abs(i - 3) * 0.04, 1.6 - i * 0.48], rot: [-0.45, 0, 0], rough: 0.4 }));
+    // Брюшные пластины — поперёк брюха, по профилю туловища
+    for (let i = 0; i < 9; i++) {
+      const z = 1.9 - i * 0.48;
+      const [w, h, y0] = torsoProfile(z);
+      B.add(part(G.cyl(0.5, 0.46, 0.4, 14), belly, { pos: [0, y0 - h * 0.87, z], rot: [Math.PI / 2 + 0.12, 0, 0], scale: [w * 0.95, 1, 0.17], rough: 0.6 }));
+    }
+    for (let i = 0; i < 10; i++) {
+      const z = 2.0 - i * 0.46;
+      const [, h, y0] = torsoProfile(z);
+      B.add(part(G.cone(0.17 - i * 0.008, 0.62 - i * 0.03, 6), 0x2a0a06, { pos: [0, y0 + h * 1.02, z], rot: [-0.45, 0, 0], rough: 0.4 }));
+    }
     if (fine()) {
-      // Второй ряд мелких шипов вдоль хребта и бронированные щитки по бокам
-      for (let i = 0; i < 8; i++) for (const sd of [-1, 1]) B.add(part(G.cone(0.06, 0.22, 5), 0x3a0c06, { pos: [sd * 0.38, 0.88 - Math.abs(i - 3) * 0.03, 1.4 - i * 0.48], rot: [-0.5, 0, -sd * 0.5], rough: 0.4 }));
+      // Второй ряд мелких шипов вдоль хребта
+      for (let i = 0; i < 9; i++) {
+        const z = 1.8 - i * 0.46;
+        const [w, h, y0] = torsoProfile(z);
+        for (const sd of [-1, 1]) B.add(part(G.cone(0.06, 0.22, 5), 0x3a0c06, { pos: [sd * w * 0.34, y0 + h * 0.93, z], rot: [-0.5, 0, -sd * 0.5], rough: 0.4 }));
+      }
     }
 
     // Шея из пяти звеньев, изгибается вверх
@@ -469,8 +654,8 @@ class Dragon implements Creature {
     for (let i = 0; i < 5; i++) {
       const n = new THREE.Group();
       n.userData.anim = true;
-      const r = 0.55 - i * 0.05;
-      n.position.set(0, i === 0 ? 0.55 : 0, i === 0 ? 2.0 : nl);
+      const r = 0.68 - i * 0.07;
+      n.position.set(0, i === 0 ? 0.55 : 0, i === 0 ? 2.05 : nl);
       n.rotation.x = i === 0 ? -0.75 : 0.12;
       n.add(part(limb(r, r * 0.92, nl + 0.15, 0.04, 12), red, { rot: [-Math.PI / 2, 0, 0], map, rough: 0.5 }));
       n.add(part(G.cyl(r * 0.62, r * 0.58, nl, 10), 0xa8683a, { pos: [0, -r * 0.42, nl * 0.5], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5], rough: 0.6 }));
@@ -489,6 +674,8 @@ class Dragon implements Creature {
     H.userData.anim = true;
     H.position.z = nl;
     H.rotation.x = 0.85;
+    // Голова крупнее — к массивному туловищу (читается сверху)
+    H.scale.setScalar(1.18);
     parent.add(H);
     H.add(part(G.sphere(0.5, 18, 14), red, { scale: [1, 0.8, 1.15], map, rough: 0.5 }));
     // Морда сужается к ноздрям
@@ -563,14 +750,14 @@ class Dragon implements Creature {
       hip.userData.anim = true;
       hip.position.set(x, -0.1, z);
       const tl = front ? 0.95 : 1.0;
-      hip.add(part(limb(0.42, 0.28, tl, 0.18, 12), red, { map, rough: 0.5 }));
+      hip.add(part(limb(front ? 0.44 : 0.52, 0.27, tl, 0.2, 12), red, { map, rough: 0.5 }));
       const knee = new THREE.Group();
       knee.userData.anim = true;
       knee.position.y = -tl;
       hip.add(knee);
       if (fine()) knee.add(part(G.cone(0.08, 0.36, 6), 0x2a0a06, { pos: [0, 0.05, front ? -0.26 : 0.26], rot: [front ? -2.3 : 2.3, 0, 0], rough: 0.4 }));
       const sl = hipY - tl - 0.12;
-      knee.add(part(limb(0.28, 0.2, sl, 0.12, 10), red, { map, rough: 0.5 }));
+      knee.add(part(limb(0.29, 0.21, sl, 0.12, 10), red, { map, rough: 0.5 }));
       const foot = new THREE.Group();
       foot.position.y = -sl;
       foot.add(part(G.sphere(0.3, 10, 8), red, { scale: [1.1, 0.45, 1.3], map }));
@@ -582,9 +769,8 @@ class Dragon implements Creature {
 
     // Крылья: огромные, сложены полураскрыто
     for (const s of [-1, 1]) {
-      const w = wing(5.2, 0x5a120c, 0x3a0a06);
+      const w = wing(5.2, 0x5a120c, 0x3a0a06, s);
       w.userData.anim = true;
-      w.scale.x = s;
       w.position.set(s * 0.75, 0.85, 1.0);
       B.add(w);
       this.wings.push(w);
@@ -623,8 +809,9 @@ class Dragon implements Creature {
     let neck = 0;
     let headX = 0.85;
     let jaw = 0.05 + Math.max(0, Math.sin(t * 0.9)) * 0.06;
-    let wingZ = 0.95 + Math.sin(t * 1.1) * 0.04;
-    let wingY = 1.15;
+    // В покое крылья полураскрыты и отведены назад — сверху видна перепонка; медленно «дышат»
+    let wingZ = 0.42 + Math.sin(t * 1.1) * 0.06;
+    let wingY = 0.78;
     let flap = 0;
     let throat = 0;
     let neckYaw = Math.sin(t * 0.6) * 0.12;
@@ -651,8 +838,8 @@ class Dragon implements Creature {
         headX = 0.85 + 0.35 * w;
         jaw = 0.9 * w;
         throat = k < 0.9 ? w * 0.6 : 0.9 + Math.sin(t * 30) * 0.1;
-        wingZ = 0.8;
-        wingY = 0.8;
+        wingZ = 0.28;
+        wingY = 0.62;
         neckYaw = Math.sin(k * 2) * 0.1;
         break;
       }
@@ -671,8 +858,8 @@ class Dragon implements Creature {
         const up = k < 1.0 ? Math.sin(Math.min(1, k / 0.8) * Math.PI * 0.5) : Math.max(0, 1 - (k - 1.0) / 0.15);
         pitch = -0.5 * up;
         bodyY += 0.5 * up;
-        wingZ = 0.95 - 0.6 * up;
-        wingY = 1.15 - 0.95 * up;
+        wingZ = 0.42 - 0.55 * up;
+        wingY = 0.78 - 0.6 * up;
         flap = k < 1.0 ? Math.sin(k * 14) * 0.25 : 0;
         neck = -0.3 * up;
         jaw = 0.5 * up;
@@ -684,8 +871,8 @@ class Dragon implements Creature {
         neck = -0.55 * w;
         headX = 0.85 - 0.7 * w;
         jaw = 1.0 * w;
-        wingZ = 0.95 - 0.65 * w;
-        wingY = 1.15 - 1.0 * w;
+        wingZ = 0.42 - 0.6 * w;
+        wingY = 0.78 - 0.68 * w;
         flap = Math.sin(t * 25) * 0.08 * w;
         throat = 0.5 * w;
         break;

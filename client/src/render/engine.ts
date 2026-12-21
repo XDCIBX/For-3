@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { installGrade } from './grade';
 import { releaseBaked } from './bake';
 import { DETAIL, setDetail } from './detail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
@@ -13,7 +16,7 @@ import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
 import { Effects, ProjView, ZoneView } from './effects';
-import { makeEnvironment, type Stage } from './env';
+import { MOTE_PX, makeEnvironment, type Stage } from './env';
 import { HERO_COLORS, HeroModel } from './heroes';
 import { IslandStage } from './island';
 import { LairStage } from './lair';
@@ -201,6 +204,8 @@ export class Engine {
   private composer: EffectComposer | null = null;
   private renderPass: RenderPass | null = null;
   private bloom: UnrealBloomPass | null = null;
+  private ao: SceneAO | null = null;
+  private tilt: ShaderPass[] = [];
   /** Исходные параметры солнца сцены: в ультра его тени ездят за камерой. */
   private sunHome = new WeakMap<THREE.DirectionalLight, { pos: THREE.Vector3; target: THREE.Vector3; extent: number; size: number; intensity: number }>();
   private casterT = 0;
@@ -213,7 +218,8 @@ export class Engine {
     // В релизе не ждём журнал компиляции шейдеров: синхронный запрос останавливает кадр до конца компиляции
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     // Кинематографичная тональная кривая: мягкие света, насыщенные тени
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    installGrade();
+    this.renderer.toneMapping = THREE.CustomToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 400);
     this.effects = new Effects(this.fx);
@@ -296,6 +302,8 @@ export class Engine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.fx.setScale((h * dpr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+    MOTE_PX.value = (h * dpr) / 2;
+    for (const t of this.tilt) t.uniforms.texel.value.set(1 / (w * dpr), 1 / (h * dpr));
   }
 
   private island(seed: number): IslandStage {
@@ -1284,12 +1292,20 @@ export class Engine {
       // Порог выше 1: светятся только по-настоящему яркие места, а не небо и трава
       this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.38, 1.6);
       this.composer.addPass(this.renderPass);
+      this.ao = new SceneAO(this.stage.scene, this.camera, size.x, size.y);
+      this.composer.addPass(this.ao);
       this.composer.addPass(this.bloom);
+      this.tilt = [tiltShiftPass('h'), tiltShiftPass('v')];
+      for (const t of this.tilt) this.composer.addPass(t);
       this.composer.addPass(new OutputPass());
       this.resize();
     }
     this.renderPass!.scene = this.stage.scene;
     this.renderPass!.camera = this.camera;
+    this.ao!.scene = this.stage.scene;
+    this.ao!.camera = this.camera;
+    // В меню камера близко к героям — размытие краёв слабее
+    for (const t of this.tilt) t.uniforms.amount.value = this.mode === 'menu' ? 0.5 : 1.1;
     this.composer.render();
   }
 

@@ -1,6 +1,7 @@
 // Эффекты умений покадрово: /dev/fx.html?q=high
 // window.__fx('warrior:0', 0.12) — сбрасывает сцену, применяет умение и проматывает время ровно на 0,12 с.
 import * as THREE from 'three';
+import { installGrade } from '../src/render/grade';
 import type { HeroClass, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
 import { HeroModel } from '../src/render/heroes';
 import { MinionModel } from '../src/render/minions';
@@ -14,7 +15,8 @@ const quality = (q.get('q') ?? 'high') as 'low' | 'high' | 'ultra';
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+installGrade();
+renderer.toneMapping = THREE.CustomToneMapping;
 renderer.toneMappingExposure = 0.95;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x6a8aa8);

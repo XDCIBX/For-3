@@ -83,8 +83,12 @@ interface Part {
 function canBake(m: THREE.Mesh): boolean {
   const mat = m.material as THREE.MeshStandardMaterial;
   if (Array.isArray(mat) || !mat || !(mat as THREE.Material & { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial) return false;
-  if (mat.transparent || mat.vertexColors || mat.emissive.getHex() !== 0) return false;
+  if (mat.transparent || mat.emissive.getHex() !== 0) return false;
+  // Цвета в вершинах склейка умеет перенести (умножает на цвет материала), если они есть в геометрии
+  if (mat.vertexColors && !m.geometry.attributes.color) return false;
   if (m.userData.noBake || m.name === 'outline' || !m.visible) return false;
+  // Свой шейдер (базальт с прожилками, земля логова, качание листвы) склейка не перенесёт
+  if (mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return false;
   return !!m.geometry.attributes.normal;
 }
 
@@ -184,10 +188,14 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     // Запечённое затенение: поверхности, смотрящие вниз (под подбородком, подмышки, низ одежды), темнее —
     // объём как от рассеянного света неба без дорогого SSAO
     const nrm = geo.attributes.normal;
+    const vc = (p.mesh.material as THREE.MeshStandardMaterial).vertexColors ? (p.mesh.geometry.attributes.color as THREE.BufferAttribute | undefined) : undefined;
     for (let i = 0; i < n; i++) {
       const ny = nrm.getY(i);
       const ao = 0.74 + 0.26 * Math.min(1, Math.max(0, (ny + 0.85) / 1.5));
-      col.set([tmpColor.r * ao, tmpColor.g * ao, tmpColor.b * ao], i * 3);
+      if (vc) {
+        const j = i % vc.count;
+        col.set([tmpColor.r * ao * vc.getX(j), tmpColor.g * ao * vc.getY(j), tmpColor.b * ao * vc.getZ(j)], i * 3);
+      } else col.set([tmpColor.r * ao, tmpColor.g * ao, tmpColor.b * ao], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     // Шероховатость и металличность детали — в вершины (см. pbrAttr в toon.ts)

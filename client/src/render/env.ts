@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TIME } from './toon';
+import { FOCUS, TIME } from './toon';
 import type { Particles } from './particles';
 
 export interface Stage {
@@ -108,19 +108,46 @@ export function waterMaterial(deep: number, shallow: number, shoreR: number, fad
       uniform float fadeR;
       varying vec3 vW;
       #include <fog_pars_fragment>
+      // Рябь — сумма направленных волн разной длины (производные — для нормали)
+      vec2 wave(vec2 p, vec2 d, float f, float sp, float a) {
+        float ph = dot(p, d) * f + time * sp;
+        return d * cos(ph) * a * f;
+      }
+      float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       void main() {
         float r = length(vW.xz);
         float k = 1.0 - smoothstep(shoreR, fadeR, r);
         vec3 col = mix(deep, shallow, k * k);
-        // Рябь: возмущённая нормаль, отражение неба по Френелю и блик солнца
-        float nx = cos(vW.x * 0.55 + time * 1.1) * 0.5 + cos((vW.x - vW.z) * 1.3 + time * 1.7) * 0.35 + cos(vW.x * 2.1 - time * 2.2) * 0.12;
-        float nz = cos(vW.z * 0.48 - time * 0.9) * 0.5 - cos((vW.x - vW.z) * 1.3 + time * 1.7) * 0.35 + cos(vW.z * 1.9 + time * 2.0) * 0.12;
-        vec3 n = normalize(vec3(nx * 0.12, 1.0, nz * 0.12));
+        vec2 p = vW.xz;
+        vec2 g = wave(p, vec2(0.8, 0.6), 0.55, 1.1, 0.16)
+               + wave(p, vec2(-0.5, 0.86), 0.9, 1.5, 0.09)
+               + wave(p, vec2(0.97, -0.24), 1.7, 2.3, 0.045)
+               + wave(p, vec2(-0.2, -0.98), 2.9, 3.1, 0.022)
+               + wave(p, vec2(0.6, -0.8), 5.3, 4.2, 0.011);
+        vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 v = normalize(cameraPosition - vW);
         float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-        col = mix(col, sky, clamp(0.12 + fres * 0.8, 0.0, 0.85));
-        vec3 h = normalize(v + normalize(vec3(-0.45, 0.8, 0.38)));
-        col += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, h), 0.0), 220.0) * 1.6;
+        // Небо в отражении: к горизонту светлее, в зените — глубже
+        vec3 rd = reflect(-v, n);
+        vec3 skyC = mix(sky, sky * vec3(0.78, 0.88, 1.02), clamp(rd.y, 0.0, 1.0));
+        // Под водой на мелководье — светлые «каустики» и просвечивающее дно
+        float cz = sin(p.x * 1.7 + time * 0.9 + sin(p.y * 1.3 + time * 0.7) * 1.5) * sin(p.y * 1.9 - time * 0.8 + sin(p.x * 1.1) * 1.4);
+        col *= 1.0 + k * smoothstep(0.35, 0.95, cz) * 0.35;
+        // Гребни ряби светлее (сильный наклон нормали)
+        col += vec3(0.05, 0.08, 0.08) * smoothstep(0.08, 0.22, length(g));
+        col = mix(col, skyC, clamp(0.1 + fres * 0.85, 0.0, 0.85));
+        vec3 sunD = normalize(vec3(-0.45, 0.8, 0.38));
+        vec3 h = normalize(v + sunD);
+        float nh = max(dot(n, h), 0.0);
+        col += vec3(1.0, 0.95, 0.85) * (pow(nh, 260.0) * 1.8 + pow(nh, 40.0) * 0.12);
+        // Искры солнца на ряби
+        vec2 cp = p * 3.0;
+        vec2 cell = floor(cp);
+        vec2 f = fract(cp) - 0.5 - (vec2(wh(cell + 1.3), wh(cell + 7.1)) - 0.5) * 0.6;
+        float tt = time * 1.5 + wh(cell + 3.7);
+        float on = step(0.97, wh(cell + floor(tt))) * sin(fract(tt) * 3.14159);
+        float sp = on * smoothstep(0.1, 0.0, length(f)) * pow(nh, 14.0);
+        col += vec3(1.0, 0.97, 0.9) * sp * 1.6;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -216,3 +243,77 @@ export function canvasLabel(text: string, opts: { font?: string; color?: string;
   t.anisotropy = 4;
   return t;
 }
+
+/**
+ * Парящие частицы вокруг героя: пыльца в лучах солнца на острове, искры и пепел в логове. Всё движение — в
+ * шейдере (никакой работы процессора): точки зациклены в коробке вокруг фокуса камеры, плавно гаснут у её краёв.
+ */
+export function motes(o: { count: number; color: number; color2?: number; size: number; area: number; height: number; rise: number; drift: number; additive?: boolean; flicker?: number }): THREE.Points {
+  const n = o.count;
+  const seed = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) seed.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      time: TIME,
+      focus: FOCUS,
+      c1: { value: new THREE.Color(o.color) },
+      c2: { value: new THREE.Color(o.color2 ?? o.color) },
+      size: { value: o.size },
+      area: { value: o.area },
+      height: { value: o.height },
+      rise: { value: o.rise },
+      drift: { value: o.drift },
+      flicker: { value: o.flicker ?? 0.5 },
+      pxScale: MOTE_PX,
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 seed;
+      uniform float time, area, height, rise, drift, size, pxScale;
+      uniform vec3 focus;
+      varying float vA;
+      varying float vMix;
+      void main() {
+        float sp = 0.6 + seed.w * 0.8;
+        vec3 p;
+        p.x = seed.x * area + sin(time * 0.37 * sp + seed.y * 30.0) * drift + time * drift * 0.15;
+        p.z = seed.y * area + cos(time * 0.31 * sp + seed.x * 25.0) * drift;
+        p.y = seed.z * height + time * rise * sp;
+        // Зацикливаем вокруг фокуса камеры
+        vec3 base = focus - vec3(area * 0.5, 0.0, area * 0.5);
+        p.xz = base.xz + mod(p.xz - base.xz, area);
+        p.y = mod(p.y, height);
+        float edge = min(min(p.x - base.x, base.x + area - p.x), min(p.z - base.z, base.z + area - p.z)) / (area * 0.18);
+        vA = clamp(edge, 0.0, 1.0) * smoothstep(0.0, height * 0.15, p.y) * (1.0 - smoothstep(height * 0.7, height, p.y));
+        vMix = seed.w;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = size * (0.6 + seed.x * 0.8) * projectionMatrix[1][1] * pxScale / max(0.5, -mv.z);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 c1, c2;
+      uniform float time, flicker;
+      varying float vA;
+      varying float vMix;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r = length(d) * 2.0;
+        if (r > 1.0) discard;
+        float k = pow(1.0 - r, 1.8);
+        float tw = 1.0 - flicker + flicker * (0.5 + 0.5 * sin(time * (3.0 + vMix * 5.0) + vMix * 40.0));
+        gl_FragColor = vec4(mix(c1, c2, vMix), k * vA * tw);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: o.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  pts.renderOrder = 5;
+  pts.userData.noAO = true;
+  return pts;
+}
+/** Половина высоты кадра в пикселях — размер точек в мировых единицах (движок обновляет при смене размера). */
+export const MOTE_PX = { value: 540 };
