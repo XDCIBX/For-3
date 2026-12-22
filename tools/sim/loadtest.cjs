@@ -21,7 +21,7 @@ function client(first, onWelcome) {
   const ws = new WebSocket(URL, { perMessageDeflate: true });
   const c = { ws, id: null, code: null, last: 0, ph: '', prev: null };
   ws.on('error', () => errors++);
-  ws.on('open', () => ws.send(JSON.stringify(LEGACY ? first : { ...first, z: 1 })));
+  ws.on('open', () => ws.send(JSON.stringify(LEGACY ? first : { ...first, z: 2 })));
   ws.on('message', (d, isBinary) => {
     bytes += d.length;
     let m;

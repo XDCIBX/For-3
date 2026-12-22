@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BODY, hitKind } from './impact';
 import { installGrade } from './grade';
-import { releaseBaked } from './bake';
+import { freezeScene, releaseBaked, sleep } from './bake';
 import { DETAIL, setDetail } from './detail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -17,7 +17,7 @@ import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
 import { Effects, ProjView, ZoneView } from './effects';
-import { MOTE_PX, makeEnvironment, type Stage } from './env';
+import { MOTE_PX, finishStage, makeEnvironment, type Stage } from './env';
 import { HERO_COLORS, HeroModel } from './heroes';
 import { IslandStage } from './island';
 import { LairStage } from './lair';
@@ -28,7 +28,9 @@ import { TavernStage } from './tavern';
 import { SiegeStage, TownStage } from './town';
 import { UnitModel, isUnitKind } from './soldiers';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
-import { LAIR_ROUND, generateLair, generateOpenWorld, generateWorld } from '@game/shared';
+import { DRAGON_ROUND, LAIR_ROUND, Rng, isPvpRound, roundComposition } from '@game/shared';
+import { islandWorld, lairWorld, openWorld } from './worlds';
+import { StagePrep, warmScene } from './prep';
 
 const lerpAngle = (a: number, b: number, t: number) => {
   let d = b - a;
@@ -148,6 +150,9 @@ const MENU_SEED = 20251;
 /** Рендер-движок: сцены, сущности, камера, интерполяция. */
 export type Quality = 'low' | 'high' | 'ultra';
 
+/** Фазы, где герои стоят на месте: сервер шлёт снимки реже (см. Room.due). */
+const STILL_PHASES = new Set<string>(['lobby', 'tavern', 'town', 'siege_prep', 'gameover']);
+
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
@@ -186,6 +191,7 @@ export class Engine {
   private menuHeroes: { model: HeroModel; label: THREE.Sprite | null; key: string }[] = [];
   private menuT = 0;
   private interval = 50;
+  private wasStill = true;
   private lastSnap = 0;
   private aim: AimState | null = null;
   private aimGroup = new THREE.Group();
@@ -257,12 +263,16 @@ export class Engine {
    * Размер области игры в CSS-пикселях — по самому холсту, а не по window.innerHeight: в iOS 26 окно сообщает
    * высоту без зоны у нижнего края, а холст растянут на весь экран (100lvh).
    */
-  get viewW(): number {
-    return this.renderer.domElement.clientWidth || window.innerWidth;
+  viewW = 1;
+  viewH = 1;
+  private measure() {
+    // Запоминаем: чтение размера у страницы на каждый кадр заставляет браузер пересчитывать вёрстку
+    this.viewW = this.renderer.domElement.clientWidth || window.innerWidth;
+    this.viewH = this.renderer.domElement.clientHeight || window.innerHeight;
   }
-  get viewH(): number {
-    return this.renderer.domElement.clientHeight || window.innerHeight;
-  }
+
+  /** Картинку надо обновить, даже если игра стоит на паузе. */
+  stale = true;
 
   setQuality(q: Quality) {
     const prev = this.quality;
@@ -292,6 +302,8 @@ export class Engine {
   }
 
   resize() {
+    this.measure();
+    this.stale = true;
     const w = this.viewW;
     const h = this.viewH;
     const base = this.quality === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio, 2);
@@ -312,7 +324,7 @@ export class Engine {
   private island(seed: number): IslandStage {
     let s = this.islands.get(seed);
     if (!s) {
-      s = new IslandStage(generateWorld(seed));
+      s = new IslandStage(islandWorld(seed));
       this.islands.set(seed, s);
       if (this.islands.size > 2) {
         const first = [...this.islands.keys()].find((k) => k !== seed && k !== MENU_SEED && k !== this.seed);
@@ -342,9 +354,13 @@ export class Engine {
     st.scene.environment = null;
   }
 
-  private setStage(s: Stage) {
-    if (this.stage === s) return;
-    this.stage = s;
+  /** Сцена достроена: небо для отражений, неподвижные матрицы (один раз). */
+  private dressStage(s: Stage) {
+    finishStage(s);
+    if (!s.scene.userData.dressed) {
+      s.scene.userData.dressed = true;
+      freezeScene(s.scene);
+    }
     if (!s.scene.environment) {
       // Небо для отражений — одно на вид сцены (остров, таверна, арена, логово): строится один раз
       const env = this.envs.get(s.name) ?? (
@@ -358,9 +374,21 @@ export class Engine {
       this.envs.set(s.name, env);
       s.scene.environment = env;
     }
+  }
+
+  private setStage(s: Stage) {
+    if (this.stage === s) return;
+    this.stage = s;
+    this.dressStage(s);
     s.scene.add(this.fx.group, this.aimGroup);
-    // Шейдеры сцены компилируем заранее и в фоне — без рывка при первом взгляде на новый объект
-    void this.renderer.compileAsync(s.scene, this.camera).catch(() => {});
+    this.effects.attachLights(s.scene);
+    // Сцену не успели подготовить заранее — хотя бы шейдеры собираем в фоне, без рывка при первом взгляде на объект
+    if (!this.prep.done.has(this.stageKey(s))) {
+      const rt = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(this.drawTarget());
+      void this.renderer.compileAsync(s.scene, this.camera).catch(() => {});
+      this.renderer.setRenderTarget(rt);
+    }
     this.fx.clear();
     this.effects.clear();
     this.effects.scene = s.scene;
@@ -451,6 +479,9 @@ export class Engine {
 
   /** Забыть готовые сцены (кроме текущей): при следующем входе соберутся с новой детализацией. */
   private dropCachedStages() {
+    this.prep.reset();
+    if (this.extraGroup) releaseBaked(this.extraGroup);
+    this.extraGroup = null;
     for (const [k, st] of this.islands) {
       if (st === this.stage) continue;
       this.disposeStage(st);
@@ -482,45 +513,201 @@ export class Engine {
     }
   }
 
-    stageForPhase(ph: Phase, round = 1): Stage {
-    if (ph === 'tavern') return (this.tavernStage ??= new TavernStage());
-    if (ph === 'town' || ph === 'siege_prep') return (this.townStage ??= new TownStage());
+  /** Сцена фазы. lazy — можно вернуть недостроенную (готовим заранее); иначе достраивает setStage. */
+  stageForPhase(ph: Phase, round = 1, lazy = false): Stage {
+    if (ph === 'tavern') return this.ready((this.tavernStage ??= new TavernStage(lazy)), lazy);
+    if (ph === 'town' || ph === 'siege_prep') return this.ready((this.townStage ??= new TownStage(lazy)), lazy);
     if (ph === 'world') {
       if (!this.openStage || this.openStage.world.seed !== this.seed) {
         if (this.openStage && this.stage !== this.openStage) this.disposeStage(this.openStage);
-        this.openStage = new IslandStage(generateOpenWorld(this.seed));
+        this.openStage = new IslandStage(openWorld(this.seed), lazy);
       }
-      return this.openStage;
+      return this.ready(this.openStage, lazy);
     }
-    if (isSiegePhase(ph)) return (this.siegeStage ??= new SiegeStage());
-    if (ph === 'duel_intro' || ph === 'duel' || ph === 'duel_end') return (this.arenaStage ??= new ArenaStage());
+    if (isSiegePhase(ph)) return this.ready((this.siegeStage ??= new SiegeStage(lazy)), lazy);
+    if (ph === 'duel_intro' || ph === 'duel' || ph === 'duel_end') return this.ready((this.arenaStage ??= new ArenaStage(lazy)), lazy);
     if (round >= LAIR_ROUND) {
       // Логово строится один раз на игру
       if (!this.lairStage || this.lairStage.world.seed !== this.seed) {
         // Логово прошлой игры больше не понадобится
         if (this.lairStage && this.stage !== this.lairStage) this.disposeStage(this.lairStage);
-        this.lairStage = new LairStage(generateLair(this.seed));
+        this.lairStage = new LairStage(lairWorld(this.seed), lazy);
       }
-      return this.lairStage;
+      return this.ready(this.lairStage, lazy);
     }
     return this.island(this.seed);
   }
 
+  private ready<T extends Stage>(s: T, lazy: boolean): T {
+    if (!lazy) finishStage(s);
+    return s;
+  }
+
+  // ------------------------------------------------------------ подготовка следующих сцен
+
+  private prep = new StagePrep();
+  private prepAt = 0;
+  /** Для проверки (dev): готовить ли сцены заранее. */
+  prepOn = true;
+
+  private stageKey(s: Stage): string {
+    return `${s.name}|${s.name === 'lair' || s === this.openStage ? this.seed : ''}|${s === this.openStage}|${this.quality}`;
+  }
+
+  /** Куда рисуется сцена: на экран или в буфер постобработки («ультра»). */
+  private drawTarget(): THREE.WebGLRenderTarget | null {
+    if (this.quality !== 'ultra') return null;
+    this.ensureComposer();
+    return this.composer!.renderTarget1;
+  }
+
+  /**
+   * Что понадобится дальше. Готовим только в спокойных фазах: в лобби — таверну и поселение, перед волнами дуэлей —
+   * арену, к 21-й волне — логово, после дракона — открытый мир, во время сборов — поле осады.
+   */
+  private wanted(st: ClientState): [Phase, number][] {
+    const r = st.round;
+    switch (st.phase) {
+      case 'lobby':
+        return [['tavern', 1], ['town', 1]];
+      case 'intro':
+      case 'clear':
+      case 'tavern':
+      case 'town': {
+        const next = st.phase === 'intro' ? r : r + 1;
+        const out: [Phase, number][] = [['tavern', 1], ['town', 1]];
+        if (r >= DRAGON_ROUND) return st.phase === 'intro' ? out : [['town', 1], ['world', r]];
+        // Дуэли идут после волны: на заставке этой же волны арена уже нужна
+        if (isPvpRound(next) || isPvpRound(next + 1)) out.push(['duel', next]);
+        if (next >= LAIR_ROUND - 1) out.push(['battle', LAIR_ROUND]);
+        return out;
+      }
+      case 'siege_prep':
+        return [['siege', r]];
+      default:
+        return [];
+    }
+  }
+
+  private *prepStage(ph: Phase, round: number, st: ClientState): Generator<void> {
+    const s = this.stageForPhase(ph, round, true);
+    while (s.building) {
+      if (s.building.next().done) s.building = null;
+      yield;
+    }
+    let at: THREE.Vector3 | undefined;
+    if (s === this.openStage) {
+      yield* this.openStage.citySteps(this.cityList(st));
+      // Игра начнётся в своём городе — в видеопамять загружаем его окрестности
+      const mine = this.openStage.cities[[...st.players.keys()].indexOf(st.myId)];
+      at = mine?.root.position.clone();
+    } else if (s === this.townStage) {
+      const me = st.players.get(st.myId);
+      if (me) yield* this.townStage.city.setTownSteps(me.town ?? undefined, HERO_COLORS[me.c]);
+    }
+    this.dressStage(s);
+    yield;
+    yield* warmScene(s.scene, {
+      renderer: this.renderer,
+      target: () => this.drawTarget(),
+      lend: (scene) => {
+        // Шейдер зависит от числа и вида источников света сцены, поэтому и герои, мобы, полоски здоровья и эффекты
+        // «примеряются» к ней заранее
+        const guests = [this.fx.group, this.aimGroup, this.extras()];
+        this.effects.attachLights(scene);
+        for (const g of guests) scene.add(g);
+        return () => {
+          this.effects.attachLights(this.stage.scene);
+          this.stage.scene.add(guests[0], guests[1]);
+          guests[2].removeFromParent();
+        };
+      },
+      at,
+      radius: 62,
+    });
+  }
+
+  private extraGroup: THREE.Group | null = null;
+  /** По одному герою и мобу для подготовки шейдеров (в игре не показываются). */
+  private extras(): THREE.Group {
+    if (!this.extraGroup) {
+      this.extraGroup = new THREE.Group();
+      const mob = new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
+      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'));
+    }
+    return this.extraGroup;
+  }
+
+  /** Модели мобов следующей волны — в пул, по нескольку каждого вида: бой начнётся без сборки моделей. */
+  private *prepMobs(round: number, players: number): Generator<void> {
+    const need = new Map<MobKind, number>();
+    for (const k of roundComposition(round, players, new Rng(this.seed + round))) need.set(k, (need.get(k) ?? 0) + 1);
+    for (const [k, n] of need) {
+      let pool = this.mobPool.get(k);
+      if (!pool) this.mobPool.set(k, (pool = []));
+      while (pool.length < Math.min(n, 8)) {
+        const v = new MobView({ id: 0, k, x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
+        pool.push(v);
+        yield;
+      }
+    }
+  }
+
+  private cityList(st: ClientState) {
+    return [...st.players.values()].map((p) => ({ town: p.town ?? undefined, color: HERO_COLORS[p.c] }));
+  }
+
+  /** Готово ли всё, что просили (для проверки). */
+  get prepared(): boolean {
+    return !this.prep.key;
+  }
+
+  /** Порция подготовки между кадрами (зовёт main перед кадром — в лобби и в игре). */
+  prepare(st: ClientState) {
+    const want = this.wanted(st);
+    if (!want.length || !this.prepOn || !st.myId) return;
+    this.seed = st.seed;
+    if (!this.prep.key) {
+      for (const [ph, round] of want) {
+        const s = this.stageForPhase(ph, round, true);
+        const key = this.stageKey(s);
+        if (this.prep.done.has(key) || s === this.stage) continue;
+        this.prep.start(key, this.prepStage(ph, round, st));
+        break;
+      }
+      const calm = st.phase !== 'intro';
+      const next = st.phase === 'lobby' ? 1 : st.round + 1;
+      const mk = `mobs|${this.seed}|${next}|${this.quality}`;
+      if (!this.prep.key && calm && next <= DRAGON_ROUND && !this.prep.done.has(mk)) this.prep.start(mk, this.prepMobs(next, Math.max(1, st.players.size)));
+    }
+    // Порция — малая доля кадра: на быстрой машине до 5 мс, на медленной чуть больше, чтобы успеть к переходу
+    const now = performance.now();
+    const gap = Math.min(300, now - this.prepAt);
+    this.prepAt = now;
+    this.prep.run(Math.max(5, gap * 0.15));
+  }
+
   sync(st: ClientState) {
     const now = performance.now();
-    if (this.lastSnap) this.interval = this.interval * 0.9 + Math.min(150, now - this.lastSnap) * 0.1;
+    // В спокойных фазах снимки редкие — по ним темп движения не меряем
+    const still = st.paused || !st.phase || STILL_PHASES.has(st.phase);
+    if (this.lastSnap && !still && !this.wasStill) this.interval = this.interval * 0.9 + Math.min(150, now - this.lastSnap) * 0.1;
+    this.wasStill = still;
     this.lastSnap = now;
     this.phase = st.phase;
     if (this.mode !== 'game') return;
     const prevStage = this.stage;
-    this.setStage(this.stageForPhase(st.phase, st.round));
+    const stage = this.stageForPhase(st.phase, st.round);
+    // Сцена понадобилась раньше, чем её закончили готовить
+    if (stage !== this.stage && this.prep.key === this.stageKey(stage)) this.prep.cancel();
+    this.setStage(stage);
     const townish = st.phase === 'town' || st.phase === 'siege_prep';
     if (townish && prevStage !== this.stage) this.townT = 0;
     // Поселение — своё у каждого игрока: уровни домов и цвет знамён своего героя
     const meInfo = st.players.get(this.myId);
     if (townish && this.townStage && meInfo) this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
     // Открытый мир: три города героев (по порядку игроков)
-    if (st.phase === 'world' && this.openStage) this.openStage.setCities([...st.players.values()].map((p) => ({ town: p.town ?? undefined, color: HERO_COLORS[p.c] })));
+    if (st.phase === 'world' && this.openStage) this.openStage.setCities(this.cityList(st));
     // Осада: город защитника и лагерь штурмующих
     const sg = st.snap?.sg;
     const siege = isSiegePhase(st.phase) && sg ? sg : null;
@@ -533,6 +720,7 @@ export class Engine {
     const inTavern = st.phase === 'tavern' || townish;
 
     // Герои
+    let dressed = false;
     for (const [id, p] of st.players) {
       let v = this.heroes.get(id);
       if (!v || v.model.cls !== p.c) {
@@ -545,7 +733,8 @@ export class Engine {
         this.stage.scene.add(v.model.root);
       }
       v.info = p;
-      if (p.eq) v.model.setEquip(p.eq);
+      // Боты закупаются разом — переодеваем по одному герою за снимок, своего — сразу
+      if (p.eq && (id === this.myId || !dressed)) dressed = v.model.setEquip(p.eq) || dressed;
       const d = Math.hypot(p.x - v.tx, p.z - v.tz);
       if (d > 6) {
         // Телепорт (новый раунд/арена)
@@ -618,6 +807,7 @@ export class Engine {
     for (const [id, v] of this.mobs) {
       if (!seen.has(id)) {
         this.mobs.delete(id);
+        sleep(v.model.root, false);
         v.model.dying = 0.001;
         v.bar.group.visible = false;
         this.dying.push(v);
@@ -771,6 +961,7 @@ export class Engine {
   private releaseMob(v: MobView) {
     let pool = this.mobPool.get(v.info.k);
     if (!pool) this.mobPool.set(v.info.k, (pool = []));
+    sleep(v.model.root, false);
     if (pool.length < 40) pool.push(v);
     else {
       // Пул полон — модель больше не нужна: освобождаем склейку и скелет
@@ -1052,12 +1243,14 @@ export class Engine {
   }
 
   worldToScreen(x: number, y: number, z: number, out: { x: number; y: number; vis: boolean }) {
-    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    const v = this.tmpP.set(x, y, z).project(this.camera);
     out.x = (v.x * 0.5 + 0.5) * this.viewW;
     out.y = (-v.y * 0.5 + 0.5) * this.viewH;
     out.vis = v.z < 1 && v.z > -1;
     return out;
   }
+
+  private tmpP = new THREE.Vector3();
 
   /** Перевод точки экрана в точку на земле (для мыши). */
   screenToGround(sx: number, sy: number): THREE.Vector3 | null {
@@ -1077,7 +1270,7 @@ export class Engine {
    * (упор в процессор, а не в видеокарту), разрешение возвращается и попытки на время прекращаются.
    */
   resScale = 1;
-  private perf = { last: 0, ema: 16, t: 0, win: [Infinity, Infinity], mins: [] as number[], refresh: 16.7, good: 0, tryT: 0, tryEma: 0, lockUntil: 0 };
+  private perf = { last: 0, ema: 16, t: 0, vs: 0, vt: 0, win: [Infinity, Infinity], mins: [] as number[], refresh: 16.7, every: 1, good: 0, tryT: 0, tryEma: 0, lockUntil: 0 };
 
   /** Не менять разрешение под FPS (съёмка скриншотов). */
   lockRes = false;
@@ -1087,26 +1280,52 @@ export class Engine {
     return Math.round(1000 / this.perf.refresh);
   }
 
-  adaptResolution(now: number) {
-    if (this.lockRes) return;
+  /** Обновление экрана (каждый requestAnimationFrame, даже если кадр не рисуем) — по ним узнаём частоту дисплея. */
+  private vsync(now: number) {
     const p = this.perf;
-    const real = p.last ? now - p.last : 16;
-    p.last = now;
-    if (real > 250) return; // вкладка была в фоне
-    p.ema = p.ema * 0.9 + real * 0.1;
+    const real = p.vs ? now - p.vs : 16;
+    p.vs = now;
+    if (real > 250 || real < 1) return; // вкладка была в фоне
     // Два самых коротких интервала за секунду (второй — защита от одиночного выброса)
     if (real < p.win[0]) p.win = [real, p.win[0]];
     else if (real < p.win[1]) p.win[1] = real;
-    p.t += real;
-    if (p.t < 1000) return;
-    p.t = 0;
+    p.vt += real;
+    if (p.vt < 1000) return;
+    p.vt = 0;
     // Частота экрана — по самым быстрым кадрам за последние 30 с: когда игра не успевает за экраном
     // 120 Гц, кадр длится ровно два периода, и настоящий период виден только в лёгкие моменты (меню, лобби)
     p.mins.push(Math.min(33.4, Math.max(1000 / 360, p.win[1])));
     if (p.mins.length > 30) p.mins.shift();
     p.win = [Infinity, Infinity];
     p.refresh = Math.min(16.7, ...p.mins);
-    const target = p.refresh;
+  }
+
+  /**
+   * Рисовать ли этот кадр. В бою — каждый кадр экрана. В спокойных экранах (меню, лобби, таверна, поселение), где
+   * герои почти стоят, и при включённой экономии заряда экран 120–240 Гц обновляем через раз и реже, но не реже
+   * 60 раз в секунду: глазу разницы нет, а телефон греется вдвое меньше.
+   */
+  due(now: number, calm: boolean): boolean {
+    const p = this.perf;
+    this.vsync(now);
+    p.every = calm ? Math.max(1, Math.floor(1000 / p.refresh / 60 + 0.15)) : 1;
+    return p.every === 1 || !p.last || now - p.last >= (p.every - 0.5) * p.refresh;
+  }
+
+  adaptResolution(now: number) {
+    if (this.lockRes) {
+      this.perf.last = now;
+      return;
+    }
+    const p = this.perf;
+    const real = p.last ? now - p.last : 16;
+    p.last = now;
+    if (real > 250) return; // вкладка была в фоне
+    p.ema = p.ema * 0.9 + real * 0.1;
+    p.t += real;
+    if (p.t < 1000) return;
+    p.t = 0;
+    const target = p.refresh * p.every;
     const prev = this.resScale;
     if (p.ema > 18.5) {
       // Меньше ~55 FPS — снижаем решительно
@@ -1138,9 +1357,11 @@ export class Engine {
     if (prev !== this.resScale) this.resize();
   }
 
-  frame(dt: number) {
+  /** t — время кадра от requestAnimationFrame (ровное, без дрожания); для частоты кадров нужно оно. */
+  frame(dt: number, t = performance.now()) {
     const now = performance.now();
-    this.adaptResolution(now);
+    this.stale = false;
+    this.adaptResolution(t);
     TIME.value += dt;
     for (let i = this.pendingHits.length - 1; i >= 0; i--) {
       const h = this.pendingHits[i];
@@ -1160,8 +1381,7 @@ export class Engine {
     }
 
     // Герои (в таверне свой герой — в центре)
-    const order = [...this.heroes.keys()].sort((a, b) => (a === this.myId ? -1 : b === this.myId ? 1 : 0));
-    const tavernSlot = (id: string) => [1, 0, 2][order.indexOf(id)] ?? 0;
+    let slotN = 0;
     for (const [id, v] of this.heroes) {
       const p = v.info;
       const root = v.model.root;
@@ -1173,7 +1393,7 @@ export class Engine {
         v.rot = isMe ? Math.PI + Math.sin((now / 1000) * 0.35) * 0.5 : 0;
         speed = 0;
       } else if (inTavern) {
-        const ts = (this.tavernStage as TavernStage).slots[tavernSlot(id)];
+        const ts = (this.tavernStage as TavernStage).slots[isMe ? 1 : slotN++ === 0 ? 0 : 2];
         root.position.copy(ts);
         // Медленно поворачивается, показывая экипировку с разных сторон
         v.rot = isMe ? Math.sin((now / 1000) * 0.45) * 0.4 : 0;
@@ -1233,6 +1453,10 @@ export class Engine {
       root.position.set(v.fx + (v.tx - v.fx) * k, 0, v.fz + (v.tz - v.fz) * k);
       v.rot = lerpAngle(v.rot, v.trot, Math.min(1, dt * 10));
       root.rotation.y = v.rot;
+      // Стая за краем кадра (открытый мир, дальний угол острова): модель спит, пока камера далеко
+      const far = !MOBS[v.info.k].boss && Math.hypot(root.position.x - this.camLook.x, root.position.z - this.camLook.z) > 44;
+      sleep(root, far);
+      if (far) continue;
       v.bar.group.rotation.y = -v.rot;
       const st = v.info.st;
       const moving = Math.hypot(v.tx - v.fx, v.tz - v.fz) > 0.02 && now - v.t0 < 200;
@@ -1343,7 +1567,7 @@ export class Engine {
   }
 
   /** Свечение ярких мест (огонь, лава, магия) и сглаживание MSAA в постобработке. */
-  private renderUltra() {
+  private ensureComposer() {
     if (!this.composer) {
       const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
@@ -1360,13 +1584,17 @@ export class Engine {
       this.composer.addPass(new OutputPass());
       this.resize();
     }
+  }
+
+  private renderUltra() {
+    this.ensureComposer();
     this.renderPass!.scene = this.stage.scene;
     this.renderPass!.camera = this.camera;
     this.ao!.scene = this.stage.scene;
     this.ao!.camera = this.camera;
     // В меню камера близко к героям — размытие краёв слабее
     for (const t of this.tilt) t.uniforms.amount.value = this.mode === 'menu' ? 0.5 : 1.1;
-    this.composer.render();
+    this.composer!.render();
   }
 
   /**

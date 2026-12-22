@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addOutline, charMat, toon } from './toon';
 import { charLayer } from './charAtlas';
 
@@ -114,6 +113,57 @@ function outlineOf(m: THREE.Mesh): number {
   return o ? ((o.material as THREE.ShaderMaterial).uniforms.thickness.value as number) : 0;
 }
 
+/** Неподвижный объект: матрица считается один раз, а не каждый кадр (сдвинуть потом — вернуть matrixAutoUpdate). */
+export function freeze(o: THREE.Object3D) {
+  o.updateMatrix();
+  o.matrixAutoUpdate = false;
+  o.matrixWorldNeedsUpdate = true;
+}
+
+/**
+ * Сцена собрана: всё, что в ней лежит прямо (склейки, участки земли, трава, деревья), неподвижно. Сама сцена тоже —
+ * иначе она каждый кадр заставляла бы пересчитывать все вложенные матрицы. Подвижное помечено userData.dynamic
+ * или лежит в группах — группы не трогаем.
+ */
+export function freezeScene(scene: THREE.Scene) {
+  freeze(scene);
+  for (const o of scene.children) {
+    if (o.userData.dynamic || !o.matrixAutoUpdate) continue;
+    if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.HemisphereLight).isHemisphereLight) {
+      freeze(o);
+      for (const c of o.children) if (c.name === 'outline') freeze(c);
+    }
+  }
+}
+
+const skipMatrices = () => {};
+
+/** Далёкая модель за краем кадра «спит»: не рисуется, не обходится и не анимируется. */
+export function sleep(o: THREE.Object3D, on: boolean) {
+  if (!!o.userData.asleep === on) return;
+  o.userData.asleep = on;
+  o.visible = !on;
+  if (on) o.updateMatrixWorld = skipMatrices;
+  else delete (o as { updateMatrixWorld?: unknown }).updateMatrixWorld;
+}
+
+/**
+ * Прячет деталь, вошедшую в склейку. Таких деталей в модели до сотни: three каждый кадр пересчитывал бы их матрицы,
+ * хотя рисуется только склейка. Пока деталь спрятана, обход сцены её (и её детей — они тоже в склейке) пропускает;
+ * запросы вроде getWorldPosition идут другим путём (updateWorldMatrix) и работают как прежде.
+ */
+function hidePart(m: THREE.Mesh) {
+  m.visible = false;
+  m.userData.hiddenByBake = true;
+  m.updateMatrixWorld = skipMatrices;
+}
+
+function showPart(o: THREE.Object3D) {
+  o.visible = true;
+  o.userData.hiddenByBake = false;
+  delete (o as { updateMatrixWorld?: unknown }).updateMatrixWorld;
+}
+
 /** Детали группы, включая неподвижные подгруппы; группы с userData.anim запекаются отдельно. */
 function collect(group: THREE.Object3D, out: Part[], groups: THREE.Object3D[]) {
   const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
@@ -134,27 +184,82 @@ function collect(group: THREE.Object3D, out: Part[], groups: THREE.Object3D[]) {
   walk(group);
 }
 
-/** Меняет обход всех граней на противоположный (лицо ↔ изнанка); нормали не трогает. */
-function reverseFaces(g: THREE.BufferGeometry) {
-  if (g.index) {
-    const idx = g.index.array as Uint16Array | Uint32Array;
-    for (let i = 0; i < idx.length; i += 3) {
-      const t = idx[i + 1];
-      idx[i + 1] = idx[i + 2];
-      idx[i + 2] = t;
-    }
-    return;
+const nm = new THREE.Matrix3();
+
+/** Числа атрибута подряд (у обычного атрибута — его собственный массив, без копии). */
+function plain(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number): ArrayLike<number> {
+  const b = at as THREE.BufferAttribute;
+  if (!(at as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute && !b.normalized && b.itemSize === size) return b.array;
+  const out = new Float32Array(at.count * size);
+  for (let i = 0; i < at.count; i++) for (let c = 0; c < size; c++) out[i * size + c] = at.getComponent(i, c);
+  return out;
+}
+
+/**
+ * Гибкая привязка: вершина проецируется на ближайший отрезок ломаной опор — так получается её место
+ * вдоль цепочки (u). Между соседними опорами вес плавно переходит к следующей кости. Для вертикальной
+ * цепочки (плащ, борода) это просто высота; загнутые детали (свисающий кончик капюшона) гнутся верно.
+ */
+function chainWeights(chain: NonNullable<Part['chain']>, pos: Float32Array, si: Uint16Array, sw: Float32Array, from: number, n: number) {
+  const cb = chain.bones;
+  const P = chain.p;
+  const acc = [0];
+  const len2: number[] = [0];
+  for (let j = 1; j < P.length; j++) {
+    const l = Math.hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1], P[j][2] - P[j - 1][2]);
+    acc.push(acc[j - 1] + l);
+    len2.push(Math.max(1e-8, l * l));
   }
-  for (const name of Object.keys(g.attributes)) {
-    const at = g.attributes[name] as THREE.BufferAttribute;
-    const sz = at.itemSize;
-    const arr = at.array as Float32Array;
-    for (let i = 0; i + 2 < at.count; i += 3)
-      for (let c = 0; c < sz; c++) {
-        const t = arr[(i + 1) * sz + c];
-        arr[(i + 1) * sz + c] = arr[(i + 2) * sz + c];
-        arr[(i + 2) * sz + c] = t;
+  const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  for (let i = from; i < from + n; i++) {
+    const x = pos[i * 3];
+    const y = pos[i * 3 + 1];
+    const z = pos[i * 3 + 2];
+    let best = Infinity;
+    let u = 0;
+    for (let j = 1; j < P.length; j++) {
+      const A = P[j - 1];
+      const dx = P[j][0] - A[0];
+      const dy = P[j][1] - A[1];
+      const dz = P[j][2] - A[2];
+      const t = ((x - A[0]) * dx + (y - A[1]) * dy + (z - A[2]) * dz) / len2[j];
+      const c = Math.min(1, Math.max(0, t));
+      // За первой и последней опорой цепочка продолжается прямо
+      const tc = j === 1 && t < 0 ? t : j === P.length - 1 && t > 1 ? t : c;
+      const dist = (x - A[0] - dx * c) ** 2 + (y - A[1] - dy * c) ** 2 + (z - A[2] - dz * c) ** 2;
+      if (dist < best - 1e-9) {
+        best = dist;
+        u = -(acc[j - 1] + tc * Math.sqrt(len2[j]));
       }
+    }
+    // Две самые весомые кости
+    let prev = 1;
+    let w0 = -Infinity;
+    let w1 = -Infinity;
+    let b0 = 0;
+    let b1 = 0;
+    for (let j = 1; j <= cb.length; j++) {
+      // s[j] — насколько вершина уже «дальше» опоры j (j ≥ 1)
+      const band = j < cb.length ? Math.max(0.03, (acc[j] - acc[j - 1]) * 0.55) : 0;
+      const sj = j < cb.length ? ss((-acc[j] + band - u) / (2 * band)) : 0;
+      const w = prev - sj;
+      prev = sj;
+      if (w > w0) {
+        w1 = w0;
+        b1 = b0;
+        w0 = w;
+        b0 = j - 1;
+      } else if (w > w1) {
+        w1 = w;
+        b1 = j - 1;
+      }
+    }
+    if (w1 === -Infinity) w1 = 0;
+    const sum = w0 + w1 || 1;
+    si[i * 4] = cb[b0];
+    si[i * 4 + 1] = cb[b1];
+    sw[i * 4] = w0 / sum;
+    sw[i * 4 + 1] = w1 / sum;
   }
 }
 
@@ -167,128 +272,138 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     .join('|') + (withUv ? 'uv' : '') + (char ? 'char' : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
   let g = geoCache.get(key);
   if (g) return acquire(g);
-  const geos = parts.map((p) => {
+  // Все детали пишутся сразу в общие массивы: без копии и промежуточной геометрии на каждую деталь.
+  // Надевание вещи пересобирает героя целиком прямо в кадре, и раньше это было заметным рывком.
+  const sizes = parts.map((p) => {
     const src = p.mesh.geometry;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', src.attributes.position.clone());
-    geo.setAttribute('normal', src.attributes.normal.clone());
-    const pmap = (p.mesh.material as THREE.MeshStandardMaterial).map;
-    if (withUv && src.attributes.uv && (pmap || !char)) {
-      const uv = src.attributes.uv.clone();
+    const twice = (p.mesh.material as THREE.Material).side === THREE.DoubleSide ? 2 : 1;
+    const v = src.attributes.position.count;
+    return { v, i: src.index ? src.index.count : v, twice };
+  });
+  let V = 0;
+  let I = 0;
+  for (const z of sizes) {
+    V += z.v * z.twice;
+    I += z.i * z.twice;
+  }
+  const skin = parts.some((p) => p.bone !== undefined || p.chain);
+  const pos = new Float32Array(V * 3);
+  const nrm = new Float32Array(V * 3);
+  const uvs = withUv ? new Float32Array(V * 2) : null;
+  const col = new Float32Array(V * 3);
+  const pbr = new Float32Array(V * 2);
+  const layer = char ? new Float32Array(V) : null;
+  const si = skin ? new Uint16Array(V * 4) : null;
+  const sw = skin ? new Float32Array(V * 4) : null;
+  const index = new (V > 65535 ? Uint32Array : Uint16Array)(I);
+  let v0 = 0;
+  let i0 = 0;
+  parts.forEach((p, at) => {
+    const src = p.mesh.geometry;
+    const mt = p.mesh.material as THREE.MeshStandardMaterial;
+    const pmap = mt.map;
+    const { v: n, i: ni, twice } = sizes[at];
+    const e = p.matrix.elements;
+    const ne = nm.getNormalMatrix(p.matrix).elements;
+    const P0 = plain(src.attributes.position, 3);
+    const N0 = plain(src.attributes.normal, 3);
+    for (let i = 0; i < n; i++) {
+      const j = i * 3;
+      const o = (v0 + i) * 3;
+      const x = P0[j];
+      const y = P0[j + 1];
+      const z = P0[j + 2];
+      pos[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      pos[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      pos[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      const a = N0[j];
+      const b = N0[j + 1];
+      const c = N0[j + 2];
+      const nx = ne[0] * a + ne[3] * b + ne[6] * c;
+      const ny = ne[1] * a + ne[4] * b + ne[7] * c;
+      const nz = ne[2] * a + ne[5] * b + ne[8] * c;
+      const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      nrm[o] = nx * l;
+      nrm[o + 1] = ny * l;
+      nrm[o + 2] = nz * l;
+    }
+    if (uvs && src.attributes.uv && (pmap || !char)) {
+      const U = plain(src.attributes.uv, 2);
       // Повтор и сдвиг текстуры детали — сразу в координаты (материал у склейки персонажа общий)
       const { repeat: rp, offset: of } = char && pmap ? pmap : { repeat: { x: 1, y: 1 }, offset: { x: 0, y: 0 } };
-      if (rp.x !== 1 || rp.y !== 1 || of.x !== 0 || of.y !== 0) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rp.x + of.x, uv.getY(i) * rp.y + of.y);
-      geo.setAttribute('uv', uv);
-    } else if (withUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(src.attributes.position.count * 2), 2));
-    if (src.index) geo.setIndex(src.index.clone());
-    geo.applyMatrix4(p.matrix);
+      for (let i = 0; i < n; i++) {
+        uvs[(v0 + i) * 2] = U[i * 2] * rp.x + of.x;
+        uvs[(v0 + i) * 2 + 1] = U[i * 2 + 1] * rp.y + of.y;
+      }
+    }
     // Зеркальная деталь (отрицательный масштаб): three разворачивает её при отрисовке, в склейке — разворачиваем сами
-    if (p.matrix.determinant() < 0) reverseFaces(geo);
-    // Двусторонняя деталь (плащ, капюшон, перепонка): склейка рисует только лицевую сторону,
-    // поэтому добавляем вывернутую копию — изнанка не пропадает
-    if ((p.mesh.material as THREE.Material).side === THREE.DoubleSide) {
-      const back = geo.clone();
-      reverseFaces(back);
-      const bn = back.attributes.normal;
-      for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
-      const both = mergeGeometries([geo, back]);
-      if (both) {
-        geo.copy(both);
+    const flip = p.matrix.determinant() < 0;
+    const faces = (to: number, base: number, rev: boolean) => {
+      const idx = src.index;
+      for (let i = 0; i < ni; i++) {
+        const k = rev ? (i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i) : i;
+        index[to + i] = base + (idx ? idx.getX(k) : k);
       }
+    };
+    faces(i0, v0, flip);
+    if (twice === 2) {
+      // Двусторонняя деталь (плащ, капюшон, перепонка): склейка рисует только лицевую сторону,
+      // поэтому добавляем вывернутую копию — изнанка не пропадает
+      pos.copyWithin((v0 + n) * 3, v0 * 3, (v0 + n) * 3);
+      uvs?.copyWithin((v0 + n) * 2, v0 * 2, (v0 + n) * 2);
+      for (let i = 0; i < n * 3; i++) nrm[(v0 + n) * 3 + i] = -nrm[v0 * 3 + i];
+      faces(i0 + ni, v0 + n, !flip);
     }
-    tmpColor.copy((p.mesh.material as THREE.MeshStandardMaterial).color);
-    const n = geo.attributes.position.count;
-    const col = new Float32Array(n * 3);
-    // Запечённое затенение: поверхности, смотрящие вниз (под подбородком, подмышки, низ одежды), темнее —
-    // объём как от рассеянного света неба без дорогого SSAO
-    const nrm = geo.attributes.normal;
-    const vc = (p.mesh.material as THREE.MeshStandardMaterial).vertexColors ? (p.mesh.geometry.attributes.color as THREE.BufferAttribute | undefined) : undefined;
-    for (let i = 0; i < n; i++) {
-      const ny = nrm.getY(i);
-      const ao = 0.74 + 0.26 * Math.min(1, Math.max(0, (ny + 0.85) / 1.5));
-      if (vc) {
-        const j = i % vc.count;
-        col.set([tmpColor.r * ao * vc.getX(j), tmpColor.g * ao * vc.getY(j), tmpColor.b * ao * vc.getZ(j)], i * 3);
-      } else col.set([tmpColor.r * ao, tmpColor.g * ao, tmpColor.b * ao], i * 3);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    // Шероховатость и металличность детали — в вершины (см. pbrAttr в toon.ts)
-    const mt = p.mesh.material as THREE.MeshStandardMaterial;
-    const pbr = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) pbr.set([mt.roughness, mt.metalness], i * 2);
-    geo.setAttribute('pbr', new THREE.BufferAttribute(pbr, 2));
+    tmpColor.copy(mt.color);
+    const all = n * twice;
     // Слой массива текстур персонажей (0 — деталь без текстуры)
-    if (char) geo.setAttribute('layer', new THREE.BufferAttribute(new Float32Array(n).fill(charLayer(pmap)), 1));
-    if (p.chain) {
-      // Гибкая привязка: вершина проецируется на ближайший отрезок ломаной опор — так получается её место
-      // вдоль цепочки (u). Между соседними опорами вес плавно переходит к следующей кости. Для вертикальной
-      // цепочки (плащ, борода) это просто высота; загнутые детали (свисающий кончик капюшона) гнутся верно.
-      const cb = p.chain.bones;
-      const P = p.chain.p.map((v) => new THREE.Vector3(...v));
-      const acc = [0];
-      for (let j = 1; j < P.length; j++) acc.push(acc[j - 1] + P[j].distanceTo(P[j - 1]));
-      const cu = acc.map((a) => -a);
-      const si = new Uint16Array(n * 4);
-      const sw = new Float32Array(n * 4);
-      const pos = geo.attributes.position;
-      const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-      const v = new THREE.Vector3();
-      const d = new THREE.Vector3();
-      for (let i = 0; i < n; i++) {
-        v.fromBufferAttribute(pos, i);
-        let best = Infinity;
-        let u = 0;
-        for (let j = 1; j < P.length; j++) {
-          d.subVectors(P[j], P[j - 1]);
-          const len2 = Math.max(1e-8, d.lengthSq());
-          const t = v.clone().sub(P[j - 1]).dot(d) / len2;
-          // За первой и последней опорой цепочка продолжается прямо
-          const tc = j === 1 && t < 0 ? t : j === P.length - 1 && t > 1 ? t : Math.min(1, Math.max(0, t));
-          const dist = v.distanceToSquared(P[j - 1].clone().addScaledVector(d, Math.min(1, Math.max(0, t))));
-          if (dist < best - 1e-9) {
-            best = dist;
-            u = -(acc[j - 1] + tc * Math.sqrt(len2));
-          }
-        }
-        const y = u;
-        // s[j] — насколько вершина уже «дальше» опоры j (j ≥ 1)
-        const w: number[] = [];
-        let prev = 1;
-        for (let j = 1; j <= cb.length; j++) {
-          const band = j < cb.length ? Math.max(0.03, (cu[j - 1] - cu[j]) * 0.55) : 0;
-          const sj = j < cb.length ? ss((cu[j] + band - y) / (2 * band)) : 0;
-          w.push(prev - sj);
-          prev = sj;
-        }
-        // Две самые весомые кости
-        const order = w.map((v, j) => [v, j]).sort((a, b) => b[0] - a[0]);
-        const [a, b] = [order[0], order[1] ?? [0, 0]];
-        const sum = a[0] + b[0] || 1;
-        si[i * 4] = cb[a[1]];
-        si[i * 4 + 1] = cb[b[1]];
-        sw[i * 4] = a[0] / sum;
-        sw[i * 4 + 1] = b[0] / sum;
+    if (layer) layer.fill(charLayer(pmap), v0, v0 + all);
+    const vc = mt.vertexColors ? (src.attributes.color as THREE.BufferAttribute | undefined) : undefined;
+    for (let i = 0; i < all; i++) {
+      const o = v0 + i;
+      // Запечённое затенение: поверхности, смотрящие вниз (под подбородком, подмышки, низ одежды), темнее —
+      // объём как от рассеянного света неба без дорогого SSAO
+      const ao = 0.74 + 0.26 * Math.min(1, Math.max(0, (nrm[o * 3 + 1] + 0.85) / 1.5));
+      let r = tmpColor.r * ao;
+      let gr = tmpColor.g * ao;
+      let b = tmpColor.b * ao;
+      if (vc) {
+        const j = i % n;
+        r *= vc.getX(j);
+        gr *= vc.getY(j);
+        b *= vc.getZ(j);
       }
-      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
-    } else if (p.bone !== undefined) {
-      // Жёсткая привязка к одной кости: деталь движется вместе со своей группой (рука, голова…)
-      const si = new Uint16Array(n * 4);
-      const sw = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) {
-        si[i * 4] = p.bone;
-        sw[i * 4] = 1;
-      }
-      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      col[o * 3] = r;
+      col[o * 3 + 1] = gr;
+      col[o * 3 + 2] = b;
+      // Шероховатость и металличность детали — в вершины (см. pbrAttr в toon.ts)
+      pbr[o * 2] = mt.roughness;
+      pbr[o * 2 + 1] = mt.metalness;
     }
-    return geo;
+    if (si && sw) {
+      if (p.chain) chainWeights(p.chain, pos, si, sw, v0, all);
+      else
+        // Жёсткая привязка к одной кости: деталь движется вместе со своей группой (рука, голова…)
+        for (let i = v0; i < v0 + all; i++) {
+          si[i * 4] = p.bone ?? 0;
+          sw[i * 4] = 1;
+        }
+    }
+    v0 += all;
+    i0 += ni * twice;
   });
-  // Индексированные и неиндексированные геометрии не смешиваются — приводим к одному виду
-  const anyIndexed = geos.some((x) => x.index);
-  const anyPlain = geos.some((x) => !x.index);
-  const uniform = anyIndexed && anyPlain ? geos.map((x) => (x.index ? x.toNonIndexed() : x)) : geos;
-  g = mergeGeometries(uniform) ?? new THREE.BufferGeometry();
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  if (uvs) g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('pbr', new THREE.BufferAttribute(pbr, 2));
+  if (layer) g.setAttribute('layer', new THREE.BufferAttribute(layer, 1));
+  if (si && sw) {
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  }
+  g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
   geoCache.set(key, g);
   keyOf.set(g, key);
@@ -318,10 +433,7 @@ function bakeGroup(group: THREE.Object3D) {
         merged.children[0].userData.baked = true;
       }
       group.add(merged);
-      for (const p of b) {
-        p.mesh.visible = false;
-        p.mesh.userData.hiddenByBake = true;
-      }
+      for (const p of b) hidePart(p.mesh);
     }
   }
   for (const n of nested) bakeGroup(n);
@@ -384,12 +496,10 @@ export function bake(root: THREE.Object3D) {
       merged.updateMatrixWorld(true);
       merged.bind(skeleton, merged.matrixWorld);
       // Рамка для отсечения камерой — по позе склейки с запасом на взмахи рук и ног
-      merged.computeBoundingSphere();
-      if (merged.boundingSphere) merged.boundingSphere.radius *= 1.3;
-      for (const p of b) {
-        p.mesh.visible = false;
-        p.mesh.userData.hiddenByBake = true;
-      }
+      // (в позе склейки кости стоят на своих местах, поэтому рамка скелетного меша — та же, что у геометрии)
+      merged.boundingSphere = merged.geometry.boundingSphere!.clone();
+      merged.boundingSphere.radius *= 1.3;
+      for (const p of b) hidePart(p.mesh);
     }
   }
   for (const g of separate) bakeGroup(g);
@@ -400,10 +510,7 @@ export function unbake(root: THREE.Object3D) {
   const remove: THREE.Object3D[] = [];
   root.traverse((o) => {
     if (o.userData.baked && !o.parent?.userData.baked) remove.push(o);
-    if (o.userData.hiddenByBake) {
-      o.visible = true;
-      o.userData.hiddenByBake = false;
-    }
+    if (o.userData.hiddenByBake) showPart(o);
   });
   for (const o of remove) {
     releaseBaked(o);
@@ -419,6 +526,11 @@ export function unbake(root: THREE.Object3D) {
  * (две с контуром) при любом числе фактур. Подходит для зданий и сооружений с текстурами до 256².
  */
 export function bakeStatic(root: THREE.Object3D, chunk = 12, atlas = false) {
+  for (const _ of bakeStaticSteps(root, chunk, atlas)) void _;
+}
+
+/** То же по частям: после каждого участка отдаёт управление (сцену следующей фазы готовим между кадрами). */
+export function* bakeStaticSteps(root: THREE.Object3D, chunk = 12, atlas = false): Generator<void> {
   root.updateWorldMatrix(true, true);
   // Склейка добавляется в сам root — матрицы деталей считаем относительно него (root может быть сдвинут)
   const inv = root.matrixWorld.clone().invert();
@@ -454,8 +566,12 @@ export function bakeStatic(root: THREE.Object3D, chunk = 12, atlas = false) {
     if (ol > 0) addOutline(merged, Math.round(ol * 1000) / 1000);
     merged.castShadow = parts[0].mesh.castShadow;
     merged.receiveShadow = parts[0].mesh.receiveShadow;
+    // Склейка стоит в начале координат root — своя матрица не меняется никогда
+    freeze(merged);
+    for (const c of merged.children) freeze(c);
     root.add(merged);
     for (const p of parts) p.mesh.userData.staticBaked = true;
+    yield;
   }
   // Убираем склеенные оригиналы из сцены — меньше обхода графа каждый кадр
   for (const m of victims) {

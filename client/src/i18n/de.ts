@@ -23,6 +23,7 @@ export const de: UiDict = {
   'set.server': 'Serveradresse',
   'set.sound': 'Soundeffekte',
   'set.music': 'Musik',
+  'set.eco': 'Akku schonen (60 FPS)',
   'set.quality': 'Grafik',
   'set.qLow': 'Niedrig',
   'set.qHigh': 'Hoch',

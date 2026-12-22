@@ -423,7 +423,7 @@ export const CITY_R = 15.5;
  * Открытый мир: в центре — перекрёсток, где появляются герои, по кругу — три города игроков, между ними леса,
  * лагеря волков, разбойников и вепрей и два логова боссов (огр-вожак и древень).
  */
-export function generateOpenWorld(seed: number): WorldData {
+function buildOpenWorld(seed: number): WorldData {
   const rng = new Rng(seed * 31 + 7);
   const R = OPEN_RADIUS;
   const obstacles: Obstacle[] = [];
@@ -602,4 +602,16 @@ function cityLayout(walls: boolean, towers: number, trebs: number, gate: boolean
   for (let i = 0; i < Math.min(towers, TOWER_ANGLES.length); i++) o(WALL_C.x + Math.cos(TOWER_ANGLES[i]) * WALL_R, WALL_C.z + Math.sin(TOWER_ANGLES[i]) * WALL_R, 1.3, 'wall');
   for (let i = 0; i < trebCount(trebs); i++) o(TREB_SPOTS[i].x, TREB_SPOTS[i].z, 1.1, 'house', true);
   return obstacles;
+}
+
+let lastOpen: { seed: number; json: string } | null = null;
+
+/**
+ * Открытый мир. Расчёт долгий (десятки миллисекунд), а карта одной игры нужна и симуляции, и клиенту: помним
+ * последнюю и отдаём каждому свою копию (симуляция свою меняет). Клиент считает её заранее, в поселении, —
+ * и вход в мир не подвисает.
+ */
+export function generateOpenWorld(seed: number): WorldData {
+  if (lastOpen?.seed !== seed) lastOpen = { seed, json: JSON.stringify(buildOpenWorld(seed)) };
+  return JSON.parse(lastOpen.json) as WorldData;
 }

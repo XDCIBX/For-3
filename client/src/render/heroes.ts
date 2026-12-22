@@ -2006,9 +2006,10 @@ export class HeroModel {
     }
   }
 
-  setEquip(eq: Equip | null) {
+  /** Надеть снаряжение; true — модель пришлось пересобрать (это самая долгая работа с героем). */
+  setEquip(eq: Equip | null): boolean {
     const key = eq ? Object.values(eq).map((i) => (i ? i.id : '-')).join('|') : 'none';
-    if (key === this.equipKey) return;
+    if (key === this.equipKey) return false;
     this.equipKey = key;
     unbake(this.body);
     // Снимаем всё, что было надето
@@ -2291,6 +2292,7 @@ export class HeroModel {
     const epicCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'epic').length : 0;
     this.aura.visible = relicCount > 0 || legendaryCount > 0 || epicCount >= 2;
     this.aura.material = auraMat(relicCount > 0 ? 0xff3a2a : legendaryCount > 0 ? 0xffb321 : 0xb070ff);
+    return true;
   }
 
   /** Есть ли рядом спутник (камера таверны отъезжает, чтобы он поместился). */

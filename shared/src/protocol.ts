@@ -25,10 +25,10 @@ export type GameMsg =
 
 /** Сообщения подключения. */
 export type ConnectMsg =
-  // z: 1 — клиент понимает сжатые разностные снимки (двоичные, см. server/src/index.ts → SnapshotPacker)
-  | { t: 'create'; name: string; z?: 1 }
-  | { t: 'join'; code: string; name: string; z?: 1 }
-  | { t: 'rejoin'; code: string; token: string; z?: 1 }
+  // z: 2 — клиент понимает сжатые разностные снимки (двоичные, см. server/src/index.ts → SnapshotPacker)
+  | { t: 'create'; name: string; z?: 2 }
+  | { t: 'join'; code: string; name: string; z?: 2 }
+  | { t: 'rejoin'; code: string; token: string; z?: 2 }
   | { t: 'ping'; c: number };
 
 export type C2S = GameMsg | ConnectMsg;

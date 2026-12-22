@@ -19,10 +19,8 @@ class Sfx {
   private last: Record<string, number> = {};
 
   unlock() {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
-      return;
-    }
+    if (this.ctx) return this.power();
+    if (!this.enabled) return; // звук выключен — звуковую систему не будим
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     this.ctx = new AC();
@@ -36,12 +34,29 @@ class Sfx {
     this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    window.setInterval(() => this.tickMusic(), 50);
+    window.setInterval(() => this.tickMusic(), 100);
+  }
+
+  private hidden = false;
+  /** Звуковая система работает, только когда её слышно: выключенный звук и свёрнутая игра не тратят заряд. */
+  private power() {
+    const c = this.ctx;
+    if (!c) return;
+    const want = this.enabled && !this.hidden;
+    if (want && c.state !== 'running') void c.resume().catch(() => {});
+    else if (!want && c.state === 'running') void c.suspend().catch(() => {});
+  }
+
+  /** Приложение свернули или вернулись в него. */
+  setHidden(v: boolean) {
+    this.hidden = v;
+    this.power();
   }
 
   setEnabled(v: boolean) {
     this.enabled = v;
     if (this.master) this.master.gain.value = v ? 0.55 : 0;
+    this.power();
   }
   setMusic(v: boolean) {
     this.musicOn = v;
@@ -57,7 +72,7 @@ class Sfx {
 
   private tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.3, slide = 0, delay = 0, dest?: AudioNode) {
     const c = this.ctx;
-    if (!c || !this.master) return;
+    if (!c || !this.master || !this.enabled || this.hidden) return;
     const t = c.currentTime + delay;
     const o = c.createOscillator();
     const g = c.createGain();
@@ -74,7 +89,7 @@ class Sfx {
 
   private noise(dur: number, vol = 0.3, filter = 1200, q = 1, type: BiquadFilterType = 'bandpass', delay = 0, sweep = 0) {
     const c = this.ctx;
-    if (!c || !this.master || !this.noiseBuf) return;
+    if (!c || !this.master || !this.noiseBuf || !this.enabled || this.hidden) return;
     const t = c.currentTime + delay;
     const s = c.createBufferSource();
     s.buffer = this.noiseBuf;
@@ -520,13 +535,13 @@ class Sfx {
 
   private tickMusic() {
     const c = this.ctx;
-    if (!c || this.musicKind === 'none' || !this.musicGain || c.state !== 'running') return;
+    if (!c || this.musicKind === 'none' || !this.musicOn || !this.musicGain || c.state !== 'running') return;
     this.bus();
     const bpm = { calm: 70, battle: 108, tavern: 96, lair: 92, dragon: 116 }[this.musicKind];
     const stepDur = 60 / bpm / 2;
     // Если вкладка спала — не пытаемся догнать пропущенные ноты разом
     if (this.nextTime < c.currentTime - 0.5) this.nextTime = c.currentTime + 0.05;
-    while (this.nextTime < c.currentTime + 0.25) {
+    while (this.nextTime < c.currentTime + 0.3) {
       this.playStep(this.step, Math.max(0, this.nextTime - c.currentTime), stepDur);
       this.step++;
       this.nextTime += stepDur;

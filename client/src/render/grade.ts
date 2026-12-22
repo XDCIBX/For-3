@@ -12,6 +12,12 @@ let installed = false;
 export function installGrade() {
   if (installed) return;
   installed = true;
+  // Источники света умений (3–5) всегда в сцене, но почти всегда погашены, а вдали от огня до точки не достают
+  // и горящие. Свет нулевой яркости ничего не добавляет — видеокарта его пропускает, картинка та же.
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+    /(directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getPointShadow[^\n]*\n\s*#endif\n\s*)(RE_Direct\([^\n]*\);)/,
+    '$1if ( directLight.visible ) { $2 }',
+  );
   const chunk = THREE.ShaderChunk.tonemapping_pars_fragment;
   const stub = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
   if (!chunk.includes(stub)) return;

@@ -1,19 +1,27 @@
-// Полный прогон 25 волн в браузере (dev-сервер): ошибки страницы, утечки памяти, FPS
+// node fullrun.cjs <класс> [с волны] — полный прогон 25 волн в браузере (dev-сервер): ошибки страницы, утечки памяти, FPS
 const { chromium } = require('playwright');
 (async () => {
   const CLS = process.argv[2] ?? 'warrior';
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-precise-memory-info'] });
-  const p = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const p = await browser.newPage({ viewport: { width: 480, height: 222 }, hasTouch: true, isMobile: true });
   const errs = [];
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
   p.on('console', (m) => { if (m.text().startsWith('КЛИК')) console.log('   ' + m.text()); if (m.type() === 'error' || m.type() === 'warning') errs.push(m.type() + ' ' + m.text().slice(0, 200)); });
-  await p.goto('http://localhost:5173/');
+  await p.goto('http://localhost:5173/' + (process.argv[3] ? `?round=${process.argv[3]}` : ''));
   await p.evaluate(() => document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('button'); if (t) console.warn('КЛИК ' + (t.id || t.className) + ' ' + t.textContent.slice(0, 30)); }, true));
   await p.waitForTimeout(1500);
-  await p.tap('#solo'); await p.waitForTimeout(800);
+  await p.evaluate(() => document.querySelector('#solo')?.click()); await p.waitForTimeout(800);
   await p.evaluate((c) => { const a = window.__app; a.conn.send({ t: 'pick', cls: c }); }, CLS);
   await p.waitForTimeout(300);
-  await p.tap('#ready'); await p.waitForTimeout(300); await p.tap('#start');
+  await p.evaluate(() => document.querySelector('#ready')?.click()); await p.waitForTimeout(300); await p.evaluate(() => document.querySelector('#start')?.click());
+  // В волнах герои не ранятся (иначе без снаряжения не дойти), поселение и открытый мир короче
+  await p.waitForFunction(() => window.__app.conn?.room);
+  await p.evaluate(() => {
+    const g = window.__app.conn.room.game;
+    const hurt = g.damagePlayer.bind(g);
+    g.damagePlayer = (...a) => (g.phase === 'battle' || g.phase === 'world' ? undefined : hurt(...a));
+    setInterval(() => { const m = { town: 4, world: 12, siege_prep: 4, siege: 25 }[g.phase]; if (m) g.timer = Math.min(g.timer, m); }, 300);
+  });
   const T0 = Date.now();
   let lastR = 0, frames = 0, lastPh = '';
   const fpsStart = { t: Date.now(), f: 0 };
@@ -37,7 +45,7 @@ const { chromium } = require('playwright');
     }
     // Управление: джойстик и кнопки умений касаниями
     if (st.ph === 'battle' || st.ph === 'duel') {
-      const x = 120 + Math.random() * 60, y = 290 + Math.random() * 40;
+      const x = 120 + Math.random() * 60, y = 150 + Math.random() * 40;
       await p.touchscreen.tap(x, y).catch(() => {});
       for (const s of ['.sk.s0', '.sk.s1', '.sk.s2', '.sk.s3']) if (Math.random() < 0.4) { const b = await p.$(s); const bb = b && await b.boundingBox(); if (bb) await p.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2); }
       // Ускоряем: через пару секунд боя добиваем мобов (кроме дракона — его ранят частями)
@@ -52,7 +60,7 @@ const { chromium } = require('playwright');
       await p.waitForTimeout(1500);
       const cards = await p.$$('.item');
       for (const c of cards.slice(0, 2)) { await c.tap().catch(() => {}); await p.waitForTimeout(200); }
-      await p.tap('#tready').catch(() => {});
+      await p.evaluate(() => document.querySelector('#tready')?.click()).catch(() => {});
     }
     lastPh = st.ph;
     await p.waitForTimeout(400);

@@ -3,11 +3,25 @@ import { itemScore } from '../data/items';
 import { BUILDINGS, BUILDING_DEFS, upgradeCost, type BuildingId } from '../data/town';
 import type { Game, Player } from './game';
 import { isCombatPhase } from './game';
+import { PLAYER_RADIUS } from '../constants';
+import { navigate, newNav } from '../path';
 
 /** Порядок домов для ботов при равной цене. */
 const TOWN_PRIORITY: BuildingId[] = ['forge', 'armory', 'temple', 'bank', 'shrine'];
 /** Какую долю золота бот готов отдать за один дом. */
 const TOWN_SHARE = 0.5;
+
+/** Бот упёрся по дороге к цели — ведём его по найденному пути (проверяется каждый тик). */
+function followPath(g: Game, p: Player, dt: number) {
+  const goal = p.ai.goal;
+  if (!goal) return;
+  const w = navigate((p.ai.nav ??= newNav()), p.x, p.z, PLAYER_RADIUS, g.effectiveSpeed(p), goal.x, goal.z, g.obstacles, g.bound, dt);
+  if (!w) return;
+  const dx = w.x - p.x;
+  const dz = w.z - p.z;
+  const d = Math.hypot(dx, dz) || 1;
+  p.input = { mx: dx / d, mz: dz / d };
+}
 
 /** Простой ИИ для ботов — заполняют пустые места в команде. */
 export function updateBot(g: Game, p: Player, dt: number) {
@@ -81,7 +95,11 @@ export function updateBot(g: Game, p: Player, dt: number) {
     return;
   }
   p.ai.think -= dt;
-  if (p.ai.think > 0) return;
+  if (p.ai.think > 0) {
+    followPath(g, p, dt);
+    return;
+  }
+  p.ai.goal = null;
   p.ai.think = 0.12 + Math.random() * 0.08;
 
   if (!isCombatPhase(g.phase)) {
@@ -152,6 +170,9 @@ export function updateBot(g: Game, p: Player, dt: number) {
   }
   const l = Math.hypot(mx, mz);
   p.input = l > 0.05 ? { mx: mx / Math.max(1, l), mz: mz / Math.max(1, l) } : { mx: 0, mz: 0 };
+  // Идём к цели, а не уклоняемся: упёрлись в камень или стену — обойдём
+  if (l > 0.05 && dist > desired + 1 && mx * nx + mz * nz > 0.8) p.ai.goal = { x: target.x, z: target.z };
+  followPath(g, p, dt);
 
   const aim = (spread = 0.12) => {
     const a = Math.atan2(nx, nz) + (Math.random() - 0.5) * spread;

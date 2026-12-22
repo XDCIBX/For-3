@@ -121,6 +121,7 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
         <label class="toggle">${t('set.music')} <input type="checkbox" id="mus" ${settings.music ? 'checked' : ''}></label>
         <label class="toggle">${t('set.quality')} <select class="field lang-sel" id="q">${(['low', 'high', 'ultra'] as const).map((v) => `<option value="${v}" ${settings.quality === v ? 'selected' : ''}>${t(v === 'low' ? 'set.qLow' : v === 'high' ? 'set.qHigh' : 'set.qUltra')}</option>`).join('')}</select></label>
         <label class="toggle">${t('set.vibration')} <input type="checkbox" id="vib" ${settings.haptics ? 'checked' : ''}></label>
+        <label class="toggle">${t('set.eco')} <input type="checkbox" id="eco" ${settings.eco ? 'checked' : ''}></label>
         <div id="extra" style="display:flex;flex-direction:column;gap:8px"></div>
         <button class="btn gold" id="ok">${t('set.done')}</button>
       </div>
@@ -151,6 +152,7 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
     settings.music = q('#mus').checked;
     settings.quality = (m.querySelector<HTMLSelectElement>('#q')!.value as Settings['quality']) ?? 'high';
     settings.haptics = q('#vib').checked;
+    settings.eco = q('#eco').checked;
     settings.lang = (m.querySelector<HTMLSelectElement>('#lang')!.value as Lang) ?? settings.lang;
     save();
     sfx.click();

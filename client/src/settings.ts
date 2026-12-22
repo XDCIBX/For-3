@@ -9,6 +9,8 @@ export interface Settings {
   /** Графика: низкая (слабые телефоны), высокая, ультра (ПК: живые тени, свечение). */
   quality: 'low' | 'high' | 'ultra';
   haptics: boolean;
+  /** Беречь заряд: на экранах 90–240 Гц и в бою рисовать около 60 кадров в секунду. */
+  eco: boolean;
   /** Язык интерфейса; по умолчанию — язык системы. */
   lang: Lang;
 }
@@ -39,7 +41,7 @@ export function loadSettings(): Settings {
   const touch = window.matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
   const quality: Settings['quality'] = window.location.protocol === 'app:' || (!touch && cores >= 4) ? 'ultra' : touch && cores <= 4 ? 'low' : 'high';
   const lang = systemLang();
-  const def: Settings = { name: tIn(lang, 'defaultName'), server: defaultServer(), sound: true, music: true, quality, haptics: true, lang };
+  const def: Settings = { name: tIn(lang, 'defaultName'), server: defaultServer(), sound: true, music: true, quality, haptics: true, eco: false, lang };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) return { ...def, ...JSON.parse(raw) };

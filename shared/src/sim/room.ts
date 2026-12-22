@@ -23,6 +23,9 @@ export class Room {
   emptySince = 0;
   /** Разностные снимки (для сети): сервер включает, одиночная игра в браузере обходится без них. */
   private delta: DeltaEncoder | null;
+  /** Игрок что-то сделал — следующий снимок уйдёт сразу. */
+  private poke = false;
+  private sent = { ph: '', paused: false };
 
   constructor(code: string, seed?: number, opts: { delta?: boolean } = {}) {
     this.code = code;
@@ -47,6 +50,7 @@ export class Room {
 
   private attach(p: Player, client: RoomClient) {
     this.clients.set(p.id, client);
+    this.resync();
     client.send({ t: 'welcome', id: p.id, code: this.code, token: p.token, seed: this.game.seed });
   }
 
@@ -57,13 +61,22 @@ export class Room {
     if (this.clients.size === 0) this.emptySince = Date.now();
   }
 
+  /** Следующий снимок — полный: вошёл новый клиент или кто-то пропустил снимки. */
+  resync() {
+    this.delta?.reset();
+    this.game.dirty = true;
+    this.poke = true;
+  }
+
   handle(pid: string, msg: C2S) {
     if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
+    if (msg.t !== 'in') this.poke = true;
     this.game.handle(pid, msg as GameMsg);
   }
 
   step() {
     this.game.update(DT);
+    if (!this.due()) return;
     const raw = this.game.snapshot();
     // Кодировщик видит каждый снимок — он база для следующего, даже если сейчас слушать некому
     const wire = this.delta ? this.delta.encode(raw) : raw;
@@ -72,7 +85,25 @@ export class Room {
       else c.send(raw);
     }
   }
+
+  /**
+   * Нужен ли снимок на этом тике. В бою — каждый тик (20 в секунду). Там, где никто не двигается (лобби, таверна,
+   * поселение, сборы, итоги, пауза), — 4 в секунду, а покупки, готовность, события и смена фазы — сразу же.
+   */
+  private due(): boolean {
+    const g = this.game;
+    const still = g.paused || STILL.has(g.phase);
+    const news = this.poke || g.dirty || g.events.length > 0 || g.phase !== this.sent.ph || g.paused !== this.sent.paused;
+    if (still && !news && g.tick % 5 !== 0) return false;
+    this.poke = false;
+    this.sent.ph = g.phase;
+    this.sent.paused = g.paused;
+    return true;
+  }
 }
+
+/** Фазы, где герои стоят на месте. */
+const STILL = new Set<string>(['lobby', 'tavern', 'town', 'siege_prep', 'gameover']);
 
 export function makeRoomCode(exists: (c: string) => boolean): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

@@ -9,7 +9,7 @@ import { normalFor, textureAnisotropy } from './textures';
  */
 const SIZE = 256;
 const BYTES = SIZE * SIZE * 4;
-let cap = 16;
+let cap = 32;
 let count = 1;
 const layerOf = new Map<string, number>();
 
@@ -24,6 +24,9 @@ function blank(n: number): { map: THREE.DataArrayTexture; norm: THREE.DataArrayT
     t.generateMipmaps = true;
     t.anisotropy = textureAnisotropy();
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.onUpdate = () => {
+      t.userData.uploaded = true;
+    };
     return t;
   };
   const map = mk(true);
@@ -94,16 +97,25 @@ export function charLayer(tex: THREE.Texture | null | undefined): number {
   const n = normalFor(tex);
   if (n) (a.norm.image.data as Uint8Array).set(pixels(n.image as HTMLCanvasElement), i * BYTES);
   else (a.norm.image.data as Uint8Array).copyWithin(i * BYTES, 0, BYTES);
-  a.map.needsUpdate = true;
-  a.norm.needsUpdate = true;
+  for (const t of [a.map, a.norm]) {
+    // Массив уже в видеопамяти — догружаем только новый слой, а не все 16 МБ заново
+    if (t.userData.uploaded) t.addLayerUpdate(i);
+    t.needsUpdate = true;
+  }
   return i;
 }
+
+/** Сколько слоёв занято (для проверки). */
+export const charLayers = () => ({ count, cap });
 
 /** Смена качества графики: та же анизотропная фильтрация, что у остальных текстур. */
 export function setCharAnisotropy(n: number) {
   if (!arrays || arrays.map.anisotropy === n) return;
   for (const t of [arrays.map, arrays.norm]) {
     t.anisotropy = n;
+    // Новая фильтрация — новая текстура: загружается целиком
+    t.layerUpdates.clear();
+    t.userData.uploaded = false;
     t.needsUpdate = true;
   }
 }

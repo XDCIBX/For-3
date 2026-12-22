@@ -373,18 +373,20 @@ export class Controls {
     else this.host.cast(i, 0, 0, 0);
   }
 
+  private cdEls: { cd: HTMLElement; cdt: HTMLElement; txt: string }[] = [];
+
   setCooldowns(cd: number[], cdm: number[]) {
     for (let i = 0; i < 4; i++) {
       const b = this.btns[i];
+      const el = (this.cdEls[i] ??= { cd: b.querySelector('.cd')!, cdt: b.querySelector('.cdt')!, txt: '' });
       const frac = cdm[i] > 0 ? Math.max(0, Math.min(1, cd[i] / cdm[i])) : 0;
       const pv = `${(frac * 100).toFixed(0)}%`;
       if (pv !== this.lastP[i]) {
         this.lastP[i] = pv;
-        (b.querySelector('.cd') as HTMLElement).style.setProperty('--p', pv);
+        el.cd.style.setProperty('--p', pv);
       }
-      const t = b.querySelector('.cdt') as HTMLElement;
       const txt = i > 0 && cd[i] > 0.05 ? (cd[i] < 1 ? cd[i].toFixed(1) : Math.ceil(cd[i]).toString()) : '';
-      if (t.textContent !== txt) t.textContent = txt;
+      if (el.txt !== txt) el.cdt.textContent = el.txt = txt;
       const ready = cd[i] <= 0.05;
       if (ready && !this.wasReady[i] && i > 0) {
         b.classList.remove('ready');

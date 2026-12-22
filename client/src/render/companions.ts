@@ -1012,6 +1012,7 @@ function flameMat(c0: number, c1: number, c2: number, wrapU: number, speed: numb
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     toneMapped: false,
   });
 }
@@ -1089,6 +1090,7 @@ class AbyssAura implements Companion {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       toneMapped: false,
     });
     this.trailM = tm;
@@ -1375,6 +1377,7 @@ class BloodMoon implements Companion {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       toneMapped: false,
     });
     this.mist = new THREE.Mesh(cached('moonRing', () => new THREE.RingGeometry(0.34, 0.6, seg(32), 1)), this.mistM);

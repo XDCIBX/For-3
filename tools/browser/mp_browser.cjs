@@ -7,7 +7,7 @@ const URL = process.argv[2] ?? 'http://localhost:8799/';
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errs = [];
   const page = async (name) => {
-    const ctx = await b.newContext({ viewport: { width: 960, height: 540 } });
+    const ctx = await b.newContext({ viewport: { width: 480, height: 270 } });
     await ctx.addInitScript((n) => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: n, lang: 'en', quality: 'low', sound: false, music: false })), name);
     const p = await ctx.newPage();
     p.setDefaultTimeout(120000);
@@ -16,19 +16,21 @@ const URL = process.argv[2] ?? 'http://localhost:8799/';
     await p.goto(URL);
     return p;
   };
+  // Программная отрисовка даёт 1–2 кадра в секунду: обычный click() ждёт несколько кадров «неподвижности» кнопки
+  const tap = (p, sel) => p.evaluate((s) => document.querySelector(s).click(), sel);
   const A = await page('Anna');
   const B = await page('Boris');
-  await A.click('#create');
+  await tap(A, '#create');
   await A.waitForFunction(() => /^[A-Z0-9]{4}$/.test(document.querySelector('.code')?.textContent ?? ''));
   const code = await A.textContent('.code');
   console.log('комната', code);
   await B.fill('#code', code);
-  await B.click('#join');
+  await tap(B, '#join');
   await B.waitForSelector('#ready');
-  await A.click('#ready');
-  await B.click('#ready');
+  await tap(A, '#ready');
+  await tap(B, '#ready');
   await A.waitForTimeout(500);
-  await A.click('#start');
+  await tap(A, '#start');
   const hud = async (p) => (await p.evaluate(() => document.body.innerText.match(/Wave \d+\/25[\s\S]{0,40}/)?.[0]?.replace(/\s+/g, ' ') ?? '—'));
   const run = async (n) => {
     for (let i = 0; i < n; i++) {

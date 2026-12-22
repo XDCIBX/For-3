@@ -9,6 +9,13 @@ export interface Stage {
   update(dt: number, fx: Particles): void;
   /** Нужно ли перерисовать статичную карту теней при активации. */
   shadowsDirty: boolean;
+  /** Сцена строится по частям: следующая часть; пусто — готова. */
+  building?: Generator<void> | null;
+}
+
+/** Достроить сцену сразу (понадобилась раньше, чем её успели подготовить). */
+export function finishStage(s: Stage) {
+  while (s.building) if (s.building.next().done) s.building = null;
 }
 
 export function skyTexture(top: string, mid: string, bottom: string): THREE.Texture {
@@ -101,6 +108,7 @@ export function portalMaterial(c1: number, c2: number): THREE.ShaderMaterial {
       }`,
     transparent: true,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     depthWrite: false,
   });
 }

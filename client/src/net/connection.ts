@@ -57,7 +57,10 @@ export class WsConnection implements Connection {
       clearInterval(this.pingTimer);
       if (!this.closedByUs) this.onClose(t('net.lost'));
     };
-    this.pingTimer = window.setInterval(() => this.send({ t: 'ping', c: performance.now() }), 2000);
+    this.pingTimer = window.setInterval(() => {
+      // Свёрнутой игре задержка не нужна (живость соединения сервер проверяет сам)
+      if (!document.hidden) this.send({ t: 'ping', c: performance.now() });
+    }, 2500);
     this.send({ t: 'ping', c: performance.now() });
   }
 
@@ -89,7 +92,7 @@ export class WsConnection implements Connection {
   send(msg: C2S) {
     if (this.ws.readyState !== WebSocket.OPEN) return;
     // При входе в комнату сообщаем, что понимаем сжатые разностные снимки
-    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') msg = { ...msg, z: 1 };
+    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') msg = { ...msg, z: 2 };
     this.ws.send(JSON.stringify(msg));
   }
 
@@ -110,6 +113,7 @@ export class LocalConnection implements Connection {
   private pid = '';
   private timer = 0;
   private acc = 0;
+  private closed = false;
   private last = performance.now();
 
   constructor(name: string, opts: { endgame?: boolean; cls?: HeroClass } = {}) {
@@ -133,26 +137,50 @@ export class LocalConnection implements Connection {
         this.send({ t: 'start' });
       }
     });
-    this.timer = window.setInterval(() => {
-      const now = performance.now();
-      this.acc += Math.min(250, now - this.last);
-      this.last = now;
-      while (this.acc >= 50) {
-        this.acc -= 50;
-        try {
-          this.room.step();
-        } catch (e) {
-          reportOnce('симуляция', e);
-        }
+    this.arm();
+  }
+
+  /** Просыпаемся ровно к следующему тику (на паузе — изредка), а не 60 раз в секунду вхолостую. */
+  private arm() {
+    clearTimeout(this.timer);
+    if (this.closed) return;
+    const wait = this.room.game.paused ? 250 : Math.max(1, 50 - this.acc - (performance.now() - this.last));
+    this.timer = window.setTimeout(() => {
+      this.run();
+      this.arm();
+    }, wait);
+  }
+
+  private run() {
+    const now = performance.now();
+    this.acc += Math.min(250, now - this.last);
+    this.last = now;
+    if (this.room.game.paused) this.acc = Math.min(this.acc, 50);
+    // Таймер браузера может сработать на миллисекунду раньше
+    while (this.acc >= 49) {
+      this.acc -= 50;
+      try {
+        this.room.step();
+      } catch (e) {
+        reportOnce('симуляция', e);
       }
-    }, 16);
+    }
   }
 
   send(msg: C2S) {
-    if (this.pid) this.room.handle(this.pid, msg);
+    if (!this.pid) return;
+    const paused = this.room.game.paused;
+    this.room.handle(this.pid, msg);
+    // На паузе таймер спит — откликаемся сразу
+    if (paused) {
+      this.acc = 50;
+      this.last = performance.now();
+      this.arm();
+    }
   }
 
   close() {
-    clearInterval(this.timer);
+    this.closed = true;
+    clearTimeout(this.timer);
   }
 }

@@ -10,6 +10,7 @@ import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, W
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
+import { Room } from '../src/sim/room';
 
 function run(g: Game, seconds: number, until?: () => boolean) {
   const n = Math.round(seconds / DT);
@@ -534,7 +535,7 @@ test('стрелок не стреляет в камень: обходит пр�
   assert.ok(p.hp < 1e6, 'скелет обошёл камень и попал');
 });
 
-test('разностные снимки: клиент восстанавливает каждый снимок точно, новичок начинает с полного', () => {
+test('разностные снимки: клиент восстанавливает каждый снимок (координаты — с точностью округления), новичок начинает с полного', () => {
   const g = new Game(77);
   for (let i = 0; i < 3; i++) g.addBot();
   g.startRound = 19;
@@ -544,30 +545,79 @@ test('разностные снимки: клиент восстанавлива
   let late: Snapshot | null = null;
   let wireBytes = 0;
   let fullBytes = 0;
-  const strip = (s: Snapshot) =>
-    JSON.stringify(['P', 'M', 'S', 'R', 'Z'].map((k) => ((s as unknown as Record<string, Record<string, unknown>[]>)[k] ?? []).map((e) => {
-      const o = { ...e };
-      delete o.eq;
-      delete o.stats;
-      delete o.town;
-      return Object.keys(o).sort().map((f) => [f, o[f]]);
-    })));
+  // Всё, кроме координат и поворота, — точь-в-точь; они — в пределах цены округления (их клиент продолжает сам)
+  const check = (got: Snapshot, want: Snapshot, note: string) => {
+    for (const k of ['P', 'M', 'S', 'R', 'Z']) {
+      const a = (got as unknown as Record<string, Record<string, unknown>[]>)[k] ?? [];
+      const b = (want as unknown as Record<string, Record<string, unknown>[]>)[k] ?? [];
+      assert.deepEqual(a.map((e) => e.id), b.map((e) => e.id), `${note}: список ${k}`);
+      b.forEach((e, n) => {
+        for (const f of Object.keys(e)) {
+          const x = a[n][f];
+          if (['x', 'z', 'l', 't', 'rs'].includes(f)) assert.ok(Math.abs((x as number) - (e[f] as number)) < 0.0102, `${note}: ${k}.${f} ${x} вместо ${e[f]}`);
+          else if (f === 'cd') (e.cd as number[]).forEach((c, j) => assert.ok(Math.abs((x as number[])[j] - c) < 0.0102 && ((x as number[])[j] === 0) === (c === 0), `${note}: перезарядка`));
+          else if (f === 'r' && k !== 'Z') assert.ok(Math.abs((x as number) - (e[f] as number)) < 0.0262, `${note}: поворот`);
+          else assert.deepEqual(x, e[f], `${note}: ${k}.${f}`);
+        }
+      });
+    }
+  };
+  let seen = false;
   for (let i = 0; i < 1200; i++) {
     g.update(DT);
+    // Новичок вошёл посреди игры: комната шлёт полный снимок
+    if (i === 600) {
+      enc.reset();
+      g.dirty = true;
+    }
     const raw = g.snapshot();
     const want = JSON.stringify(raw);
     const wire = JSON.stringify(enc.encode(raw));
     wireBytes += wire.length;
     fullBytes += want.length;
     client = decodeSnapshot(JSON.parse(wire), client);
-    assert.equal(strip(client), strip(JSON.parse(want)), `тик ${i}: снимок восстановлен не так`);
-    // Клиент, подключившийся посреди игры: до полного снимка видит не всё, но ничего чужого не выдумывает
+    check(client, JSON.parse(want), `тик ${i}`);
     if (i >= 600) {
       late = decodeSnapshot(JSON.parse(wire), late);
-      if (raw.full) assert.equal(strip(late), strip(JSON.parse(want)), 'после полного снимка новичок видит всё');
+      check(late, JSON.parse(want), `новичок, тик ${i}`);
+      seen = true;
     }
   }
-  assert.ok(wireBytes < fullBytes * 0.7, `разностные снимки короче (${wireBytes} против ${fullBytes})`);
+  assert.ok(seen);
+  assert.ok(wireBytes < fullBytes * 0.5, `разностные снимки короче (${wireBytes} против ${fullBytes})`);
+});
+
+test('комната: в таверне и лобби снимки реже, действия игроков видны сразу, смена героя доходит целиком', () => {
+  const room = new Room('ТЕСТ', 5, { delta: true });
+  let st: Snapshot | null = null;
+  let n = 0;
+  const p = room.join('Игрок', {
+    send: () => {},
+    snapshot: (wire) => {
+      n++;
+      st = decodeSnapshot(JSON.parse(JSON.stringify(wire)), st);
+    },
+  }) as Player;
+  const view = () => st!.P.find((q) => q.id === p.id)!;
+  room.step();
+  assert.equal(view().c, p.cls);
+  n = 0;
+  for (let i = 0; i < 100; i++) room.step();
+  assert.ok(n >= 18 && n <= 24, `в лобби 4 снимка в секунду (было ${n} за 5 с)`);
+  for (const cls of ['dwarf', 'mage', 'werewolf'] as const) {
+    room.handle(p.id, { t: 'pick', cls });
+    room.step();
+    assert.equal(view().c, cls, 'выбор героя виден на следующем же тике');
+    assert.equal(view().n, 'Игрок');
+  }
+  room.handle(p.id, { t: 'ready', v: true });
+  room.step();
+  room.handle(p.id, { t: 'start' });
+  room.step();
+  assert.notEqual(st!.ph, 'lobby');
+  n = 0;
+  for (let i = 0; i < 40; i++) room.step();
+  assert.equal(n, 40, 'в игре снимок на каждом тике');
 });
 
 test('поселение: после таверны минута на дома, бонусы героя, укрепления строятся, затем следующая волна', () => {

@@ -27,6 +27,7 @@ export const ru = {
   'set.server': 'Адрес сервера',
   'set.sound': 'Звуки',
   'set.music': 'Музыка',
+  'set.eco': 'Беречь заряд (60 кадров/с)',
   'set.quality': 'Графика',
   'set.qLow': 'Низкая',
   'set.qHigh': 'Высокая',

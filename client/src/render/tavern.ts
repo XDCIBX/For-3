@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { G, glow, part, toon } from './toon';
 import { repeated, rockTex, rugTex, sandTex, stoneTex, texturize, woodTex } from './textures';
 import { fine } from './details';
-import { bakeStatic } from './bake';
-import { Flame, canvasLabel, makeSun, type Stage } from './env';
+import { bakeStaticSteps } from './bake';
+import { Flame, canvasLabel, finishStage, makeSun, type Stage } from './env';
 import type { Particles } from './particles';
 import { t } from '../i18n';
 
@@ -22,7 +22,7 @@ export class TavernStage implements Stage {
 
   readonly name = 'tavern';
   readonly scene = new THREE.Scene();
-  readonly sun: THREE.DirectionalLight;
+  sun!: THREE.DirectionalLight;
   shadowsDirty = true;
   private flames: Flame[] = [];
   private lights: THREE.PointLight[] = [];
@@ -34,7 +34,15 @@ export class TavernStage implements Stage {
   /** Позиции героев перед стойкой. */
   readonly slots = [new THREE.Vector3(-2.3, 0, 1.6), new THREE.Vector3(0, 0, 2.2), new THREE.Vector3(2.3, 0, 1.6)];
 
-  constructor() {
+  /** Стройка по частям (см. Stage.building). */
+  building: Generator<void> | null;
+
+  constructor(lazy = false) {
+    this.building = this.build();
+    if (!lazy) finishStage(this);
+  }
+
+  private *build(): Generator<void> {
     const s = this.scene;
     s.background = new THREE.Color(0x1e1420);
     s.add(new THREE.HemisphereLight(0xffd8a8, 0x3a2418, 0.3));
@@ -266,6 +274,7 @@ export class TavernStage implements Stage {
     c.position.set(-6.3, 1.13, 3.8);
     s.add(c);
 
+    yield;
     // Свет
     const fireL = new THREE.PointLight(0xff7a2a, 14, 10, 1.5);
     fireL.position.set(-6.4, 1.2, -1.5);
@@ -288,7 +297,8 @@ export class TavernStage implements Stage {
     );
     this.keeper.userData.dynamic = true;
     this.cat.userData.dynamic = true;
-    bakeStatic(s, 6);
+    yield;
+    yield* bakeStaticSteps(s, 6);
   }
 
   private mug(x: number, y: number, z: number) {

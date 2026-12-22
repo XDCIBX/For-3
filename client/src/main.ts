@@ -11,7 +11,6 @@ import {
   CLASSES,
   PLAYER_RADIUS,
   MOBS,
-  worldForPhase,
   canMovePhase,
   type WorldData as WD,
   isPvpRound,
@@ -51,6 +50,7 @@ import { sfx } from './audio/sfx';
 import { steam, type JoinInfo } from './platform/steam';
 import { reportOnce } from './report';
 import { setDetail } from './render/detail';
+import { phaseWorld } from './render/worlds';
 import * as Shared from '@game/shared';
 import { getLang, itemName, playerName, setLang, t, tIn, tServer, type UiKey } from './i18n';
 import { fixIosFullscreenHeight } from './platform/viewport';
@@ -122,6 +122,8 @@ class App {
       if (e.code === 'Escape' && this.ui.querySelector('.modal')) this.ui.querySelector('.modal')?.remove();
       else this.togglePause();
     });
+    // Свёрнутая игра молчит и не тратит заряд на синтез звука
+    document.addEventListener('visibilitychange', () => sfx.setHidden(document.hidden));
     // Одиночная игра сама встаёт на паузу, когда приложение свернули
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.conn?.local && this.screen === 'game' && !this.isPaused() && this.canPause()) this.requestPause(true);
@@ -803,7 +805,7 @@ class App {
     const st = this.st;
     const sg = st.snap?.sg;
     const def = sg ? st.players.get(sg.d)?.town : null;
-    return worldForPhase(st.seed, st.round, st.phase, def);
+    return phaseWorld(st.seed, st.round, st.phase, def);
   }
   private currentWorld(): WD | null {
     const st = this.st;
@@ -1087,8 +1089,13 @@ class App {
     if (!this.conn || !this.controls) return;
     const mv = this.controls.move;
     const now = performance.now();
-    const changed = Math.abs(mv.x - this.sentInput.mx) > 0.05 || Math.abs(mv.z - this.sentInput.mz) > 0.05;
-    if ((changed && now - this.sentInput.t > 33) || now - this.sentInput.t > 250) {
+    // Остановка должна дойти точно; малые повороты джойстика — чуть грубее (2–3 градуса)
+    const stop = !mv.x && !mv.z;
+    const was = !this.sentInput.mx && !this.sentInput.mz;
+    const changed = stop !== was || Math.abs(mv.x - this.sentInput.mx) > 0.05 || Math.abs(mv.z - this.sentInput.mz) > 0.05;
+    // Соединение доставляет всё по порядку, поэтому повтор — лишь страховка (в том числе после переподключения)
+    const again = now - this.sentInput.t > (stop ? 3000 : 500) && canMovePhase(this.st.phase);
+    if ((changed && now - this.sentInput.t > 33) || again) {
       this.conn.send({ t: 'in', mx: Math.round(mv.x * 100) / 100, mz: Math.round(mv.z * 100) / 100 });
       this.sentInput = { mx: mv.x, mz: mv.z, t: now };
     }
@@ -1118,10 +1125,16 @@ class App {
     setInterval(tick, 500);
   }
 
+  /** Сколько секунд игра стоит на паузе и когда рисовали последний кадр. */
+  private still = 0;
+  private drawn = 0;
+
   private loop(t: number) {
     // Следующий кадр планируем сразу: случайная ошибка в кадре не должна заморозить игру
     requestAnimationFrame((tt) => this.loop(tt));
     try {
+      const calm = this.screen !== 'game' || ['tavern', 'town', 'siege_prep', 'gameover'].includes(this.st.phase);
+      if (!this.engine.due(t, calm || this.settings.eco)) return;
       this.frame(t);
     } catch (e) {
       reportOnce('кадр', e);
@@ -1152,7 +1165,16 @@ class App {
       this.townUi?.update(this.st);
       this.shopUi?.update(this.st);
     }
-    this.engine.frame(dt);
+    // На паузе картинка не меняется: последний кадр остаётся на экране, перерисовываем изредка — на случай покупок,
+    // смены настроек и размера окна. Экран и так держит кадр, а видеокарта отдыхает.
+    this.still = paused && this.screen === 'game' ? this.still + realDt : 0;
+    if (this.still > 0.3 && !this.engine.stale && !this.engine.lockRes) {
+      if (t - this.drawn < 400) return;
+    }
+    this.drawn = t;
+    // Следующую сцену (таверна, поселение, арена, логово…) готовим понемногу, пока вокруг спокойно
+    if (this.screen !== 'menu' && this.conn) this.engine.prepare(this.st);
+    this.engine.frame(dt, t);
   }
 }
 

@@ -5,8 +5,8 @@ import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, leafTex, r
 import { IRON, arcWallGeo, archRing, gableRoof, roundTower, wbox, wcyl } from './architecture';
 import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
-import { bakeStatic, releaseBaked } from './bake';
-import { Flame, makeSun, skyTexture, type Stage } from './env';
+import { bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
+import { Flame, finishStage, makeSun, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
 import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, gateModel, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 
@@ -132,7 +132,7 @@ function lampPost(x: number, z: number): THREE.Group {
 }
 
 /** Небо, свет, луг, холмы и лес вокруг города (сцены поселения и осады). */
-function countryside(s: THREE.Scene, openFront: boolean, seed: number): THREE.DirectionalLight {
+function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generator<void, THREE.DirectionalLight> {
   s.background = skyTexture('#5a9ad8', '#cfe6f2', '#f6e2b8');
   s.fog = new THREE.Fog(0xcfe0e8, 60, 120);
   s.add(new THREE.HemisphereLight(0xdcecff, 0x5a6a3a, 0.55));
@@ -164,7 +164,8 @@ function countryside(s: THREE.Scene, openFront: boolean, seed: number): THREE.Di
     deco.add(hill);
   }
   s.add(deco);
-  bakeStatic(deco, 12);
+  yield;
+  yield* bakeStaticSteps(deco, 12);
   return sun;
 }
 
@@ -196,7 +197,8 @@ export class CityModel {
   /** Сцена должна перерисовать тени (город перестроился). */
   dirty = true;
 
-  constructor(opts: CityOpts) {
+  /** lazy — без домов: их поставит setTownSteps сразу нужного уровня. */
+  constructor(opts: CityOpts, lazy = false) {
     this.opts = opts;
     this.root.add(this.base);
     this.buildGround();
@@ -216,25 +218,39 @@ export class CityModel {
     this.ring.position.y = 0.06;
     this.ring.visible = false;
     this.root.add(this.ring);
-    for (const b of BUILDINGS) this.rebuild(b);
+    if (!lazy) for (const b of BUILDINGS) this.rebuild(b);
   }
 
   /** Уровни домов и цвет класса хозяина (для знамён и войск). */
   setTown(town: Town | undefined, color: number) {
-    if (color !== this.classColor) {
+    for (const _ of this.setTownSteps(town, color)) void _;
+  }
+
+  /** То же по одному дому за шаг (город готовится заранее, между кадрами). */
+  *setTownSteps(town: Town | undefined, color: number): Generator<void> {
+    const recolor = color !== this.classColor;
+    if (recolor) {
       this.classColor = color;
       this.bannerCloth.material = toon(color, { map: clothTex() });
-      // Знамёна на стенах, башнях и крышах и ткани войск тоже в цвет класса
-      for (const b of BUILDINGS) if (this.levels[b] >= 5 || ARMY.has(b) || b === 'walls') this.rebuild(b);
     }
-    if (!town) return;
     for (const b of BUILDINGS) {
-      if (town[b] === this.levels[b]) continue;
-      const up = town[b] > this.levels[b];
-      this.levels[b] = town[b];
+      const lvl = town ? town[b] : this.levels[b];
+      const first = !this.groups.has(b);
+      // Знамёна на стенах, башнях и крышах и ткани войск тоже в цвет класса
+      const paint = recolor && (this.levels[b] >= 5 || ARMY.has(b) || b === 'walls');
+      if (!first && !paint && lvl === this.levels[b]) continue;
+      // «Вырастает» только улучшенный на глазах дом, а не весь город при первом показе
+      const up = !first && lvl > this.levels[b];
+      this.levels[b] = lvl;
       this.rebuild(b);
       if (up) this.pop.set(b, 0);
+      yield;
     }
+  }
+
+  /** Идёт «вырастание» улучшенного дома — его надо доиграть, даже если город далеко. */
+  get busy(): boolean {
+    return this.pop.size > 0;
   }
 
   /** Подсветить дом (карточка под курсором). */
@@ -662,7 +678,8 @@ export class CityModel {
       for (const f of a.flames) f.update(dt);
       if (b === 'temple') for (const o of a.spin) o.rotation.z = Math.sin(t * 2.4) * 0.2;
       else for (const o of a.spin) o.rotation.y += dt * 0.8;
-      for (const o of a.bob) o.position.y += Math.sin(t * 1.8) * 0.004;
+      // Высота — от времени, а не прибавкой за кадр: иначе на 120 Гц кристалл уплывал вдвое выше, а на паузе полз
+      for (const o of a.bob) o.position.y = (o.userData.y0 ??= o.position.y) + 0.133 * (1 - Math.cos(t * 1.8));
       a.flags.forEach((o, i) => (o.rotation.y = (o.userData.ry ??= o.rotation.y) + Math.sin(t * 2.6 + i) * 0.18));
       a.archers.forEach((o, i) => (o.rotation.y = (o.userData.ry ??= o.rotation.y) + Math.sin(t * 0.7 + i * 1.3) * 0.35));
       a.arms.forEach((o, i) => (o.rotation.x = o.userData.base + Math.sin(t * 0.9 + i * 2) * 0.06));
@@ -715,14 +732,24 @@ export class CityModel {
 export class TownStage implements Stage {
   readonly name = 'town';
   readonly scene = new THREE.Scene();
-  readonly sun: THREE.DirectionalLight;
+  sun!: THREE.DirectionalLight;
   shadowsDirty = true;
   /** Куда встаёт свой герой. */
   readonly heroSpot = new THREE.Vector3(0, 0, 2.4);
-  readonly city = new CityModel({ structures: true, army: true });
+  city!: CityModel;
 
-  constructor() {
-    this.sun = countryside(this.scene, false, 7);
+  /** Стройка по частям (см. Stage.building); дома ставит setTown. */
+  building: Generator<void> | null;
+
+  constructor(lazy = false) {
+    this.building = this.build();
+    if (!lazy) finishStage(this);
+  }
+
+  private *build(): Generator<void> {
+    this.sun = yield* countryside(this.scene, false, 7);
+    yield;
+    this.city = new CityModel({ structures: true, army: true }, true);
     this.scene.add(this.city.root);
   }
 
@@ -752,9 +779,9 @@ export class TownStage implements Stage {
 export class SiegeStage implements Stage {
   readonly name = 'siege';
   readonly scene = new THREE.Scene();
-  readonly sun: THREE.DirectionalLight;
+  sun!: THREE.DirectionalLight;
   shadowsDirty = true;
-  readonly city = new CityModel({ structures: false, army: false });
+  city!: CityModel;
   private camp = new THREE.Group();
   private campColor = -1;
   private flames: Flame[] = [];
@@ -762,8 +789,18 @@ export class SiegeStage implements Stage {
   private t = 0;
   private emitT = 0;
 
-  constructor() {
-    this.sun = countryside(this.scene, true, 11);
+  /** Стройка по частям (см. Stage.building); дома ставит setTown. */
+  building: Generator<void> | null;
+
+  constructor(lazy = false) {
+    this.building = this.build();
+    if (!lazy) finishStage(this);
+  }
+
+  private *build(): Generator<void> {
+    this.sun = yield* countryside(this.scene, true, 11);
+    yield;
+    this.city = new CityModel({ structures: false, army: false }, true);
     this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
     this.scene.add(this.city.root, this.camp);
     // Вытоптанное поле боя перед воротами

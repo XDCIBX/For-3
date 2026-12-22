@@ -23,6 +23,7 @@ import { Rng } from '../rng';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from '../types';
 import { HERO_CLASSES } from '../types';
 import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
+import { navigate, newNav, type Nav } from '../path';
 import { updateBot } from './bot';
 
 export interface Player {
@@ -72,7 +73,7 @@ export interface Player {
   lastHurt: number;
   dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce' } | null;
   /** Внутреннее состояние ИИ ботов. */
-  ai: { think: number; tavernT: number; strafe: number; aimErr: number };
+  ai: { think: number; tavernT: number; strafe: number; aimErr: number; nav?: Nav; goal?: { x: number; z: number } | null };
 }
 
 export interface Mob {
@@ -110,6 +111,8 @@ export interface Mob {
   lastHit: string | null;
   /** Лагерь открытого мира: моб держится рядом и возвращается, потеряв героя. */
   home?: { x: number; z: number };
+  /** Обход препятствий, когда моб упёрся (см. path.ts). */
+  nav?: Nav;
   /** Дракон: текущее умение и перезарядки умений. */
   skill: { k: 'breath' | 'lob' | 'sweep' | 'roar'; t: number; fired?: boolean } | null;
   dcd: { breath: number; lob: number; sweep: number; roar: number; step: number };
@@ -202,6 +205,7 @@ export interface Minion {
   target: number | string | null;
   /** Отряд или сооружение осады (армия поселения). */
   u?: { kind: UnitKind; side: 'a' | 'd'; home: { x: number; z: number } };
+  nav?: Nav;
 }
 
 export interface Zone {
@@ -348,7 +352,8 @@ export class Game {
   private siegeFront = new Map<string, number>();
   /** Идёт обычная атака (умение 0) — её урон от силы атаки, а не от силы умений. */
   private basicAttack = false;
-  private dirty = true;
+  /** Следующий снимок — полный (снаряжение, характеристики, лавка). */
+  dirty = true;
 
   constructor(seed = (Math.random() * 2 ** 31) | 0) {
     this.seed = seed;
@@ -2176,10 +2181,8 @@ export class Game {
         const d = Math.hypot(ddx, ddz) || 0.01;
         n.rot = Math.atan2(ddx, ddz);
         const reach = n.radius + tgt.rad + (n.kind === 'golem' ? 0.7 : 0.45);
-        if (d > reach) {
-          pos.x += (ddx / d) * n.speed * dt;
-          pos.z += (ddz / d) * n.speed * dt;
-        } else if (n.atkCd <= 0) {
+        if (d > reach) this.minionStep(n, pos, tgt.x, tgt.z, dt);
+        else if (n.atkCd <= 0) {
           this.events.push({ e: 'natk', id: n.id });
           this.minionStrike = true;
           if (n.kind === 'wolf') {
@@ -2197,16 +2200,23 @@ export class Game {
         const ddx = owner.x - n.x;
         const ddz = owner.z - n.z;
         const d = Math.hypot(ddx, ddz);
-        if (d > 2.5) {
-          pos.x += (ddx / d) * n.speed * dt;
-          pos.z += (ddz / d) * n.speed * dt;
-          n.rot = Math.atan2(ddx, ddz);
-        }
+        if (d > 2.5) this.minionStep(n, pos, owner.x, owner.z, dt);
       }
-      resolveCollision(pos, n.radius, obs, bound);
+      resolveCollision(pos, n.radius * (n.nav?.tight ?? 1), obs, bound);
       n.x = pos.x;
       n.z = pos.z;
     }
+  }
+
+  /** Шаг помощника к точке; упёрся в препятствие — обходит. */
+  private minionStep(n: Minion, pos: { x: number; z: number }, gx: number, gz: number, dt: number) {
+    const way = navigate((n.nav ??= newNav()), n.x, n.z, n.radius, n.speed, gx, gz, this.obstacles, this.bound, dt) ?? { x: gx, z: gz };
+    const dx = way.x - n.x;
+    const dz = way.z - n.z;
+    const d = Math.hypot(dx, dz) || 0.01;
+    pos.x += (dx / d) * n.speed * dt;
+    pos.z += (dz / d) * n.speed * dt;
+    n.rot = Math.atan2(dx, dz);
   }
 
   private fireProj(p: Player, kind: ProjKind, dx: number, dz: number, speed: number, range: number, mult: number, r: number, explodeR: number): Proj {
@@ -2466,7 +2476,12 @@ export class Game {
 
       let mx = 0;
       let mz = 0;
+      // Точка, к которой моб идёт (не отступает): если упрётся — обойдёт по найденному пути
+      let goX = 0;
+      let goZ = 0;
       if (tgt) {
+        goX = tgt.x;
+        goZ = tgt.z;
         const dx = tgt.x - m.x;
         const dz = tgt.z - m.z;
         const dist = Math.hypot(dx, dz) || 0.001;
@@ -2520,6 +2535,8 @@ export class Game {
           continue;
         }
       } else if (m.home) {
+        goX = m.home.x;
+        goZ = m.home.z;
         const hx = m.home.x - m.x;
         const hz = m.home.z - m.z;
         const d = Math.hypot(hx, hz);
@@ -2537,8 +2554,14 @@ export class Game {
       }
 
       if (mx || mz) {
+        const way = !def.flying && mx * (goX - m.x) + mz * (goZ - m.z) > 0 ? navigate((m.nav ??= newNav()), m.x, m.z, m.radius, m.speed * (m.slowT > 0 ? 1 - m.slowAmt : 1), goX, goZ, obs, bound, dt) : null;
+        if (way) {
+          mx = way.x - m.x;
+          mz = way.z - m.z;
+          m.rot = Math.atan2(mx, mz);
+        }
         // Обход препятствий (летуны пролетают над ними)
-        if (!def.flying) for (const o of m.radius <= 2.6 ? obstaclesNear(obs, m.x, m.z) : obs) {
+        else if (!def.flying) for (const o of m.radius <= 2.6 ? obstaclesNear(obs, m.x, m.z) : obs) {
           const ox = o.x - m.x;
           const oz = o.z - m.z;
           const along = ox * mx + oz * mz;
@@ -2606,7 +2629,7 @@ export class Game {
         }
       }
       const pos = { x: a.x, z: a.z };
-      resolveCollision(pos, a.radius, MOBS[a.kind].flying ? NO_OBSTACLES : obs, bound);
+      resolveCollision(pos, a.radius * (a.nav?.tight ?? 1), MOBS[a.kind].flying ? NO_OBSTACLES : obs, bound);
       a.x = pos.x;
       a.z = pos.z;
     }

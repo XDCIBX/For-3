@@ -9,11 +9,12 @@ import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, foliageTex, grassTex
 import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, shadeHex as shade, wbox, wcyl, windowPart } from './architecture';
 import { lathe, tube } from './forge';
 import { fine } from './details';
-import { bakeStatic } from './bake';
+import { bakeStatic, bakeStaticSteps, freeze, sleep } from './bake';
 import { boulderGeo, leafCards, seaRockGeo } from './rocks';
 import { splitInstanced, splitMesh } from './chunks';
 import { DETAIL, count } from './detail';
-import { Flame, makeSun, motes, portalMaterial, skyTexture, type Stage } from './env';
+import { FOCUS } from './toon';
+import { Flame, finishStage, makeSun, motes, portalMaterial, skyTexture, type Stage } from './env';
 import { WATER_Y, pondGeometry, seaGeometry, shelfY, waterMaterial, type WaterRock } from './water';
 import type { Particles } from './particles';
 
@@ -227,7 +228,7 @@ export class IslandStage implements Stage {
   readonly sun: THREE.DirectionalLight;
   shadowsDirty = true;
   private flames: Flame[] = [];
-  private fireLight: THREE.PointLight;
+  private fireLight = new THREE.PointLight(0xff8a3a, 6, 9, 1.6);
   private portals: { x: number; z: number; disc: THREE.Mesh }[] = [];
   /** Островки и камни в воде — вокруг них шейдер моря рисует мель и пену. */
   private seaRocks: WaterRock[] = [];
@@ -246,7 +247,7 @@ export class IslandStage implements Stage {
   /** Торговцы за рыночной лавкой каждого города. */
   private merchants: MerchantModel[] = [];
   /** Жители хуторов (крестьяне, куры) и дым из труб. */
-  private farmFolk: { update(dt: number): void }[] = [];
+  private farmFolk: { m: { root: THREE.Group; update(dt: number): void }; x: number; z: number }[] = [];
   private smokeTops: THREE.Vector3[] = [];
   private smoke: ChimneySmoke | null = null;
   private cityObs: Obstacle[] = [];
@@ -254,7 +255,11 @@ export class IslandStage implements Stage {
   /** Полуширина дороги (тракт открытого мира шире тропинки острова). */
   private roadHalf = 1;
 
-  constructor(world: WorldData) {
+  /** Стройка по частям (см. Stage.building). */
+  building: Generator<void> | null;
+
+  /** lazy — строить по частям: достраивает движок между кадрами или finishStage сразу. */
+  constructor(world: WorldData, lazy = false) {
     this.world = world;
     this.open = world.kind === 'open';
     this.k = this.open ? (world.radius + 2.4) / 35.4 : 1;
@@ -269,50 +274,74 @@ export class IslandStage implements Stage {
     this.sun = makeSun(3.0, 0xfff0d2, [-26, 48, 22], 40, 2048);
     scene.add(this.sun, this.sun.target);
 
+    this.building = this.build();
+    if (!lazy) finishStage(this);
+  }
+
+  private *build(): Generator<void> {
+    const { world, scene } = this;
     this.paths = this.open ? (world.cities ?? []).map(roadPoints) : world.spawns.map(pathPoints);
     this.roadHalf = this.open ? 1.25 : 0.95;
-    this.buildGround();
+    yield* this.buildGround();
     this.buildRoads();
+    yield;
 
     const rng = new Rng(world.seed + 77);
-    for (const o of world.obstacles) this.buildObstacle(o, rng);
+    for (let i = 0; i < world.obstacles.length; i++) {
+      this.buildObstacle(world.obstacles[i], rng);
+      if (i % 10 === 9) yield;
+    }
+    yield;
     this.buildTrees(world.obstacles.filter((o) => o.kind === 'tree'));
-    this.buildDecor(rng);
+    yield;
+    yield* this.buildDecor(rng);
+    yield;
     if (!this.open) for (const s of world.spawns) this.buildPortal(s);
     this.buildCamp(rng);
-    if (this.open) this.buildOpenCamps(rng);
+    yield;
+    if (this.open) yield* this.buildOpenCamps(rng);
     this.buildDistant(rng);
+    yield;
     this.buildShoreRocks();
+    yield;
     this.buildWater();
     // Пыльца и пушинки в лучах солнца вокруг героя (high/ultra)
     if (DETAIL.level >= 2) {
       this.scene.add(motes({ count: DETAIL.level >= 3 ? 260 : 150, color: 0xfff2c0, color2: 0xe8ffd0, size: 0.07, area: 36, height: 5, rise: 0.06, drift: 1.2, flicker: 0.6 }));
     }
+    yield;
 
     // Неподвижные декорации склеиваем по участкам карты
-    bakeStatic(this.scene, 12);
+    yield* bakeStaticSteps(this.scene, 12);
     if (this.open) {
       // Большая карта: трава, цветы, деревья и земля — по участкам, чтобы в кадр и в тени попадало только ближнее
-      for (const o of [...this.scene.children]) if ((o as THREE.InstancedMesh).isInstancedMesh) splitInstanced(o as THREE.InstancedMesh, 16);
+      for (const o of [...this.scene.children])
+        if ((o as THREE.InstancedMesh).isInstancedMesh) {
+          splitInstanced(o as THREE.InstancedMesh, 16);
+          yield;
+        }
       splitMesh(this.ground, 16);
+      yield;
     }
-    // Города героев — у каждого своё поселение со всеми улучшениями
+    // Города героев — у каждого своё поселение со всеми улучшениями (дома ставит setCities)
     for (const o of this.cityObs) {
-      const c = new CityModel({ structures: true, army: true, outerRoad: false });
+      const c = new CityModel({ structures: true, army: true, outerRoad: false }, true);
       c.root.position.set(o.x, 0, o.z);
       c.root.rotation.y = o.rot;
       this.scene.add(c.root);
+      freeze(c.root);
       c.root.updateMatrixWorld(true);
       this.cities.push(c);
+      yield;
       // Торговец у левой лавки площади — сбоку от прилавка, не под навесом (иначе сверху его не видно), лицом к площади
       const m = new MerchantModel();
       m.root.position.set(MERCHANT_NPC.x, 0, MERCHANT_NPC.z);
       m.root.rotation.y = MERCHANT.ry;
       c.root.add(m.root);
       this.merchants.push(m);
+      yield;
     }
 
-    this.fireLight = new THREE.PointLight(0xff8a3a, 6, 9, 1.6);
     this.fireLight.position.set(0, 1.2, 0);
     scene.add(this.fireLight);
   }
@@ -324,29 +353,62 @@ export class IslandStage implements Stage {
 
   /** Города героев: уровни поселений и цвета хозяев (по порядку игроков). */
   setCities(list: { town: Town | undefined; color: number }[]) {
-    this.cities.forEach((c, i) => {
+    for (const _ of this.citySteps(list)) void _;
+  }
+
+  /** То же по одному дому за шаг. */
+  *citySteps(list: { town: Town | undefined; color: number }[]): Generator<void> {
+    for (let i = 0; i < this.cities.length; i++) {
+      const c = this.cities[i];
       const it = list[i];
       // В открытом мире у города всегда есть стены (хотя бы частокол): они твёрдые, внутрь — через ворота
-      if (it) c.setTown(it.town ? { ...it.town, walls: Math.max(1, it.town.walls) } : it.town, it.color);
+      if (it) yield* c.setTownSteps(it.town ? { ...it.town, walls: Math.max(1, it.town.walls) } : it.town, it.color);
       c.root.visible = !!it;
-    });
+    }
   }
+
+  /** Занятые круги (препятствия, города, хутора) по клеткам — проверок места под траву и цветы десятки тысяч. */
+  private busyGrid: Map<number, { x: number; z: number; r: number }[]> | null = null;
 
   private isFree(x: number, z: number, pad: number, pathW = 1.6): boolean {
-    for (const o of this.world.obstacles) if (Math.hypot(o.x - x, o.z - z) < (o.kind === 'city' ? CITY_R : o.r) + pad) return false;
-    for (const f of this.world.farms ?? []) if (Math.hypot(f.x - x, f.z - z) < FARM_R - 0.4 + pad) return false;
-    const pw = pathW + this.roadHalf - 0.95;
-    for (const p of this.paths) for (let i = 0; i < p.length - 1; i++) if (distToSeg({ x, z }, p[i], p[i + 1]) < pw) return false;
-    return true;
+    const CELL = 8;
+    const key = (cx: number, cz: number) => (cx + 512) * 1024 + cz + 512;
+    if (!this.busyGrid) {
+      this.busyGrid = new Map();
+      const discs = [
+        ...this.world.obstacles.map((o) => ({ x: o.x, z: o.z, r: o.kind === 'city' ? CITY_R : o.r })),
+        ...(this.world.farms ?? []).map((f) => ({ x: f.x, z: f.z, r: FARM_R - 0.4 })),
+      ];
+      for (const o of discs) {
+        const e = o.r + 1; // наибольший отступ pad
+        for (let cx = Math.floor((o.x - e) / CELL); cx <= Math.floor((o.x + e) / CELL); cx++)
+          for (let cz = Math.floor((o.z - e) / CELL); cz <= Math.floor((o.z + e) / CELL); cz++) {
+            const l = this.busyGrid.get(key(cx, cz));
+            if (l) l.push(o);
+            else this.busyGrid.set(key(cx, cz), [o]);
+          }
+      }
+    }
+    const near = this.busyGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (near) for (const o of near) if (Math.hypot(o.x - x, o.z - z) < o.r + pad) return false;
+    return this.pathDist(x, z) >= pathW + this.roadHalf - 0.95;
   }
 
+  /** Расстояние до ближайшей тропы; дальше 4 м — просто «далеко» (99). */
   private pathDist(x: number, z: number): number {
     let d = 99;
-    for (const p of this.paths) for (let i = 0; i < p.length - 1; i++) d = Math.min(d, distToSeg({ x, z }, p[i], p[i + 1]));
+    const at = { x, z };
+    for (const p of this.paths)
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i];
+        const b = p[i + 1];
+        if (x < Math.min(a.x, b.x) - 4 || x > Math.max(a.x, b.x) + 4 || z < Math.min(a.z, b.z) - 4 || z > Math.max(a.z, b.z) + 4) continue;
+        d = Math.min(d, distToSeg(at, a, b));
+      }
     return d;
   }
 
-  private buildGround() {
+  private *buildGround(): Generator<void> {
     // На высоких уровнях сетка гуще: края троп и пятна травы мягче
     const rings = Math.round([0, 70, 92, 120][DETAIL.level] * (this.open ? 1.6 : 1));
     const segs = Math.round([0, 160, 220, 300][DETAIL.level] * (this.open ? 1.5 : 1));
@@ -390,6 +452,7 @@ export class IslandStage implements Stage {
     uvs.push(0, 0);
     detail.push(0);
     for (let i = 1; i <= rings; i++) {
+      if (i % 12 === 0) yield;
       const rr = Math.pow(i / rings, 0.85) * maxR;
       for (let j = 0; j < segs; j++) {
         const a = (j / segs) * Math.PI * 2;
@@ -416,7 +479,7 @@ export class IslandStage implements Stage {
         const n = noise2(x, z);
         c.copy(grassA).lerp(n > 0 ? grassC : grassB, Math.abs(n) * 0.8);
         // Под дорогой — земля (её рисует лента дороги поверх), вокруг — вытоптанная трава
-        const pd = this.pathDist(x, z);
+        const pd = pdy;
         const rh = this.roadHalf;
         if (pd < rh + 0.9) c.lerp(pd < rh ? dirt : dirtEdge, pd < rh ? 0.85 : 0.35 * (1 - (pd - rh) / 0.9));
         if (pd < rh + 0.3) grassy = Math.min(grassy, Math.max(0, (pd - rh + 0.3) / 0.6));
@@ -810,7 +873,7 @@ export class IslandStage implements Stage {
     }
   }
 
-  private buildDecor(rng: Rng) {
+  private *buildDecor(rng: Rng): Generator<void> {
     const dummy = new THREE.Object3D();
     const R = this.world.radius;
     // Трава
@@ -840,6 +903,7 @@ export class IslandStage implements Stage {
     const gc = new THREE.Color();
     let n = 0;
     for (let tries = 0; tries < grassN * 3 && n < grassN; tries++) {
+      if (tries % 1024 === 1023) yield;
       const a = rng.range(0, Math.PI * 2);
       const d = Math.sqrt(rng.next()) * (R + 0.5);
       const x = Math.cos(a) * d;
@@ -857,6 +921,7 @@ export class IslandStage implements Stage {
     grass.count = n;
     grass.receiveShadow = true;
     this.scene.add(grass);
+    yield;
 
     // Цветы
     const flowerN = Math.round(count(420) * this.dens);
@@ -866,6 +931,7 @@ export class IslandStage implements Stage {
     const fcolors = [0xc85a6a, 0xe0c040, 0xeeeee6, 0x9a6ad0, 0x5a90d0, 0xd08a3a];
     n = 0;
     for (let tries = 0; tries < flowerN * 4 && n < flowerN; tries++) {
+      if (tries % 1024 === 1023) yield;
       // Цветы растут полянками
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(5, R - 2);
@@ -889,6 +955,7 @@ export class IslandStage implements Stage {
     }
     stems.count = heads.count = centers.count = n;
     this.scene.add(stems, heads, centers);
+    yield;
 
     // Кусты
     const bushGeo = mergeGeometries([
@@ -910,6 +977,7 @@ export class IslandStage implements Stage {
     n = 0;
     let nb = 0;
     for (let tries = 0; tries < 600 * this.dens && n < bushN; tries++) {
+      if (tries % 1024 === 1023) yield;
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(7, R - 1);
       const x = Math.cos(a) * d;
@@ -928,6 +996,7 @@ export class IslandStage implements Stage {
     berries.count = nb;
     bushes.castShadow = true;
     this.scene.add(bushes, berries, instancedOutline(bushes, 0.035, 0));
+    yield;
     if (DETAIL.level >= 2 && n > 0) {
       // Листовые карточки по поверхности куста — рваный лиственный край вместо гладкого шара
       const bl: [number, number, number, number][] = [[0, 0.45, 0, 0.6], [0.5, 0.35, 0.1, 0.45], [-0.45, 0.32, -0.1, 0.42]];
@@ -952,6 +1021,7 @@ export class IslandStage implements Stage {
     const mstems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.07, 0.18, 6).translate(0, 0.09, 0), toon(0xfff2d6), mushN);
     n = 0;
     for (let tries = 0; tries < 400 && n < mushN; tries++) {
+      if (tries % 1024 === 1023) yield;
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(6, R - 2);
       const x = Math.cos(a) * d;
@@ -968,11 +1038,13 @@ export class IslandStage implements Stage {
     }
     caps.count = mstems.count = n;
     this.scene.add(caps, mstems);
+    yield;
 
     const pebN = 160;
     const pebbles = new THREE.InstancedMesh(faceted(new THREE.DodecahedronGeometry(0.14, 0)), toon(0xb0aca4), pebN);
     n = 0;
     for (let tries = 0; tries < 800 && n < pebN; tries++) {
+      if (tries % 1024 === 1023) yield;
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(2, R + 1);
       const x = Math.cos(a) * d;
@@ -986,6 +1058,7 @@ export class IslandStage implements Stage {
     }
     pebbles.count = n;
     this.scene.add(pebbles);
+    yield;
 
     // Камни по краям троп: тропа читается утоптанной дорожкой, а не пятном цвета
     const edgeN = count(110);
@@ -1020,6 +1093,7 @@ export class IslandStage implements Stage {
     edge.count = n;
     edge.receiveShadow = true;
     this.scene.add(edge);
+    yield;
 
     // Опавшие листья и хвоя под деревьями
     const trees = this.world.obstacles.filter((o) => o.kind === 'tree');
@@ -1046,6 +1120,7 @@ export class IslandStage implements Stage {
     leaf.count = n;
     leaf.receiveShadow = true;
     this.scene.add(leaf);
+    yield;
 
     // Фонари вдоль тропинок
     for (const p of this.paths) {
@@ -1177,7 +1252,7 @@ export class IslandStage implements Stage {
   // ------------------------------------------------------------------ открытый мир: лагеря, логова, поля
 
   /** Обустройство лагерей стай и логов боссов (без столкновений — только вид, середина лагеря свободна). */
-  private buildOpenCamps(rng: Rng) {
+  private *buildOpenCamps(rng: Rng): Generator<void> {
     const s = this.scene;
     for (const cp of this.world.camps ?? []) {
       const g = new THREE.Group();
@@ -1199,9 +1274,13 @@ export class IslandStage implements Stage {
         if (this.pathDist(wp.x, wp.z) < this.roadHalf + 0.9) ch.removeFromParent();
       }
       s.add(g);
-      bakeStatic(g, 40, true);
+      yield;
+      yield* bakeStaticSteps(g, 40, true);
     }
-    (this.world.farms ?? []).forEach((f, i) => this.buildFarm(f, rng, i));
+    for (const [i, f] of (this.world.farms ?? []).entries()) {
+      yield* this.buildFarm(f, rng, i);
+      yield;
+    }
     if (this.smokeTops.length) {
       this.smoke = new ChimneySmoke(this.smokeTops);
       const holder = new THREE.Group();
@@ -1413,7 +1492,7 @@ export class IslandStage implements Stage {
    * мазанка с фахверком, соломенной крышей и печной трубой, огород с грядками за плетнём, поле в изгороди,
    * колодец, поленница с колодой, стог. Живое — крестьянин, куры и дым из трубы — в `farmLife`.
    */
-  private buildFarm(f: Farm, rng: Rng, idx: number) {
+  private *buildFarm(f: Farm, rng: Rng, idx: number): Generator<void> {
     const g = new THREE.Group();
     const H = FARM_COTTAGE;
     const wood = woodTex();
@@ -1610,7 +1689,8 @@ export class IslandStage implements Stage {
     yard.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), f.rot).add(new THREE.Vector3(f.x, 0, f.z));
     yard.rotation.y = f.rot;
     this.scene.add(yard);
-    bakeStatic(g, 40, true);
+    yield;
+    yield* bakeStaticSteps(g, 40, true);
     // --- Живое: хозяин за работой, куры
     const life = new THREE.Group();
     life.position.set(f.x, 0, f.z);
@@ -1628,12 +1708,12 @@ export class IslandStage implements Stage {
       man.root.rotation.y = Math.PI;
     } else man = new PeasantModel('water', 0.6 + ((idx * 0.21) % 0.4), [W.x + 0.75, W.z - 0.45, gx0 - 0.55, -1.6]);
     life.add(man.root);
-    this.farmFolk.push(man);
+    this.farmFolk.push({ m: man, x: f.x, z: f.z });
     if (fine()) {
       for (let i = 0; i < 3; i++) {
         const hen = new ChickenModel(-1.6, 0.6, 1.3, (idx * 3 + i) * 0.173);
         life.add(hen.root);
-        this.farmFolk.push(hen);
+        this.farmFolk.push({ m: hen, x: f.x, z: f.z });
       }
     }
     this.scene.add(life);
@@ -1771,16 +1851,27 @@ export class IslandStage implements Stage {
 
   update(dt: number, fx: Particles) {
     this.t += dt;
-    for (const c of this.cities) {
-      if (!c.root.visible) continue;
-      c.update(dt, fx);
+    // Далёкое от героя за кадром: дым и флаги городов не считаем, жителей и торговцев усыпляем. Расстояния — с запасом:
+    // проснутся раньше, чем покажутся на экране или попадут в карту теней
+    const { x: fx0, z: fz0 } = FOCUS.value;
+    this.cities.forEach((c, i) => {
+      if (!c.root.visible) return;
+      const d = Math.hypot(c.root.position.x - fx0, c.root.position.z - fz0);
+      if (d < 62 || c.busy) c.update(dt, fx);
       if (c.dirty) {
         c.dirty = false;
         this.shadowsDirty = true;
       }
+      const m = this.merchants[i];
+      if (!m) return;
+      sleep(m.root, d > 58);
+      if (d <= 58) m.update(dt);
+    });
+    for (const p of this.farmFolk) {
+      const far = Math.hypot(p.x - fx0, p.z - fz0) > 50;
+      sleep(p.m.root, far);
+      if (!far) p.m.update(dt);
     }
-    this.cities.forEach((c, i) => c.root.visible && this.merchants[i]?.update(dt));
-    for (const p of this.farmFolk) p.update(dt);
     this.smoke?.update(dt);
     for (const f of this.flames) f.update(dt);
     this.fireLight.intensity = 6 + Math.sin(this.t * 13) * 0.8 + Math.sin(this.t * 31) * 0.5;

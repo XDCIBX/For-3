@@ -2,6 +2,7 @@ export * from './constants';
 export * from './types';
 export * from './rng';
 export * from './world';
+export * from './path';
 export * from './protocol';
 export * from './data/classes';
 export * from './data/items';

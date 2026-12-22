@@ -23,6 +23,7 @@ export const el: UiDict = {
   'set.server': 'Διεύθυνση διακομιστή',
   'set.sound': 'Ηχητικά εφέ',
   'set.music': 'Μουσική',
+  'set.eco': 'Εξοικονόμηση μπαταρίας (60 FPS)',
   'set.quality': 'Γραφικά',
   'set.qLow': 'Χαμηλά',
   'set.qHigh': 'Υψηλά',

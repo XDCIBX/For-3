@@ -1,25 +1,26 @@
 const { chromium } = require('playwright');
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
   const p = await ctx.newPage();
   p.setDefaultTimeout(120000);
   const errs = [];
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
+  const tap = (s) => p.waitForSelector(s, { state: 'attached' }).then(() => p.evaluate((q) => document.querySelector(q)?.click(), s)); // без ожидания «неподвижности»: кадры на swiftshader медленные
   await p.goto('http://localhost:5173/?round=25', { waitUntil: 'domcontentloaded', timeout: 120000 });
   await p.waitForSelector('#solo');
   console.log('качество по умолчанию (десктоп, 4 ядра):', await p.evaluate(() => window.__app.engine.quality));
-  await p.click('#solo'); await p.waitForTimeout(1000);
-  await p.click('#ready'); await p.waitForTimeout(300); await p.click('#start');
+  await tap('#solo'); await p.waitForTimeout(1000);
+  await tap('#ready'); await p.waitForTimeout(300); await tap('#start');
   await p.evaluate(() => setInterval(() => { for (const q of window.__app.conn.room.game.players.values()) { q.hp = q.stats.maxHp; q.alive = true; } }, 100));
   await p.waitForFunction(() => [...window.__app.conn.room.game.mobs.values()].some((m) => m.kind === 'dragon' && m.spawnT <= 0), null, { timeout: 60000 });
   for (const q of ['low', 'high', 'ultra']) {
-    await p.click('#pause'); await p.waitForTimeout(300);
-    await p.click('#pmenu'); await p.waitForTimeout(300);
+    await tap('#pause'); await p.waitForTimeout(300);
+    await tap('#pmenu'); await p.waitForTimeout(300);
     await p.selectOption('.modal #q', q);
-    await p.click('.modal #ok'); await p.waitForTimeout(300);
-    await p.click('#resume'); await p.waitForTimeout(2500);
+    await p.evaluate(() => document.querySelector('.modal #ok').click()); await p.waitForTimeout(300);
+    await tap('#resume'); await p.waitForTimeout(2500);
     console.log('качество', q, '→', await p.evaluate(() => { const e = window.__app.engine; return e.quality + ' тени ' + e.renderer.shadowMap.enabled + ' кадров/с(примерно) ' + e.renderer.info.render.calls + ' вызовов'; }));
   }
   // Герой идёт прямо в дракона — дракон не сдвигается

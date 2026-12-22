@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { Rng, type Obstacle, type WorldData } from '@game/shared';
 import { G, TIME, faceted, part, toon } from './toon';
 import { normalFor, rockTex } from './textures';
-import { bakeStatic } from './bake';
+import { bakeStaticSteps } from './bake';
 import { boulderGeo } from './rocks';
 import { DETAIL, count } from './detail';
-import { makeSun, motes, skyTexture, type Stage } from './env';
+import { finishStage, makeSun, motes, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
 
 /**
@@ -145,7 +145,7 @@ export function basaltMaterial(color: number, heat = 1): THREE.MeshStandardMater
 export class LairStage implements Stage {
   readonly name = 'lair';
   readonly scene = new THREE.Scene();
-  readonly sun: THREE.DirectionalLight;
+  sun!: THREE.DirectionalLight;
   shadowsDirty = true;
   readonly world: WorldData;
   private lights: { l: THREE.PointLight; base: number; ph: number }[] = [];
@@ -153,9 +153,17 @@ export class LairStage implements Stage {
   private t = 0;
   private emitT = 0;
 
-  constructor(world: WorldData) {
+  /** Стройка по частям (см. Stage.building). */
+  building: Generator<void> | null;
+
+  constructor(world: WorldData, lazy = false) {
     this.world = world;
-    const s = this.scene;
+    this.building = this.build();
+    if (!lazy) finishStage(this);
+  }
+
+  private *build(): Generator<void> {
+    const { world, scene: s } = this;
     // Дымная багровая мгла: дальние стены кратера тонут в ней
     s.fog = new THREE.Fog(0x2a0e08, 38, 118);
     s.background = skyTexture('#0c0403', '#2a0c06', '#5a1a08');
@@ -171,11 +179,19 @@ export class LairStage implements Stage {
 
     const rng = new Rng(world.seed + 333);
     this.buildGround();
+    yield;
     this.buildLava();
-    for (const o of world.obstacles) this.buildObstacle(o, rng);
+    yield;
+    for (const [i, o] of world.obstacles.entries()) {
+      this.buildObstacle(o, rng);
+      if (i % 8 === 7) yield;
+    }
+    yield;
     this.buildCaves();
+    yield;
     this.buildDecor(rng);
-    bakeStatic(s, 12);
+    yield;
+    yield* bakeStaticSteps(s, 12);
 
     // Свет от лавы и сокровищ
     const p = world.pond;

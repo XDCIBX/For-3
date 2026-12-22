@@ -65,6 +65,8 @@ function texMat(tex: THREE.Texture, color: number, opacity = 1, additive = true)
     opacity,
     depthWrite: false,
     side: THREE.DoubleSide,
+    // Иначе three рисует прозрачное двустороннее в два прохода и дважды за кадр пересобирает материал
+    forceSinglePass: true,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -109,6 +111,14 @@ export class Effects {
       L.t = L.dur;
       L.l.intensity = 0;
     }
+  }
+
+  /**
+   * Перенести источники света умений в сцену. Их число входит в шейдер каждого материала, поэтому они должны быть
+   * в сцене ещё до компиляции: иначе заготовленные шейдеры не подходят и собираются заново прямо в кадре.
+   */
+  attachLights(scene: THREE.Scene) {
+    for (const L of this.lights) if (L.l.parent !== scene) scene.add(L.l);
   }
 
   /** Качество: на высоком и ультра — свет умений и больше частиц. */

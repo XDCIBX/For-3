@@ -21,7 +21,7 @@ const { chromium } = require('playwright');
     for (const [name, hz, cost] of cases) {
       // сброс состояния
       e.resScale = 1;
-      e.perf = { last: 0, ema: 16, t: 0, win: [Infinity, Infinity], mins: [], refresh: 16.7, good: 0, tryT: 0, tryEma: 0, lockUntil: 0 };
+      e.perf = { last: 0, ema: 16, t: 0, vs: 0, vt: 0, win: [Infinity, Infinity], mins: [], refresh: 16.7, every: 1, good: 0, tryT: 0, tryEma: 0, lockUntil: 0 };
       const period = 1000 / hz;
       let now = 1000;
       const trace = [];
@@ -30,6 +30,7 @@ const { chromium } = require('playwright');
         const work = now < 6000 ? 3 : cost(e.resScale);
         const iv = Math.max(1, Math.ceil(work / period - 1e-6)) * period;
         now += iv;
+        e.due(now, false);
         e.adaptResolution(now);
         if (i % 600 === 599) trace.push(e.resScale.toFixed(2));
       }

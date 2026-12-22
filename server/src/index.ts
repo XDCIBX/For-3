@@ -197,12 +197,19 @@ function clientIp(req: IncomingMessage): string {
 }
 
 /**
- * Сжатые снимки (для клиентов, приславших z: 1). Снимок сжимается **один раз на комнату**, а не для каждого
+ * Очередь отправки одного игрока, байт: больше верхней границы (это больше десяти секунд снимков) — связь стоит, новые
+ * снимки ему не шлём; опустела до нижней — продолжаем с полного снимка, без догоняния старых.
+ */
+const CHOKE_HIGH = 32 * 1024;
+const CHOKE_LOW = 2 * 1024;
+
+/**
+ * Сжатые снимки (для клиентов, приславших z: 2). Снимок сжимается **один раз на комнату**, а не для каждого
  * игрока (как делал permessage-deflate: три сжатия на тик на комнату). Словарь — текст прошлого снимка, который
  * у каждого клиента комнаты уже есть: соседние снимки почти одинаковы, сжатие в 4 раза при ~75 мкс на тик.
  * Формат: байт 0 — 1, если сжато со словарём (прошлым снимком), 0 — без; дальше deflate-raw с JSON.
- * Без словаря — только первый снимок после входа игрока в комнату (`reset`): у новичка прошлого снимка нет.
- * Вход игрока делает снимок полным (`full`), так что с него новичок и начинает.
+ * Без словаря — только полный снимок (`full`): он идёт после входа игрока или простоя его связи, прошлого снимка у
+ * такого клиента нет, и с полного он начинает.
  */
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
@@ -211,14 +218,10 @@ class SnapshotPacker {
   private prev: Buffer | null = null;
   private last: Snapshot | null = null;
   private out: Buffer = Buffer.alloc(0);
-  /** Игрок вошёл в комнату: следующий снимок — без словаря. */
-  reset() {
-    this.prev = null;
-  }
   pack(wire: Snapshot): Buffer {
     if (wire === this.last) return this.out;
     const text = Buffer.from(JSON.stringify(wire));
-    const dict = this.prev && this.prev.length <= DICT_MAX ? this.prev : null;
+    const dict = !wire.full && this.prev && this.prev.length <= DICT_MAX ? this.prev : null;
     const z = dict ? deflateRawSync(text, { level: 6, dictionary: dict }) : deflateRawSync(text, { level: 6 });
     const out = Buffer.allocUnsafe(z.length + 1);
     out[0] = dict ? 1 : 0;
@@ -273,12 +276,30 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
   let pid: string | null = null;
   /** Клиент понимает сжатые разностные снимки (новые версии игры); старые получают полные снимки текстом. */
   let packed = false;
+  /** Связь игрока не успевает: снимки ему не копим, а когда очередь уйдёт — начнём с полного. */
+  let choked = false;
+  let waiting = false;
   const client = {
     send(msg: S2C) {
       if (ws.readyState === WebSocket.OPEN) ws.send(encode(msg));
     },
     snapshot(wire: Snapshot, raw: Snapshot) {
       if (ws.readyState !== WebSocket.OPEN) return;
+      if (ws.bufferedAmount > (choked ? CHOKE_LOW : CHOKE_HIGH)) {
+        choked = true;
+        return;
+      }
+      if (choked) {
+        choked = false;
+        // Словарь и база разностей у него старые: ждёт полного снимка (он всегда без словаря)
+        waiting = true;
+        room?.resync();
+        return;
+      }
+      if (waiting) {
+        if (!wire.full) return;
+        waiting = false;
+      }
       if (packed && room) ws.send(packerOf(room).pack(wire), { binary: true, compress: false });
       else ws.send(encode(raw));
     },
@@ -305,7 +326,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       }
       return;
     }
-    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') packed = msg.z === 1;
+    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') packed = msg.z === 2;
     if (msg.t === 'create') {
       if (rooms.size >= MAX_ROOMS) return fail('err.serverFull');
       const code = makeRoomCode((c) => rooms.has(c));
@@ -315,7 +336,6 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       if (typeof p === 'string') return fail(p);
       room = r;
       pid = p.id;
-      packerOf(r).reset();
       console.log(`[${code}] создана комнатой игроком ${p.name}`);
     } else if (msg.t === 'join' || msg.t === 'rejoin') {
       const code = String(msg.code ?? '').toUpperCase().trim();
@@ -325,7 +345,6 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       if (typeof p === 'string') return fail(p);
       room = r;
       pid = p.id;
-      packerOf(r).reset();
       console.log(`[${code}] ${msg.t === 'join' ? 'вошёл' : 'переподключился'} ${p.name}`);
     }
   });

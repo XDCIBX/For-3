@@ -66,16 +66,23 @@ for (let gi = 0; gi < N; gi++) {
       client = got as unknown as Snapshot;
       const want = JSON.parse(sim) as Record<string, unknown[]>;
       for (const k of ['P', 'M', 'S', 'R', 'Z']) {
-        const strip = (l: unknown[]) => JSON.stringify(l.map((e) => { const o = { ...(e as object) } as Record<string, unknown>; if (k === 'P') { delete o.eq; delete o.stats; delete o.town; } return Object.keys(o).sort().map((f) => [f, o[f]]); }));
-        if (strip(got[k]) !== strip(want[k])) {
-          if (mismatches++ < 3) console.log('РАСХОЖДЕНИЕ', k, 'тик', g.tick, strip(got[k]).slice(0, 300), '\n   ожидалось', strip(want[k]).slice(0, 300));
-        }
+        // Координаты, перезарядки и сроки клиент продолжает сам — в пределах цены округления; остальное точно
+        const bad = got[k].length !== want[k].length || want[k].some((e, i) => {
+          const a = got[k][i] as Record<string, unknown>, b = e as Record<string, unknown>;
+          return Object.keys(b).some((f) => {
+            if (f === 'r' && k !== 'Z') return Math.abs((a.r as number) - (b.r as number)) > 0.0262;
+            const x = [a[f]].flat(), y = [b[f]].flat();
+            if (typeof y[0] === 'number') return x.length !== y.length || y.some((v, j) => Math.abs((x[j] as number) - (v as number)) > (['x', 'z', 'l', 't', 'rs', 'cd'].includes(f) ? 0.0102 : 0));
+            return JSON.stringify(a[f]) !== JSON.stringify(b[f]);
+          });
+        });
+        if (bad && mismatches++ < 3) console.log('РАСХОЖДЕНИЕ', k, 'тик', g.tick, JSON.stringify(got[k]).slice(0, 300), '\n   ожидалось', JSON.stringify(want[k]).slice(0, 300));
       }
     }
     let zb = 0;
     if (!NOZIP) {
       const text = Buffer.from(js);
-      const dict = prevText && prevText.length <= 32768 ? prevText : null;
+      const dict = prevText && !wire.full && prevText.length <= 32768 ? prevText : null;
       zb = (dict ? zlib.deflateRawSync(text, { level: 6, dictionary: dict }) : zlib.deflateRawSync(text, { level: 6 })).length + 1;
       prevText = text;
     }

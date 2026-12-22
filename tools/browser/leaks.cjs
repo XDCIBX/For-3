@@ -5,9 +5,13 @@ const { chromium } = require('playwright');
 (async () => {
   const [cls = 'summoner', from = '6', to = '12'] = process.argv.slice(2);
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'] });
-  const p = await b.newPage({ viewport: { width: 844, height: 390 } });
+  const p = await b.newPage({ viewport: { width: 480, height: 222 } });
+  await p.addInitScript(() => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: 'L', lang: 'en', quality: 'high', sound: false, music: false })));
   p.setDefaultTimeout(240000);
+  p.on('crash', () => console.log('ВЫЛЕТ СТРАНИЦЫ'));
+  b.on('disconnected', () => console.log('браузер закрылся'));
   p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+  const tap = (s) => p.waitForSelector(s, { state: 'attached' }).then(() => p.evaluate((q) => document.querySelector(q)?.click(), s)); // без ожидания «неподвижности»: кадры на swiftshader медленные
   await p.goto(`http://localhost:5173/?round=${from}`, { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
   await p.evaluate(() => {
@@ -30,15 +34,15 @@ const { chromium } = require('playwright');
       });
     }
   });
-  await p.click('#solo'); await p.waitForTimeout(800);
+  await tap('#solo'); await p.waitForTimeout(800);
   await p.evaluate((c) => window.__app.conn.send({ t: 'pick', cls: c }), cls);
-  await p.click('#ready'); await p.waitForTimeout(300); await p.click('#start');
+  await tap('#ready'); await p.waitForTimeout(300); await tap('#start');
   let marked = false, last = 0;
   for (;;) {
     const st = await p.evaluate(() => {
       const g = window.__app.conn.room.game;
       if (g.phase === 'battle' || g.phase === 'duel') {
-        for (const m of g.mobs.values()) if (m.spawnT <= 0 && Math.random() < 0.3) g.damageMob(m, 1e9, false, null);
+        for (const m of g.mobs.values()) if (m.spawnT <= 0 && Math.random() < 0.6) g.damageMob(m, 1e9, false, null);
         if (g.phase === 'duel') for (const q of g.players.values()) if (q.bot && Math.random() < 0.2) g.damagePlayer(q, 60, false, null);
         for (const q of g.players.values()) if (!q.bot) q.hp = q.stats.maxHp;
       }
@@ -47,8 +51,8 @@ const { chromium } = require('playwright');
     });
     if (st.ph === 'tavern') {
       const cards = await p.$$('.item');
-      for (const c of cards.slice(0, 2)) await c.click().catch(() => {});
-      await p.click('#tready').catch(() => {});
+      for (const c of cards.slice(0, 2)) await c.evaluate((x) => x.click()).catch(() => {});
+      await p.evaluate(() => document.querySelector('#tready')?.click()); await p.waitForTimeout(1500); await p.evaluate(() => { const g = window.__app.conn.room.game; if (g.phase === 'town') g.timer = Math.min(g.timer, 1); });
     }
     if (st.r !== last && st.ph === 'battle') { last = st.r; console.log('волна', st.r, 'геометрий', st.geo, 'текстур', st.tex); }
     if (!marked && st.r >= +from + 1 && st.ph === 'battle') { marked = true; await p.evaluate(() => (window.__gen = 1)); console.log('— отметка —'); }

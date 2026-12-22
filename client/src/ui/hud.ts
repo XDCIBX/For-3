@@ -1,4 +1,5 @@
-import { CLASSES, DRAGON_ROUND, GATE_ARC, MAX_ROUNDS, PLAZA, WALL_C, WALL_R, isPvpRound, isSiegePhase, roundsToPvp, worldForPhase, type WorldData } from '@game/shared';
+import { CLASSES, DRAGON_ROUND, GATE_ARC, MAX_ROUNDS, PLAZA, WALL_C, WALL_R, isPvpRound, isSiegePhase, roundsToPvp, type WorldData } from '@game/shared';
+import { phaseWorld } from '../render/worlds';
 import type { ClientState } from '../net/state';
 import type { Engine } from '../render/engine';
 import { CLASS_BG, el, esc } from './dom';
@@ -116,7 +117,7 @@ export class Hud {
     if (this.floaters.length > 40) return;
     // Цифры урона за пределами экрана не создаём
     this.engine.worldToScreen(x, y, z, this.scr);
-    if (!this.scr.vis || this.scr.x < -40 || this.scr.y < -40 || this.scr.x > window.innerWidth + 40 || this.scr.y > window.innerHeight + 40) return;
+    if (!this.scr.vis || this.scr.x < -40 || this.scr.y < -40 || this.scr.x > this.engine.viewW + 40 || this.scr.y > this.engine.viewH + 40) return;
     const e = this.pool.pop() ?? document.createElement('div');
     e.className = `fl ${cls}`;
     e.textContent = text;
@@ -131,6 +132,9 @@ export class Hud {
     void (g as HTMLElement).offsetWidth;
     g.classList.add('bump');
   }
+
+  /** Снимок, по которому интерфейс уже обновлён. */
+  private seen: ClientState['snap'] = null;
 
   update(dt: number, st: ClientState, cdLeft: number[]) {
     void cdLeft;
@@ -152,7 +156,10 @@ export class Hud {
       f.el.style.transform = `translate(${this.scr.x + f.vx * k}px, ${this.scr.y - rise}px) translate(-50%,-50%) scale(${s})`;
       f.el.style.opacity = k > 0.7 ? String(1 - (k - 0.7) / 0.3) : '1';
     }
-    if (!me) return;
+    // Остальное меняется только с приходом снимка (20 раз в секунду) — между ними кадры интерфейс не трогают
+    this.miniT -= dt;
+    if (!me || st.snap === this.seen) return;
+    this.seen = st.snap;
 
     // Портрет и здоровье
     const portrait = this.q('.portrait')!;
@@ -270,7 +277,6 @@ export class Hud {
     } else this.set('vs', 'none', (v) => (vs.style.display = v));
 
     // Мини-карту обновляем 10 раз в секунду — этого достаточно
-    this.miniT -= dt;
     if (this.miniT <= 0) {
       this.miniT = 0.1;
       this.drawMinimap(st);
@@ -348,7 +354,7 @@ export class Hud {
     const sc = W / 2 / R;
     const wk = `${st.seed}|${kind}|${kind === 'siege' ? `${sg!.d}${def!.walls}${def!.towers}${def!.trebuchet}` : ''}`;
     if (!arena && wk !== this.worldSeed) {
-      this.world = worldForPhase(st.seed, st.round, st.phase, def);
+      this.world = phaseWorld(st.seed, st.round, st.phase, def);
       this.worldSeed = wk;
       this.miniBase = null;
     }

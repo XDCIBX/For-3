@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { ARENA_OBSTACLES, ARENA_RADIUS } from '@game/shared';
 import { G, part, toon } from './toon';
 import { ashlarTex, boardTex, clothTex, cobbleTex, plasterTex, repeated, sandTex, stoneTex, woodTex } from './textures';
-import { bakeStatic } from './bake';
-import { makeSun, skyTexture, type Stage } from './env';
+import { bakeStaticSteps } from './bake';
+import { finishStage, makeSun, skyTexture, type Stage } from './env';
 import { arcWallGeo, archRing, halfDisc, shadeHex, wbox } from './architecture';
 import { blade, lathe, plate } from './forge';
 import { DETAIL } from './detail';
@@ -139,20 +139,28 @@ interface Fan {
 export class ArenaStage implements Stage {
   readonly name = 'arena';
   readonly scene = new THREE.Scene();
-  readonly sun: THREE.DirectionalLight;
+  sun!: THREE.DirectionalLight;
   shadowsDirty = true;
-  private body: THREE.InstancedMesh;
-  private heads: THREE.InstancedMesh;
-  private hair: THREE.InstancedMesh;
-  private arms: THREE.InstancedMesh;
+  private body!: THREE.InstancedMesh;
+  private heads!: THREE.InstancedMesh;
+  private hair!: THREE.InstancedMesh;
+  private arms!: THREE.InstancedMesh;
   private fans: Fan[] = [];
-  private fire: FireField;
+  private fire!: FireField;
   private t = 0;
   private emitT = 0;
   private crowdT = 0;
   excitement = 0;
 
-  constructor() {
+  /** Стройка по частям (см. Stage.building). */
+  building: Generator<void> | null;
+
+  constructor(lazy = false) {
+    this.building = this.build();
+    if (!lazy) finishStage(this);
+  }
+
+  private *build(): Generator<void> {
     const s = this.scene;
     s.background = skyTexture('#9a6a58', '#d8a888', '#f0dcc4');
     s.add(new THREE.HemisphereLight(0xffe6c8, 0x7a5a3a, 0.4));
@@ -165,15 +173,21 @@ export class ArenaStage implements Stage {
     const ash = ashlarTex();
 
     this.buildFloor(s);
+    yield;
     this.buildCenter(st);
     this.buildColumns(st, fires);
+    yield;
     this.buildPodium(st, fires, ash);
+    yield;
     for (const a of GATES) this.buildGate(st, a, fires, ash);
+    yield;
     this.buildStands(st, ash);
+    yield;
     this.buildLoggia(st, ash);
     this.buildScatter(st);
+    yield;
 
-    bakeStatic(st, 9, true);
+    yield* bakeStaticSteps(st, 9, true);
     this.fire = new FireField(fires);
     for (const m of this.fire.meshes) s.add(m);
 

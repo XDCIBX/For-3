@@ -14,10 +14,11 @@ const { chromium } = require('playwright');
   }, q);
   const p = await ctx.newPage();
   p.setDefaultTimeout(240000);
+  const tap = (s) => p.waitForSelector(s, { state: 'attached' }).then(() => p.evaluate((q) => document.querySelector(q)?.click(), s)); // без ожидания «неподвижности»: кадры на swiftshader медленные
   await p.goto(`http://localhost:5173/?round=${round}`, { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
-  await p.click('#solo'); await p.waitForTimeout(1200); await p.evaluate(() => { window.__track = true; window.__p0 = window.__app.engine.renderer.info.programs.length; });
-  await p.click('#ready'); await p.waitForTimeout(300); await p.click('#start');
+  await tap('#solo'); await p.waitForTimeout(1200); await p.evaluate(() => { window.__track = true; window.__p0 = window.__app.engine.renderer.info.programs.length; });
+  await tap('#ready'); await p.waitForTimeout(300); await tap('#start');
   await p.waitForFunction(() => { const g = window.__app.conn.room.game; return g.phase === 'battle' && g.mobs.size >= 8; }, null, { timeout: 200000 });
   await p.evaluate(() => { for (const pl of window.__app.conn.room.game.players.values()) pl.hp = pl.stats.maxHp = 1e9; });
   await p.evaluate(() => { window.__tBattle = window.__links.length; });

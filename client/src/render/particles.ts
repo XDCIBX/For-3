@@ -53,6 +53,8 @@ class ParticlePool {
   /** Есть ли живые частицы (иначе не гоняем буферы в видеокарту). */
   private alive = 0;
   private uploaded = true;
+  /** Частицы живут в ячейках [0, hi): обновляются, загружаются и рисуются только они. */
+  private hi = 0;
   private geo: THREE.BufferGeometry;
   readonly mat: THREE.ShaderMaterial;
 
@@ -105,9 +107,14 @@ class ParticlePool {
   }
 
   emit(o: EmitOpts) {
+    // Держимся начала буфера: дошли до мягкой границы — возвращаемся к первым ячейкам, минуя живые
+    const soft = Math.min(this.cap, Math.max(256, this.alive * 2 + 64));
+    if (this.next >= soft) this.next = 0;
+    for (let n = 0; n < 64 && this.life[this.next] > 0; n++) this.next = (this.next + 1) % this.cap;
     this.alive++;
     const i = this.next;
     this.next = (this.next + 1) % this.cap;
+    if (i >= this.hi) this.hi = i + 1;
     this.pos[i * 3] = o.x;
     this.pos[i * 3 + 1] = o.y;
     this.pos[i * 3 + 2] = o.z;
@@ -135,7 +142,8 @@ class ParticlePool {
     }
     this.uploaded = false;
     let alive = 0;
-    for (let i = 0; i < this.cap; i++) {
+    let top = 0;
+    for (let i = 0; i < this.hi; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
       if (this.life[i] <= 0) {
@@ -160,15 +168,23 @@ class ParticlePool {
       this.size[i] = Math.max(0, this.baseSize[i] + this.grow[i] * (this.maxLife[i] - this.life[i]));
       this.col[i * 4 + 3] = this.alpha0[i] * Math.min(1, k * 2.5);
       alive++;
+      top = i + 1;
     }
     this.alive = alive;
+    this.hi = top;
+    if (!alive) this.next = 0;
     this.upload();
   }
 
   private upload() {
-    (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.geo.attributes.pcolor as THREE.BufferAttribute).needsUpdate = true;
-    (this.geo.attributes.size as THREE.BufferAttribute).needsUpdate = true;
+    this.geo.setDrawRange(0, this.hi);
+    if (!this.hi) return;
+    for (const name of ['position', 'pcolor', 'size']) {
+      const a = this.geo.attributes[name] as THREE.BufferAttribute;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.hi * a.itemSize);
+      a.needsUpdate = true;
+    }
   }
 
   clear() {
@@ -176,6 +192,8 @@ class ParticlePool {
     this.col.fill(0);
     this.size.fill(0);
     this.alive = 0;
+    this.hi = 0;
+    this.next = 0;
     this.uploaded = false;
   }
 }
