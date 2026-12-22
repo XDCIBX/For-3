@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { faceOut } from './anatomy';
 import { DETAIL, seg } from './detail';
 
 /**
@@ -93,8 +94,7 @@ export function clothLimb(rTop: number, rBot: number, len: number, o: ClothOpts 
         p.setZ(i, z * k);
       }
     }
-    g.computeVertexNormals();
-    return g;
+    return faceOut(g);
   });
 }
 
@@ -175,8 +175,7 @@ export function browGeo(len = 0.15, thick = 0.028, arch = 0.025, angle = 0.15, s
       for (let j = 0; j < radial; j++) {
         const a = i * (radial + 1) + j;
         const b = a + radial + 1;
-        if (side > 0) idx.push(a, b, a + 1, b, b + 1, a + 1);
-        else idx.push(a, a + 1, b, b, a + 1, b + 1);
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

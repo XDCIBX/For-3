@@ -30,6 +30,9 @@ export function roundsToPvp(r: number): number {
 }
 export const TAVERN_TIME = 45;
 export const SHOP_SIZE = 8;
+/** Спутник (реликвия) приходит девятым товаром сверх обычных восьми: с какой волны и с какой вероятностью. */
+export const COMPANION_ROUND = 10;
+export const COMPANION_CHANCE = 0.55;
 export const RESPAWN_TIME = 8;
 export const DUEL_TIME = 45;
 export const INTRO_TIME = 3;

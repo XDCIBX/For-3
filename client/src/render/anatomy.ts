@@ -17,6 +17,18 @@ function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeom
   return g;
 }
 
+/** Разворачивает обход граней (вывернутая внутрь форма → лицом наружу) и пересчитывает нормали. */
+export function faceOut(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const idx = g.index!.array as Uint16Array | Uint32Array;
+  for (let i = 0; i < idx.length; i += 3) {
+    const t = idx[i + 1];
+    idx[i + 1] = idx[i + 2];
+    idx[i + 2] = t;
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 /**
  * Сегмент конечности от сустава (y = 0) вниз до y = -len: скруглённые концы,
  * сужение и «мышца» в верхней трети. bulge — насколько выражен рельеф.
@@ -43,9 +55,8 @@ export function limb(rTop: number, rBot: number, len: number, bulge = 0.12, n = 
       pts.push(new THREE.Vector2(Math.cos(a) * rBot, -len - Math.sin(a) * rBot * 0.7));
     }
     pts[pts.length - 1].x = 0;
-    const g = new THREE.LatheGeometry(pts, sg);
-    g.computeVertexNormals();
-    return g;
+    // Профиль идёт сверху вниз — без разворота грани смотрели бы внутрь
+    return faceOut(new THREE.LatheGeometry(pts, sg));
   });
 }
 

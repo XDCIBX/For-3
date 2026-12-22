@@ -56,6 +56,27 @@ export function boulderGeo(seed: number, mossy: boolean): THREE.BufferGeometry {
   return g;
 }
 
+/** Валун в прибое: у воды мокрый и тёмный, ниже — водоросли, над полосой прилива — светлый налёт соли. */
+export function seaRockGeo(seed: number): THREE.BufferGeometry {
+  const key = `sea|${DETAIL.level}|${seed}`;
+  const hit = boulderCache.get(key);
+  if (hit) return hit;
+  const g = boulderGeo(seed, false).clone();
+  const p = g.attributes.position, col = g.attributes.color as THREE.BufferAttribute;
+  const c = new THREE.Color(), weed = new THREE.Color(0x3a4a24), salt = new THREE.Color(0xe6e2d2);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    const y = p.getY(i) + 0.05 * Math.sin(x * 6.3 + z * 4.7) + 0.03 * Math.sin(z * 11.1);
+    c.fromBufferAttribute(col, i);
+    c.multiplyScalar(0.42 + 0.58 * THREE.MathUtils.smoothstep(y, 0.3, 0.46));
+    c.lerp(weed, 0.8 * (1 - THREE.MathUtils.smoothstep(y, 0.14, 0.3)));
+    c.lerp(salt, 0.4 * Math.exp(-(((y - 0.54) / 0.07) ** 2)));
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  boulderCache.set(key, g);
+  return g;
+}
+
 /**
  * Листовые карточки поверх комков кроны (high/ultra): веточки с листьями торчат из поверхности и рвут
  * силуэт — крона читается листвой, а не гладким шаром. Нормали — от центра кроны (мягкий свет облаком).

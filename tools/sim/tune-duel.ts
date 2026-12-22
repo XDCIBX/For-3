@@ -4,7 +4,7 @@
 import { Game, DUEL_POWER, type Player } from '../../shared/src/sim/game';
 import { DT } from '../../shared/src/constants';
 import { HERO_CLASSES, type HeroClass } from '../../shared/src/types';
-import { makeItem, TEMPLATE_BY_ID, computeStats } from '../../shared/src/data/items';
+import { COMPANION_OF, makeItem, TEMPLATE_BY_ID, computeStats } from '../../shared/src/data/items';
 
 const ROUNDS = [5, 10, 15, 20, 24];
 const REPS = +(process.env.REPS ?? 60);
@@ -35,7 +35,9 @@ export function measure(round: number, reps: number, seed0: number): Record<Hero
             const it = makeItem(TEMPLATE_BY_ID[id], rarity[round] as 'rare', round);
             p.equip[it.slot] = it;
           }
-          p.stats = computeStats(c, p.equip);
+          // Спутник (реликвия) продаётся с 10-й волны — в дуэлях 15, 20 и 24 он есть у обоих (NOCOMP=1 — без него)
+            if (round > 10 && !process.env.NOCOMP) p.equip.companion = makeItem(COMPANION_OF[c], 'relic', round);
+            p.stats = computeStats(c, p.equip);
           p.hp = p.stats.maxHp;
         }
         g.startRound = round;

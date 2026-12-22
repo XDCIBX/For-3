@@ -6,7 +6,7 @@ import { buildWeapon } from '../src/render/weapons';
 import { MobModel } from '../src/render/mobs';
 import { MinionModel } from '../src/render/minions';
 import { makeEnvironment } from '../src/render/env';
-import { makeItem, TEMPLATE_BY_ID, emptyEquip, type MobKind } from '@game/shared';
+import { COMPANION_OF, makeItem, TEMPLATE_BY_ID, emptyEquip, type MobKind } from '@game/shared';
 import { DETAIL } from '../src/render/detail';
 // ?detail=1|2|3 — уровень детализации моделей
 const detailQ = Number(new URLSearchParams(location.search).get('detail'));
@@ -46,6 +46,8 @@ list.forEach((c, i) => {
     // ?eq=1&r=epic&armor=plate&helm=helm&boots=greaves&amulet=talisman&w=axe,orb,crossbow
     const weapons = (q.get('w') ?? '').split(',');
     const tpls = [weapons[i] || null, q.get('helm'), q.get('armor'), q.get('boots'), q.get('amulet'), q.get('ring') ?? 'ring'];
+    // ?comp=1 — у каждого класса его спутник
+    if (q.has('comp')) tpls.push(COMPANION_OF[c].id);
     for (const t of tpls) {
       if (!t || t === 'none') continue;
       const it = makeItem(TEMPLATE_BY_ID[t], rarities[i] ?? rarity, 1);

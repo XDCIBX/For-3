@@ -1250,8 +1250,32 @@ input.field:focus {
 }
 .equip-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
   gap: 5px;
+}
+/* Спутник — отдельная высокая ячейка справа от шести вещей */
+.eslot.es-companion {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  aspect-ratio: auto;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.item.companion .slot-tag {
+  display: block;
+  top: 58px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 7px;
+  border: 2px solid var(--ink);
+  background: var(--rc);
+  color: #fff;
+  opacity: 1;
+  white-space: nowrap;
 }
 .eslot {
   aspect-ratio: 1;
@@ -1578,6 +1602,8 @@ input.field:focus {
   .err { min-height: 0; font-size: 12px; }
   .item .slot-tag { display: none; }
   .eslot { max-width: 46px; border-radius: 8px; }
+  .eslot.es-companion { max-width: 60px; }
+  .item.companion .slot-tag { top: 43px; font-size: 8px; padding: 0 5px; }
   .equip { padding: 6px 8px; }
   .shop-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .shop-title .mug { flex: none; width: 24px; height: 24px; }
@@ -1595,7 +1621,7 @@ input.field:focus {
 }
 /* Узкая правая колонка таверны: ячейки снаряжения в 3 столбца, статы в 2 */
 @media (max-width: 700px) {
-  .equip-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .equip-grid { gap: 4px; }
   .tavern { gap: 8px; }
 }
 /* Портретная ориентация (планшеты): всё в одну колонку */
@@ -1606,7 +1632,8 @@ input.field:focus {
   .shop { flex: 1 1 auto; }
   .side { flex: 0 0 auto; }
   .stats { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
-  .equip-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .equip-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .eslot.es-companion { grid-column: auto; grid-row: auto; aspect-ratio: 1; max-width: 60px; }
 }
 
 /* ---------- Поселение ---------- */

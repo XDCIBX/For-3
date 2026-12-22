@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { Game, type Player } from '../src/sim/game';
 import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
+import { COMPANION_OF, computeStats, emptyEquip, generateShop, makeItem } from '../src/data/items';
+import { HERO_CLASSES, type HeroClass } from '../src/types';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
@@ -727,7 +729,7 @@ test('проверка эндгейма: поселение, затем откр
   assert.equal(g.difficulty, 'easy');
   for (const p of g.players.values()) {
     assert.equal(p.gold, 20000);
-    assert.ok(Object.values(p.equip).every((it) => it && it.rarity === 'legendary'));
+    assert.ok(Object.values(p.equip).every((it) => it && it.rarity === (it.slot === 'companion' ? 'relic' : 'legendary')));
   }
   g.handle(a.id, { t: 'upgrade', b: 'forge' });
   assert.equal(a.town.forge, 1);
@@ -840,7 +842,7 @@ test('торговцы открытого мира: товар как в тав�
   assert.ok(g.snapshot().sr !== undefined);
   a.gold = 1e6;
   // Вдали от торговца купить нельзя
-  const it = g.shop.find((i) => !i.cls || i.cls === a.cls)!;
+  const it = g.shop.find((i) => i.slot === 'weapon' && i.cls === a.cls)!;
   g.handle(a.id, { t: 'buy', id: it.id });
   assert.ok(g.shop.some((i) => i.id === it.id), 'не у торговца — не продаёт');
   // У торговца чужого города — можно; покупка не лечит
@@ -886,4 +888,37 @@ test('хутора открытого мира: дом твёрдый, внут�
       }
     }
   }
+});
+
+test('спутники: по одному на класс, только реликвия, в лавке с 10-й волны и сначала тем, у кого их нет', () => {
+  const rng = new Rng(5);
+  for (const cls of HERO_CLASSES) {
+    const t = COMPANION_OF[cls];
+    assert.ok(t && t.cls === cls && t.only === 'relic' && t.slot === 'companion', cls);
+    // Какую бы редкость ни просили — выходит реликвия с именем и характеристиками
+    const it = makeItem(t, 'common', 12);
+    assert.equal(it.rarity, 'relic');
+    assert.ok(it.name && it.price > 0 && it.stats.skillPower);
+    const eq = emptyEquip();
+    const before = computeStats(cls, eq);
+    const after = computeStats(cls, { ...eq, companion: it });
+    for (const k of Object.keys(t.stats) as (keyof typeof before)[]) assert.ok(after[k] > before[k], `${cls}: ${k}`);
+  }
+  const cls: HeroClass[] = ['warrior', 'mage', 'archer'];
+  let seen = 0;
+  for (let i = 0; i < 400; i++) {
+    const early = generateShop(rng, 1 + (i % 9), cls);
+    assert.equal(early.length, 8);
+    assert.ok(!early.some((x) => x.slot === 'companion'));
+    const late = generateShop(rng, 10 + (i % 16), cls, ['mage']);
+    const comp = late.filter((x) => x.slot === 'companion');
+    assert.ok(comp.length <= 1 && late.length === 8 + comp.length);
+    if (comp.length) {
+      seen++;
+      assert.equal(comp[0].cls, 'mage');
+    }
+  }
+  assert.ok(seen > 160 && seen < 280, `выпадений: ${seen}`);
+  // У торговца открытого мира — всегда
+  assert.ok(generateShop(rng, 26, cls).some((x) => x.slot === 'companion'));
 });

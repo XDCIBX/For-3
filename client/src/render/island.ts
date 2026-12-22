@@ -10,10 +10,11 @@ import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, sha
 import { lathe, tube } from './forge';
 import { fine } from './details';
 import { bakeStatic } from './bake';
-import { boulderGeo, leafCards } from './rocks';
+import { boulderGeo, leafCards, seaRockGeo } from './rocks';
 import { splitInstanced, splitMesh } from './chunks';
 import { DETAIL, count } from './detail';
-import { Flame, makeSun, motes, portalMaterial, skyTexture, waterMaterial, type Stage } from './env';
+import { Flame, makeSun, motes, portalMaterial, skyTexture, type Stage } from './env';
+import { WATER_Y, pondGeometry, seaGeometry, shelfY, waterMaterial, type WaterRock } from './water';
 import type { Particles } from './particles';
 
 /** Форма береговой линии (одинаковая для земли, пены и воды). */
@@ -228,7 +229,8 @@ export class IslandStage implements Stage {
   private flames: Flame[] = [];
   private fireLight: THREE.PointLight;
   private portals: { x: number; z: number; disc: THREE.Mesh }[] = [];
-  private foam: THREE.Mesh;
+  /** Островки и камни в воде — вокруг них шейдер моря рисует мель и пену. */
+  private seaRocks: WaterRock[] = [];
   private t = 0;
   private emitT = 0;
   private paths: Vec2[][] = [];
@@ -271,8 +273,6 @@ export class IslandStage implements Stage {
     this.roadHalf = this.open ? 1.25 : 0.95;
     this.buildGround();
     this.buildRoads();
-    this.buildWater();
-    this.foam = this.buildFoam();
 
     const rng = new Rng(world.seed + 77);
     for (const o of world.obstacles) this.buildObstacle(o, rng);
@@ -282,6 +282,8 @@ export class IslandStage implements Stage {
     this.buildCamp(rng);
     if (this.open) this.buildOpenCamps(rng);
     this.buildDistant(rng);
+    this.buildShoreRocks();
+    this.buildWater();
     // Пыльца и пушинки в лучах солнца вокруг героя (high/ultra)
     if (DETAIL.level >= 2) {
       this.scene.add(motes({ count: DETAIL.level >= 3 ? 260 : 150, color: 0xfff2c0, color2: 0xe8ffd0, size: 0.07, area: 36, height: 5, rise: 0.06, drift: 1.2, flicker: 0.6 }));
@@ -352,7 +354,7 @@ export class IslandStage implements Stage {
     const occluders = this.world.obstacles
       .filter((o) => o.kind !== 'pond' && o.kind !== 'campfire' && o.kind !== 'city')
       .map((o) => ({ x: o.x, z: o.z, r: o.kind === 'tree' ? 1.7 * o.scale : o.r, soft: o.kind === 'tree' ? 1.6 * o.scale : 0.9, k: o.kind === 'tree' ? 0.34 : 0.42 }));
-    const maxR = 40 * this.k;
+    const maxR = 40 * this.k + 2.2; // откос пляжа целиком: до полной глубины
     // Сетка тенеотбрасывателей: каждой вершине — только соседи (на большой карте их сотни)
     const CELL = 6;
     const occGrid = new Map<string, typeof occluders>();
@@ -379,7 +381,7 @@ export class IslandStage implements Stage {
     const dirt = new THREE.Color(0xa0835a);
     const dirtEdge = new THREE.Color(0x86683f);
     const sand = new THREE.Color(0xd8c79a);
-    const wet = new THREE.Color(0xb09a70);
+    const wet = new THREE.Color(0x9a8058);
     const corrupt = new THREE.Color(0x6a4f86);
     const stone = new THREE.Color(0xa29c8e);
     const { pond, ruins, spawns } = this.world;
@@ -397,7 +399,7 @@ export class IslandStage implements Stage {
         const z = Math.sin(a) * r;
         const sr = this.shore(a);
         let y = 0;
-        if (r > sr - 0.3) y = -Math.min(1.6, Math.pow((r - sr + 0.3) / 2.2, 1.4) * 1.6);
+        y = shelfY(r - sr);
         y += noise2(x * 2, z * 2) * 0.05;
         // Под городами земля ровная — площадь и дорожки лежат без провалов
         for (const o of this.cityObs) {
@@ -450,7 +452,9 @@ export class IslandStage implements Stage {
         const pdd = Math.hypot(x - pond.x, z - pond.z);
         if (pdd < pond.r + 0.9) c.lerp(new THREE.Color(0x456f34), 0.5);
         if (r > sr - 2.4) c.lerp(sand, Math.min(1, (r - sr + 2.4) / 1.2));
-        if (r > sr + 0.2) c.lerp(wet, Math.min(1, (r - sr - 0.2) / 1.5));
+        // Песок, до которого докатываются волны, — мокрый и тёмный, кромка неровная
+        const wetD = r - sr - 0.35 + noise2(x * 3.1, z * 3.1) * 0.22;
+        if (wetD > 0) c.lerp(wet, Math.min(1, wetD / 0.45));
         if (r > sr - 2.4) grassy = Math.min(grassy, Math.max(0, 1 - (r - sr + 2.4) / 1.2));
         let ao = 0;
         for (const o of occGrid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
@@ -549,18 +553,27 @@ export class IslandStage implements Stage {
   }
 
   private buildWater() {
-    const water = new THREE.Mesh(new THREE.CircleGeometry(220, 64).rotateX(-Math.PI / 2), waterMaterial(0x1a4560, 0x3a7f86, 34 * this.k, 52 * this.k));
-    water.position.y = -0.45;
+    const water = new THREE.Mesh(seaGeometry((a) => this.shore(a), this.open), waterMaterial({ deep: 0x12405f, mid: 0x1f7f92, shallow: 0x5cc4bc, sand: 0xd8c79a, rocks: this.seaRocks }));
+    water.position.y = WATER_Y;
     this.scene.add(water);
     // Пруд
     const p = this.world.pond;
     if (p.r <= 0) return;
-    const pondM = new THREE.Mesh(new THREE.CircleGeometry(p.r, 40).rotateX(-Math.PI / 2), waterMaterial(0x24526a, 0x4a8a88, 0, p.r * 1.5));
+    const pondM = new THREE.Mesh(pondGeometry(p.r), waterMaterial({ deep: 0x173f4a, mid: 0x24606a, shallow: 0x4c8a78, sand: 0x6a6a44, pond: true }));
     pondM.position.set(p.x, 0.04, p.z);
     this.scene.add(pondM);
-    const rim = new THREE.Mesh(new THREE.RingGeometry(p.r - 0.1, p.r + 0.35, 40).rotateX(-Math.PI / 2), toon(0x8a6a3a));
-    rim.position.set(p.x, 0.03, p.z);
+    // Берег пруда: полоса влажной земли и обкладка из валунов
+    const rim = new THREE.Mesh(new THREE.RingGeometry(p.r - 0.15, p.r + 0.3, 40).rotateX(-Math.PI / 2), toon(0x5c4c30));
+    rim.position.set(p.x, 0.045, p.z);
     this.scene.add(rim);
+    const st = new Rng(this.world.seed + 6);
+    const ns = Math.round(p.r * 7);
+    for (let i = 0; i < ns; i++) {
+      const a = ((i + st.range(-0.25, 0.25)) / ns) * Math.PI * 2;
+      const s = st.range(0.17, 0.34);
+      const d = p.r + 0.14 + st.range(-0.08, 0.1);
+      this.scene.add(part(boulderGeo(st.int(1, 9), i % 3 === 0), st.pick([0x8c8e88, 0x7c7e7a, 0x9a9486]), { pos: [p.x + Math.cos(a) * d, 0.02, p.z + Math.sin(a) * d], scale: [s * 1.2, s * 0.8, s], rot: [0, st.range(0, 6), 0], outline: false, map: rockTex(), vertexColors: true }));
+    }
     const rng = new Rng(this.world.seed + 5);
     // Кувшинки
     for (let i = 0; i < 6; i++) {
@@ -586,49 +599,6 @@ export class IslandStage implements Stage {
       g.rotation.set(rng.range(-0.15, 0.15), 0, rng.range(-0.15, 0.15));
       this.scene.add(g);
     }
-  }
-
-  private buildFoam(): THREE.Mesh {
-    const segs = 200;
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const idx: number[] = [];
-    for (let j = 0; j <= segs; j++) {
-      const a = (j / segs) * Math.PI * 2;
-      const r = this.shore(a) + 1.9;
-      for (const [k, dr] of [
-        [0, -0.5],
-        [1, 0.7],
-      ] as const) {
-        pos.push(Math.cos(a) * (r + dr), 0, Math.sin(a) * (r + dr));
-        uv.push(j / segs, k);
-      }
-    }
-    for (let j = 0; j < segs; j++) {
-      const a = j * 2;
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 } },
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `uniform float time; varying vec2 vUv;
-        void main(){
-          float w = sin(vUv.x * 600.0 + time * 2.0) * 0.5 + 0.5;
-          float edge = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
-          float pulse = 0.55 + 0.45 * sin(time * 1.4 + vUv.x * 40.0);
-          gl_FragColor = vec4(1.0, 1.0, 1.0, edge * (0.45 + 0.35 * w) * pulse);
-        }`,
-      transparent: true,
-      depthWrite: false,
-    });
-    const foam = new THREE.Mesh(geo, mat);
-    foam.position.y = -0.4;
-    this.scene.add(foam);
-    return foam;
   }
 
   private buildObstacle(o: Obstacle, rng: Rng) {
@@ -1717,19 +1687,85 @@ export class IslandStage implements Stage {
       const d = rng.range(55, 75) * this.k;
       const g = new THREE.Group();
       const r = rng.range(3, 7);
-      const isle = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.3, 1.6, 12), toon(0x5a8a40));
-      isle.position.y = -0.3;
-      g.add(isle);
-      const sand = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.3, r * 1.45, 0.4, 12), toon(0xd8c79a));
-      sand.position.y = -0.95;
+      // Песчаная отмель полого уходит под воду, сверху — травяной холм и ёлки
+      const sand = new THREE.Mesh(new THREE.LatheGeometry([[r * 1.75, -1.5], [r * 1.5, -0.75], [r * 1.36, -0.42], [r * 1.18, -0.12], [r * 0.95, 0.05], [0, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)), 28), toon(0xd8c79a));
       g.add(sand);
-      for (let k = 0; k < Math.round(r); k++) {
-        const t = new THREE.Mesh(G.cone(0.9, 2.4, 7), toon(0x2a5a3a));
-        t.position.set(rng.range(-r * 0.6, r * 0.6), 1.5, rng.range(-r * 0.6, r * 0.6));
-        g.add(t);
+      const isle = new THREE.Mesh(new THREE.LatheGeometry([[r * 1.12, -0.1], [r * 1.02, 0.18], [r * 0.7, 0.5], [r * 0.3, 0.78], [0, 0.85]].map(([x, y]) => new THREE.Vector2(x, y)), 22), toon(0x5a8a40));
+      g.add(isle);
+      for (let k = 0; k < Math.round(r * 1.6); k++) {
+        const ta = rng.range(0, Math.PI * 2);
+        const td = Math.sqrt(rng.range(0, 1)) * r * 0.75;
+        const h = rng.range(0.8, 1.25);
+        const y = 0.75 * (1 - td / r);
+        for (let j = 0; j < 3; j++) {
+          const t = new THREE.Mesh(G.cone(0.95 - j * 0.24, 1.3, 8), toon([0x2a5a3a, 0x316642, 0x3a744a][j]));
+          t.position.set(Math.cos(ta) * td, y + (0.9 + j * 0.62) * h, Math.sin(ta) * td);
+          t.scale.setScalar(h);
+          g.add(t);
+        }
       }
-      g.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      g.position.set(x, 0, z);
       this.scene.add(g);
+      this.seaRocks.push([x, z, r * 1.37, 1]);
+    }
+  }
+
+  /** Камни на мелководье: торчат из воды, вокруг них шумит пена; на песке — ракушки, звёзды и плавник. */
+  private buildShoreRocks() {
+    const rng = new Rng(this.world.seed + 901);
+    const n = 13;
+    for (let i = 0; i < n; i++) {
+      const a = ((i + rng.range(-0.35, 0.35)) / n) * Math.PI * 2;
+      const d = this.shore(a) + rng.range(2.6, 5.4);
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      const s = rng.range(0.55, 1.15);
+      const main = part(seaRockGeo(rng.int(1, 9)), rng.pick([0x94968f, 0xa0988a, 0x8a9296]), { map: rockTex(), vertexColors: true, rough: 0.6, pos: [x, -0.62, z], scale: [s, s * rng.range(0.7, 1.05), s * 0.9], rot: [0, rng.range(0, 6), 0], outline: false });
+      this.scene.add(main);
+      this.seaRocks.push([x, z, s * 0.82, 0]);
+      for (let k = 0; k < 2; k++) {
+        const sa = rng.range(0, 6.28);
+        const ss = s * rng.range(0.25, 0.42);
+        this.scene.add(part(seaRockGeo(rng.int(1, 9)), 0x96948a, { map: rockTex(), vertexColors: true, rough: 0.6, pos: [x + Math.cos(sa) * s * 1.25, -0.6, z + Math.sin(sa) * s * 1.25], scale: ss, rot: [0, rng.range(0, 6), 0], outline: false }));
+      }
+    }
+    if (!fine()) return;
+    const cnt = Math.round(46 * this.k);
+    for (let i = 0; i < cnt; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const off = rng.range(-1.3, 0.7);
+      const d = this.shore(a) + off;
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      const y = shelfY(off) + 0.03;
+      const kind = i % 6;
+      if (kind === 0) {
+        // Морская звезда
+        const g = new THREE.Group();
+        const col = rng.pick([0xe0683a, 0xd8485a, 0xe8a04a]);
+        for (let k = 0; k < 5; k++) g.add(part(G.cone(0.055, 0.2, 6), col, { pos: [Math.cos((k / 5) * 6.283) * 0.09, 0, Math.sin((k / 5) * 6.283) * 0.09], rot: [Math.PI / 2, 0, (k / 5) * 6.283 - Math.PI / 2], scale: [1, 1, 0.5], outline: false }));
+        g.position.set(x, y + 0.02, z);
+        g.rotation.y = rng.range(0, 6);
+        this.scene.add(g);
+      } else if (kind === 1) {
+        // Плавник — выбеленная коряга
+        const L = rng.range(0.5, 1.1);
+        const g = new THREE.Group();
+        g.add(part(tube(`drift${i % 4}`, [[-L / 2, 0.02, 0], [-L * 0.15, 0.06, 0.05], [L * 0.2, 0.03, -0.03], [L / 2, 0.08, 0.06]], 0.055, 0.025, 7, 10), 0xb0a088, { outline: false }));
+        g.add(part(tube(`driftB${i % 4}`, [[0, 0.05, 0.02], [L * 0.12, 0.12, 0.16], [L * 0.2, 0.2, 0.2]], 0.028, 0.01, 6, 6), 0xa8987e, { outline: false }));
+        g.position.set(x, y, z);
+        g.rotation.y = a + Math.PI / 2 + rng.range(-0.5, 0.5);
+        this.scene.add(g);
+      } else if (kind === 2) {
+        // Ракушка-веер
+        this.scene.add(part(G.halfSphere(0.075), rng.pick([0xf4e4d0, 0xf0c8b8, 0xe8d8e8]), { pos: [x, y, z], scale: [1, 0.55, 1.25], rot: [0, rng.range(0, 6), 0.15], outline: false }));
+      } else {
+        // Галька
+        const s = rng.range(0.04, 0.11);
+        this.scene.add(part(G.sphere(1, 8, 6), rng.pick([0x9a9890, 0x7e8286, 0xb8ab94, 0x6e6a64]), { pos: [x, y, z], scale: [s * 1.3, s * 0.6, s], rot: [0, rng.range(0, 6), 0], outline: false }));
+      }
     }
   }
 
@@ -1748,7 +1784,6 @@ export class IslandStage implements Stage {
     this.smoke?.update(dt);
     for (const f of this.flames) f.update(dt);
     this.fireLight.intensity = 6 + Math.sin(this.t * 13) * 0.8 + Math.sin(this.t * 31) * 0.5;
-    (this.foam.material as THREE.ShaderMaterial).uniforms.time.value = this.t;
     this.emitT -= dt;
     if (this.emitT <= 0) {
       this.emitT = 0.06;

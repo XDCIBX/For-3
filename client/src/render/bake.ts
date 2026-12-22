@@ -127,6 +127,30 @@ function collect(group: THREE.Object3D, out: Part[], groups: THREE.Object3D[]) {
   walk(group);
 }
 
+/** Меняет обход всех граней на противоположный (лицо ↔ изнанка); нормали не трогает. */
+function reverseFaces(g: THREE.BufferGeometry) {
+  if (g.index) {
+    const idx = g.index.array as Uint16Array | Uint32Array;
+    for (let i = 0; i < idx.length; i += 3) {
+      const t = idx[i + 1];
+      idx[i + 1] = idx[i + 2];
+      idx[i + 2] = t;
+    }
+    return;
+  }
+  for (const name of Object.keys(g.attributes)) {
+    const at = g.attributes[name] as THREE.BufferAttribute;
+    const sz = at.itemSize;
+    const arr = at.array as Float32Array;
+    for (let i = 0; i + 2 < at.count; i += 3)
+      for (let c = 0; c < sz; c++) {
+        const t = arr[(i + 1) * sz + c];
+        arr[(i + 1) * sz + c] = arr[(i + 2) * sz + c];
+        arr[(i + 2) * sz + c] = t;
+      }
+  }
+}
+
 function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.BufferGeometry {
   const key = parts
     .map((p) => {
@@ -151,30 +175,13 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     } else if (withUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(src.attributes.position.count * 2), 2));
     if (src.index) geo.setIndex(src.index.clone());
     geo.applyMatrix4(p.matrix);
+    // Зеркальная деталь (отрицательный масштаб): three разворачивает её при отрисовке, в склейке — разворачиваем сами
+    if (p.matrix.determinant() < 0) reverseFaces(geo);
     // Двусторонняя деталь (плащ, капюшон, перепонка): склейка рисует только лицевую сторону,
     // поэтому добавляем вывернутую копию — изнанка не пропадает
     if ((p.mesh.material as THREE.Material).side === THREE.DoubleSide) {
       const back = geo.clone();
-      if (back.index) {
-        const idx = back.index.array as Uint16Array | Uint32Array;
-        for (let i = 0; i < idx.length; i += 3) {
-          const t = idx[i + 1];
-          idx[i + 1] = idx[i + 2];
-          idx[i + 2] = t;
-        }
-      } else {
-        for (const name of Object.keys(back.attributes)) {
-          const at = back.attributes[name] as THREE.BufferAttribute;
-          const sz = at.itemSize;
-          const arr = at.array as Float32Array;
-          for (let i = 0; i + 2 < at.count; i += 3)
-            for (let c = 0; c < sz; c++) {
-              const t = arr[(i + 1) * sz + c];
-              arr[(i + 1) * sz + c] = arr[(i + 2) * sz + c];
-              arr[(i + 2) * sz + c] = t;
-            }
-        }
-      }
+      reverseFaces(back);
       const bn = back.attributes.normal;
       for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
       const both = mergeGeometries([geo, back]);

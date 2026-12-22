@@ -1,8 +1,9 @@
 export type HeroClass = 'warrior' | 'mage' | 'archer' | 'hunter' | 'summoner' | 'werewolf' | 'dwarf';
 export const HERO_CLASSES: HeroClass[] = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf'];
 
-export type Slot = 'weapon' | 'helmet' | 'armor' | 'boots' | 'amulet' | 'ring';
-export const SLOTS: Slot[] = ['weapon', 'helmet', 'armor', 'boots', 'amulet', 'ring'];
+/** companion — спутник класса (питомец, духи, аура): только реликвия, прибавляет характеристики, сам в бою не участвует. */
+export type Slot = 'weapon' | 'helmet' | 'armor' | 'boots' | 'amulet' | 'ring' | 'companion';
+export const SLOTS: Slot[] = ['weapon', 'helmet', 'armor', 'boots', 'amulet', 'ring', 'companion'];
 
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'relic';
 export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary', 'relic'];

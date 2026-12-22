@@ -127,9 +127,11 @@ function wing(span: number, membrane: number, bone: number, side = 1): THREE.Gro
   boneTo(0.42, 0.2, 0.86, -0.32, 0.022, 0.007);
   boneTo(0.42, 0.2, 0.5, -0.52, 0.02, 0.006);
   boneTo(0.42, 0.2, 0.16, -0.5, 0.018, 0.006);
+  // Плечевой сустав закрывает торец кости
+  inner.add(part(G.sphere(0.062, 12, 9), bone, { pos: [0, 0.008, 0.06], scale: [1.25, 1, 1.1], rough: 0.88 }));
   // Сустав запястья и коготь «большого пальца» на передней кромке
   inner.add(part(G.sphere(0.045, 10, 8), bone, { pos: [0.42, 0.012, 0.2], scale: [1.2, 0.9, 1], rough: 0.85 }));
-  inner.add(part(G.cone(0.03, 0.12, 6), 0xe8dcc0, { pos: [0.44, 0.03, 0.27], rot: [-Math.PI / 2 + 0.3, 0, -0.3], rough: 0.4 }));
+  inner.add(part(G.cone(0.03, 0.12, 6), 0xe8dcc0, { pos: [0.44, 0.03, 0.27], rot: [Math.PI / 2 - 0.3, 0, -0.3], rough: 0.4 }));
   if (fine()) {
     // Когти на кончиках пальцев
     for (const [x, z, a] of [[1.0, -0.02, -1.4], [0.86, -0.32, -2.1], [0.5, -0.52, -2.7]] as const)
@@ -217,7 +219,7 @@ function dragonTorso(): THREE.BufferGeometry {
   for (let i = 0; i < nz; i++)
     for (let j = 0; j < nv; j++) {
       const a = i * (nv + 1) + j, b = a + nv + 1;
-      idx.push(a, b, a + 1, a + 1, b, b + 1);
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -771,8 +773,10 @@ class Dragon implements Creature {
     for (const s of [-1, 1]) {
       const w = wing(5.2, 0x5a120c, 0x3a0a06, s);
       w.userData.anim = true;
-      w.position.set(s * 0.75, 0.85, 1.0);
+      w.position.set(s * 0.7, 0.76, 1.0);
       B.add(w);
+      // Плечевая мышца крыла: бугор на лопатке, из которого выходит кость
+      B.add(part(G.sphere(0.5, 16, 12), red, { pos: [s * 0.7, 0.72, 1.22], scale: [0.95, 0.72, 1.25], rot: [0.1, s * 0.25, -s * 0.5], map, rough: 0.5 }));
       this.wings.push(w);
     }
 

@@ -3,7 +3,7 @@ import { applyTown, type Town } from './town';
 import { RARITIES, SLOTS } from '../types';
 import { CLASSES, PERCENT_STATS } from './classes';
 import type { Rng } from '../rng';
-import { SELL_BACK, SHOP_SIZE } from '../constants';
+import { COMPANION_CHANCE, COMPANION_ROUND, MAX_ROUNDS, SELL_BACK, SHOP_SIZE } from '../constants';
 
 export interface RarityDef {
   name: string;
@@ -24,15 +24,19 @@ export const RARITY: Record<Rarity, RarityDef> = {
  * Сила умений, которую даёт любой предмет: базовое значение по слоту,
  * растёт с редкостью и раундом так же, как сила атаки.
  */
-export const SKILL_POWER: Record<Slot, number> = { weapon: 6, helmet: 4, armor: 5, boots: 3, amulet: 4, ring: 3 };
+export const SKILL_POWER: Record<Slot, number> = { weapon: 6, helmet: 4, armor: 5, boots: 3, amulet: 4, ring: 3, companion: 4 };
 
 export interface ItemTemplate {
   id: string;
   slot: Slot;
   cls: HeroClass | null;
   /** Название для каждой редкости: обычный, редкий, эпический, легендарный, реликвия. */
-  names: [string, string, string, string, string];
+  names: [string, string, string, string, string] | [string];
   stats: Partial<Stats>;
+  /** Бывает только этой редкости (название тогда одно). */
+  only?: Rarity;
+  /** Множитель цены (спутник дороже обычной реликвии). */
+  priceK?: number;
 }
 
 export const SLOT_NAMES: Record<Slot, string> = {
@@ -42,6 +46,7 @@ export const SLOT_NAMES: Record<Slot, string> = {
   boots: 'Обувь',
   amulet: 'Амулет',
   ring: 'Кольцо',
+  companion: 'Спутник',
 };
 
 export const ITEM_TEMPLATES: ItemTemplate[] = [
@@ -89,7 +94,18 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   // --- Кольцо ---
   { id: 'ring', slot: 'ring', cls: null, names: ['Медное кольцо', 'Серебряное кольцо', 'Кольцо Силы', 'Кольцо Владычества', 'Кольцо Багрового Владыки'], stats: { damage: 5, crit: 0.03 } },
   { id: 'band', slot: 'ring', cls: null, names: ['Простое колечко', 'Кольцо вампира', 'Перстень Крови', 'Перстень Вечной Ночи', 'Перстень Вечной Крови'], stats: { lifesteal: 0.03, attackSpeed: 0.05 } },
+  // --- Спутники: по одному на класс, только реликвия. Летают и бегают рядом с хозяином — в бою не участвуют ---
+  { id: 'hound', slot: 'companion', cls: 'warrior', only: 'relic', priceK: 1.3, names: ['Верный Пёс Стража'], stats: { maxHp: 13, armor: 1.4, regen: 0.4 } },
+  { id: 'livingbook', slot: 'companion', cls: 'mage', only: 'relic', priceK: 1.3, names: ['Ожившая Книга Заклинаний'], stats: { damage: 5, cdr: 0.02, crit: 0.015 } },
+  { id: 'falcon', slot: 'companion', cls: 'archer', only: 'relic', priceK: 1.3, names: ['Сокол Алого Заката'], stats: { damage: 4, crit: 0.022, attackSpeed: 0.035 } },
+  { id: 'abyssaura', slot: 'companion', cls: 'hunter', only: 'relic', priceK: 1.3, names: ['Аура Пылающей Бездны'], stats: { damage: 3.5, lifesteal: 0.018, maxHp: 9 } },
+  { id: 'ancestors', slot: 'companion', cls: 'summoner', only: 'relic', priceK: 1.3, names: ['Духи Первых Предков'], stats: { maxHp: 18, damage: 3, cdr: 0.02 } },
+  { id: 'bloodmoon', slot: 'companion', cls: 'werewolf', only: 'relic', priceK: 1.3, names: ['Малая Кровавая Луна'], stats: { damage: 4, attackSpeed: 0.035, lifesteal: 0.02 } },
+  { id: 'copperbot', slot: 'companion', cls: 'dwarf', only: 'relic', priceK: 1.3, names: ['Медный Помощник Кузнеца'], stats: { damage: 3.8, armor: 2.4, attackSpeed: 0.03 } },
 ];
+
+/** Спутник каждого класса. */
+export const COMPANION_OF = Object.fromEntries(ITEM_TEMPLATES.filter((t) => t.slot === 'companion').map((t) => [t.cls, t])) as Record<HeroClass, ItemTemplate>;
 
 export const TEMPLATE_BY_ID: Record<string, ItemTemplate> = Object.fromEntries(ITEM_TEMPLATES.map((t) => [t.id, t]));
 
@@ -120,6 +136,7 @@ function rollRarity(rng: Rng, round: number): Rarity {
 }
 
 export function makeItem(tpl: ItemTemplate, rarity: Rarity, round: number, rng?: Rng): Item {
+  if (tpl.only) rarity = tpl.only;
   const rd = RARITY[rarity];
   const ri = RARITIES.indexOf(rarity);
   const roundScale = 1 + 0.14 * (round - 1);
@@ -139,11 +156,11 @@ export function makeItem(tpl: ItemTemplate, rarity: Rarity, round: number, rng?:
     if (v > 0) stats[k] = v;
   }
   stats.skillPower = Math.max(1, Math.round(SKILL_POWER[tpl.slot] * rd.mult * roundScale * (rng ? rng.range(0.9, 1.12) : 1)));
-  const price = Math.round((28 * rd.priceMult * (1 + 0.22 * (round - 1))) / 5) * 5;
+  const price = Math.round((28 * rd.priceMult * (tpl.priceK ?? 1) * (1 + 0.22 * (round - 1))) / 5) * 5;
   return {
     id: `it${Date.now().toString(36)}${(itemCounter++).toString(36)}`,
     tpl: tpl.id,
-    name: tpl.names[ri],
+    name: tpl.names[ri] ?? tpl.names[0],
     slot: tpl.slot,
     rarity,
     cls: tpl.cls,
@@ -157,12 +174,15 @@ export function rollItem(rng: Rng, round: number, filter: (t: ItemTemplate) => b
   return makeItem(rng.pick(pool), rollRarity(rng, round), round, rng);
 }
 
-/** Ассортимент таверны: по оружию для каждого класса в игре + случайные вещи. */
-export function generateShop(rng: Rng, round: number, classes: HeroClass[]): Item[] {
+/**
+ * Ассортимент таверны: по оружию для каждого класса в игре + случайные вещи. С COMPANION_ROUND изредка сверх того —
+ * спутник-реликвия для одного из классов; lacking — классы игроков, у кого спутника ещё нет (им — в первую очередь).
+ */
+export function generateShop(rng: Rng, round: number, classes: HeroClass[], lacking: HeroClass[] = classes): Item[] {
   const items: Item[] = [];
   const uniq = [...new Set(classes)];
-  for (const c of uniq) items.push(rollItem(rng, round, (t) => t.cls === c));
-  const nonWeapon = SLOTS.filter((s) => s !== 'weapon');
+  for (const c of uniq) items.push(rollItem(rng, round, (t) => t.slot === 'weapon' && t.cls === c));
+  const nonWeapon = SLOTS.filter((s) => s !== 'weapon' && s !== 'companion');
   // хотя бы по одному предмету в разные слоты
   const slotOrder = rng.shuffle([...nonWeapon]);
   let i = 0;
@@ -172,11 +192,17 @@ export function generateShop(rng: Rng, round: number, classes: HeroClass[]): Ite
     items.push(rollItem(rng, round, (t) => t.slot === slot && (t.slot !== 'weapon' || t.cls === cls)));
     i++;
   }
+  const want = lacking.length ? lacking : classes;
+  // У торговца открытого мира (после 25-й волны) спутник есть всегда; у всех уже есть — новый приходит вдвое реже
+  const chance = (round > MAX_ROUNDS ? 1 : COMPANION_CHANCE) * (lacking.length ? 1 : 0.5);
+  if (round >= COMPANION_ROUND && want.length && rng.chance(chance)) {
+    items.unshift(makeItem(COMPANION_OF[rng.pick(want)], 'relic', round, rng));
+  }
   return items;
 }
 
 export function emptyEquip(): Equip {
-  return { weapon: null, helmet: null, armor: null, boots: null, amulet: null, ring: null };
+  return { weapon: null, helmet: null, armor: null, boots: null, amulet: null, ring: null, companion: null };
 }
 
 export function computeStats(cls: HeroClass, equip: Equip, town?: Town): Stats {

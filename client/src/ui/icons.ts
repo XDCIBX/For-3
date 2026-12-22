@@ -50,6 +50,25 @@ export function itemIcon(tpl: string, rarity: Rarity): string {
         `<rect x="29" y="22" width="5" height="36" rx="2.5" fill="#efe2c2" ${O} transform="rotate(35 32 40)"/><path d="M42 6 L45 14 L54 15 L47 20 L49 29 L42 24 L35 29 L37 20 L30 15 L39 14 Z" fill="${M}" ${O}/>`,
         defs,
       );
+    // Спутники (и силуэт лапы для пустой ячейки)
+    case 'companion':
+    case 'hound':
+      return svg(
+        `<ellipse cx="32" cy="42" rx="14" ry="12" fill="${tpl === 'hound' ? '#a86f3c' : M}" ${O}/><ellipse cx="14" cy="28" rx="6" ry="8" fill="${tpl === 'hound' ? '#a86f3c' : M}" ${O}/><ellipse cx="25" cy="17" rx="6" ry="8.5" fill="${tpl === 'hound' ? '#a86f3c' : M}" ${O}/><ellipse cx="39" cy="17" rx="6" ry="8.5" fill="${tpl === 'hound' ? '#a86f3c' : M}" ${O}/><ellipse cx="50" cy="28" rx="6" ry="8" fill="${tpl === 'hound' ? '#a86f3c' : M}" ${O}/>`,
+        defs,
+      );
+    case 'livingbook':
+      return svg(`<path d="M32 18 C24 11 12 11 6 14 V48 C12 45 24 45 32 52 C40 45 52 45 58 48 V14 C52 11 40 11 32 18 Z" fill="#f6ead0" ${O}/><path d="M32 18 V52 M13 23 H25 M13 31 H25 M39 23 H51 M39 31 H51" stroke="#6a2ec0" stroke-width="3" fill="none"/>`, defs);
+    case 'falcon':
+      return svg(`<path d="M32 26 C24 10 10 8 3 12 C8 18 10 28 22 34 L26 50 L32 58 L38 50 L42 34 C54 28 56 18 61 12 C54 8 40 10 32 26 Z" fill="#c8502c" ${O}/><circle cx="32" cy="24" r="6" fill="#4a1c18" ${O}/>`, defs);
+    case 'abyssaura':
+      return svg(`<ellipse cx="32" cy="48" rx="25" ry="9" fill="none" stroke="#3cff7c" stroke-width="5"/><path d="M12 46 C8 30 18 28 18 14 C28 24 26 30 32 8 C40 24 38 28 48 18 C46 30 56 32 52 46 C46 52 18 52 12 46 Z" fill="#1fe06a" fill-opacity=".85" ${O}/>`, defs);
+    case 'ancestors':
+      return svg(`<path d="M18 22 L10 4 M18 22 L4 14 M46 22 L54 4 M46 22 L60 14" fill="none" stroke="#c8a878" stroke-width="5" stroke-linecap="round"/><path d="M14 24 C14 14 50 14 50 24 C50 44 42 58 32 60 C22 58 14 44 14 24 Z" fill="#eee0c4" ${O}/><circle cx="24" cy="32" r="5" fill="#2ab8e0" ${O}/><circle cx="40" cy="32" r="5" fill="#2ab8e0" ${O}/>`, defs);
+    case 'bloodmoon':
+      return svg(`<circle cx="32" cy="32" r="22" fill="#c8382a" ${O}/><circle cx="24" cy="25" r="5" fill="#7a1418"/><circle cx="40" cy="36" r="6" fill="#7a1418"/><circle cx="28" cy="43" r="3" fill="#7a1418"/><ellipse cx="32" cy="34" rx="30" ry="8" fill="none" stroke="#ff9a70" stroke-width="3" transform="rotate(-18 32 32)"/>`, defs);
+    case 'copperbot':
+      return svg(`<path d="M10 10 H54 M32 10 V20" stroke="#8a8e96" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="38" r="19" fill="#d07a44" ${O}/><circle cx="32" cy="36" r="10" fill="#ffc93c" ${O}/><circle cx="32" cy="36" r="4" fill="#2a1b14"/>`, defs);
     case 'orb':
       return svg(
         `<path d="M20 56 H44 L40 48 H24 Z" fill="${wood}" ${O}/><circle cx="32" cy="28" r="19" fill="${M}" ${O}/><path d="M22 30 C26 18 40 18 42 28 C40 36 30 36 32 28" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="3"/><circle cx="25" cy="20" r="4" fill="#fff" opacity=".85"/>`,

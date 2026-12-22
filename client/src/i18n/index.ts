@@ -32,8 +32,8 @@ export interface DataDict {
   classes: Record<HeroClass, { name: string; title: string; desc: string; passive: [string, string]; short?: string }>;
   /** Умение по id: [название, описание]. */
   skills: Record<string, [string, string]>;
-  /** Предмет по шаблону: названия для пяти редкостей. */
-  items: Record<string, [string, string, string, string, string]>;
+  /** Предмет по шаблону: названия для пяти редкостей (у спутников — одно: они бывают только реликвией). */
+  items: Record<string, [string, string, string, string, string] | [string]>;
   mobs: Record<MobKind, string>;
   stats: Record<keyof Stats, string>;
   slots: Record<Slot, string>;
@@ -128,7 +128,8 @@ export const rarityName = (r: Rarity) => data().rarity[r] ?? RARITY[r].name;
 
 export function itemName(tpl: string, rarity: Rarity): string {
   const i = RARITIES.indexOf(rarity);
-  return data().items[tpl]?.[i] ?? DATA.ru.items[tpl]?.[i] ?? tpl;
+  const of = (n?: readonly string[]) => (n?.length === 1 ? n[0] : n?.[i]);
+  return of(data().items[tpl]) ?? of(DATA.ru.items[tpl]) ?? tpl;
 }
 
 /**

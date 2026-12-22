@@ -35,6 +35,8 @@ function blank(n: number): { map: THREE.DataArrayTexture; norm: THREE.DataArrayT
     nn[i] = nn[i + 1] = 128;
     nn[i + 2] = nn[i + 3] = 255;
   }
+  // Слой 0 нужен и тогда, когда фактур ещё нет: без загрузки детали были бы чёрными
+  map.needsUpdate = norm.needsUpdate = true;
   return { map, norm };
 }
 

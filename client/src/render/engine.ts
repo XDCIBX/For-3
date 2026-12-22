@@ -193,6 +193,8 @@ export class Engine {
   private aimRange: THREE.Mesh;
   private selfRing: THREE.Mesh;
   /** Доли экрана слева (лавка) и справа (панель героя), закрытые интерфейсом таверны. */
+  /** 0…1 — насколько камера таверны отъехала ради спутника. */
+  private tavernPet = 0;
   tavernLeft = 0;
   tavernRight = 0;
   /** Сдвиг картинки вправо, чтобы освободить место под панель меню. */
@@ -1513,7 +1515,11 @@ export class Engine {
       const visible = Math.max(0.2, 1 - this.tavernLeft - this.tavernRight);
       const tan = Math.tan((cam.fov * Math.PI) / 360);
       const spot = (this.tavernStage as TavernStage).slots[1];
-      const d = Math.max(1.45 / tan, 0.85 / (tan * aspect * visible));
+      // Со спутником — шире и дальше: он тоже должен быть виден между панелями
+      const goal = this.heroes.get(this.myId)?.model.hasCompanion ? 1 : 0;
+      this.tavernPet += (goal - this.tavernPet) * Math.min(1, dt * 3);
+      const pet = this.tavernPet;
+      const d = Math.max((1.45 + 0.17 * pet) / tan, (0.85 + 0.45 * pet) / (tan * aspect * visible));
       cam.position.set(spot.x + d * 0.12, 1.25 + d * 0.1, spot.z + d);
       cam.lookAt(spot.x, 1.0, spot.z);
       if (this.tavernLeft > 0 || this.tavernRight > 0) {

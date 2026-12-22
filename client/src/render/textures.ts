@@ -1589,3 +1589,220 @@ export function boardTex() {
     }
   });
 }
+
+// ------------------------------------------------------------------ спутники героев
+
+/** Знак рунного письма: ломаные штрихи (kind — какой из шести). */
+function glyph(g: CanvasRenderingContext2D, x: number, y: number, r: number, kind: number) {
+  const L: number[][][] = [
+    [[0, -1, 0, 1], [0, -0.7, 0.65, -0.15], [0.65, -0.15, 0, 0.35]],
+    [[-0.5, -1, -0.5, 1], [-0.5, 0, 0.5, -1], [-0.5, 0, 0.5, 1]],
+    [[0, -1, 0, 1], [0, -1, 0.6, -0.4], [0, -1, -0.6, -0.4]],
+    [[-0.55, 1, 0, -1], [0, -1, 0.55, 1], [-0.3, 0.2, 0.3, 0.2]],
+    [[0, -1, 0.6, 0], [0.6, 0, 0, 1], [0, 1, -0.6, 0], [-0.6, 0, 0, -1]],
+    [[-0.5, -1, -0.5, 1], [-0.5, -1, 0.5, 1], [0.5, 1, 0.5, -1]],
+  ];
+  g.beginPath();
+  for (const [a, b, c, d] of L[kind % 6]) {
+    g.moveTo(x + a * r, y + b * r);
+    g.lineTo(x + c * r, y + d * r);
+  }
+  g.stroke();
+}
+
+/** Светящийся знак для спрайта: яркий штрих в мягком ореоле. */
+export function glyphTex(kind: number) {
+  return make(
+    `glyph${kind}`,
+    64,
+    (g, s) => {
+      g.lineCap = g.lineJoin = 'round';
+      g.shadowColor = 'white';
+      g.shadowBlur = 9;
+      g.strokeStyle = 'rgba(255,255,255,0.95)';
+      g.lineWidth = 4.5;
+      for (let i = 0; i < 2; i++) glyph(g, s / 2, s / 2, s * 0.27, kind);
+    },
+    false,
+  );
+}
+
+/** Страница волшебной книги: буквица, строки, круг с печатью, золотая рамка на желтоватом пергаменте. */
+export function spellPageTex() {
+  return make('spellpage', 256, (g, s, r) => {
+    g.fillStyle = '#fbf3df';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle = `rgba(150,110,60,${r.range(0.02, 0.07)})`;
+      g.beginPath();
+      g.arc(r.range(0, s), r.range(0, s), r.range(4, 26), 0, Math.PI * 2);
+      g.fill();
+    }
+    g.strokeStyle = '#b8862c';
+    g.lineWidth = 5;
+    g.strokeRect(17, 15, s - 34, s - 30);
+    g.lineWidth = 1.6;
+    g.strokeRect(25, 23, s - 50, s - 46);
+    // Магический круг
+    g.strokeStyle = '#6a2ec0';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(s / 2, 88, 46, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = 3.4;
+    for (const o of [0, Math.PI / 3]) {
+      g.beginPath();
+      for (let i = 0; i < 4; i++) g.lineTo(s / 2 + Math.cos(o + (i / 3) * Math.PI * 2 - Math.PI / 2) * 41, 88 + Math.sin(o + (i / 3) * Math.PI * 2 - Math.PI / 2) * 41);
+      g.stroke();
+    }
+    g.fillStyle = '#c02a3a';
+    g.beginPath();
+    g.arc(s / 2, 88, 9, 0, Math.PI * 2);
+    g.fill();
+    // Строки рун и буквица
+    g.fillStyle = '#c02a3a';
+    g.fillRect(38, 150, 24, 24);
+    g.strokeStyle = '#fbe6a0';
+    g.lineWidth = 3;
+    glyph(g, 50, 162, 9, 1);
+    g.strokeStyle = '#3a2820';
+    g.lineWidth = 2.6;
+    for (let y = 0; y < 4; y++) for (let x = y < 2 ? 2 : 0; x < 10; x++) if (y < 3 || x < 6) glyph(g, 45 + x * 18.5, 157 + y * 20, 6, Math.floor(r.range(0, 6)));
+  });
+}
+
+/** Рунный круг Бездны: 0 — внешний (руны, зубцы, насечка), 1 — внутренний (семиконечная звезда с оком). */
+export function abyssTex(kind: number) {
+  return make(
+    `abyss${kind}`,
+    512,
+    (g, s) => {
+      const c = s / 2;
+      g.strokeStyle = g.fillStyle = 'white';
+      g.lineCap = g.lineJoin = 'round';
+      g.shadowColor = 'white';
+      g.shadowBlur = 14;
+      const ring = (r: number, w: number) => {
+        g.lineWidth = w;
+        g.beginPath();
+        g.arc(c, c, r * s, 0, Math.PI * 2);
+        g.stroke();
+      };
+      if (kind === 0) {
+        ring(0.455, 7);
+        ring(0.355, 4);
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          g.save();
+          g.translate(c + Math.cos(a) * s * 0.405, c + Math.sin(a) * s * 0.405);
+          g.rotate(a + Math.PI / 2);
+          g.lineWidth = 4.5;
+          glyph(g, 0, 0, s * 0.026, (i * 5) % 6);
+          g.restore();
+        }
+        // Зубцы наружу и внутрь
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const p = (r: number, d: number) => [c + Math.cos(a + d) * r * s, c + Math.sin(a + d) * r * s] as const;
+          g.beginPath();
+          g.moveTo(...p(0.352, -0.1));
+          g.lineTo(...p(0.27, 0));
+          g.lineTo(...p(0.352, 0.1));
+          g.fill();
+        }
+      } else {
+        ring(0.45, 9);
+        g.lineWidth = 6;
+        g.beginPath();
+        for (let i = 0; i <= 7; i++) {
+          const a = ((i * 3) / 7) * Math.PI * 2 - Math.PI / 2;
+          g.lineTo(c + Math.cos(a) * s * 0.44, c + Math.sin(a) * s * 0.44);
+        }
+        g.stroke();
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(c - s * 0.14, c);
+        g.quadraticCurveTo(c, c - s * 0.13, c + s * 0.14, c);
+        g.quadraticCurveTo(c, c + s * 0.13, c - s * 0.14, c);
+        g.stroke();
+        g.beginPath();
+        g.ellipse(c, c, s * 0.018, s * 0.055, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    },
+    false,
+  );
+}
+
+/** Поверхность кровавой луны: тёмные моря, кратеры с валами и лучами выбросов (развёртка шара, шов закрыт). */
+export function moonTex() {
+  return make('moon', 512, (g, s, r) => {
+    g.fillStyle = '#c8503e';
+    g.fillRect(0, 0, s, s);
+    const at = (x: number, y: number, draw: (x: number, y: number) => void) => {
+      for (const dx of [-s, 0, s]) draw(x + dx, y);
+    };
+    for (let i = 0; i < 26; i++) {
+      const rr = r.range(28, 90);
+      const dark = i < 15;
+      const a = dark ? r.range(0.3, 0.55) : r.range(0.12, 0.3);
+      at(r.range(0, s), r.range(s * 0.12, s * 0.88), (x, y) => {
+        const gr = g.createRadialGradient(x, y, 0, x, y, rr);
+        const col = dark ? '92,20,24' : '255,150,110';
+        gr.addColorStop(0, `rgba(${col},${a + 0.15})`);
+        gr.addColorStop(0.65, `rgba(${col},${a})`);
+        gr.addColorStop(1, `rgba(${col},0)`);
+        g.fillStyle = gr;
+        g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+      });
+    }
+    for (let i = 0; i < 120; i++) {
+      const y = r.range(s * 0.08, s * 0.92);
+      const rr = i < 7 ? r.range(22, 36) : i < 46 ? r.range(10, 19) : r.range(3, 8);
+      // У полюсов развёртка растянута по горизонтали
+      const sx = Math.min(3, 1 / Math.max(0.2, Math.sin((y / s) * Math.PI))) * 0.5;
+      const rays = i < 3 ? Array.from({ length: 13 }, () => [r.range(0, 6.28), r.range(1.8, 4.2)]) : [];
+      at(r.range(0, s), y, (x, yy) => {
+        g.save();
+        g.translate(x, yy);
+        g.scale(sx, 1);
+        g.strokeStyle = 'rgba(255,190,160,0.28)';
+        g.lineWidth = 3;
+        for (const [a, l] of rays) {
+          g.beginPath();
+          g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+          g.lineTo(Math.cos(a) * rr * l, Math.sin(a) * rr * l);
+          g.stroke();
+        }
+        g.fillStyle = 'rgba(96,18,24,0.62)';
+        g.beginPath();
+        g.arc(0, 0, rr, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(178,62,50,0.55)';
+        g.beginPath();
+        g.arc(rr * 0.16, rr * 0.2, rr * 0.74, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = 'rgba(255,196,164,0.75)';
+        g.lineWidth = Math.max(1.4, rr * 0.16);
+        g.beginPath();
+        g.arc(0, 0, rr, 0.3, Math.PI * 0.95);
+        g.stroke();
+        g.strokeStyle = 'rgba(60,8,14,0.6)';
+        g.beginPath();
+        g.arc(0, 0, rr, Math.PI * 1.15, Math.PI * 1.9);
+        g.stroke();
+        if (rr > 18) {
+          g.fillStyle = 'rgba(255,180,150,0.6)';
+          g.beginPath();
+          g.arc(0, 0, rr * 0.14, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+      });
+    }
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = r.range(0, 1) < 0.5 ? `rgba(70,10,16,${r.range(0.05, 0.2)})` : `rgba(255,200,170,${r.range(0.04, 0.16)})`;
+      g.fillRect(r.range(0, s), r.range(0, s), r.range(1, 3), r.range(1, 3));
+    }
+  });
+}

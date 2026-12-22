@@ -3,6 +3,7 @@ import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
 import { chainTex, ringTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, releaseBaked, unbake } from './bake';
+import { CompanionModel } from './companions';
 import { earShape, footShape, pawShape, PAW_TOES, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, sculptNose, torsoBackZ, torsoFrontZ, torsoShape, type LegPose, type NoseKind } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, rivetRing, skirtBand, stitchRing, strands } from './details';
 import { buildClassArmor, gearPal } from './classArmor';
@@ -190,6 +191,8 @@ export class HeroModel {
   private demonG = new THREE.Group();
   private wings: THREE.Group[] = [];
   private spiritOrbs: THREE.Group | null = null;
+  /** Спутник из лавки (питомец, дух или аура) — отдельная модель рядом с героем. */
+  private companion: CompanionModel | null = null;
   /** Оборотень: хвост и облик зверя (грива, горящие глаза). */
   private tail: THREE.Group | null = null;
   private beastG = new THREE.Group();
@@ -1999,14 +2002,28 @@ export class HeroModel {
       for (const hx of [0x5c6a5e, 0x4a3a2e, 0x34363f, 0x5a3e2e, 0x4a4f52, 0x4a3020, 0x7a5636, 0x9a2a26, 0x6a4428, 0x5a3a22, 0x7a4a26, 0x4a2e1a, 0x3a2414, 0x6a3e22, 0x7a5434]) table[hx] = leather;
       for (const hx of [0xa9b4bf, 0x8e9aa6, 0x8a96a0, 0x9aa6b2, 0x7d8894]) table[hx] = metal;
     }
+    // Спутник не перекрашивается палитрой героя и пересобирается, только если он сменился
+    this.companion?.group.removeFromParent();
     texturize(this.root, table, (hex, map) => toon(hex, { map }));
     bake(this.body);
+    const pet = eq?.companion?.tpl;
+    if (this.companion?.tpl !== pet) {
+      this.companion?.dispose();
+      this.companion = CompanionModel.has(pet) ? new CompanionModel(pet!) : null;
+    }
+    if (this.companion) this.root.add(this.companion.group);
 
-    const relicCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'relic').length : 0;
+    // Спутник реликвия всегда, но он заметен и сам — алое сияние только за остальные реликвии
+    const relicCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'relic' && i.slot !== 'companion').length : 0;
     const legendaryCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'legendary').length : 0;
     const epicCount = eq ? Object.values(eq).filter((i) => i?.rarity === 'epic').length : 0;
     this.aura.visible = relicCount > 0 || legendaryCount > 0 || epicCount >= 2;
     this.aura.material = auraMat(relicCount > 0 ? 0xff3a2a : legendaryCount > 0 ? 0xffb321 : 0xb070ff);
+  }
+
+  /** Есть ли рядом спутник (камера таверны отъезжает, чтобы он поместился). */
+  get hasCompanion(): boolean {
+    return !!this.companion;
   }
 
   playCast(s: number) {
@@ -2684,10 +2701,12 @@ export class HeroModel {
       this.demonG.children[0]?.scale.setScalar(1 + Math.sin(t * 9) * 0.08);
     }
     if (this.spiritOrbs) {
-      this.spiritOrbs.visible = !st.dead;
+      // Духи Первых Предков заменяют простые огоньки
+      this.spiritOrbs.visible = !st.dead && !this.companion;
       this.spiritOrbs.rotation.y += dt * 1.6;
       this.spiritOrbs.children.forEach((o, i) => (o.position.y = Math.sin(t * 2.5 + i * 2.1) * 0.15));
     }
+    this.companion?.update(this.root, { dt, speed: sp, dead: st.dead, cast: this.castT });
     for (const sp of this.spinParts) {
       if (sp.userData.spinAxis === 'z') sp.rotation.z += dt * 2.5;
       else sp.rotation.y += dt * 1.8;
@@ -2796,6 +2815,8 @@ export class HeroModel {
   }
 
   dispose() {
+    this.companion?.dispose();
+    this.companion = null;
     releaseBaked(this.root);
     this.root.removeFromParent();
   }

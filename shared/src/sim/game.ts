@@ -161,11 +161,11 @@ const MINION_POWER_DUEL = 1.3;
  */
 export const DUEL_POWER: Record<HeroClass, number[]> = {
   warrior: [0.88, 0.91, 1.01, 1.06, 1.12],
-  mage: [1.06, 0.96, 0.87, 0.82, 0.74],
+  mage: [1.06, 0.96, 0.88, 0.82, 0.77],
   archer: [1.06, 1.02, 0.95, 0.92, 0.92],
   hunter: [1.1, 1.1, 1.15, 1.09, 1.2],
-  summoner: [0.98, 1.01, 0.99, 1.09, 0.89],
-  werewolf: [1.07, 1.15, 1.25, 1.21, 1.32],
+  summoner: [0.98, 1.01, 0.99, 1.07, 0.87],
+  werewolf: [1.07, 1.15, 1.25, 1.24, 1.34],
   dwarf: [0.87, 0.89, 0.85, 0.87, 0.92],
 };
 const DUEL_WAVES = [5, 10, 15, 20, 24];
@@ -697,8 +697,7 @@ export class Game {
     this.projs.clear();
     this.zones.clear();
     this.minions.clear();
-    const classes = this.active().map((p) => p.cls);
-    this.shop = generateShop(this.rng, this.round + 1, classes);
+    this.shop = this.rollShop();
     for (const p of this.players.values()) {
       p.ready = false;
       p.alive = true;
@@ -813,8 +812,14 @@ export class Game {
     this.setPhase('world', this.worldTime);
   }
 
+  /** Товар лавки: спутники — в первую очередь тем, у кого их ещё нет. */
+  private rollShop() {
+    const ps = this.active();
+    return generateShop(this.rng, this.round + 1, ps.map((p) => p.cls), ps.filter((p) => !p.equip.companion).map((p) => p.cls));
+  }
+
   private restockWorldShop() {
-    this.shop = generateShop(this.rng, this.round + 1, this.active().map((p) => p.cls));
+    this.shop = this.rollShop();
     this.shopT = WORLD_SHOP_TIME;
   }
 

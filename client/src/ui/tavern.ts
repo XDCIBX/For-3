@@ -6,7 +6,7 @@ import { CLASS_BG, el, esc, onTap } from './dom';
 import { COIN, MUG, classIcon, itemIcon } from './icons';
 import { itemIcon3d } from '../render/itemIcons';
 
-const EMPTY_ICON: Record<string, string> = { weapon: 'weapon', helmet: 'helm', armor: 'plate', boots: 'boots', amulet: 'amulet', ring: 'ring' };
+const EMPTY_ICON: Record<string, string> = { weapon: 'weapon', helmet: 'helm', armor: 'plate', boots: 'boots', amulet: 'amulet', ring: 'ring', companion: 'companion' };
 const DEFAULT_WEAPON: Record<string, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss' };
 
 const MAIN_STATS: StatKey[] = ['maxHp', 'damage', 'skillPower', 'armor', 'speed', 'attackSpeed', 'crit', 'cdr', 'regen', 'lifesteal'];
@@ -123,8 +123,8 @@ export class TavernUi {
       grid.innerHTML = SLOTS.map((s) => {
         const it = me.eq?.[s];
         return it
-          ? `<div class="eslot r-${it.rarity}" title="${esc(itemName(it.tpl, it.rarity))}">${itemIcon3d(it.tpl, it.rarity, me.c, itemIcon(it.tpl, it.rarity))}</div>`
-          : `<div class="eslot empty" title="${slotName(s)}">${itemIcon(EMPTY_ICON[s] === 'weapon' ? DEFAULT_WEAPON[me.c] : EMPTY_ICON[s], 'common')}</div>`;
+          ? `<div class="eslot es-${s} r-${it.rarity}" title="${esc(itemName(it.tpl, it.rarity))}">${itemIcon3d(it.tpl, it.rarity, me.c, itemIcon(it.tpl, it.rarity))}</div>`
+          : `<div class="eslot es-${s} empty" title="${slotName(s)}">${itemIcon(EMPTY_ICON[s] === 'weapon' ? DEFAULT_WEAPON[me.c] : EMPTY_ICON[s], 'common')}</div>`;
       }).join('');
     }
     if (this.gain && performance.now() - this.gain.t > 2400) {
@@ -196,7 +196,7 @@ export class TavernUi {
   }
 
   private makeCard(it: Item): HTMLElement {
-    const card = el(`<div class="item r-${it.rarity}"></div>`);
+    const card = el(`<div class="item r-${it.rarity}${it.slot === 'companion' ? ' companion' : ''}"></div>`);
     card.addEventListener('pointerenter', (e) => {
       if (e.pointerType === 'mouse') this.setPreview(it);
     });

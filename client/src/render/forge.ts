@@ -89,7 +89,7 @@ export function tube(key: string, points: [number, number, number][], r0: number
       for (let j = 0; j < radial; j++) {
         const a = i * (radial + 1) + j;
         const b = a + radial + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
     const g = new THREE.BufferGeometry();

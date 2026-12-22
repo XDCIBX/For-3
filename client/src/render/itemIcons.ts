@@ -3,6 +3,7 @@ import { TEMPLATE_BY_ID, emptyEquip, makeItem, type HeroClass, type Rarity } fro
 import { buildWeapon } from './weapons';
 import { buildAmulet, buildHelmet, buildRing, type Built } from './equipment';
 import { HeroModel } from './heroes';
+import { CompanionModel } from './companions';
 import { headShape } from './anatomy';
 import { makeEnvironment } from './env';
 import { part } from './toon';
@@ -88,6 +89,21 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
     buildRing(g, rarity, built, tpl);
     g.rotation.set(0.9, 0.5, 0);
     return { obj: g };
+  }
+  if (slot === 'companion') {
+    // Спутник сам по себе: полсекунды жизни — поза и пламя успевают установиться
+    const m = new CompanionModel(tpl, true);
+    const g = new THREE.Group();
+    const pose = new THREE.Group();
+    const host = new THREE.Object3D();
+    for (let i = 0; i < 14; i++) m.update(host, { dt: 0.04, speed: 0, dead: false, cast: 9 });
+    m.group.position.set(0, 0, 0);
+    m.group.rotation.set(0, 0, 0);
+    pose.add(m.group);
+    pose.rotation.set(...m.icon.rot);
+    g.add(pose);
+    const { c, r } = m.icon;
+    return { obj: g, focus: () => new THREE.Box3(new THREE.Vector3(c[0] - r / 0.6 / 2, c[1] - r / 0.6 / 2, c[2]), new THREE.Vector3(c[0] + r / 0.6 / 2, c[1] + r / 0.6 / 2, c[2])), dispose: () => m.dispose() };
   }
   // Доспех и обувь — на самом герое: кадрируем торс или ноги
   const h = new HeroModel(cls);
