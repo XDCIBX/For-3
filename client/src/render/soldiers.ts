@@ -474,7 +474,7 @@ function buildSpearman(B: THREE.Group, color: number, v = Math.random()): Rig {
   const sp = new THREE.Group();
   sp.add(part(G.cyl(0.026, 0.03, 2.7, 6), 0x8a6a3a, { pos: [0, 0, 0.45], rot: [Math.PI / 2, 0, 0], map: woodTex(), outline: false }));
   sp.add(part(G.cyl(0.035, 0.028, 0.16, 6), IRON, { pos: [0, 0, 1.82], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
-  sp.add(part(blade(0.42, 0.11, 0.025, { leaf: 0.45, taper: 0.5, tip: 0.14 }), 0xd6dde3, { pos: [0, 0, 1.88], rot: [Math.PI / 2, 0, 0], metal: 0.95, outline: false }));
+  sp.add(part(blade(0.42, 0.11, 0.025, { leaf: 0.45, taper: 0.5, tip: 0.14 }), 0xd6dde3, { pos: [0, 0, 1.88], rot: [Math.PI / 2, -Math.PI / 2, 0], metal: 0.95, outline: false }));
   if (fine()) sp.add(part(strands('tassel', 6, 0.14, 0.012, 0.05), color, { pos: [0, 0, 1.78], outline: false }));
   sp.rotation.x = 0.62;
   r.handR.add(sp);
@@ -717,7 +717,8 @@ function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[], lows: T
   sword.add(part(G.cyl(0.026, 0.026, 0.2, 6), 0x3a2414, { pos: [0, -0.02, 0], map: leatherTex(), outline: false }));
   sword.add(part(G.sphere(0.045, 8, 6), GOLD, { pos: [0, -0.14, 0], metal: 0.85, outline: false }));
   sword.position.set(0, -0.38, 0.02);
-  sword.rotation.x = 1.4;
+  // Кромкой вперёд, а не плашмя
+  sword.rotation.set(1.4, -Math.PI / 2, 0);
   elR.add(sword);
   armR.add(elR);
   armR.rotation.x = -0.3;

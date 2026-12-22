@@ -622,7 +622,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
         // Гнездо когтя: стальная муфта с ободком
         D(G.cyl(0.026, 0.031, 0.05, 8), [x, 0.085, 0.062 - Math.abs(i) * 0.008], [0.1, 0, -i * 0.15]);
         T(G.torus(0.027, 0.006, Math.PI * 2, 4, 10), [x, 0.11, 0.064 - Math.abs(i) * 0.008], [Math.PI / 2 + 0.1, 0, -i * 0.15]);
-        add(part(tube(`claw|${len}`, [[0, 0, 0], [0, len * 0.5, len * 0.08], [0, len * 0.85, len * 0.28], [0, len, len * 0.45]], 0.027, 0.004, 6, 16, 0.55), cc, { pos: [x, 0.09, 0.062 - Math.abs(i) * 0.008], rot: [0.1, 0, -i * 0.15], outline: false, metal: rank >= 2 ? 0.9 : 0, rough: rank >= 2 ? 0.25 : 0.45 }));
+        add(part(tube(`claw2|${len}`, [[0, 0, 0], [0, len * 0.45, len * 0.05], [0, len * 0.8, -len * 0.08], [0, len, -len * 0.32]], 0.027, 0.004, 6, 16, 0.55), cc, { pos: [x, 0.09, 0.062 - Math.abs(i) * 0.008], rot: [0.1, 0, -i * 0.15], outline: false, metal: rank >= 2 ? 0.9 : 0, rough: rank >= 2 ? 0.25 : 0.45 }));
       }
       if (rank >= 2) add(gem(glowCol, 0.03, [0, 0.03, 0.088], out));
       if (rank >= 3) add(halo(glowCol, 0.144, [0, 0.25, 0.08], out, 0.14));
@@ -642,7 +642,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       }
       T(plate('knuck', [[-0.1, 0.0], [0.1, 0.0], [0.112, 0.045], [0.105, 0.07], [0.078, 0.06], [0.052, 0.078], [0.026, 0.062], [0, 0.08], [-0.026, 0.062], [-0.052, 0.078], [-0.078, 0.06], [-0.105, 0.07], [-0.112, 0.045]], 0.05, 0.01, holes), [0, 0, 0.03]);
       T(plate('knuckgrip', [[-0.05, -0.06], [0.05, -0.06], [0.09, 0], [-0.09, 0]], 0.04, 0.01), [0, 0, 0.0]);
-      for (let i = 0; i < 4; i++) C(tube(`fang${i % 2}`, [[0, 0, 0], [0, 0.07 + (i % 2) * 0.03, 0.01], [0, 0.13 + (i % 2) * 0.04, 0.04]], 0.022, 0.003, 6, 10), 0xf4ecd8, [(i - 1.5) * 0.052, 0.08, 0.04], undefined, undefined, { rough: 0.4 });
+      for (let i = 0; i < 4; i++) C(tube(`fang2${i % 2}`, [[0, 0, 0], [0, 0.07 + (i % 2) * 0.03, 0.004], [0, 0.13 + (i % 2) * 0.04, -0.035]], 0.022, 0.003, 6, 10), 0xf4ecd8, [(i - 1.5) * 0.052, 0.08, 0.04], undefined, undefined, { rough: 0.4 });
       // Боевая перчатка: кожаный раструб с отворотом, обмотка запястья, стальные пластинки
       L(lathe('knuckcuff', [[0.066, -0.19], [0.082, -0.19], [0.083, -0.17], [0.074, -0.1], [0.068, -0.05], [0.066, -0.01], [0.058, 0.01]], 18), [0, 0, 0]);
       C(G.sphere(0.076, 14, 10), 0x7a7e84, [0, -0.18, 0], undefined, [1, 0.5, 1], { rough: 0.95 });
@@ -1114,9 +1114,9 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       for (let i = 0; i < 4; i++) {
         const x = (i - 1.5) * 0.041;
         const cl = 0.13 + rank * 0.02 + (i === 1 || i === 2 ? 0.03 : 0);
-        P(G.cyl(0.021, 0.024, 0.07, 8), [x, 0.145, 0.02], [0.25, 0, 0]);
+        P(G.cyl(0.021, 0.024, 0.07, 8), [x, 0.145, 0.022], [-0.22, 0, 0]);
         P(G.sphere(0.024, 8, 6), [x, 0.12, 0.036]);
-        add(part(tube(`gaclaw${cl.toFixed(2)}`, [[0, 0, 0], [0, cl * 0.6, cl * 0.12], [0, cl, cl * 0.5]], 0.019, 0.003, 6, 12, 0.6), rank === 0 ? 0xe0d4b8 : edgeCol, { pos: [x, 0.172, 0.026], outline: false, metal: rank === 0 ? 0 : 0.6, rough: 0.25 }));
+        add(part(tube(`gaclaw2${cl.toFixed(2)}`, [[0, 0, 0], [0, cl * 0.55, -cl * 0.13], [0, cl * 0.95, -cl * 0.55]], 0.019, 0.003, 6, 12, 0.6), rank === 0 ? 0xe0d4b8 : edgeCol, { pos: [x, 0.172, 0.016], outline: false, metal: rank === 0 ? 0 : 0.6, rough: 0.25 }));
       }
       // Шипы на раструбе и эмаль
       if (rank >= 1) for (const a of [-0.6, 0, 0.6]) T(G.cone(0.02, 0.07 + rank * 0.012, 6), [Math.sin(a) * 0.088, -0.13, Math.cos(a) * 0.088], [Math.PI / 2 - 0.5, 0, 0].map((v, k) => (k === 1 ? 0 : k === 2 ? -Math.sin(a) * 0.9 : v)) as V3);

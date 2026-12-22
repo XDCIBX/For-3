@@ -98,6 +98,9 @@ const WAND: Mount = { m: Math.PI / 2, keep: true };
 const HOLD: Mount = { m: 0.45, keep: true };
 const BOOK: Mount = { m: 0.3, keep: false };
 const DH: Mount = { m: Math.PI / 2 - 0.35, keep: false };
+/** Чакрам держат за перекладину: круг продолжает кулак, чуть вперёд. */
+export const CHAKRAM_M = Math.PI - 0.4;
+const CHAK: Mount = { m: CHAKRAM_M, keep: false };
 const WOLF: Mount = { m: Math.PI / 2, keep: false };
 const GUN: Mount = { m: 0, keep: false };
 
@@ -195,7 +198,7 @@ export const STRIKES: Record<string, Strike> = {
     // Обе сверху — «ножницы»
     [[[0, {}], [0.26, { rx: -2.7, rz: 0.55, er: 1.2, al: 1.4, lx: -2.7, lz: -0.55, el: 1.2, all: 1.4, lean: -0.16, y: 0.08, head: -0.12 }], [0.44, { rx: -1.3, rz: -0.25, er: 0.1, al: 0.3, lx: -1.3, lz: 0.25, el: 0.1, all: 0.3, lean: 0.28, stride: 0.4 }], [0.56, { rx: -0.55, rz: -0.55, er: 0.1, al: 0.1, lx: -0.55, lz: 0.55, el: 0.1, all: 0.1, lean: 0.38, stride: 0.44, y: -0.12 }], [0.74, { rx: -0.5, rz: -0.5, er: 0.3, al: 0.3, lx: -0.5, lz: 0.5, el: 0.3, all: 0.3, lean: 0.26, stride: 0.36, y: -0.08 }], [1, {}]], 0.26, 0.62, 'RL'],
   ]),
-  chakrams: S(0.4, DH, [
+  chakrams: S(0.4, CHAK, [
     // Диски ходят по кругу: правый наружу, левый вслед
     [[[0, {}], [0.16, { rx: -1.35, rz: -0.8, er: 1.3, al: 0.9, lx: -0.7, lz: -0.7, el: 1.0, all: 0.9, yaw: -0.5, lean: 0.06 }], [0.36, { rx: -1.45, rz: 1.1, er: 0.06, al: 0.3, lx: -1.3, lz: 0.7, el: 1.2, all: 0.8, yaw: 0.45, lean: 0.12, stride: 0.3 }], [0.58, { rx: -0.9, rz: 1.1, er: 0.5, al: 0.8, lx: -1.45, lz: -1.1, el: 0.06, all: 0.3, yaw: -0.45, lean: 0.14, stride: 0.32 }], [0.76, { rx: -0.6, rz: 0.7, er: 0.7, lx: -1.0, lz: -0.9, el: 0.4, yaw: -0.25, stride: 0.2 }], [1, {}]], 0.16, 0.66, 'RL'],
     // Обе руки над головой — и вниз веером

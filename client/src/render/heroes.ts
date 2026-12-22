@@ -13,7 +13,8 @@ import { bodyOf } from './bodywork';
 import { buildHair, buildHelmet, hunterHair } from './headwear';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { block, lathe, plate, tube } from './forge';
-import { CROSSBOWS, HOLD_UP, STAFFS, STRIKES, WORN, type Frames, type PoseK, type Variant } from './strikes';
+import { CROSS_FIST, EDGE_TURN, EDGED, WORN_EDGE, edgeRoll } from './edge';
+import { CHAKRAM_M, CROSSBOWS, HOLD_UP, STAFFS, STRIKES, WORN, type Frames, type PoseK, type Variant } from './strikes';
 import { BladeTrail } from './trail';
 import { FACE, browPiece, buildEye, curve, earGeo, facePatch, faceRibbon, faceZ, headGeo, hoodGeo, hoodRim, lipGeo, wolfHeadGeo, type HoodSpec, type EyeRig } from './face';
 import { beardGeo, clipTris, shellDome, bootGeo, bootShaft, browGeo, clothLimb, featherGeo, furRing, lockBundle, muzzleGeo, surfRibbon, uvTile, type LockSpec } from './garments';
@@ -1464,7 +1465,7 @@ export class HeroModel {
     // Чёлка над бровями
     for (let i = 0; i < 4; i++) {
       const x = (i - 1.5) * 0.07;
-      mane.push({ pts: [[x, 0.28, 0.28], [x * 1.2, 0.3, 0.36], [x * 1.4, 0.2, 0.4]], facing: [0, 1, 0.6], w: 0.06 });
+      mane.push({ pts: [[x, 0.31, 0.15], [x * 1.2, 0.285, 0.245], [x * 1.4, 0.2, 0.325]], facing: [0, 0.8, 0.6], w: 0.06 });
     }
     this.mane = part(lockBundle('wwMane', mane), FUR_DARK, { outline: false, map: furTex() });
     // Под открытыми шлемами остаётся только загривок ниже обода
@@ -2018,6 +2019,8 @@ export class HeroModel {
     this.weapon.removeFromParent();
     this.weapon2?.removeFromParent();
     this.weapon2 = null;
+    for (const s of ['R', 'L'] as const) this.turnG[s]?.removeFromParent();
+    this.turnG = { R: null, L: null };
     this.built = { parts: [], glow: [], spin: [] };
     const rig: Rig = { torso: this.torsoG, head: this.head, armL: this.armL, armR: this.armR, legL: this.legL, legR: this.legR, foreL: this.elbowL, foreR: this.elbowR, shinL: this.kneeL, shinR: this.kneeR, footL: this.ankleL, footR: this.ankleR, shinLen: this.B.shin, foreLen: this.B.fore, limb: this.B.limb, torsoMesh: this.torso };
 
@@ -2135,11 +2138,13 @@ export class HeroModel {
       ] as const) {
         hand.add(w);
         const worn = WORN.includes(tpl);
-        // Когти и кастет надеты на кисть: остриём вдоль пальцев, наруч — на запястье
-        if (worn) w.rotation.set(0, 0, Math.PI);
-        else w.rotation.set(this.cls === 'werewolf' ? Math.PI / 2 : Math.PI / 2 - 0.35, 0, 0);
+        // Когти и кастет надеты на кисть: остриём вдоль пальцев, наруч — на запястье; катар — кромкой вперёд
+        if (worn) w.rotation.set(0, tpl === 'katars' ? s * EDGE_TURN : 0, Math.PI);
+        // Чакрам — продолжение кулака (перекладина поперёк ладони), остальные клинки — вперёд от кулака
+        else w.rotation.set(tpl === 'chakrams' ? CHAKRAM_M : this.cls === 'werewolf' ? Math.PI / 2 : Math.PI / 2 - 0.35, 0, 0);
         w.scale.set(s, 1, 1);
         w.position.set(0, worn ? 0.02 : 0, worn ? 0 : 0.02);
+        if (EDGED[tpl]) this.gripTurn(w, hand, s);
       }
     } else if (this.cls === 'summoner' && tpl === 'tome') {
       this.handR.add(this.weapon);
@@ -2172,10 +2177,13 @@ export class HeroModel {
       this.handR.add(this.weapon);
       this.weapon.rotation.set(0.3, 0, 0);
       this.weapon.position.set(0, -0.32, -0.32 * Math.tan(0.3));
+      // Фонарь на крюке висит впереди, а не сбоку
+      if (tpl === 'lantern') this.weapon.rotation.y = EDGE_TURN;
     } else {
       this.handR.add(this.weapon);
       this.weapon.rotation.set(this.cls === 'warrior' ? Math.PI / 2 - 0.45 : Math.PI / 2, 0, 0);
       this.weapon.position.set(0, 0, 0.02);
+      if (EDGED[tpl]) this.gripTurn(this.weapon, this.handR, 1);
     }
 
     // Крупнее в руках; мирорное отражение у второго клинка сохраняется
@@ -2194,11 +2202,17 @@ export class HeroModel {
       let at = gr.at;
       if (!at) {
         w.updateMatrix();
-        at = [0, new THREE.Vector3().applyMatrix4(w.matrix.clone().invert()).y, 0];
+        const M = w.matrix.clone();
+        const tg = this.turnG[side];
+        if (tg) {
+          tg.updateMatrix();
+          M.premultiply(tg.matrix);
+        }
+        at = [0, new THREE.Vector3().applyMatrix4(M.invert()).y, 0];
       }
       // Кулак строится в масштабе оружия: кольцо пальцев — по толщине древка, сами пальцы — обычного размера
       const g = part(gripShape(gr.r + 0.003, +((HAND_SIZE[this.cls] ?? 1) / Math.abs(w.scale.x)).toFixed(3), this.cls === 'werewolf'), HAND_COL[this.cls] ?? (this.cls === 'werewolf' ? FUR : FACE[this.cls].skin), {
-        pos: at, rot: gr.ax === 'z' ? [Math.PI / 2, 0, 0] : gr.ax === 'x' ? [0, 0, Math.PI / 2] : [0, 0, 0], scale: [mirror ? -1 : 1, 1, 1], outline: false, rough: 0.6,
+        pos: at, rot: gr.ax === 'z' ? [Math.PI / 2, 0, 0] : gr.ax === 'x' ? [CROSS_FIST.x, CROSS_FIST.y, CROSS_FIST.z] : [0, this.turnG[side] || id === 'lantern' ? -EDGE_TURN : 0, 0], scale: [mirror ? -1 : 1, 1, 1], outline: false, rough: 0.6,
       });
       w.add(g);
       fists[side] = true;
@@ -2318,6 +2332,41 @@ export class HeroModel {
     const s = this.strike;
     if (!s || this.castS !== 0) return 0;
     return Math.min(0.26, Math.max(0, (s.t0 + (s.t1 - s.t0) * (HEAVY.includes(this.weaponTpl) ? 0.97 : 0.74)) * this.castDur - this.castT));
+  }
+
+  /** Оси, на которых клинок крутится в хвате (кость между кистью и оружием), и текущий доворот. */
+  private turnG: Record<'R' | 'L', THREE.Group | null> = { R: null, L: null };
+  private turnA = { R: 0, L: 0 };
+
+  /** Ставит оружие кромкой вперёд на своей оси вращения: `s` — +1 правая рука, −1 левая (зеркально). */
+  private gripTurn(w: THREE.Object3D, hand: THREE.Object3D, s: number) {
+    const g = new THREE.Group();
+    g.userData.anim = true;
+    g.position.copy(w.position);
+    g.rotation.x = w.rotation.x;
+    w.position.set(0, 0, 0);
+    w.rotation.set(0, s * EDGE_TURN, 0);
+    hand.add(g);
+    g.add(w);
+    this.turnG[s > 0 ? 'R' : 'L'] = g;
+  }
+
+  /** В боковых ударах кисть доворачивает клинок: по ходу взмаха идёт кромка, у когтей — ладонь. */
+  private turnEdges(k: number, dt: number) {
+    const e = EDGED[this.weaponTpl];
+    const wo = e ? undefined : WORN_EDGE[this.weaponTpl];
+    const s = k < 1 && this.castS === 0 ? this.strike : null;
+    const v = s && !s.f.length ? (s.hand === 'R' ? CLAW_FK[0] : CLAW_FK[1]) : s;
+    const both = e ? e.both || (this.weaponTpl === 'axe' && RANK[this.weaponRarity] >= 2) : !!wo?.both;
+    for (const c of ['R', 'L'] as const) {
+      const g = this.turnG[c];
+      const m = g ? g.rotation.x : Math.PI;
+      const a = v && (g || wo) ? edgeRoll(v, k, c === 'L', m, both, !!e?.keep) : 0;
+      this.turnA[c] += (a - this.turnA[c]) * Math.min(1, dt * 45);
+      if (g) g.rotation.y = this.turnA[c];
+      // Надетое крутится вместе с кистью вокруг предплечья (ось смотрит вниз, поэтому знак обратный)
+      else (c === 'R' ? this.handR : this.handL).rotation.y = wo ? -this.turnA[c] : 0;
+    }
   }
 
   private stopT = 0;
@@ -2478,6 +2527,10 @@ export class HeroModel {
       keepL = true;
       // Копьё — остриём вперёд-вверх, древко вдоль бока
       if (this.weaponTpl === 'spear') wristR = 0.85 - armRx - (Math.PI / 2 - 0.45) + elbR;
+      // Тяжёлое навершие клонится вперёд, а не висит у лица
+      else if (this.weaponTpl === 'axe' || this.weaponTpl === 'hammer') wristR = 0.32;
+      // На бегу локоть согнут сильнее — кисть опускает клинок, чтобы он не стоял у лица
+      if (this.weaponTpl !== 'spear' && this.weaponTpl !== 'flail') wristR += runK * mvK * 0.4;
     } else if (this.cls === 'mage' || this.cls === 'summoner') {
       armRx = -0.2 + swing * 0.25;
       elbR = 0.85;
@@ -2495,6 +2548,7 @@ export class HeroModel {
       armLz = -0.25;
       armRz = 0.25;
       elbL = elbR = 0.55 + runK * 0.5;
+      if (!WORN.includes(this.weaponTpl) && this.weaponTpl !== 'chakrams') wristL = wristR = runK * mvK * 0.55;
     } else if (this.cls === 'werewolf') {
       // Звериная стойка: сутулится, когти растопырены
       armRx = -0.35 + swing * 0.5;
@@ -2643,14 +2697,7 @@ export class HeroModel {
           // Царапающий удар сбоку, поочерёдно лапами: лапа отведена в сторону на уровне
           // плеча, рывок наискось поперёк корпуса когтями вперёд, доводка и возврат
           const sd = this.clawSide;
-          const [ax, az, eb, yaw, lunge, wr] = keyPose(k, [
-            [0, -0.35, 0.42, 0.5, 0, 0, 0.45],
-            [0.28, -0.3, 1.45, 1.1, 0.55, -0.2, 0],
-            [0.42, -1.2, 0.9, 0.5, 0.1, 0.6, -0.1],
-            [0.55, -1.45, 0.1, 0.25, -0.3, 1, -0.1],
-            [0.7, -1.15, -0.55, 0.35, -0.6, 0.6, 0.2],
-            [1, -0.35, 0.42, 0.5, 0, 0, 0.45],
-          ]);
+          const [ax, az, eb, yaw, lunge, wr] = keyPose(k, CLAW_KEYS);
           // Вторая лапа плавно подтягивается к груди
           const g = Math.min(1, e * 1.6);
           const gx = -0.35 - 0.5 * g;
@@ -2851,6 +2898,7 @@ export class HeroModel {
     if (this.cls === 'dwarf') this.handR.rotation.set(0, 0, 0);
     this.handR.rotation.x = this.cls === 'dwarf' ? elbR - armRx - 0.35 + wristR : (keepR ? elbR : 0) + wristR;
 
+    if (EDGED[this.weaponTpl] || this.cls === 'werewolf' || this.cls === 'hunter') this.turnEdges(k, dt);
     if (this.cls === 'dwarf') this.carryGun(dt, k >= 1 && this.combatT > 3.4 && this.fidgetT < 0 && this.cheerT >= 0.9 && !st.dead && !st.dash && !st.whirl && !st.stun, mvK * runK);
 
     // Таз и плечи вращаются навстречу друг другу, таз покачивается
@@ -3262,6 +3310,20 @@ const _tdn = new THREE.Vector3(0, -1, 0);
 /** Когти бьют своей позой (ниже по коду), здесь — только след. */
 const CLAW_R: Variant = { f: [], t0: 0.28, t1: 0.66, hand: 'R' };
 const CLAW_L: Variant = { f: [], t0: 0.28, t1: 0.66, hand: 'L' };
+/** Удар когтями: доля, плечо вперёд, плечо вбок, локоть, корпус, выпад, кисть. */
+const CLAW_KEYS = [
+  [0, -0.35, 0.42, 0.5, 0, 0, 0.45],
+  [0.28, -0.3, 1.45, 1.1, 0.55, -0.2, 0],
+  [0.42, -1.2, 0.9, 0.5, 0.1, 0.6, -0.1],
+  [0.55, -1.45, 0.1, 0.25, -0.3, 1, -0.1],
+  [0.7, -1.15, -0.55, 0.35, -0.6, 0.6, 0.2],
+  [1, -0.35, 0.42, 0.5, 0, 0, 0.45],
+];
+/** Тот же удар кадрами позы — чтобы посчитать, куда повернуть ладонь. */
+const CLAW_FK: [Variant, Variant] = [
+  { t0: 0.28, t1: 0.7, hand: 'R', f: CLAW_KEYS.map(([k, rx, rz, er, yaw, lu, wr]) => [k, { rx, rz, er, yaw, wr, lean: 0.25 * Math.max(0, lu) }]) },
+  { t0: 0.28, t1: 0.7, hand: 'L', f: CLAW_KEYS.map(([k, lx, rz, el, yaw, lu, wl]) => [k, { lx, lz: -rz, el, yaw: -yaw, wl, lean: 0.25 * Math.max(0, lu) }]) },
+];
 const POSE_KEYS: (keyof PoseK)[] = ['rx', 'rz', 'er', 'wr', 'lx', 'lz', 'el', 'wl', 'yaw', 'lean', 'stride', 'y', 'head', 'roll', 'hy'];
 
 const FIDGET_DUR = 2.4;

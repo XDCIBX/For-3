@@ -317,7 +317,7 @@ export function handShape(size = 1, claws = false, curl = 1): THREE.BufferGeomet
         const x = (-0.036 + i * 0.024) * s;
         const len = (i === 1 || i === 2 ? 0.075 : 0.062) * s;
         parts.push(new THREE.CapsuleGeometry(0.011 * s, len, 2, 6).translate(0, -len / 2, 0).rotateX(0.55 * curl).translate(x, -0.115 * s, 0.004 * s));
-        if (claws) parts.push(new THREE.ConeGeometry(0.012 * s, 0.05 * s, 5).rotateX(Math.PI - 0.3).translate(x, -0.17 * s, 0.05 * s));
+        if (claws) parts.push(new THREE.ConeGeometry(0.012 * s, 0.05 * s, 5).rotateX(Math.PI + 0.7).translate(x, -0.19 * s, -0.05 * s));
       }
       parts.push(new THREE.CapsuleGeometry(0.013 * s, 0.05 * s, 2, 6).rotateZ(0.7).rotateX(0.5).translate(0.05 * s, -0.06 * s, 0.02 * s));
     } else {

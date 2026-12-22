@@ -4,6 +4,7 @@ import { HitFlash, Jolt, PUSH } from './impact';
 import { G, blobShadow, glow, part, toon } from './toon';
 import { bake, releaseBaked } from './bake';
 import { MOB_ATTACKS, MOB_KEYS, chunkAt, pickDeath, type Chunk, type DieKind, type MobAttack, type MobPose } from './mobMoves';
+import { EDGE_TURN } from './edge';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { buildCreature, type Creature } from './dragons';
 import { footShape, gait, handShape, headShape, legHeight, limb, torsoShape, type LegPose } from './anatomy';
@@ -270,6 +271,8 @@ export class MobModel {
   private attackN = Math.floor(Math.random() * 3);
   private wasWindup = false;
   private wepBase = 0;
+  /** Топор, меч, молот: повёрнуты кромкой вперёд и доворачиваются в боковом ударе (`MobPose.ro`). */
+  private edged: THREE.Group | null = null;
   private mvS = 0;
   private prevX = NaN;
   private prevZ = 0;
@@ -594,7 +597,9 @@ export class MobModel {
         axe.add(part(G.box(0.08, 0.36, 0.06), 0x4a4a52, { pos: [0, 0.78, 0], outline: false, metal: 0.8 }));
         axe.add(part(G.cone(0.04, 0.2, 6), 0xb8c2cc, { pos: [-0.14, 0.8, 0], rot: [0, 0, Math.PI / 2], outline: false, metal: 0.9 }));
         axe.add(part(G.sphere(0.05, 8, 6), 0x4a4a52, { pos: [0, -0.2, 0], outline: false, metal: 0.8 }));
-        axe.rotation.x = Math.PI / 2 - 0.4;
+        axe.rotation.set(Math.PI / 2 - 0.4, EDGE_TURN, 0);
+        axe.userData.anim = true;
+        this.edged = axe;
         this.wepBase = axe.rotation.x;
         r.handR.add(axe);
         scale = 1.3;
@@ -634,7 +639,9 @@ export class MobModel {
         sword.add(part(G.cyl(0.025, 0.03, 0.18, 6), 0x3a2414, { pos: [0, 0.05, 0], outline: false }));
         sword.add(part(G.box(0.22, 0.04, 0.05), 0x8a7a5a, { pos: [0, 0.15, 0], metal: 0.7, outline: false }));
         sword.add(part(G.box(0.07, 0.62, 0.018), 0xc8d0d8, { pos: [0, 0.47, 0], metal: 0.9, rough: 0.3, outline: 0.01 }));
-        sword.rotation.x = Math.PI / 2 - 0.4;
+        sword.rotation.set(Math.PI / 2 - 0.4, EDGE_TURN, 0);
+        sword.userData.anim = true;
+        this.edged = sword;
         this.wepBase = sword.rotation.x;
         r.handR.add(sword);
         this.rig = r;
@@ -882,7 +889,8 @@ export class MobModel {
             if (finest()) for (const [x, y, z] of [[-0.3, cy + 0.12, -0.12], [0.34, cy + 0.08, -0.1], [0.1, cy - 0.05, -0.32]]) r.torso.add(part(G.sphere(0.09, 8, 6), 0x5a7a3a, { pos: [x, y, z], scale: [1, 0.35, 0.8], outline: false }));
           }
           const hammer = buildTrollHammer();
-          hammer.rotation.x = Math.PI / 2 - 0.5;
+          hammer.rotation.set(Math.PI / 2 - 0.5, EDGE_TURN, 0);
+          this.edged = hammer;
           // Своя группа: молот прячется, пока летит
           hammer.userData.anim = true;
           hammer.userData.ownMesh = true;
@@ -1043,6 +1051,8 @@ export class MobModel {
         const at = this.dieKind === 'knees' ? 1.0 : this.dieKind === 'fly' ? 0.4 : 0.68;
         const tot = r.armR.rotation.x + r.elbowR.rotation.x + this.wepBase;
         r.handR.rotation.x = ((r.armR.rotation.x < -1 ? 0 : Math.PI) - tot) * ss((d - at) / 0.25);
+        // Клинок ложится плашмя
+        if (this.edged) this.edged.rotation.y = EDGE_TURN + (Math.PI / 2) * ss((d - at + 0.1) / 0.3);
       }
       return;
     }
@@ -1317,6 +1327,7 @@ export class MobModel {
       rz: (heavy ? 0.26 : 0.14) + Math.sin(t * 1.9) * 0.02,
       er: (heavy ? 0.5 : 0.45) + runK * mvK * 0.7 + Math.max(0, -sw) * 0.4,
       th: this.wepBase - 0.35 + sw * 0.2,
+      ro: 0,
       lx: -sw,
       lz: -(heavy ? 0.28 : 0.16) - Math.sin(t * 1.9) * 0.02,
       el: (heavy ? 0.5 : 0.4) + runK * mvK * 0.8 + Math.max(0, sw) * 0.4,
@@ -1395,7 +1406,10 @@ export class MobModel {
       // Кисть с луком компенсирует наклон плеча и локтя — лук всегда стоит вертикально
       r.handL.rotation.x = C.el - C.lx - C.lean;
       if (this.bowDraw) poseBowDraw(this.bowDraw, st.windup && this.drawK > 0.15, this.root, r.handR);
-    } else if (this.wepBase) r.handR.rotation.x = C.th - this.wepBase - (C.rx - C.er);
+    } else if (this.wepBase) {
+      r.handR.rotation.x = C.th - this.wepBase - (C.rx - C.er);
+      if (this.edged) this.edged.rotation.y = EDGE_TURN + C.ro;
+    }
   }
 
   update(dt: number, st: MobAnimInput) {

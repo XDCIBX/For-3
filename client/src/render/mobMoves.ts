@@ -10,6 +10,8 @@ export interface MobPose {
   rz: number;
   er: number;
   th: number;
+  /** Доворот клинка вокруг своей оси: 0 — кромка вперёд, −π/2 — влево (по ходу удара справа). */
+  ro: number;
   lx: number;
   lz: number;
   el: number;
@@ -22,7 +24,7 @@ export interface MobPose {
   head: number;
   hy: number;
 }
-export const MOB_KEYS: (keyof MobPose)[] = ['rx', 'rz', 'er', 'th', 'lx', 'lz', 'el', 'yaw', 'lean', 'roll', 'stride', 'crouch', 'head', 'hy'];
+export const MOB_KEYS: (keyof MobPose)[] = ['rx', 'rz', 'er', 'th', 'ro', 'lx', 'lz', 'el', 'yaw', 'lean', 'roll', 'stride', 'crouch', 'head', 'hy'];
 
 /** Удар: замах (держится, пока моб целится), касание, доводка. */
 export interface MobAttack {
@@ -30,7 +32,7 @@ export interface MobAttack {
   hit: MobPose;
   end: MobPose;
 }
-const P = (o: Partial<MobPose>): MobPose => ({ rx: 0, rz: 0.12, er: 0.3, th: 0.8, lx: 0, lz: -0.12, el: 0.4, yaw: 0, lean: 0, roll: 0, stride: 0, crouch: 0.02, head: 0, hy: 0, ...o });
+const P = (o: Partial<MobPose>): MobPose => ({ rx: 0, rz: 0.12, er: 0.3, th: 0.8, ro: 0, lx: 0, lz: -0.12, el: 0.4, yaw: 0, lean: 0, roll: 0, stride: 0, crouch: 0.02, head: 0, hy: 0, ...o });
 
 /** Рубка сверху одной рукой. */
 const chop: MobAttack = {
@@ -40,9 +42,9 @@ const chop: MobAttack = {
 };
 /** Широкий удар сбоку. */
 const sweep: MobAttack = {
-  wind: P({ rx: -1.15, rz: 1.35, er: 1.0, th: 0.2, lx: -0.9, lz: 0.2, el: 1.1, yaw: 0.95, lean: 0.02, roll: 0.08, stride: -0.35, crouch: 0.14, head: 0, hy: -0.75 }),
-  hit: P({ rx: -1.4, rz: 0.25, er: 0.1, th: 1.6, lx: 0.2, lz: -0.7, el: 0.7, yaw: -0.25, lean: 0.24, roll: -0.05, stride: 0.4, crouch: 0.12, head: -0.1, hy: 0.2 }),
-  end: P({ rx: -1.15, rz: -0.75, er: 0.7, th: 1.5, lx: 0.55, lz: -0.8, el: 0.8, yaw: -0.95, lean: 0.2, roll: -0.1, stride: 0.4, crouch: 0.1, head: -0.1, hy: 0.7 }),
+  wind: P({ rx: -1.15, rz: 1.35, er: 1.0, th: 0.2, ro: -1.2, lx: -0.9, lz: 0.2, el: 1.1, yaw: 0.95, lean: 0.02, roll: 0.08, stride: -0.35, crouch: 0.14, head: 0, hy: -0.75 }),
+  hit: P({ rx: -1.4, rz: 0.25, er: 0.1, th: 1.6, ro: -1.45, lx: 0.2, lz: -0.7, el: 0.7, yaw: -0.25, lean: 0.24, roll: -0.05, stride: 0.4, crouch: 0.12, head: -0.1, hy: 0.2 }),
+  end: P({ rx: -1.15, rz: -0.75, er: 0.7, th: 1.5, ro: -1.45, lx: 0.55, lz: -0.8, el: 0.8, yaw: -0.95, lean: 0.2, roll: -0.1, stride: 0.4, crouch: 0.1, head: -0.1, hy: 0.7 }),
 };
 /** Выпад остриём. */
 const stab: MobAttack = {
