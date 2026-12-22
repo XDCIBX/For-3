@@ -1201,14 +1201,202 @@ export function rugTex() {
 
 /** Шлифованный металл: продольные риски и лёгкие пятна — клинки и латы оживают на свету. */
 export function metalTex() {
+  // Кованая полировка: мягкие пятна, частые короткие штрихи во все стороны, редкие длинные царапины
   return make('metal', 256, (g, s, r) => {
-    g.fillStyle = grey(0.88);
+    g.fillStyle = grey(0.92);
     g.fillRect(0, 0, s, s);
-    blotches(g, s, r, 14, 0.78, 0.98, [0.1, 0.3]);
-    for (let i = 0; i < 420; i++) {
-      g.fillStyle = grey(r.range(0.7, 1), r.range(0.15, 0.45));
+    blotches(g, s, r, 18, 0.82, 1, [0.1, 0.3]);
+    g.lineCap = 'round';
+    for (let i = 0; i < 900; i++) {
       const x = r.range(0, s);
-      g.fillRect(x, r.range(0, s), r.range(0.6, 1.4), r.range(20, 90));
+      const y = r.range(0, s);
+      const a = Math.PI / 2 + r.range(-0.5, 0.5);
+      const l = r.range(3, 14);
+      g.strokeStyle = grey(r.range(0.78, 1), r.range(0.1, 0.3));
+      g.lineWidth = r.range(0.5, 1);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      g.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = r.range(0, s);
+      const y = r.range(0, s);
+      const a = r.range(0, Math.PI * 2);
+      const l = r.range(12, 34);
+      g.strokeStyle = grey(0.66, 0.3);
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      g.stroke();
+    }
+  });
+}
+
+/** Чеканка: вмятины от молотка — железо простых доспехов и сталь гнома. */
+export function hammerTex() {
+  return make('metalhammer', 256, (g, s, r) => {
+    g.fillStyle = grey(0.9);
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 230; i++) {
+      const x = r.range(0, s);
+      const y = r.range(0, s);
+      const rr = r.range(8, 15);
+      for (const dx of [-s, 0, s]) for (const dy of [-s, 0, s]) {
+        const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rr);
+        gr.addColorStop(0, grey(0.8, 0.55));
+        gr.addColorStop(0.7, grey(0.9, 0.35));
+        gr.addColorStop(0.9, grey(1, 0.5));
+        gr.addColorStop(1, grey(1, 0));
+        g.fillStyle = gr;
+        g.fillRect(x + dx - rr, y + dy - rr, rr * 2, rr * 2);
+      }
+    }
+  });
+}
+
+/** Завитки (гравировка, вышивка): спирали с листьями, зеркальные, бесшовные. dark — фон под узором темнее. */
+function scrolls(g: CanvasRenderingContext2D, s: number, cx: number, cy: number, k: number, w: number) {
+  g.lineCap = 'round';
+  g.lineWidth = w;
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1]) {
+      g.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        const a = t * Math.PI * 3.1;
+        const rr = (0.105 * (1 - t) + 0.012) * s * k;
+        const x = cx + sx * (0.13 * s * k + Math.cos(a + Math.PI) * rr);
+        const y = cy + sy * (0.1 * s * k + Math.sin(a + Math.PI) * rr);
+        if (i) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.stroke();
+      // Листок на изгибе
+      g.beginPath();
+      g.ellipse(cx + sx * 0.235 * s * k, cy + sy * 0.03 * s * k, 0.05 * s * k, 0.018 * s * k, sx * sy * 0.7, 0, Math.PI * 2);
+      g.fill();
+    }
+  g.beginPath();
+  g.ellipse(cx, cy, 0.022 * s * k, 0.05 * s * k, 0, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(cx, cy, 0.05 * s * k, 0.022 * s * k, 0, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** Дамасская сталь: волнистые слои, будто годовые кольца, — травлёный узор на полированном полотне. */
+export function damaskTex() {
+  return make('metaldamask', 256, (g, s, r) => {
+    g.fillStyle = grey(0.93);
+    g.fillRect(0, 0, s, s);
+    const f = Array.from({ length: 5 }, () => [1 + Math.floor(r.range(0, 3)), 1 + Math.floor(r.range(0, 3)), r.range(0, 6.28), r.range(0.4, 1)]);
+    const img = g.getImageData(0, 0, s, s);
+    for (let y = 0; y < s; y++)
+      for (let x = 0; x < s; x++) {
+        let h = 0;
+        for (const [a, b, ph, k] of f) h += Math.sin(((x * a) / s) * Math.PI * 2 + ph + Math.sin(((y * b) / s) * Math.PI * 2 + ph * 2) * 1.6) * k;
+        const l = Math.abs(((h * 1.9) % 1 + 1) % 1 - 0.5) * 2;
+        const v = 0.83 + 0.17 * Math.min(1, Math.max(0, (l - 0.12) * 2.2));
+        const i = (y * s + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(v * 245);
+      }
+    g.putImageData(img, 0, 0);
+  });
+}
+
+/** Гравированная сталь: растительный узор врезан в полированную поверхность. */
+export function engraveTex() {
+  return make('metalengrave', 256, (g, s, r) => {
+    g.fillStyle = grey(0.95);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 12, 0.88, 1, [0.1, 0.3]);
+    g.strokeStyle = g.fillStyle = grey(0.42, 0.85);
+    scrolls(g, s, s / 2, s / 2, 1, 3.4);
+    for (const x of [0, s]) for (const y of [0, s]) scrolls(g, s, x, y, 1, 3.4);
+  });
+}
+
+/** Парча: тон в тон, медальоны и завитки чуть светлее поля, поверх — нить. */
+export function brocadeTex() {
+  return make('clothbrocade', 256, (g, s, r) => {
+    g.fillStyle = grey(0.74);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 14, 0.7, 0.84, [0.08, 0.24]);
+    g.strokeStyle = g.fillStyle = grey(1, 0.95);
+    scrolls(g, s, s / 2, s / 2, 0.95, 5);
+    for (const x of [0, s]) for (const y of [0, s]) scrolls(g, s, x, y, 0.95, 5);
+    for (let i = 0; i < s; i += 2) {
+      g.fillStyle = grey(i % 4 ? 0.6 : 0.95, 0.12);
+      g.fillRect(0, i, s, 1);
+    }
+  });
+}
+
+/** Тесьма: кайма во всю высоту плитки — плетёнка из двух жгутов между двумя строчками. */
+export function braidTex() {
+  return make('clothbraid', 256, (g, s) => {
+    g.fillStyle = grey(0.5);
+    g.fillRect(0, 0, s, s);
+    g.lineCap = 'butt';
+    const wave = (ph: number, from: number, to: number) => {
+      g.beginPath();
+      for (let i = 0; i <= 64; i++) {
+        const t = from + ((to - from) * i) / 64;
+        const x = t * s;
+        const y = s / 2 + Math.sin(t * Math.PI * 4 + ph) * s * 0.22;
+        if (i) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.stroke();
+    };
+    const strand = (ph: number, from: number, to: number) => {
+      g.strokeStyle = grey(0.3);
+      g.lineWidth = s * 0.17;
+      wave(ph, from, to);
+      g.strokeStyle = grey(0.98);
+      g.lineWidth = s * 0.115;
+      wave(ph, from, to);
+      g.strokeStyle = grey(0.76);
+      g.lineWidth = s * 0.018;
+      wave(ph, from, to);
+    };
+    // Жгуты поочерёдно проходят сверху и снизу
+    strand(0, -0.02, 1.02);
+    strand(Math.PI, -0.02, 1.02);
+    for (const c of [0.25, 0.75]) strand(0, c - 0.09, c + 0.09);
+    for (const y of [0.06, 0.94]) {
+      g.fillStyle = grey(0.98);
+      g.fillRect(0, y * s - s * 0.035, s, s * 0.07);
+      g.fillStyle = grey(0.45);
+      for (let i = 0; i < 32; i++) g.fillRect((i / 32) * s, y * s - s * 0.035, 1.6, s * 0.07);
+    }
+  });
+}
+
+/** Выделанная кожа без строчки: поры, заломы, потёртости — на куртки и панели. */
+export function grainTex() {
+  return make('leathergrain', 256, (g, s, r) => {
+    g.fillStyle = grey(0.86);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 34, 0.7, 1, [0.05, 0.2]);
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = grey(r.range(0.58, 0.8), 0.4);
+      g.fillRect(r.range(0, s), r.range(0, s), r.range(0.8, 1.6), r.range(0.8, 1.6));
+    }
+    g.lineCap = 'round';
+    for (let i = 0; i < 60; i++) {
+      const x = r.range(0, s);
+      const y = r.range(0, s);
+      const a = r.range(-0.6, 0.6);
+      const l = r.range(8, 26);
+      g.strokeStyle = grey(r.range(0.55, 0.7), 0.35);
+      g.lineWidth = r.range(0.7, 1.3);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.quadraticCurveTo(x + l * 0.5, y + r.range(-4, 4), x + Math.cos(a) * l, y + Math.sin(a) * l);
+      g.stroke();
     }
   });
 }

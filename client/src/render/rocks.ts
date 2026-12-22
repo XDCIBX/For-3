@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { own } from './bake';
 import { Rng } from '@game/shared';
 import { DETAIL } from './detail';
 
@@ -129,5 +130,5 @@ export function leafCards(bl: [number, number, number, number][], n: number, siz
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
-  return g;
+  return own(g);
 }

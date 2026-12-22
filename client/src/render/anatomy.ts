@@ -274,17 +274,33 @@ export function sculptNose(kind: NoseKind, size = 1): THREE.BufferGeometry {
  * Кулак, сжимающий древко вдоль оси y (центр — на оси): тыльная сторона снаружи (+x), четыре пальца обхватывают
  * древко спереди, большой палец лежит поверх указательного.
  */
-export function gripShape(ro = 0.03, size = 1): THREE.BufferGeometry {
-  return cached(`grip${ro}|${size}`, () => {
+export function gripShape(ro = 0.03, size = 1, claws = false): THREE.BufferGeometry {
+  return cached(`grip${ro}|${size}|${claws}`, () => {
     const s = size;
     const parts: THREE.BufferGeometry[] = [];
     parts.push(new THREE.SphereGeometry(1, 10, 8).scale(0.024 * s, 0.056 * s, 0.046 * s).translate(ro + 0.016 * s, -0.002 * s, 0));
     for (let i = 0; i < 4; i++) {
       const r = 0.0115 * s * (i === 3 ? 0.85 : 1);
-      parts.push(new THREE.TorusGeometry(ro + r * 0.85, r, 6, 12, Math.PI * 1.25).rotateX(Math.PI / 2).translate(0, (0.034 - i * 0.022) * s, 0));
+      const y = (0.034 - i * 0.022) * s;
+      const R = ro + r * 0.85;
+      parts.push(new THREE.TorusGeometry(R, r, 6, 12, Math.PI * 1.25).rotateX(Math.PI / 2).translate(0, y, 0));
+      // Кончик пальца скруглён, у зверя — коготь; костяшка — бугорок
+      const e = Math.PI * 1.25;
+      parts.push(new THREE.SphereGeometry(r, 6, 5).translate(Math.cos(e) * R, y, Math.sin(e) * R));
+      parts.push(new THREE.SphereGeometry(r * 1.25, 6, 5).translate(Math.cos(0.35) * (R + r * 0.35), y, Math.sin(0.35) * (R + r * 0.35)));
+      if (claws) parts.push(new THREE.ConeGeometry(r * 0.95, 0.045 * s, 5).rotateX(Math.PI / 2).rotateY(-e).translate(Math.cos(e) * R - Math.sin(e) * 0.022 * s, y, Math.sin(e) * R + Math.cos(e) * 0.022 * s));
     }
     parts.push(new THREE.CapsuleGeometry(0.012 * s, 0.035 * s, 2, 6).rotateZ(Math.PI / 2).rotateY(0.5).translate(-0.004 * s, 0.05 * s, ro * 0.7 + 0.004 * s));
     const g = mergeGeometries(parts.map((x) => x.toNonIndexed()))!;
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/** Пясть: от запястья (y = 0) вниз к кулаку на рукояти (y = −0,06) — без неё между рукавом и кулаком виден зазор. */
+export function palmStub(size = 1): THREE.BufferGeometry {
+  return cached(`palm${size}`, () => {
+    const g = new THREE.SphereGeometry(1, 12, 9).scale(0.036 * size, 0.056 * size, 0.043 * size).translate(0.012 * size, -0.036 * size, 0.004);
     g.computeVertexNormals();
     return g;
   });
@@ -401,8 +417,10 @@ export function gait(phase: number, mv: number, run: number, out: LegPose): LegP
   const s = Math.sin(phase);
   const c = Math.cos(phase);
   const A = (0.42 + 0.3 * run) * mv;
-  out.thigh = s * A - run * 0.08 * mv;
-  const swingK = (0.85 + 0.9 * run) * Math.max(0, -c);
+  // На бегу колено выносится вперёд выше, чем нога уходит назад
+  out.thigh = s * A - run * 0.13 * mv;
+  // Пятка захлёстывает к тазу сразу после толчка, к постановке ступни голень распрямляется
+  const swingK = (0.85 + 0.95 * run) * Math.max(0, -c) * (1 + 0.28 * run * s);
   const stanceK = 0.18 * Math.max(0, c) * (1 - Math.abs(s));
   out.knee = mv * (swingK + stanceK) + 0.04;
   // Толчок носком, когда нога позади

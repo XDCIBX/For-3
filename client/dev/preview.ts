@@ -1,6 +1,7 @@
 // Просмотрщик моделей для разработки: /dev/preview.html
 import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
+import { buildWeapon } from '../src/render/weapons';
 import { HeroModel } from '../src/render/heroes';
 import { buildWeapon } from '../src/render/weapons';
 import { MobModel } from '../src/render/mobs';
@@ -218,4 +219,154 @@ renderer.render(scene, cam);
 };
 (window as unknown as { ready: boolean; heroes: HeroModel[]; THREE: typeof THREE }).ready = true;
 (window as unknown as { heroes: HeroModel[] }).heroes = heroes;
+(window as unknown as { mobs: MobModel[] }).mobs = mobs;
 (window as unknown as { THREE: typeof THREE }).THREE = THREE;
+// Проверка посадки: любой набор ячеек «герой + вещи + ракурс + поза» за одну загрузку страницы.
+// Ячейка: { cls, eq: [id…], r, rot, cam: full|face|torso|feet|top|side, el, skill, k, speed, t, n }
+type FitCell = { cls: 'warrior'; eq?: string[]; r?: 'common'; rot?: number; cam?: string; el?: number; skill?: number; k?: number; speed?: number; t?: number; n?: number; dead?: boolean; dir?: number; v?: number };
+const fitHeroes = new Map<string, { h: HeroModel; key: string }>();
+(window as unknown as { __fit: (S: number, cols: number, cells: FitCell[]) => void }).__fit = (S, cols, cells) => {
+  heroes.forEach((o) => (o.root.visible = false));
+  renderer.setScissorTest(true);
+  const c2 = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
+  const at = new THREE.Vector3();
+  cells.forEach((c, i) => {
+    let f = fitHeroes.get(c.cls);
+    if (!f) {
+      fitHeroes.set(c.cls, (f = { h: new HeroModel(c.cls), key: '' }));
+      scene.add(f.h.root);
+    }
+    const h = f.h;
+    const key = (c.eq ?? []).join() + (c.r ?? 'rare');
+    if (f.key !== key) {
+      const eq = emptyEquip();
+      for (const id of c.eq ?? []) {
+        const it = makeItem(TEMPLATE_BY_ID[id], c.r ?? ('rare' as 'common'), 1);
+        eq[it.slot] = it;
+      }
+      h.setEquip(eq);
+      f.key = key;
+    }
+    const st = { ...still, speed: c.speed ?? 0, dead: !!c.dead, dir: c.dir, v: c.v };
+    // Поворот — вместе с героем: разворот на месте не должен давать ложного «переступания»
+    h.root.rotation.y = c.rot ?? 0.4;
+    h.root.position.set(0, 0, 0);
+    if (c.t === undefined) for (let e = 0; e < 40; e++) h.update(1 / 30, st);
+    else for (let e = 0; e < c.t - 1e-6; e += 1 / 120) h.update(1 / 120, st);
+    if (c.skill !== undefined) {
+      for (let v = 0; v < (c.n ?? 0) + 1; v++) {
+        h.playCast(c.skill);
+        const dur = (h as unknown as { castDur: number }).castDur;
+        const end = v === (c.n ?? 0) ? (c.k ?? 0.4) * dur : dur + 0.05;
+        for (let e = 0; e < end; e += 1 / 120) h.update(1 / 120, st);
+      }
+    }
+    h.root.updateMatrixWorld(true);
+    fitHeroes.forEach((o) => (o.h.root.visible = o === f));
+    const el = ((c.el ?? 10) * Math.PI) / 180;
+    h.headWorld(at);
+    const [ly, d] = c.cam === 'face' ? [at.y + 0.05, 3] : c.cam === 'torso' ? [at.y - 0.62, 3.2] : c.cam === 'feet' ? [0.35, 2.6] : c.cam === 'mid' ? [at.y - 0.72, 4.3] : c.cam === 'shoe' ? [0.16, 1.25] : c.cam === 'wide' ? [1.2, 8.2] : [1.12, 6.2];
+    if (c.cam === 'handR' || c.cam === 'handL') {
+      // Крупно: кисть с оружием
+      (h as unknown as Record<string, THREE.Object3D>)[c.cam].getWorldPosition(at);
+      c2.position.set(at.x, at.y + Math.sin(el) * 2.3, at.z + Math.cos(el) * 2.3);
+      c2.lookAt(at);
+      const [hx, hy] = [i % cols, Math.floor(i / cols)];
+      renderer.setViewport(hx * S, innerHeight - (hy + 1) * S, S, S);
+      renderer.setScissor(hx * S, innerHeight - (hy + 1) * S, S, S);
+      renderer.render(scene, c2);
+      return;
+    }
+    const x = c.cam === 'face' || c.cam === 'torso' || c.cam === 'mid' ? at.x : 0;
+    const z = c.cam === 'face' || c.cam === 'torso' || c.cam === 'mid' ? at.z : 0;
+    c2.position.set(x, ly + Math.sin(el) * d, z + Math.cos(el) * d);
+    c2.lookAt(x, ly, z);
+    const [cx, cy] = [i % cols, Math.floor(i / cols)];
+    renderer.setViewport(cx * S, innerHeight - (cy + 1) * S, S, S);
+    renderer.setScissor(cx * S, innerHeight - (cy + 1) * S, S, S);
+    renderer.render(scene, c2);
+  });
+};
+// Витрина: предметы отдельно от героя, крупно. Ячейка: { tpl, r, rot }
+(window as unknown as { __show: (S: number, cols: number, cells: { tpl: string; r?: 'common'; rot?: number }[]) => void }).__show = (S, cols, cells) => {
+  heroes.forEach((o) => (o.root.visible = false));
+  fitHeroes.forEach((o) => (o.h.root.visible = false));
+  renderer.setScissorTest(true);
+  const c2 = new THREE.PerspectiveCamera(20, 1, 0.1, 100);
+  cells.forEach((c, i) => {
+    const w = buildWeapon(c.tpl, c.r ?? 'common', { objs: [], glow: [], spin: [] } as unknown as Parameters<typeof buildWeapon>[2]);
+    const g = new THREE.Group();
+    w.rotation.y = c.rot ?? 0.5;
+    g.add(w);
+    g.rotation.z = -0.62;
+    const b = new THREE.Box3().setFromObject(g);
+    const s = b.getSize(new THREE.Vector3());
+    g.position.copy(b.getCenter(new THREE.Vector3())).multiplyScalar(-1).setY(-(b.min.y + b.max.y) / 2 + 3);
+    scene.add(g);
+    const d = (Math.max(s.x, s.y) / 2 / Math.tan((10 * Math.PI) / 180)) * 1.04;
+    c2.position.set(0, 3, d + s.z / 2);
+    c2.lookAt(0, 3, 0);
+    const [cx, cy] = [i % cols, Math.floor(i / cols)];
+    renderer.setViewport(cx * S, innerHeight - (cy + 1) * S, S, S);
+    renderer.setScissor(cx * S, innerHeight - (cy + 1) * S, S, S);
+    renderer.render(scene, c2);
+    g.removeFromParent();
+  });
+};
+
+// Мобы покадрово. Ячейка: { k, walk, v, wind, atk, die, rot, el, hard, n, dk } — ходьба (с), замах (с), время с удара/гибели.
+type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: number; die?: number; rot?: number; el?: number; n?: number; dk?: string; hx?: number; hz?: number; stun?: boolean; zoom?: number };
+(window as unknown as { __mob: (S: number, cols: number, cells: MobCell[]) => void }).__mob = (S, cols, cells) => {
+  heroes.forEach((o) => (o.root.visible = false));
+  renderer.setScissorTest(true);
+  const c2 = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
+  const pool = new Map<string, MobModel>();
+  const idle = { moving: false, windup: false, stun: false, frozen: false, burn: false, slow: false, spawning: false };
+  cells.forEach((c, i) => {
+    let m = pool.get(c.k);
+    if (!m) pool.set(c.k, (m = new MobModel(c.k)));
+    m.reset();
+    const a = c.rot ?? 0.5;
+    const X = m as unknown as { attackN: number; dieKind: string | null; hitX: number; hitZ: number; dieDir: number };
+    X.attackN = c.n ?? 0;
+    m.root.position.set(0, 0, 0);
+    m.root.rotation.y = a;
+    if (!m.root.parent) scene.add(m.root);
+    const step = (sec: number, st: Partial<typeof idle>) => {
+      for (let e = 0; e < sec - 1e-6; e += 1 / 120) {
+        if (st.moving) {
+          m!.root.position.x += (Math.sin(a) * (c.v ?? 3)) / 120;
+          m!.root.position.z += (Math.cos(a) * (c.v ?? 3)) / 120;
+        }
+        m!.update(1 / 120, { ...idle, ...st });
+      }
+    };
+    step(0.5, { stun: !!c.stun });
+    if (c.walk) step(c.walk, { moving: true });
+    if (c.wind) step(c.wind, { windup: true });
+    if (c.atk !== undefined) {
+      m.playAttack();
+      step(c.atk, {});
+    }
+    if (c.die !== undefined) {
+      m.dying = 0.001;
+      if (c.dk) X.dieKind = c.dk;
+      X.hitX = c.hx ?? 0;
+      X.hitZ = c.hz ?? -1;
+      X.dieDir = X.hitZ < 0 ? -1 : 1;
+      step(c.die, {});
+    }
+    pool.forEach((o) => (o.root.visible = o === m));
+    const el = ((c.el ?? 14) * Math.PI) / 180;
+    const at = m.root.position;
+    const h = m.height * 0.45;
+    const d = m.height * (c.zoom ?? 4.2) + 0.8;
+    c2.position.set(at.x, h + Math.sin(el) * d, at.z + Math.cos(el) * d);
+    c2.lookAt(at.x, h, at.z);
+    const [cx, cy] = [i % cols, Math.floor(i / cols)];
+    renderer.setViewport(cx * S, innerHeight - (cy + 1) * S, S, S);
+    renderer.setScissor(cx * S, innerHeight - (cy + 1) * S, S, S);
+    renderer.render(scene, c2);
+  });
+  pool.forEach((o) => o.root.removeFromParent());
+};

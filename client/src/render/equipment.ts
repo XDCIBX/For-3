@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import type { Rarity } from '@game/shared';
-import { G, RARITY_HEX, addOutline, faceted, glow, part, toon } from './toon';
-import { footShape, torsoFrontZ } from './anatomy';
-import { clothTex, furTex, leatherTex, metalTex, woodTex } from './textures';
-import { block, lathe, plate, tube, wrap } from './forge';
+import { G, RARITY_HEX, addOutline, faceted, part, toon } from './toon';
+import { torsoFrontZ } from './anatomy';
+import { clothTex, leatherTex, metalTex, softTex, woodTex } from './textures';
+import { lathe, plate, tube, wrap } from './forge';
 import { fine } from './details';
-import { furRing } from './garments';
 
 /**
  * Детальные модели экипировки, видимые на герое. Каждый шаблон предмета
@@ -83,8 +82,16 @@ export function gem(color: number, size: number, pos: V3, out?: Built): THREE.Me
   return m;
 }
 
-export function halo(color: number, size: number, pos: V3, out: Built, opacity = 0.3): THREE.Mesh {
-  const m = new THREE.Mesh(G.sphere(size, 12, 8), glow(color, opacity));
+const haloMats = new Map<string, THREE.SpriteMaterial>();
+/** Мягкое сияние (спрайт с плавным краем); спрайт — внутри группы: пульсация меняет масштаб самой группы. */
+export function halo(color: number, size: number, pos: V3, out: Built, opacity = 0.3): THREE.Group {
+  const key = `${color}|${opacity}`;
+  let mat = haloMats.get(key);
+  if (!mat) haloMats.set(key, (mat = new THREE.SpriteMaterial({ map: softTex(), color, transparent: true, opacity: Math.min(0.75, opacity * 2.6), depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending })));
+  const m = new THREE.Group();
+  const sp = new THREE.Sprite(mat);
+  sp.scale.setScalar(size * 4);
+  m.add(sp);
   m.position.set(...pos);
   out.glow.push(m);
   return m;
@@ -108,6 +115,8 @@ export interface GearPal {
   steel: number;
   trim: number;
   cloth: number;
+  leather: number;
+  glow: number;
 }
 
 /** Оболочка по форме торса героя: кираса, кольчуга, куртка. */
@@ -153,161 +162,6 @@ export function robeSkirt(): THREE.BufferGeometry {
 
 // ================================================================== Обувь
 
-/** plain — отделка в тон стали (латные ноги воина без вещи из лавки). */
-export function buildBoots(rig: Rig, tpl: string, r: Rarity, out: Built, plain = false, pal?: GearPal): number {
-  const rank = RANK[r];
-  const greaves = tpl === 'greaves';
-  const color = greaves ? (plain ? 0x8d97a1 : rank >= 1 ? 0x4a3020 : 0x8a6a4a) : { common: 0xc8a46a, rare: 0x6a4428, epic: 0x34557f, legendary: 0x7a2a1a, relic: 0x8a1020 }[r];
-  const SL = rig.shinLen;
-  const K = rig.limb ?? 1;
-  const st = pal?.steel ?? STEEL[r];
-  const tr = plain ? 0x8e98a2 : pal?.trim ?? PTRIM[r];
-  const M = { metal: 0.78, rough: rank >= 3 ? 0.24 : 0.3, map: metalTex() };
-  const GT = { metal: 0.95, rough: 0.26 };
-  const lt = leatherTex();
-  const q = (v: number) => Math.round(v * 200) / 200;
-  if (tpl === 'furboots') return buildFurBoots(rig, r, out, tr);
-  if (tpl === 'spurs') return buildSpurs(rig, r, out, tr);
-  for (const [shin, foot, s] of [
-    [rig.shinL, rig.footL, -1],
-    [rig.shinR, rig.footR, 1],
-  ] as const) {
-    if (greaves) {
-      if (rank >= 1) {
-        // Поножи: щиток по форме икры с рёбром, ремни сзади, наколенник с раковиной, сабатоны из лам
-        const k = q(K);
-        add(shin, out, part(lathe(`greave2|${k}`, [[0.074 * k, 0], [0.09 * k, -0.1], [0.088 * k, -0.3], [0.074 * k, -0.6], [0.078 * k, -0.68], [0.086 * k, -0.72]], 14, -1.8, 3.6), st, { pos: [0, -SL * 0.08, 0.004], scale: [1, SL / 0.78, 1], outline: false, side: THREE.DoubleSide, ...M }));
-        add(shin, out, part(tube(`greaveridge|${k}|${q(SL)}`, [[0, -SL * 0.12, 0.088 * k], [0, -SL * 0.4, 0.09 * k], [0, -SL * 0.78, 0.078 * k]], 0.008, 0.006, 4, 8), st, { outline: false, ...M }));
-        for (const f of [0.3, 0.62]) add(shin, out, part(G.torus(0.078 * k, 0.012, Math.PI * 2, 4, 16), LEATHER, { pos: [0, -SL * f, -0.004], rot: [Math.PI / 2, 0, 0], outline: false, map: lt }));
-        add(shin, out, part(G.torus(0.086 * k, 0.008, Math.PI, 4, 14), tr, { pos: [0, -SL * 0.09, 0.004], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
-        add(shin, out, part(G.torus(0.084 * k, 0.008, Math.PI, 4, 14), tr, { pos: [0, -SL * 0.95, 0.004], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
-        // Наколенник: купол вперёд, лама над и под ним, раковина снаружи
-        add(shin, out, part(lathe('poleyn', [[0.075, 0], [0.072, 0.025], [0.055, 0.05], [0.03, 0.062], [0, 0.066]], 14), st, { pos: [0, 0.005, 0.02 * k], rot: [Math.PI / 2, 0, 0], scale: [k, k, k], outline: false, ...M }));
-        for (const y of [0.075, -0.07]) add(shin, out, part(G.torus(0.082 * k, 0.014, Math.PI, 4, 14), st, { pos: [0, y, 0.004], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 1.4], outline: false, ...M }));
-        add(shin, out, part(plate('poleynwing', [[0, 0.05], [0.05, 0.035], [0.07, 0], [0.05, -0.035], [0, -0.05], [0.015, 0]], 0.012, 0.004), st, { pos: [s * 0.075 * k, 0, 0], rot: [0, s * Math.PI / 2, 0], outline: false, ...M }));
-        add(shin, out, part(G.sphere(0.016, 8, 6), tr, { pos: [0, 0.005, 0.085 * k], outline: false, ...GT }));
-        // Сабатон: стальной башмак по форме стопы, поперечные ламы с кантом и острый носок
-        add(foot, out, part(footShape(K, false), st, { pos: [0, 0.004, 0], scale: [1.12, 1.12, 1.04], outline: false, ...M }));
-        for (let i = 0; i < 4; i++) {
-          const z = (0.02 + i * 0.045) * K;
-          add(foot, out, part(G.torus(0.07 * K, 0.007, Math.PI, 4, 12), i === 0 ? tr : st, { pos: [0, -0.055 * K, z], scale: [1.05 - i * 0.04, 0.82 - i * 0.05, 1], outline: false, ...(i === 0 ? GT : M) }));
-        }
-        add(foot, out, part(G.cone(0.04 * K, 0.07 * K, 8), st, { pos: [0, -0.07 * K, 0.225 * K], rot: [Math.PI / 2, 0, 0], scale: [1.2, 1, 0.6], outline: false, ...M }));
-        if (rank >= 2) add(shin, out, part(G.cone(0.032, 0.11, 6), tr, { pos: [s * 0.075 * k, 0.0, 0.01], rot: [0, 0, -s * Math.PI / 2], outline: false, ...GT }));
-      } else {
-        // Деревянные башмаки на кожаных ремешках
-        add(foot, out, part(G.box(0.16, 0.06, 0.34), WOOD, { pos: [0, -0.09, 0.05], outline: false, map: lt }));
-        for (const z of [0, 0.12]) add(foot, out, part(G.torus(0.075, 0.012, Math.PI, 4, 10), LEATHER, { pos: [0, -0.06, z], rot: [0, Math.PI / 2, 0], outline: false }));
-      }
-      if (rank >= 3) add(shin, out, part(G.cone(0.035, 0.13, 6), tr, { pos: [0, 0.05, 0.1], rot: [1.2, 0, 0], outline: false, ...GT }));
-    } else if (rank === 0) {
-      // Лапти: плетёные ремешки крест-накрест до колена
-      for (let i = 0; i < 5; i++) add(shin, out, part(G.torus(0.068, 0.008, Math.PI * 2, 4, 14), 0x8a6a3a, { pos: [0, -SL + 0.03 + i * 0.07, 0], rot: [Math.PI / 2 + (i % 2 ? 0.2 : -0.2), 0, 0], outline: false }));
-    } else {
-      // Сапоги: голенище с отворотом и шнуровкой, рант, каблук и накладной носок
-      const dark = rank >= 3 ? 0x2a1208 : 0x2a1a10;
-      add(shin, out, part(G.cyl(0.074, 0.07, SL * 0.6, 14), color, { pos: [0, -SL * 0.68, 0], outline: false, map: lt, rough: 0.6 }));
-      add(shin, out, part(lathe('bootcuff', [[0.074, 0], [0.09, 0.02], [0.095, 0.07], [0.09, 0.09]], 14), rank >= 3 ? 0xf4ecd8 : 0x3a2414, { pos: [0, -SL * 0.42, 0], outline: false, map: lt }));
-      if (rank >= 2) add(shin, out, part(G.torus(0.093, 0.007, Math.PI * 2, 4, 16), tr, { pos: [0, -SL * 0.42 + 0.085, 0], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
-      for (let i = 0; i < 4; i++) {
-        add(shin, out, part(G.box(0.05, 0.006, 0.008), dark, { pos: [0, -SL * (0.5 + i * 0.08), 0.074], rot: [0, 0, i % 2 ? 0.5 : -0.5], outline: false }));
-        for (const x of [-0.022, 0.022]) add(shin, out, part(G.sphere(0.007, 5, 4), tr, { pos: [x, -SL * (0.5 + i * 0.08), 0.072], outline: false, ...GT }));
-      }
-      add(shin, out, part(G.torus(0.074, 0.012, Math.PI * 2, 4, 14), LEATHER, { pos: [0, -SL * 0.85, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
-      add(shin, out, part(block(0.04, 0.035, 0.015, 0.004), tr, { pos: [s * 0.06, -SL * 0.85, 0.045], rot: [0, s * 0.9, 0], outline: false, ...GT }));
-      // Рант-подошва, каблук и носок
-      add(foot, out, part(block(0.15 * K, 0.028 * K, 0.33 * K, 0.008), dark, { pos: [0, -0.104 * K, 0.052 * K], outline: false, rough: 0.8 }));
-      add(foot, out, part(block(0.12 * K, 0.04 * K, 0.08 * K, 0.008), dark, { pos: [0, -0.112 * K, -0.075 * K], outline: false, rough: 0.8 }));
-      add(foot, out, part(G.sphere(0.062 * K, 12, 8), new THREE.Color(color).multiplyScalar(0.62).getHex(), { pos: [0, -0.06 * K, 0.155 * K], scale: [1.08, 0.78, 0.95], outline: false, map: lt, rough: 0.5 }));
-      if (rank >= 2) {
-        // Крылышки на пятке
-        const wing = new THREE.Group();
-        for (let i = 0; i < 4; i++) wing.add(part(plate('bootwing', [[0, 0], [0.02, 0.03], [0.015, 0.12], [0, 0.14], [-0.015, 0.12], [-0.02, 0.03]], 0.008, 0.002), 0xf4f0e8, { pos: [0, i * 0.025, -i * 0.04], rot: [0.6 + i * 0.25, 0, 0], outline: false }));
-        wing.position.set(s * 0.08, 0.0, -0.03);
-        wing.scale.setScalar(rank >= 3 ? 1.4 : 1);
-        add(foot, out, wing);
-      }
-    }
-  }
-  return color;
-}
-
-/** Меховые сапоги: валенок → унты с опушкой → барс → северный король → огненная грива. */
-function buildFurBoots(rig: Rig, r: Rarity, out: Built, tr: number): number {
-  const rank = RANK[r];
-  const SL = rig.shinLen;
-  const K = rig.limb ?? 1;
-  const k = Math.round(K * 200) / 200;
-  const lt = leatherTex();
-  const GT = { metal: 0.95, rough: 0.26 };
-  const body = [0x8a8078, 0x6a4a30, 0xc8ccd4, 0xe8dcc8, 0x3a1614][rank];
-  const fur = [0xa8a098, 0xc8a878, 0xeef2f8, 0xfff4e0, 0xff6a2a][rank];
-  const dark = 0x2a1c12;
-  for (const [shin, foot, s] of [[rig.shinL, rig.footL, -1], [rig.shinR, rig.footR, 1]] as const) {
-    // Толстое мягкое голенище со складкой у щиколотки
-    add(shin, out, part(lathe(`furshaft|${k}`, [[0.088 * k, -0.98], [0.1 * k, -0.92], [0.088 * k, -0.84], [0.098 * k, -0.7], [0.1 * k, -0.42], [0.094 * k, -0.32]], 16), body, { scale: [1, SL, 1], outline: false, map: rank === 0 ? furTex() : lt, rough: 0.9, side: THREE.DoubleSide }));
-    add(foot, out, part(footShape(K, false), body, { pos: [0, 0.006, 0], scale: [1.24, 1.2, 1.08], outline: false, map: rank === 0 ? furTex() : lt, rough: 0.9 }));
-    add(foot, out, part(block(0.165 * K, 0.03 * K, 0.34 * K, 0.01), dark, { pos: [0, -0.106 * K, 0.05 * K], outline: false, rough: 0.9 }));
-    if (rank === 0) {
-      // Валенок: войлочный кант и заплатка
-      add(shin, out, part(G.torus(0.095 * k, 0.014, Math.PI * 2, 5, 18), mulHex(body, 0.8), { pos: [0, -SL * 0.32, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
-      if (s < 0) add(shin, out, part(G.box(0.06, 0.07, 0.01), 0x8a4a34, { pos: [0.02, -SL * 0.6, 0.097 * k], rot: [0, 0, 0.15], outline: false, map: clothTex() }));
-      continue;
-    }
-    // Опушка прядями: по верху и у щиколотки
-    const n = fine() ? 16 : 9;
-    add(shin, out, part(furRing(`bootfur|${k}`, 0.088 * k, n, 0.13, 0.06, { flare: 0.75, seed: 5 }), fur, { pos: [0, -SL * 0.28, 0], outline: false, side: THREE.DoubleSide, map: furTex() }));
-    add(shin, out, part(furRing(`bootfur2|${k}`, 0.08 * k, n, 0.1, 0.055, { flare: 0.6, seed: 9 }), mulHex(fur, 0.85), { pos: [0, -SL * 0.35, 0], outline: false, side: THREE.DoubleSide, map: furTex() }));
-    if (rank >= 2) add(shin, out, part(furRing(`bootfur3|${k}`, 0.085 * k, n, 0.09, 0.05, { flare: 0.7, seed: 12 }), fur, { pos: [0, -SL * 0.84, 0], outline: false, side: THREE.DoubleSide, map: furTex() }));
-    // Ремни крест-накрест с костяными застёжками
-    for (let i = 0; i < 3; i++) add(shin, out, part(G.torus(0.1 * k, 0.009, Math.PI * 2, 4, 18), LEATHER, { pos: [0, -SL * (0.5 + i * 0.12), 0], rot: [Math.PI / 2 + (i % 2 ? 0.22 : -0.22), 0, 0], outline: false }));
-    add(shin, out, part(G.cyl(0.011, 0.011, 0.06, 6), rank >= 3 ? tr : 0xe8dcc0, { pos: [0, -SL * 0.62, 0.104 * k], rot: [0, 0, Math.PI / 2 - 0.3], outline: false, ...(rank >= 3 ? GT : {}) }));
-    if (rank === 2 && fine()) for (let i = 0; i < 9; i++) {
-      // Пятна барса
-      const a = i * 2.4;
-      add(shin, out, part(G.torus(0.013, 0.005, Math.PI * 1.6, 4, 8), 0x3a3a48, { pos: [Math.sin(a) * 0.1 * k, -SL * (0.45 + (i / 9) * 0.38), Math.cos(a) * 0.1 * k], rot: [0, a, i], outline: false }));
-    }
-    if (rank >= 2) for (let i = -1; i <= 1; i++) add(foot, out, part(G.cone(0.014 * K, 0.06 * K, 6), rank >= 4 ? 0xff8a3a : 0xf4ecd8, { pos: [i * 0.036 * K, -0.075 * K, 0.225 * K], rot: [Math.PI / 2 + 0.25, 0, 0], outline: false, rough: 0.35 }));
-    if (rank >= 3) add(shin, out, gem(RARITY_HEX[r], 0.026, [0, -SL * 0.4, 0.118 * k], out));
-  }
-  return body;
-}
-
-/** Ботфорты: высокое голенище с широким отворотом, шпора-звезда на пятке, узкий носок. */
-function buildSpurs(rig: Rig, r: Rarity, out: Built, tr0: number): number {
-  const rank = RANK[r];
-  const SL = rig.shinLen;
-  const K = rig.limb ?? 1;
-  const k = Math.round(K * 200) / 200;
-  const lt = leatherTex();
-  const tr = rank === 0 ? 0x8a8f98 : tr0;
-  const GT = { metal: 0.95, rough: 0.26 };
-  const col = [0x6a5038, 0x3a2418, 0x1e1a24, 0x7a4a24, 0x5a0e14][rank];
-  const inn = [0x9a7a54, 0x8a5a34, 0x5a2f94, 0xe8dcc0, 0x1a0a0c][rank];
-  for (const [shin, foot, s] of [[rig.shinL, rig.footL, -1], [rig.shinR, rig.footR, 1]] as const) {
-    add(shin, out, part(lathe(`spurshaft|${k}`, [[0.072 * k, -0.98], [0.076 * k, -0.86], [0.09 * k, -0.6], [0.09 * k, -0.3], [0.096 * k, -0.12]], 16), col, { scale: [1, SL, 1], outline: false, map: lt, rough: 0.35, side: THREE.DoubleSide }));
-    // Отворот раструбом у колена
-    add(shin, out, part(lathe(`spurcuff|${k}`, [[0.101 * k, -0.11], [0.114 * k, -0.05], [0.112 * k, 0.025], [0.096 * k, 0.03], [0.09 * k, -0.02]], 18), inn, { pos: [0, -SL * 0.1, 0], outline: false, map: lt, side: THREE.DoubleSide }));
-    if (rank >= 1) add(shin, out, part(G.torus(0.102 * k, 0.007, Math.PI * 2, 4, 20), tr, { pos: [0, -SL * 0.1 - 0.108, 0], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
-    // Складки у щиколотки и ремень со шпорой
-    for (const y of [0.82, 0.87]) add(shin, out, part(G.torus(0.076 * k, 0.012, Math.PI * 2, 5, 16), mulHex(col, 0.85), { pos: [0, -SL * y, 0], rot: [Math.PI / 2 + 0.12, 0, 0], outline: false, map: lt }));
-    add(foot, out, part(footShape(K, false), col, { pos: [0, 0.004, 0], scale: [1.08, 1.08, 1.1], outline: false, map: lt, rough: 0.35 }));
-    add(foot, out, part(G.cone(0.038 * K, 0.08 * K, 8), rank >= 2 ? tr : col, { pos: [0, -0.072 * K, 0.24 * K], rot: [Math.PI / 2, 0, 0], scale: [1.15, 1, 0.6], outline: false, ...(rank >= 2 ? GT : { map: lt }) }));
-    add(foot, out, part(block(0.1 * K, 0.055 * K, 0.075 * K, 0.008), 0x1a120c, { pos: [0, -0.105 * K, -0.07 * K], outline: false }));
-    add(foot, out, part(block(0.13 * K, 0.02 * K, 0.34 * K, 0.006), 0x1a120c, { pos: [0, -0.112 * K, 0.06 * K], outline: false }));
-    if (rank >= 1 || s > 0) {
-      add(foot, out, part(G.torus(0.085 * K, 0.009, Math.PI, 5, 16), tr, { pos: [0, -0.03 * K, -0.02 * K], rot: [-Math.PI / 2, 0, 0], outline: false, ...GT }));
-      add(foot, out, part(G.cyl(0.008, 0.008, 0.07 * K, 6), tr, { pos: [0, -0.03 * K, -0.135 * K], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
-      const pts: [number, number][] = Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2; const R = i % 2 ? 0.018 : 0.048 + rank * 0.004; return [Math.sin(a) * R, Math.cos(a) * R]; });
-      add(foot, out, part(plate(`rowel${rank}`, pts, 0.01, 0.003), rank >= 4 ? 0xff6a2a : tr, { pos: [0, -0.03 * K, -0.185 * K], rot: [0, Math.PI / 2, 0], outline: false, ...GT }));
-    }
-    add(shin, out, part(block(0.038, 0.034, 0.014, 0.004), tr, { pos: [s * 0.07 * k, -SL * 0.84, 0.045], rot: [0, s * 0.9, 0], outline: false, ...GT }));
-    if (rank >= 3) add(shin, out, part(plate('spurbolt', [[0.02, 0.09], [-0.03, 0.0], [0.0, 0.0], [-0.02, -0.09], [0.035, 0.015], [0.004, 0.015]], 0.012, 0.004), rank >= 4 ? 0xff6a2a : tr, { pos: [s * 0.092 * k, -SL * 0.42, 0], rot: [0, s * Math.PI / 2, 0], outline: false, ...GT }));
-    if (rank >= 2) add(shin, out, gem(RARITY_HEX[r], 0.022, [0, -SL * 0.1 - 0.04, 0.114 * k], out));
-  }
-  return col;
-}
-
 const mulHex = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
 
 // ================================================================== Амулет и кольцо
@@ -335,28 +189,55 @@ function chainLinks(T: THREE.Group, out: Built, pts: V3[], col: number, n: numbe
 }
 
 /** dz — насколько доспех толще торса: амулет ложится поверх лат и мантии. */
-export function buildAmulet(T0: THREE.Group, tpl: string, r: Rarity, out: Built, dz = 0) {
+export function buildAmulet(T0: THREE.Group, tpl: string, r: Rarity, out: Built, key: string, S: (a: number, y: number) => number, th: number) {
   const rank = RANK[r];
+  // Глубина поверхности груди в точке (x, y)
+  const surf = (x: number, y: number) => {
+    let z = 0.25;
+    for (let i = 0; i < 5; i++) {
+      const R = S(Math.atan2(x, z), y);
+      z = Math.sqrt(Math.max(0.004, R * R - x * x));
+    }
+    return z;
+  };
+  // Подвеска висит перед самой выпуклой точкой груди под ней
+  const dz = Math.max(...[0.5, 0.45, 0.4, 0.36].map((y) => surf(0, y))) + th - (tpl === 'torc' ? 0.262 : 0.272);
   // Всё ожерелье — в своей группе, сдвинутой вперёд на толщину доспеха (шнур у шеи — меньше)
   const T = new THREE.Group();
   T.position.z = dz;
-  T.scale.set(1 + dz * 1.5, 1, 1);
   add(T0, out, T);
-  const cord: V3[] = [[-0.2, 0.68, 0.1 - dz * 0.6], [-0.14, 0.58, 0.22 - dz * 0.3], [0, 0.5, 0.29], [0.14, 0.58, 0.22 - dz * 0.3], [0.2, 0.68, 0.1 - dz * 0.6]];
+  // Шнур лежит на самой одежде: от плеч у шеи к середине груди
+  const cord: V3[] = [];
+  for (let i = -6; i <= 6; i++) {
+    const k = Math.abs(i) / 6;
+    const x = (i / 6) * 0.185;
+    const y = 0.5 + 0.215 * Math.pow(k, 1.35);
+    cord.push([x, y, Math.max(surf(x, y) + th + 0.004, i === 0 ? 0.262 + dz : -1) - dz]);
+  }
+  const at = (x: number): V3 => {
+    let i = 0;
+    while (i < cord.length - 2 && cord[i + 1][0] < x) i++;
+    const [a, b] = [cord[i], cord[i + 1]];
+    const t = (x - a[0]) / (b[0] - a[0]);
+    return [x, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  };
   if (tpl === 'torc') {
     // Гривна: толстое витое полукольцо у шеи с навершиями; у старших — звериные головы и камни
     const col = [0x7a7e84, 0xb8c0c8, 0xd8b048, 0xffd45a, 0x4a1a1c][rank];
     const TM = { outline: false as const, metal: 0.92, rough: rank === 0 ? 0.45 : 0.24 };
+    // Лежит на вороте, а не в нём: радиус — от поверхности одежды, к затылку поднимается
     const ring = (t: number, o: number): V3 => {
       const a = 0.32 + t * (Math.PI * 2 - 0.64);
-      const tw = t * Math.PI * 26 + o;
-      const R = 0.215 + Math.cos(tw) * 0.011;
-      return [Math.sin(a) * R, 0.665 - Math.cos(a) * 0.045 + Math.sin(tw) * 0.011, Math.cos(a) * R * 0.94 + 0.012];
+      const tw = t * Math.PI * 34 + o;
+      const y = 0.655 - Math.cos(a) * 0.05;
+      const R = Math.max(0.215, S(a, y) + th * 0.9 + 0.01) + Math.cos(tw) * 0.011;
+      return [Math.sin(a) * R, y + Math.sin(tw) * 0.011, Math.cos(a) * R - dz];
     };
-    if (rank === 0) add(T, out, part(tube('torcplain', Array.from({ length: 25 }, (_, i) => { const p = ring(i / 24, 0); return p; }), 0.018, 0.018, 7, 48), col, TM));
-    else for (const o of [0, Math.PI]) add(T, out, part(tube(`torc${o > 0}`, Array.from({ length: 105 }, (_, i) => ring(i / 104, o)), 0.0155, 0.0155, 5, fine() ? 150 : 80), o ? mulHex(col, 0.82) : col, TM));
+    const [e0, zc] = [ring(0, 0), surf(0, 0.6) + th - dz];
+    if (rank === 0) add(T, out, part(tube(`torcplain|${key}`, Array.from({ length: 25 }, (_, i) => { const p = ring(i / 24, 0); return p; }), 0.018, 0.018, 7, 48), col, TM));
+    else for (const o of [0, Math.PI]) add(T, out, part(tube(`torc|${key}|${o > 0}`, Array.from({ length: 105 }, (_, i) => ring(i / 104, o)), 0.0155, 0.0155, 5, fine() ? 150 : 80), o ? mulHex(col, 0.82) : col, TM));
     for (const s of [-1, 1]) {
-      const p: V3 = [s * 0.068, 0.622, 0.216];
+      const p: V3 = [s * (e0[0] - 0.012), e0[1] - 0.004, e0[2] + 0.004];
       if (rank < 2) add(T, out, part(G.sphere(0.034, 12, 9), col, { pos: p, ...TM }));
       else {
         // Голова зверя: череп, морда, уши
@@ -367,15 +248,15 @@ export function buildAmulet(T0: THREE.Group, tpl: string, r: Rarity, out: Built,
       }
     }
     if (rank >= 1) {
-      add(T, out, part(G.torus(0.016, 0.004, Math.PI * 2, 4, 10), col, { pos: [0, 0.6, 0.235], ...TM }));
-      add(T, out, part(G.cyl(0.004, 0.004, 0.11, 4), col, { pos: [0, 0.61, 0.226], rot: [0, 0, Math.PI / 2], ...TM }));
-      add(T, out, gem(RARITY_HEX[r], 0.026 + rank * 0.004, [0, 0.555, 0.262], out));
+      add(T, out, part(G.torus(0.016, 0.004, Math.PI * 2, 4, 10), col, { pos: [0, 0.6, zc + 0.02], ...TM }));
+      add(T, out, part(G.cyl(0.005, 0.005, 0.13, 4), col, { pos: [0, 0.612, zc + 0.012], rot: [0, 0, Math.PI / 2], ...TM }));
+      add(T, out, gem(RARITY_HEX[r], 0.028 + rank * 0.005, [0, 0.55, zc + 0.03], out));
     }
     return;
   }
   if (tpl === 'vial') {
     // Фиал на шнуре: стеклянная склянка с настоем в проволочной оплётке
-    add(T, out, part(tube(`amuletcord|${dz}`, cord, 0.009, 0.009, 5, 20), rank >= 3 ? GOLD : LEATHER, { outline: false, ...(rank >= 3 ? { metal: 0.95, rough: 0.25 } : {}) }));
+    add(T, out, part(tube(`amuletcord|${key}`, cord, 0.009, 0.009, 5, 30), rank >= 3 ? GOLD : LEATHER, { outline: false, ...(rank >= 3 ? { metal: 0.95, rough: 0.25 } : {}) }));
     const liq = [0x6a9a3a, 0x5ad0ff, 0xb87aff, 0xffe08a, 0xff2a1a][rank];
     const wire = rank >= 1 ? GOLD : 0x8a6a3a;
     const m = new THREE.Mesh(lathe('vialbody', [[0, -0.075], [0.03, -0.07], [0.048, -0.045], [0.048, -0.01], [0.026, 0.022], [0.018, 0.032], [0.018, 0.05]], 14), toon(liq, { emissive: liq, emissiveIntensity: rank >= 1 ? 0.55 : 0.15, rough: 0.08 }));
@@ -397,12 +278,12 @@ export function buildAmulet(T0: THREE.Group, tpl: string, r: Rarity, out: Built,
   }
   if (tpl === 'talisman') {
     // Кожаный шнурок с бусинами и клык в обмотке
-    add(T, out, part(tube(`amuletcord|${dz}`, cord, 0.009, 0.009, 5, 20), LEATHER, { outline: false }));
+    add(T, out, part(tube(`amuletcord|${key}`, cord, 0.009, 0.009, 5, 30), LEATHER, { outline: false }));
     const beads = rank >= 2 ? [0xd8c8a0, RARITY_HEX[r], 0xd8c8a0] : [0xb88a4a, 0xd8c8a0, 0xb88a4a];
     for (let i = 0; i < 6; i++) {
       const s = i < 3 ? -1 : 1;
       const k = i % 3;
-      add(T, out, part(G.sphere(k === 1 ? 0.016 : 0.012, 8, 6), beads[k], { pos: [s * (0.05 + k * 0.035), 0.515 + k * 0.022, 0.282 - k * 0.018], outline: false, rough: 0.35 }));
+      add(T, out, part(G.sphere(k === 1 ? 0.016 : 0.012, 8, 6), beads[k], { pos: at(s * (0.05 + k * 0.035)), outline: false, rough: 0.35 }));
     }
     add(T, out, part(tube('fang', [[0, 0.47, 0.3], [0.01, 0.41, 0.315], [0.03, 0.36, 0.31]], 0.026, 0.004, 6, 10), rank >= 3 ? LUX[r] : 0xf4ecd8, { outline: false, rough: 0.4, metal: rank >= 3 ? 0.9 : 0 }));
     add(T, out, part(wrap(0.027, 0.455, 0.49, 3, 0.005), LEATHER, { pos: [0, 0, 0.3], outline: false }));
@@ -482,6 +363,19 @@ export function buildRing(hand: THREE.Object3D, r: Rarity, out: Built, tpl = 'ri
 export function buildShield(g: THREE.Group, r: Rarity | null, out?: Built) {
   const put = (o: THREE.Object3D) => (out ? add(g, out, o) : g.add(o));
   const rank = r ? RANK[r] : 0;
+  {
+    // Изнанка: доски с набитыми поперечинами, ручка под кулаком и ремень на предплечье
+    const LT = { outline: false as const, map: leatherTex(), rough: 0.8 };
+    if (!(r && rank === 0)) {
+      put(part(plate('shieldback', [[-0.27, 0.33], [0.27, 0.33], [0.275, 0.08], [0.24, -0.1], [0.16, -0.25], [0, -0.4], [-0.16, -0.25], [-0.24, -0.1], [-0.275, 0.08]], 0.014, 0.003), 0x8a5a34, { pos: [0, 0, -0.043], outline: false, map: woodTex(), rough: 0.85 }));
+      if (fine()) for (const x of [-0.14, 0, 0.14]) put(part(G.box(0.007, x === 0 ? 0.7 : 0.55, 0.004), 0x4a2c18, { pos: [x, x === 0 ? -0.03 : 0.05, -0.051], outline: false }));
+      for (const y of [0.24, -0.08]) put(part(G.box(y > 0 ? 0.5 : 0.42, 0.04, 0.012), 0x6a6e74, { pos: [0, y, -0.054], outline: false, metal: 0.75, rough: 0.4 }));
+    }
+    // Щит висит вертикально, предплечье проходит за ним поперёк: ручка под кулаком стоймя, ремень — петлёй вокруг руки
+    put(part(tube('shgrip2', [[-0.062, 0.175, -0.045], [-0.062, 0.155, -0.088], [-0.062, 0.05, -0.097], [-0.062, -0.055, -0.088], [-0.062, -0.075, -0.045]], 0.02, 0.02, 7, 18), 0x4a2a18, LT));
+    put(part(tube('shstrap2', [[-0.2, 0.17, -0.04], [-0.2, 0.165, -0.13], [-0.2, 0.115, -0.2], [-0.2, 0.05, -0.215], [-0.2, -0.015, -0.2], [-0.2, -0.065, -0.13], [-0.2, -0.07, -0.04]], 0.012, 0.012, 6, 28, 2.4), 0x4a2a18, LT));
+    if (fine()) for (const [x, y] of [[-0.062, 0.19], [-0.062, -0.09], [-0.2, 0.185], [-0.2, -0.085]]) put(part(G.sphere(0.013, 7, 5), 0xc9a24a, { pos: [x, y, -0.052], outline: false, metal: 0.9, rough: 0.3 }));
+  }
   if (!r) {
     // Рыцарский щит (базовый воин): стальная окантовка, поле в четверти (жёлтое и красное), выпуклый крест-паттэ
     const heater: [number, number][] = [[-0.28, 0.34], [0.28, 0.34], [0.285, 0.08], [0.25, -0.1], [0.17, -0.26], [0, -0.42], [-0.17, -0.26], [-0.25, -0.1], [-0.285, 0.08]];

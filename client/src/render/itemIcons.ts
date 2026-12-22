@@ -81,7 +81,7 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
   }
   if (slot === 'amulet') {
     const g = new THREE.Group();
-    buildAmulet(g, tpl, rarity, built);
+    buildAmulet(g, tpl, rarity, built, 'icon', (_a, y) => 0.281 - Math.max(0, y - 0.5) * 0.36, 0);
     g.rotation.y = 0.35;
     return { obj: g };
   }

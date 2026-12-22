@@ -3,6 +3,7 @@ import type { MobKind } from '@game/shared';
 import { HitFlash, Jolt, PUSH } from './impact';
 import { G, blobShadow, glow, part, toon } from './toon';
 import { bake, releaseBaked } from './bake';
+import { MOB_ATTACKS, MOB_KEYS, chunkAt, pickDeath, type Chunk, type DieKind, type MobAttack, type MobPose } from './mobMoves';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { buildCreature, type Creature } from './dragons';
 import { footShape, gait, handShape, headShape, legHeight, limb, torsoShape, type LegPose } from './anatomy';
@@ -219,6 +220,10 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
   return { body, torso, head, armL, armR, legL, legR, handL, handR, kneeL, kneeR, elbowL, elbowR, thigh, shin, chestY: shoulderY };
 }
 
+const _dv = new THREE.Vector3();
+const _dq = new THREE.Quaternion();
+const _dq2 = new THREE.Quaternion();
+
 export class MobModel {
   readonly kind: MobKind;
   readonly root = new THREE.Group();
@@ -251,7 +256,28 @@ export class MobModel {
   private dieDir = Math.random() < 0.6 ? -1 : 1;
   private dieSide = (Math.random() - 0.5) * 0.6;
   private dieHit = false;
+  private dieKind: DieKind | null = null;
+  /** Последний удар: направление (в осях моба) и был ли он сильным. */
+  private hitX = 0;
+  private hitZ = -1;
+  private hitHard = false;
+  private chunks: Chunk[] | null = null;
+  private restPos: [THREE.Object3D, THREE.Vector3, THREE.Quaternion][] | null = null;
+  private shadowK = 1;
+  /** Текущая поза (сглаживается к цели), удар и его номер. */
+  private pose: MobPose | null = null;
+  private attack: MobAttack | null = null;
+  private attackN = Math.floor(Math.random() * 3);
+  private wasWindup = false;
+  private wepBase = 0;
+  private mvS = 0;
+  private prevX = NaN;
+  private prevZ = 0;
+  private v = 0;
+  private back = 1;
+  private readonly seed = Math.random() * 20;
   impact = 0;
+  private shadow!: THREE.Object3D;
   private stars = new THREE.Group();
   private ice: THREE.Mesh;
   readonly height: number;
@@ -364,6 +390,7 @@ export class MobModel {
         club.add(part(G.cyl(0.1, 0.06, 0.32, 8), 0x8a5a2b, { pos: [0, 0.48, 0], outline: 0.02 }));
         for (let i = 0; i < 3; i++) club.add(part(G.cone(0.03, 0.08, 4), 0xcfd8dc, { pos: [Math.cos(i * 2) * 0.1, 0.5 + i * 0.07, Math.sin(i * 2) * 0.1], rot: [0, 0, -Math.cos(i * 2) * 1.5], outline: false }));
         club.rotation.x = Math.PI / 2 - 0.4;
+        this.wepBase = club.rotation.x;
         r.handR.add(club);
         this.rig = r;
         this.inner.add(r.body);
@@ -568,6 +595,7 @@ export class MobModel {
         axe.add(part(G.cone(0.04, 0.2, 6), 0xb8c2cc, { pos: [-0.14, 0.8, 0], rot: [0, 0, Math.PI / 2], outline: false, metal: 0.9 }));
         axe.add(part(G.sphere(0.05, 8, 6), 0x4a4a52, { pos: [0, -0.2, 0], outline: false, metal: 0.8 }));
         axe.rotation.x = Math.PI / 2 - 0.4;
+        this.wepBase = axe.rotation.x;
         r.handR.add(axe);
         scale = 1.3;
         r.body.scale.setScalar(scale);
@@ -607,6 +635,7 @@ export class MobModel {
         sword.add(part(G.box(0.22, 0.04, 0.05), 0x8a7a5a, { pos: [0, 0.15, 0], metal: 0.7, outline: false }));
         sword.add(part(G.box(0.07, 0.62, 0.018), 0xc8d0d8, { pos: [0, 0.47, 0], metal: 0.9, rough: 0.3, outline: 0.01 }));
         sword.rotation.x = Math.PI / 2 - 0.4;
+        this.wepBase = sword.rotation.x;
         r.handR.add(sword);
         this.rig = r;
         this.inner.add(r.body);
@@ -653,6 +682,7 @@ export class MobModel {
         club.add(part(G.cyl(0.2, 0.12, 0.9, 10), 0x7a5030, { pos: [0, 0.8, 0], outline: 0.02, map: barkTex() }));
         for (let i = 0; i < 6; i++) club.add(part(G.cone(0.04, 0.16, 5), 0xb8c2cc, { pos: [Math.cos(i * 1.9) * 0.18, 0.75 + (i % 3) * 0.17, Math.sin(i * 1.9) * 0.18], rot: [Math.sin(i * 1.9) * 1.4, 0, -Math.cos(i * 1.9) * 1.4], metal: 0.8, outline: false }));
         club.rotation.x = Math.PI / 2 - 0.5;
+        this.wepBase = club.rotation.x;
         r.handR.add(club);
         scale = 1.75;
         r.body.scale.setScalar(scale);
@@ -856,6 +886,7 @@ export class MobModel {
           // Своя группа: молот прячется, пока летит
           hammer.userData.anim = true;
           hammer.userData.ownMesh = true;
+          this.wepBase = hammer.rotation.x;
           r.handR.add(hammer);
           this.weapon = hammer;
         }
@@ -872,6 +903,7 @@ export class MobModel {
     this.scale = scale;
     const sh = blobShadow(shadow);
     this.root.add(sh);
+    this.shadow = sh;
 
     for (let i = 0; i < 3; i++) {
       const s = new THREE.Mesh(G.ico(0.07, 0), glow(0xffe14a, 1, false));
@@ -891,12 +923,26 @@ export class MobModel {
       const leather = leatherTex();
       texturize(this.inner, { 0x5a4a3a: hair, 0x1a1612: hair, 0x2a2214: hair, 0x3a2414: leather, 0x4a3020: leather, 0x6a4428: leather, 0x7a4a26: leather, 0x6a4024: leather }, (hex, map) => toon(hex, { map }));
     }
+    // Исходная поза всех костей: модель из пула не должна помнить позу гибели
+    const rest: typeof this.restPos = (this.restPos = []);
+    if (this.rig || this.creature) {
+      this.inner.traverse((o) => {
+        if (o !== this.inner && !(o as THREE.Mesh).isMesh) rest.push([o, o.position.clone(), o.quaternion.clone()]);
+      });
+    }
+    this.shadowK = this.shadow.scale.x;
     // Склеиваем детали — в разы меньше отрисовок на каждого моба
     bake(this.inner);
   }
 
   playAttack() {
     this.atkT = 0;
+    this.attack ??= this.nextAttack();
+  }
+
+  private nextAttack(): MobAttack | null {
+    const list = MOB_ATTACKS[this.kind];
+    return list ? list[this.attackN++ % list.length] : null;
   }
 
   /** Модель больше не нужна (пул переполнен): освободить склейку и скелет. */
@@ -919,9 +965,22 @@ export class MobModel {
     this.dieDir = Math.random() < 0.6 ? -1 : 1;
     this.dieSide = (Math.random() - 0.5) * 0.6;
     this.dieHit = false;
+    this.dieKind = null;
+    this.chunks = null;
+    this.hitHard = false;
+    for (const [o, p, q] of this.restPos ?? []) {
+      o.position.copy(p);
+      o.quaternion.copy(q);
+    }
+    this.pose = null;
+    this.attack = null;
+    this.prevX = NaN;
+    this.v = this.mvS = 0;
     this.impact = 0;
     this.stars.visible = false;
     this.ice.visible = false;
+    this.shadow.position.set(0, this.shadow.position.y, 0);
+    this.shadow.scale.setScalar(this.shadowK);
     this.windT = this.throwT = this.catchT = 99;
     this.wasOut = this.wasWind = false;
     if (this.weapon) this.weapon.visible = true;
@@ -934,7 +993,7 @@ export class MobModel {
 
   /** Сколько длится гибель до исчезновения: тело падает, лежит и уходит в землю. */
   get deathTime(): number {
-    return this.kind === 'ember' ? 0.8 : this.kind === 'dragon' ? 4.2 : this.heavy ? 3.0 : 2.3;
+    return this.kind === 'ember' ? 0.8 : this.kind === 'dragon' ? 4.4 : this.heavy ? 3.4 : 2.6;
   }
 
   private landed(power: number) {
@@ -964,52 +1023,218 @@ export class MobModel {
       return;
     }
     if (this.slime) {
-      // Растекается лужей и впитывается
-      const k = ss(d / 0.35);
+      // Вздрагивает, вытягивается вверх, шлёпается, дрожит студнем и растекается лужей
+      const up = d < 0.16 ? Math.sin((d / 0.16) * Math.PI) : 0;
+      const k = ss((d - 0.14) / 0.24);
       if (k >= 1) this.landed(0.5);
-      this.slime.position.set(0, 0, 0);
-      this.slime.scale.set(1 + k * 0.7, Math.max(0.05, 1 - k * 0.85), 1 + k * 0.7);
+      const wob = d > 0.36 ? Math.sin((d - 0.36) * 26) * Math.exp(-(d - 0.36) * 5) : 0;
+      this.slime.position.set(0, up * 0.25, 0);
+      this.slime.rotation.y = up * 0.4;
+      this.slime.scale.set(1 + k * 0.75 - up * 0.2 + wob * 0.1, Math.max(0.05, 1 - k * 0.86 + up * 0.45 - wob * 0.05), 1 + k * 0.75 - up * 0.2 - wob * 0.1);
       I.position.y = -sink * 0.25;
       if (sink > 0) I.scale.set(1, Math.max(0.01, 1 - sink), 1);
       return;
     }
-    const fall = Math.min(1, Math.pow(Math.max(0, d - 0.28) / 0.44, 2));
-    const lk = Math.min(1, Math.max(0, (d - 0.72) / 0.22));
-    const land = d > 0.72 ? Math.sin(lk * Math.PI) * (1 - lk) : 0;
-    if (fall >= 1) this.landed(power);
     if (this.rig) {
       const r = this.rig;
-      const dir = this.dieDir;
-      const recoil = d < 0.14 ? ss(d / 0.14) : 1 - ss((d - 0.14) / 0.3);
-      const buckle = ss((d - 0.08) / 0.42);
-      const lie = ss((d - 0.72) / 0.4);
-      const thL = -buckle * 0.8 * (1 - lie * 0.65);
-      const thR = -buckle * 0.5 * (1 - lie * 0.6) + lie * 0.2;
-      const knL = buckle * 1.5 * (1 - lie * 0.6);
-      const knR = buckle * 1.15 * (1 - lie * 0.5);
-      r.legL.rotation.set(thL, 0, -lie * 0.15);
-      r.legR.rotation.set(thR, 0, lie * 0.2);
-      r.kneeL.rotation.x = knL;
-      r.kneeR.rotation.x = knR;
-      r.torso.rotation.set(-recoil * 0.4 + dir * buckle * 0.3 * (1 - fall), recoil * this.dieSide, 0);
-      r.head.rotation.set(-recoil * 0.5 + lie * dir * 0.3, lie * (this.dieSide >= 0 ? 1 : -1), 0);
-      const back = dir < 0;
-      // Лежащий: руки вдоль земли, раскинуты в стороны
-      r.armL.rotation.set((-0.4 - recoil * 1.1) * (1 - lie) + lie * (back ? 0.2 : -0.2), 0, -recoil * 0.3 * (1 - lie) - lie * 1.1);
-      r.armR.rotation.set((-0.5 - recoil * 0.9) * (1 - lie) + lie * (back ? 0.15 : -0.15), 0, recoil * 0.3 * (1 - lie) + lie * 1.0);
-      r.elbowL.rotation.x = -0.7 * (1 - lie) - 0.2;
-      r.elbowR.rotation.x = -0.5 * (1 - lie) - 0.3;
-      const drop = r.thigh + r.shin - Math.max(legHeight(thL, knL, r.thigh, r.shin), legHeight(thR, knR, r.thigh, r.shin));
-      r.body.position.y = 0;
-      I.rotation.set(dir * ((Math.PI / 2) * fall - land * 0.13), 0, this.dieSide * fall);
-      I.position.set(0, (-drop * (1 - fall) + 0.22 * fall) * this.scale - sink * 0.5 * this.scale, 0);
+      this.dieRig(r, d, sink, power, ss);
+      if (this.wepBase && this.dieKind !== 'crumble') {
+        // Оружие из упавшей руки ложится на землю, а не торчит вверх
+        const at = this.dieKind === 'knees' ? 1.0 : this.dieKind === 'fly' ? 0.4 : 0.68;
+        const tot = r.armR.rotation.x + r.elbowR.rotation.x + this.wepBase;
+        r.handR.rotation.x = ((r.armR.rotation.x < -1 ? 0 : Math.PI) - tot) * ss((d - at) / 0.25);
+      }
       return;
     }
-    // Звери, дракончики, дракон: подкашиваются и заваливаются на бок
+    // Звери и драконы: своя гибель у каждого вида; тело заваливается на бок (дракон — на брюхо)
+    const c = this.creature!;
     const side = this.dieSide >= 0 ? 1 : -1;
+    c.die?.(Math.min(d, 0.05), d);
+    const roll = c.dieRoll ?? 1.45;
+    const at = c.dieLand ?? 0.72;
+    const fall = Math.min(1, Math.pow(Math.max(0, d - 0.2) / (at - 0.2), 2));
+    const lk = Math.min(1, Math.max(0, (d - at) / 0.24));
+    const land = Math.sin(lk * Math.PI) * (1 - lk);
+    if (fall >= 1) this.landed(power);
     const stag = d < 0.3 ? Math.sin((d / 0.3) * Math.PI) : 0;
-    I.rotation.set(-stag * 0.15 + fall * 0.1, 0, side * (fall * 1.45 - land * 0.1));
-    I.position.set(0, -ss((d - 0.1) / 0.4) * 0.15 * (1 - fall) + fall * this.height * 0.12 - sink * this.height * 0.35, 0);
+    // Бежал — летит кувырком вперёд, стоял — валится от удара
+    const tum = roll > 1 && this.dieKind === 'fly' ? ss(d / (at + 0.05)) : 0;
+    const slide = (1 - Math.exp(-Math.max(0, d) * 4)) * (roll > 1 ? 0.7 : roll > 0.3 ? 0.5 : 0);
+    const h = this.height * 0.45;
+    const rx = tum * Math.PI * 2 - stag * 0.15;
+    I.rotation.set(rx, 0, side * (fall * roll - land * 0.12));
+    const dirX = tum ? 0 : this.hitX;
+    const dirZ = tum ? 1.6 : this.hitZ;
+    I.position.set(dirX * slide, h * (1 - Math.cos(rx)) * (tum > 0 && tum < 1 ? 1 : 0) + land * 0.12 + (roll > 1 ? fall * this.height * 0.12 : 0) - sink * this.height * 0.4, dirZ * slide - Math.sin(rx) * h);
+  }
+
+  /** Гибель гуманоида: колени и падение, с колен ничком, с разворотом, отброшен, рассыпался, повален как дерево. */
+  private dieRig(r: Rig, d: number, sink: number, power: number, ss: (x: number) => number) {
+    const I = this.inner;
+    const kind = this.dieKind!;
+    const dir = this.dieDir;
+    const s1 = this.dieSide >= 0 ? 1 : -1;
+    const set = (g: THREE.Object3D, x: number, y = 0, z = 0) => g.rotation.set(x, y, z);
+    const bounce = (at: number, len = 0.22) => {
+      const k = Math.min(1, Math.max(0, (d - at) / len));
+      return Math.sin(k * Math.PI) * (1 - k);
+    };
+    set(r.handR, 0);
+    set(r.handL, 0);
+    r.torso.scale.y = 1;
+    r.body.rotation.set(0, 0, 0);
+    if (kind === 'crumble') {
+      this.crumble(r, d, sink);
+      return;
+    }
+    const legs = (thL: number, knL: number, thR: number, knR: number, spL = 0, spR = 0) => {
+      set(r.legL, thL, 0, -spL);
+      set(r.legR, thR, 0, spR);
+      set(r.kneeL, knL);
+      set(r.kneeR, knR);
+      return r.thigh + r.shin - Math.max(legHeight(thL, knL, r.thigh, r.shin), legHeight(thR, knR, r.thigh, r.shin));
+    };
+    r.body.position.y = 0;
+    const down = sink * 0.55 * this.scale;
+    if (kind === 'timber') {
+      // Древень: содрогнулся, скрипит, медленно кренится — и рушится во весь рост
+      const shiver = d < 0.5 ? Math.sin(d * 60) * 0.03 * (1 - d / 0.5) : 0;
+      const fall = Math.pow(Math.min(1, Math.max(0, d - 0.3) / 1.05), 3);
+      if (fall >= 1) this.landed(power * 1.2);
+      const lag = Math.max(0, fall - Math.pow(fall, 0.5)) - fall * (1 - fall) * 0.8;
+      const drop = legs(shiver, 0.05, -shiver, 0.05, 0.03, 0.03);
+      const lie = ss((d - 1.35) / 0.3);
+      set(r.torso, -bounce(1.35) * 0.12 * dir, shiver);
+      set(r.head, lag * 0.5 * dir + lie * dir * 0.2, lie * 0.5 * s1);
+      // Руки-ветви отстают от падения и хлещут о землю
+      set(r.armL, -0.3 - (1 - fall) * ss(d / 0.35) * 1.5 + lie * 0.3, 0, -0.5 - lie * 0.6);
+      set(r.armR, -0.3 - (1 - fall) * ss(d / 0.35) * 1.8 + lie * 0.3, 0, 0.5 + lie * 0.7);
+      set(r.elbowL, -0.6 * (1 - lie) - 0.1);
+      set(r.elbowR, -0.7 * (1 - lie) - 0.1);
+      I.rotation.set(dir * ((Math.PI / 2) * fall - bounce(1.35) * 0.07), 0, shiver + this.dieSide * 0.5 * fall);
+      I.position.set(0, -drop * this.scale * (1 - fall) + 0.24 * fall * this.scale - down, 0);
+      return;
+    }
+    if (kind === 'knees') {
+      // Отшатнулся, рухнул на колени, секунду держится, голова падает — и валится ничком
+      const recoil = d < 0.12 ? ss(d / 0.12) : 1 - ss((d - 0.12) / 0.25);
+      const kn = Math.min(1, Math.pow(Math.max(0, d - 0.12) / 0.26, 2));
+      const sway = d > 0.38 && d < 0.95 ? Math.sin((d - 0.38) * 9) * 0.07 * (0.95 - d) * 1.7 : 0;
+      const fall = Math.pow(Math.min(1, Math.max(0, d - 0.72) / 0.42), 2.2);
+      const lie = ss((d - 1.14) / 0.3);
+      if (fall >= 1) this.landed(power);
+      const un = 1 - fall * 0.86;
+      const drop = legs((-0.12 - (1 - kn) * 0.25 * kn) * un, 1.62 * kn * un, 0.08 * un + fall * 0.1, 1.5 * kn * un, 0.08 + lie * 0.08, 0.08 + lie * 0.12);
+      const thud = bounce(0.38, 0.2);
+      set(r.torso, -recoil * 0.35 + thud * 0.3 + ss((d - 0.4) / 0.4) * 0.22 * (1 - lie), recoil * this.dieSide + sway, sway * 1.5);
+      set(r.head, -recoil * 0.45 + ss((d - 0.4) / 0.35) * 0.5 * (1 - lie * 1.2), lie * 0.9 * s1, sway * 2);
+      const hang = ss((d - 0.15) / 0.3);
+      set(r.armL, -0.4 - recoil * 0.9 + hang * 0.55 - lie * 0.5, 0, -0.2 - lie * 1.0);
+      set(r.armR, -0.5 - recoil * 0.7 + hang * 0.65 - lie * 1.7, 0, 0.2 + lie * 0.5);
+      set(r.elbowL, -0.9 + hang * 0.6 - lie * 0.5);
+      set(r.elbowR, -0.8 + hang * 0.55);
+      I.rotation.set((Math.PI / 2) * fall - bounce(1.14) * 0.12, 0, this.dieSide * fall);
+      I.position.set(0, (-drop * (1 - fall) + 0.22 * fall) * this.scale - down, -recoil * 0.12 * this.scale);
+      return;
+    }
+    if (kind === 'fly') {
+      // Удар отрывает от земли: летит по дуге, руки и ноги отстают, падает, скользит и замирает
+      const T = 0.42;
+      const u = Math.min(1, d / T);
+      if (u >= 1) this.landed(power);
+      const l = Math.hypot(this.hitX, this.hitZ) || 1;
+      const dist = (this.kind === 'orc' ? 0.75 : 1.05) * this.scale;
+      const run = d < T ? u * dist : dist * (1 + 0.45 * (1 - Math.exp(-(d - T) * 6)));
+      const arc = Math.sin(u * Math.PI) * 0.42 * this.scale;
+      const lie = ss((d - T) / 0.28);
+      const air = Math.sin(Math.min(1, u) * Math.PI * 0.5) * (1 - lie);
+      legs(-air * 0.9 * -dir + lie * 0.05, air * 0.5 + lie * 0.35, -air * 0.6 * -dir - lie * 0.25, air * 0.9 + lie * 0.6, lie * 0.2, 0.1 + lie * 0.15);
+      set(r.torso, air * 0.45 * -dir, s1 * air * 0.4 + lie * this.dieSide * 0.4);
+      set(r.head, air * 0.5 * -dir + lie * 0.1, lie * 0.7 * s1);
+      set(r.armL, -1.4 * air + lie * 0.1, 0, -0.5 * air - lie * 1.25);
+      set(r.armR, -1.7 * air - lie * 0.3, 0, 0.6 * air + lie * 1.5);
+      set(r.elbowL, -0.3 - lie * 0.4);
+      set(r.elbowR, -0.25 - lie * 0.2);
+      const tilt = ss(u * 1.05);
+      I.rotation.set(dir * ((Math.PI / 2) * tilt - bounce(T, 0.24) * 0.16), 0, this.dieSide * tilt * 1.4);
+      I.position.set((this.hitX / l) * run, arc + 0.2 * tilt * this.scale + bounce(T, 0.24) * 0.22 * this.scale - down, (this.hitZ / l) * run);
+      return;
+    }
+    // «drop» — колени подкосились, упал; «spin» — удар развернул, ноги заплелись
+    const spin = kind === 'spin';
+    const fall = Math.min(1, Math.pow(Math.max(0, d - 0.28) / 0.44, 2));
+    const land = bounce(0.72);
+    if (fall >= 1) this.landed(power);
+    const recoil = d < 0.14 ? ss(d / 0.14) : 1 - ss((d - 0.14) / 0.3);
+    const buckle = ss((d - 0.08) / 0.42);
+    const lie = ss((d - 0.72) / 0.4);
+    const turn = spin ? ss(d / 0.62) : 0;
+    const cross = spin ? Math.sin(turn * Math.PI) : 0;
+    const drop = legs(-buckle * 0.8 * (1 - lie * 0.65) + cross * 0.4, buckle * 1.5 * (1 - lie * 0.6), -buckle * 0.5 * (1 - lie * 0.6) + lie * 0.2 - cross * 0.5, buckle * 1.15 * (1 - lie * 0.5), lie * 0.15 - cross * 0.25, lie * 0.2 - cross * 0.25);
+    const fd = spin ? -dir : dir;
+    set(r.torso, -recoil * 0.4 + fd * buckle * 0.3 * (1 - fall), recoil * this.dieSide + cross * 0.7 * s1);
+    set(r.head, -recoil * 0.5 + lie * fd * 0.3, lie * s1 - cross * 0.6 * s1);
+    const back = fd < 0;
+    // Лежащий: руки вдоль земли, раскинуты; при развороте их разносит в стороны
+    set(r.armL, (-0.4 - recoil * 1.1) * (1 - lie) + lie * (back ? 0.2 : -0.2), 0, -recoil * 0.3 * (1 - lie) - cross * 1.1 - lie * 1.1);
+    set(r.armR, (-0.5 - recoil * 0.9) * (1 - lie) + lie * (back ? 0.15 : -0.15), 0, recoil * 0.3 * (1 - lie) + cross * 1.2 + lie * 1.0);
+    set(r.elbowL, -0.7 * (1 - lie) * (1 - cross) - 0.2);
+    set(r.elbowR, -0.5 * (1 - lie) * (1 - cross) - 0.3);
+    I.rotation.set(dir * ((Math.PI / 2) * fall - land * 0.13), turn * Math.PI * s1, this.dieSide * fall);
+    const push = ss(d / 0.5) * 0.3 * this.scale;
+    I.position.set(this.hitX * push, (-drop * (1 - fall) + 0.22 * fall) * this.scale - down, this.hitZ * push);
+  }
+
+  /** Скелет рассыпается: череп подскакивает и катится, руки и ноги отваливаются, рёбра оседают последними. */
+  private crumble(r: Rig, d: number, sink: number) {
+    if (!this.chunks) {
+      const base = r.torso.position.clone();
+      const s = this.dieSide >= 0 ? 1 : -1;
+      const l = Math.hypot(this.hitX, this.hitZ) || 1;
+      const [hx, hz] = [(this.hitX / l) * 1.3, (this.hitZ / l) * 1.3];
+      const j = () => (Math.random() - 0.5) * 0.7;
+      const mk = (o: THREE.Object3D, inTorso: boolean, v: [number, number, number], spin: [number, number, number], lie: [number, number, number], floor: number, wait: number): Chunk => ({
+        o, p: inTorso ? o.position.clone().add(base) : o.position.clone(), v: new THREE.Vector3(v[0] + hx, v[1], v[2] + hz), spin: new THREE.Vector3(...spin), lie: new THREE.Euler(...lie), floor, wait,
+      });
+      // Рука или нога лежит плашмя: смотрит под углом a, сгиб локтя и колена — в плоскости земли
+      const flat = (a: number, up: number): [number, number, number] => {
+        const y = new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a));
+        const x = new THREE.Vector3(0, up, 0);
+        const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)));
+        return [e.x, e.y, e.z];
+      };
+      this.chunks = [
+        mk(r.torso, false, [j() * 0.3, 0.4, j() * 0.3], [s * 0.5, 0, 0.6 * s], [-1.35, 0.4 * s, 0.25 * s], 0.13, 0.12),
+        mk(r.head, true, [j(), 2.6, j()], [7, 2 * s, 3], [0.5, 1.1 * s, 1.0 * s], 0.2, 0.02),
+        mk(r.armL, true, [-1.1 + j(), 1.4, j()], [3, 0, -5], flat(-1.9, s), 0.09, 0.05),
+        mk(r.armR, true, [1.1 + j(), 1.7, j()], [-4, 0, 5], flat(1.2, -s), 0.09, 0.04),
+        mk(r.legL, false, [-0.35 + j() * 0.4, 0.2, j() * 0.5], [-2.5, 0, -1], flat(-0.5, 1), 0.09, 0.16),
+        mk(r.legR, false, [0.4 + j() * 0.4, 0.2, j() * 0.5], [2.5, 0, 1], flat(2.6, -1), 0.09, 0.2),
+      ];
+    }
+    const T = this.chunks[0];
+    chunkAt(T, d, T.o.position, T.o.quaternion);
+    _dq.copy(T.o.quaternion).invert();
+    for (const c of this.chunks) {
+      if (c === T) continue;
+      chunkAt(c, d, _dv, _dq2);
+      if (c.o === r.head || c.o === r.armL || c.o === r.armR) {
+        // Дети корпуса: из осей тела — в оси падающего корпуса
+        c.o.position.copy(_dv.sub(T.o.position).applyQuaternion(_dq));
+        c.o.quaternion.copy(_dq).multiply(_dq2);
+      } else {
+        c.o.position.copy(_dv);
+        c.o.quaternion.copy(_dq2);
+      }
+    }
+    const k = Math.min(1, d / 0.4);
+    r.kneeL.rotation.x = 0.25 * k;
+    r.kneeR.rotation.x = 0.5 * k;
+    r.elbowL.rotation.x = -0.35 * k;
+    r.elbowR.rotation.x = -0.6 * k;
+    if (d > 0.45) this.landed(0.7);
+    this.inner.rotation.set(0, 0, 0);
+    this.inner.position.set(0, -sink * 0.4 * this.scale, 0);
   }
 
   /** Мировая позиция пасти (дракон и дракончики) — оттуда вырывается огонь. */
@@ -1041,6 +1266,136 @@ export class MobModel {
     const a = this.root.rotation.y;
     const back = dx * Math.sin(a) + dz * Math.cos(a);
     if (Math.abs(back) > 0.25) this.dieDir = back < 0 ? -1 : 1;
+    this.hitX = dx * Math.cos(a) - dz * Math.sin(a);
+    this.hitZ = back;
+    this.hitHard = crit || blunt;
+  }
+
+  /** Настоящая скорость по смещению — темп шага от неё; пятится — ноги идут назад. */
+  private track(dt: number, mv: boolean) {
+    if (dt <= 0) return;
+    const { x, z } = this.root.position;
+    const [dx, dz] = Number.isNaN(this.prevX) ? [0, 0] : [x - this.prevX, z - this.prevZ];
+    this.prevX = x;
+    this.prevZ = z;
+    const l = Math.hypot(dx, dz);
+    const v = l > 2 ? 0 : l / dt;
+    this.v += (v - this.v) * Math.min(1, dt * 8);
+    this.mvS += ((mv ? 1 : 0) - this.mvS) * Math.min(1, dt * 9);
+    const fwd = dx * Math.sin(this.root.rotation.y) + dz * Math.cos(this.root.rotation.y);
+    if (l > 0.004) this.back += ((fwd < -0.3 * l ? -1 : 1) - this.back) * Math.min(1, dt * 10);
+    // Без смещения (лист снимков) — обычная скорость вида
+    const V = this.v > 0.4 ? this.v : mv ? 3 : 0;
+    if (this.mvS < 0.02) return;
+    if (!this.rig) {
+      this.walk += dt * 10 * this.mvS;
+      return;
+    }
+    const A = (0.42 + 0.3 * this.runK) * (this.rig.thigh + this.rig.shin + 0.08) * this.scale;
+    this.walk += dt * THREE.MathUtils.clamp((V * 1.42) / A, this.scale > 1.6 ? 3 : 5, 14) * this.back * Math.min(1, this.mvS * 1.5);
+  }
+
+  /** Насколько бежит, а не идёт: гоблины и разбойники трусят, великаны шагают. */
+  private get runK(): number {
+    return this.kind === 'goblin' ? 0.85 : this.kind === 'bandit' ? 0.7 : this.kind === 'orc' ? 0.35 : this.kind === 'skeleton' ? 0.25 : 0;
+  }
+
+  /** Гуманоид: шаг, живая стойка, замах и удар. Поза плавно идёт к цели — без рывков между состояниями. */
+  private animRig(r: Rig, dt: number, st: MobAnimInput) {
+    const t = this.t + this.seed;
+    const mvK = this.mvS;
+    const runK = this.runK;
+    const giant = this.kind === 'troll' || this.kind === 'ogre' || this.kind === 'treant';
+    const heavy = giant || this.kind === 'orc';
+    const archer = this.kind === 'skeleton';
+    const sn = Math.sin(this.walk);
+    const idle = 1 - mvK;
+    // Стойка: вес с ноги на ногу, взгляд блуждает; на ходу — встречный мах рук и разворот плеч
+    const sw = sn * mvK * (giant ? 0.34 : 0.5 + runK * 0.25);
+    const T: MobPose = {
+      rx: sw * 0.8 - (heavy ? 0.12 : 0.2),
+      rz: (heavy ? 0.26 : 0.14) + Math.sin(t * 1.9) * 0.02,
+      er: (heavy ? 0.5 : 0.45) + runK * mvK * 0.7 + Math.max(0, -sw) * 0.4,
+      th: this.wepBase - 0.35 + sw * 0.2,
+      lx: -sw,
+      lz: -(heavy ? 0.28 : 0.16) - Math.sin(t * 1.9) * 0.02,
+      el: (heavy ? 0.5 : 0.4) + runK * mvK * 0.8 + Math.max(0, sw) * 0.4,
+      yaw: -sn * mvK * (giant ? 0.2 : 0.14) + Math.sin(t * 0.6) * 0.06 * idle,
+      lean: (giant ? 0.1 : 0.04) + mvK * (0.1 + runK * 0.14),
+      roll: sn * mvK * (heavy ? 0.09 : 0.03) + Math.sin(t * 0.8) * 0.03 * idle,
+      stride: 0,
+      crouch: (heavy ? 0.06 : 0.03) + (this.kind === 'goblin' ? 0.05 : 0),
+      head: -(giant ? 0.06 : 0.02) - mvK * (0.06 + runK * 0.08) + Math.sin(t * 2.4) * 0.02,
+      hy: Math.sin(t * 0.47) * 0.35 * idle * (this.kind === 'goblin' ? 1.3 : 1) + sn * mvK * 0.1,
+    };
+    let rate = 13;
+    if (st.windup && !this.wasWindup) this.attack = this.nextAttack();
+    this.wasWindup = st.windup;
+    const slow = giant ? 1.5 : heavy ? 1.2 : 1;
+    const a = this.atkT / slow;
+    const A = this.attack;
+    if (A && a < 0.62) {
+      const K = a < 0.12 ? A.hit : a < 0.3 ? A.end : null;
+      if (K) Object.assign(T, K);
+      rate = a < 0.12 ? 48 : a < 0.3 ? 16 : 7.5;
+    } else if (A && st.windup) {
+      Object.assign(T, A.wind);
+      // Напряжение перед ударом: оружие дрожит в крайней точке
+      T.rx += Math.sin(this.t * 34) * 0.025;
+      rate = giant ? 6.5 : heavy ? 8 : 15;
+    } else if (a >= 0.62 && !st.windup) this.attack = null;
+    if (st.stun) {
+      // Оглушён: голова болтается, руки повисли, покачивается
+      Object.assign(T, { rx: 0.15, lx: 0.15, er: 0.25, el: 0.25, th: 2.4, lean: 0.22, head: 0.35 + Math.sin(this.t * 3.1) * 0.12, hy: Math.sin(this.t * 2.3) * 0.35, roll: Math.sin(this.t * 2.3) * 0.1, crouch: 0.1 });
+    }
+    let aiming = false;
+    if (archer) {
+      // Выстрел из лука: левая рука с луком вытянута к цели, правая на уровне плеча натягивает тетиву к щеке;
+      // после выстрела рука отлетает назад и тянется к колчану за новой стрелой
+      aiming = st.windup || this.atkT < 0.42;
+      this.drawK = st.windup ? Math.min(1, this.drawK + dt * 2.5) : Math.max(0, this.drawK - dt * 12);
+      if (aiming) {
+        const rel = !st.windup ? Math.min(1, this.atkT / 0.12) * (1 - Math.max(0, this.atkT - 0.2) / 0.22) : 0;
+        Object.assign(T, { lx: -1.5, lz: -0.05, el: 0.05, rx: 0.05 + this.drawK * 0.45 + rel * 0.25, rz: 1.3 + rel * 0.25, er: 1.6 + this.drawK * 0.85 - rel * 0.7, lean: -0.03 - rel * 0.06, yaw: 0, roll: 0, head: 0, hy: 0, stride: 0.22 });
+        rate = 26;
+      } else if (this.atkT < 1.0) {
+        Object.assign(T, { rx: -2.7, rz: 0.35, er: 1.9, lx: -0.8, el: 0.5 });
+        rate = 9;
+      }
+    }
+    if (st.frozen) rate = 0;
+    if (!this.pose) this.pose = { ...T };
+    const C = this.pose;
+    const e = 1 - Math.exp(-rate * dt);
+    for (const k of MOB_KEYS) C[k] += (T[k] - C[k]) * e;
+
+    gait(this.walk, mvK, runK, this.poseL);
+    gait(this.walk + Math.PI, mvK, runK, this.poseR);
+    const st2 = C.stride * (1 - mvK * 0.7);
+    this.poseL.thigh -= C.crouch * 1.7 + st2 * 0.85;
+    this.poseL.knee += C.crouch * 3.3 + Math.max(0, st2) * 0.7 + Math.max(0, -st2) * 0.2;
+    this.poseR.thigh -= C.crouch * 1.7 - st2 * 0.55;
+    this.poseR.knee += C.crouch * 3.3 + Math.max(0, st2) * 0.3 + Math.max(0, -st2) * 0.6;
+    const wide = heavy ? 0.09 : 0.04;
+    r.legL.rotation.set(this.poseL.thigh, 0, -wide - C.roll * 0.5);
+    r.legR.rotation.set(this.poseR.thigh, 0, wide - C.roll * 0.5);
+    r.kneeL.rotation.x = this.poseL.knee;
+    r.kneeR.rotation.x = this.poseR.knee;
+    // Стопы на земле: тело опускается вместе со сгибом ног; трусцой — подскок в фазе полёта
+    const drop = r.thigh + r.shin - Math.max(legHeight(this.poseL.thigh, this.poseL.knee, r.thigh, r.shin), legHeight(this.poseR.thigh, this.poseR.knee, r.thigh, r.shin));
+    r.body.position.y = (-drop + runK * mvK * 0.09 * Math.abs(sn)) * this.scale;
+    r.body.rotation.set(0, 0, C.roll * 0.5);
+    r.torso.rotation.set(C.lean, C.yaw, C.roll * 0.5);
+    r.head.rotation.set(C.head - C.lean * 0.5, C.hy - C.yaw * 0.5, Math.sin(t * 1.7) * 0.05 - C.roll);
+    r.armL.rotation.set(C.lx, 0, C.lz);
+    r.armR.rotation.set(C.rx, 0, C.rz);
+    r.elbowL.rotation.x = -C.el;
+    r.elbowR.rotation.x = -C.er;
+    if (archer) {
+      // Кисть с луком компенсирует наклон плеча и локтя — лук всегда стоит вертикально
+      r.handL.rotation.x = C.el - C.lx - C.lean;
+      if (this.bowDraw) poseBowDraw(this.bowDraw, st.windup && this.drawK > 0.15, this.root, r.handR);
+    } else if (this.wepBase) r.handR.rotation.x = C.th - this.wepBase - (C.rx - C.er);
   }
 
   update(dt: number, st: MobAnimInput) {
@@ -1053,7 +1408,7 @@ export class MobModel {
     const t = this.t;
     const frozen = st.frozen;
     const mv = st.moving && !frozen && !st.stun;
-    if (mv) this.walk += dt * (this.kind === 'troll' || this.kind === 'ogre' || this.kind === 'treant' ? 6 : this.kind === 'goblin' ? 13 : 10);
+    this.track(dt, mv);
 
     // Появление: вырастают из земли
     this.spawnK = st.spawning ? Math.min(1, this.spawnK + dt * 1.2) : 1;
@@ -1062,7 +1417,15 @@ export class MobModel {
 
     if (this.dying > 0) {
       this.dying += dt;
+      this.dieKind ??= this.creature ? (this.v > 1.5 ? 'fly' : 'drop') : pickDeath(this.kind, this.hitHard);
       this.animDeath(this.dying);
+      this.stars.visible = this.ice.visible = false;
+      // Тень едет за телом и тает, когда оно уходит в землю
+      const gone = Math.max(0, this.dying - (this.deathTime - 0.8)) / 0.8;
+      const heap = this.chunks ? this.chunks[0].o.position : null;
+      this.shadow.position.x = this.inner.position.x + (heap ? heap.x * this.scale : 0);
+      this.shadow.position.z = this.inner.position.z + (heap ? heap.z * this.scale : 0);
+      this.shadow.scale.setScalar(this.shadowK * Math.max(0.01, 1 - gone));
       return;
     }
 
@@ -1079,11 +1442,10 @@ export class MobModel {
     this.catchT += dt;
     if (this.weapon) this.weapon.visible = !out;
 
-    const windupLean = st.windup ? -0.3 : 0;
     const strike = this.atkT < 0.25 ? Math.sin((this.atkT / 0.25) * Math.PI) : 0;
 
     if (this.creature) {
-      this.creature.update(dt, { moving: mv, windup: st.windup, stun: st.stun, frozen, atk: this.atkT, skill: st.skill ?? '' });
+      this.creature.update(dt, { moving: mv, windup: st.windup, stun: st.stun, frozen, atk: this.atkT, skill: st.skill ?? '', v: this.v });
     } else if (this.slime) {
       const hop = mv ? Math.abs(Math.sin(this.walk * 0.6)) : 0;
       const squash = mv ? 1 - Math.abs(Math.cos(this.walk * 0.6)) * 0.2 : 1 + Math.sin(t * 3) * 0.04;
@@ -1096,71 +1458,7 @@ export class MobModel {
       } else this.slime.position.z = 0;
     } else if (this.rig) {
       const r = this.rig;
-      // Шаг с коленями: тяжёлые идут вразвалку, гоблины семенят
-      const mvK = mv ? 1 : 0;
-      const runK = this.kind === 'goblin' ? 0.6 : this.kind === 'troll' || this.kind === 'ogre' || this.kind === 'treant' ? 0 : 0.25;
-      gait(this.walk, mvK, runK, this.poseL);
-      gait(this.walk + Math.PI, mvK, runK, this.poseR);
-      const heavy = this.kind === 'troll' || this.kind === 'orc' || this.kind === 'ogre' || this.kind === 'treant';
-      const crouch = (heavy ? 0.06 : 0.02) + (st.windup ? 0.12 : 0) + strike * 0.08;
-      for (const pose of [this.poseL, this.poseR]) {
-        pose.thigh -= crouch * 1.7;
-        pose.knee += crouch * 3.3;
-      }
-      r.legL.rotation.set(this.poseL.thigh, 0, heavy ? -0.08 : -0.03);
-      r.legR.rotation.set(this.poseR.thigh, 0, heavy ? 0.08 : 0.03);
-      r.kneeL.rotation.x = this.poseL.knee;
-      r.kneeR.rotation.x = this.poseR.knee;
-      const sw = mv ? Math.sin(this.walk) * 0.6 : 0;
-      r.armL.rotation.x = -sw * 0.7;
-      let armR = sw * 0.7;
-      let elbR = 0.3 + Math.max(0, -armR) * 0.3 + (heavy ? 0.15 : 0);
-      let elbL = 0.3 + Math.max(0, sw * 0.7) * 0.3 + (heavy ? 0.15 : 0);
-      const archer = this.kind === 'skeleton';
-      if (st.windup && !archer) {
-        armR = -2.6;
-        elbR = 1.2;
-      }
-      if (strike > 0 && !archer) {
-        const k = this.atkT / 0.25;
-        armR = -2.6 + k * 2.4;
-        elbR = 1.2 * (1 - k) + 0.1;
-      }
-      let armRz = 0;
-      let armLz = 0;
-      if (archer) {
-        // Выстрел из лука: левая рука с луком вытянута к цели, правая на уровне плеча локтем назад
-        // натягивает тетиву к щеке; после выстрела (strike) тетива отпущена, руки опускаются
-        const aiming = st.windup || this.atkT < 0.45;
-        this.drawK = st.windup ? Math.min(1, this.drawK + dt * 2.5) : Math.max(0, this.drawK - dt * 12);
-        const aimK = aiming ? 1 : 0;
-        if (aimK) {
-          r.armL.rotation.x = -1.5;
-          armLz = -0.05;
-          elbL = 0.05;
-          armR = 0.05 + this.drawK * 0.45;
-          armRz = 1.3;
-          elbR = 1.6 + this.drawK * 0.85;
-        }
-      }
-      r.armR.rotation.x = armR;
-      r.armR.rotation.z = armRz;
-      r.armL.rotation.z = armLz;
-      r.elbowL.rotation.x = -elbL;
-      r.elbowR.rotation.x = -elbR;
-      if (archer) {
-        // Кисть с луком компенсирует наклон плеча и локтя — лук всегда стоит вертикально
-        r.handL.rotation.x = elbL - r.armL.rotation.x;
-        if (this.bowDraw) poseBowDraw(this.bowDraw, st.windup && this.drawK > 0.15, this.root, r.handR);
-      }
-      // Стопы на земле: тело опускается вместе со сгибом ног
-      const drop = r.thigh + r.shin - Math.max(legHeight(this.poseL.thigh, this.poseL.knee, r.thigh, r.shin), legHeight(this.poseR.thigh, this.poseR.knee, r.thigh, r.shin));
-      r.body.position.y = -drop * this.scale;
-      r.body.rotation.z = mv && heavy ? Math.sin(this.walk) * 0.05 : 0;
-      // Лучник стоит ровно и целится, остальные откидываются для замаха и подаются вперёд в ударе
-      r.torso.rotation.x = this.kind === 'skeleton' ? (mv ? 0.12 : 0.04) : windupLean + strike * 0.35 + (mv ? 0.12 : 0);
-      r.torso.rotation.y = 0;
-      if (this.kind !== 'skeleton') r.armR.rotation.z = 0;
+      this.animRig(r, dt, st);
       if (wind) {
         // Замах: молот заведён далеко за голову, корпус откинут и развёрнут
         const k = Math.min(1, this.windT / 0.5);
@@ -1170,7 +1468,8 @@ export class MobModel {
         r.elbowR.rotation.x = -1.0 * e;
         r.armL.rotation.x = -1.0 * e;
         r.torso.rotation.x = -0.45 * e;
-        r.torso.rotation.y = -0.6 * e;
+        r.torso.rotation.y = 0.6 * e;
+        r.handR.rotation.x = -0.5 * e;
       } else if (this.throwT < 0.35) {
         // Бросок: рука хлёстко уходит вперёд
         const k = this.throwT / 0.35;
@@ -1179,7 +1478,7 @@ export class MobModel {
         r.elbowR.rotation.x = -1.0 * (1 - e) - 0.05;
         r.armL.rotation.x = -1.0 + e * 0.6;
         r.torso.rotation.x = -0.45 + e * 0.7;
-        r.torso.rotation.y = -0.6 + e * 0.9;
+        r.torso.rotation.y = 0.6 - e * 1.0;
       } else if (out) {
         // Молот летит — тянет его к себе вытянутой рукой
         const pull = Math.sin(t * 9) * 0.06;
@@ -1196,7 +1495,6 @@ export class MobModel {
         r.torso.rotation.x = -0.3 * e;
         r.body.position.y -= 0.1 * e * this.scale;
       }
-      r.head.rotation.z = Math.sin(t * 1.7) * 0.06;
       r.torso.scale.y = 1 + Math.sin(t * 2.4) * 0.02;
     }
 

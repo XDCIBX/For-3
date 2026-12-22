@@ -98,6 +98,66 @@ export function clothLimb(rTop: number, rBot: number, len: number, o: ClothOpts 
   });
 }
 
+/** Подошва по контуру стопы с округлым носком. grow — рант шире верха, h — толщина. */
+export function soleGeo(size = 1, o: { toe?: number; pointy?: number; grow?: number; h?: number; y?: number; len?: number } = {}): THREE.BufferGeometry {
+  const { toe = 1, pointy = 0, grow = 0, h = 0.022, y = -0.078, len = 0.2 } = o;
+  return cached(`sole|${size}|${toe}|${pointy}|${grow}|${h}|${y}|${len}`, () => {
+    const s = size;
+    const sh = new THREE.Shape();
+    const L0 = -(len < 0.2 ? 0.062 : 0.085) * s - grow * s, L1 = (len + pointy * 0.04) * s * toe + grow * s, W = (0.062 + grow) * s;
+    sh.moveTo(-W * 0.85, L0);
+    sh.quadraticCurveTo(0, L0 - 0.025 * s, W * 0.85, L0);
+    sh.lineTo(W, L1 * 0.45);
+    sh.quadraticCurveTo(W * 1.05, L1 * 0.85, pointy ? W * 0.2 : W * 0.55, L1);
+    sh.quadraticCurveTo(0, L1 + (pointy ? 0.03 : 0.012) * s, pointy ? -W * 0.2 : -W * 0.55, L1);
+    sh.quadraticCurveTo(-W * 1.05, L1 * 0.85, -W, L1 * 0.45);
+    sh.lineTo(-W * 0.85, L0);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h * s, bevelEnabled: true, bevelThickness: 0.004 * s, bevelSize: 0.004 * s, bevelSegments: 1, curveSegments: DETAIL.level >= 2 ? 8 : 4 });
+    g.rotateX(Math.PI / 2).translate(0, y * s, 0);
+    return g;
+  });
+}
+
+/** Точка верха башмака: a — вокруг (0 — подъём, ±π/2 — бока), z — вдоль стопы, off — отступ. */
+export function vampPoint(s: number, a: number, z: number, off: number, toe = 1, pointy = 0): [number, number, number] {
+  const r = 0.075 * s;
+  const zz = z - 0.03 * s;
+  const f = Math.min(0.999, Math.abs(zz) / (r * (zz >= 0 ? (2.1 + pointy * 0.6) * toe : 1.05)));
+  const fz = zz >= 0 ? f : 0;
+  // Носок округлый и тупой, острый — у pointy; к самому краю отступ сходит на нет
+  const R = r * Math.sqrt(1 - Math.pow(f, zz >= 0 && !pointy ? 2.9 : 2));
+  off *= Math.min(1, Math.sqrt((1 - f) * 9));
+  return [Math.sin(a) * (R * (1 - 0.12 * fz * fz - pointy * 0.25 * fz * fz) + off), Math.max(-0.078 * s, Math.cos(a) * (R * (1 - 0.35 * fz) + off) - 0.035 * s), z];
+}
+
+/** Полоса поперёк стопы по форме башмака (лама сабатона, ремешок, накладной носок): от z0 к z1, отступ растёт к носку. */
+export function vampBand(s: number, z0: number, z1: number, o0: number, o1: number, o: { toe?: number; pointy?: number; arc?: number; nv?: number; rep?: [number, number] } = {}): THREE.BufferGeometry {
+  const { toe = 1, pointy = 0, arc = 1.95, nv = 3, rep = [1, 1] } = o;
+  return cached(`vband|${s}|${z0}|${z1}|${o0}|${o1}|${toe}|${pointy}|${arc}|${nv}`, () => {
+    const nu = DETAIL.level >= 2 ? 16 : 8;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= nv; j++)
+      for (let i = 0; i <= nu; i++) {
+        const v = j / nv;
+        pos.push(...vampPoint(s, (i / nu - 0.5) * 2 * arc, z0 + (z1 - z0) * v, o0 + (o1 - o0) * v, toe, pointy));
+        uv.push((i / nu) * rep[0], v * rep[1]);
+      }
+    for (let j = 0; j < nv; j++)
+      for (let i = 0; i < nu; i++) {
+        const a = j * (nu + 1) + i;
+        idx.push(a, a + nu + 1, a + 1, a + 1, a + nu + 1, a + nu + 2);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
 /**
  * Сапог от лодыжки (y = 0): носок с подъёмом, пятка с каблуком, подошва с рантом шире верха.
  * Верх — сфера, вытянутая вперёд и сплюснутая снизу; подошва — выдавленный контур стопы.
@@ -125,19 +185,7 @@ export function bootGeo(size = 1, o: { toe?: number; heel?: boolean; pointy?: nu
     parts.push(up.toNonIndexed());
     // Голенище-манжета у щиколотки
     parts.push(new THREE.CylinderGeometry(0.07 * s, 0.078 * s, 0.1 * s, seg(14), 1).translate(0, 0.0, -0.005 * s).toNonIndexed());
-    // Подошва: контур стопы, носок округлый
-    const sh = new THREE.Shape();
-    const L0 = -0.085 * s, L1 = (0.2 + pointy * 0.04) * s * toe, W = 0.062 * s;
-    sh.moveTo(-W * 0.85, L0);
-    sh.quadraticCurveTo(0, L0 - 0.025 * s, W * 0.85, L0);
-    sh.lineTo(W, L1 * 0.45);
-    sh.quadraticCurveTo(W * 1.05, L1 * 0.85, pointy ? W * 0.2 : W * 0.55, L1);
-    sh.quadraticCurveTo(0, L1 + (pointy ? 0.03 : 0.012) * s, pointy ? -W * 0.2 : -W * 0.55, L1);
-    sh.quadraticCurveTo(-W * 1.05, L1 * 0.85, -W, L1 * 0.45);
-    sh.lineTo(-W * 0.85, L0);
-    const sole = new THREE.ExtrudeGeometry(sh, { depth: 0.022 * s, bevelEnabled: true, bevelThickness: 0.004 * s, bevelSize: 0.004 * s, bevelSegments: 1, curveSegments: DETAIL.level >= 2 ? 8 : 4 });
-    sole.rotateX(Math.PI / 2).translate(0, -0.078 * s, 0.0);
-    parts.push(sole.toNonIndexed());
+    parts.push(soleGeo(s, { toe, pointy }).toNonIndexed());
     if (heel) parts.push(new THREE.BoxGeometry(0.1 * s, 0.032 * s, 0.075 * s).translate(0, -0.097 * s, -0.045 * s).toNonIndexed());
     const g = mergeGeometries(parts.map((x) => { x.deleteAttribute('uv'); return x; }))!;
     g.computeVertexNormals();
@@ -376,6 +424,8 @@ export interface FurRingOpts {
   seed?: number;
   /** Смещение по углу на полшага — для второго слоя другого цвета. */
   offset?: number;
+  /** Насколько короче пряди спереди (воротник не выглядит бородой). */
+  front?: number;
 }
 
 /**
@@ -383,14 +433,14 @@ export interface FurRingOpts {
  * Несколько колец разного цвета одно под другим дают лохматую шкуру с внятными клоками вместо «шипов».
  */
 export function furRing(key: string, r: number, n: number, len: number, w: number, o: FurRingOpts = {}): THREE.BufferGeometry {
-  const { flare = 0.45, arc0 = 0, arcLen = Math.PI * 2, zScale = 1, jitter = 0.25, curl = 0.15, seed = 1, offset = 0 } = o;
-  return cached(`furRing|${key}|${r}|${n}|${len}|${w}|${flare}|${arc0}|${arcLen}|${zScale}|${jitter}|${curl}|${seed}|${offset}`, () => {
+  const { flare = 0.45, arc0 = 0, arcLen = Math.PI * 2, zScale = 1, jitter = 0.25, curl = 0.15, seed = 1, offset = 0, front = 0 } = o;
+  return cached(`furRing|${key}|${r}|${n}|${len}|${w}|${flare}|${arc0}|${arcLen}|${zScale}|${jitter}|${curl}|${seed}|${offset}|${front}`, () => {
     const specs: LockSpec[] = [];
     const full = arcLen >= Math.PI * 2 - 1e-3;
     for (let i = 0; i < n; i++) {
       const k = full ? (i + offset) / n : n === 1 ? 0.5 : (i + offset * 0.5) / (n - 1 + offset * 0.5);
       const a = arc0 + k * arcLen + (hash(seed * 41 + i) - 0.5) * jitter * (arcLen / n);
-      const L = len * (1 + (hash(seed * 23 + i) - 0.5) * jitter * 1.6);
+      const L = len * (1 + (hash(seed * 23 + i) - 0.5) * jitter * 1.6) * (1 - front * Math.max(0, Math.cos(a)) ** 1.5);
       const ox = Math.sin(a), oz = Math.cos(a) * zScale;
       const rx = ox * r, rz = oz * r;
       const lean = (hash(seed * 59 + i) - 0.5) * jitter * 0.6;
@@ -402,7 +452,7 @@ export function furRing(key: string, r: number, n: number, len: number, w: numbe
       ];
       specs.push({ pts, facing: [ox, 0.25, oz], w });
     }
-    return lockBundle(`ring|${key}|${r}|${n}|${len}|${w}|${flare}|${arc0}|${arcLen}|${zScale}|${jitter}|${curl}|${seed}|${offset}`, specs);
+    return lockBundle(`ring|${key}|${r}|${n}|${len}|${w}|${flare}|${arc0}|${arcLen}|${zScale}|${jitter}|${curl}|${seed}|${offset}|${front}`, specs);
   });
 }
 

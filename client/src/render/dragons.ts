@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { own } from './bake';
 import { G, glow, part, toon } from './toon';
 import { membraneTex, scaleTex } from './textures';
 import { fine, strands } from './details';
@@ -21,6 +22,8 @@ export interface CreatureInput {
   atk: number;
   /** Умение дракона: B — дыхание, L — шары, S — удар, R — рёв. */
   skill: string;
+  /** Скорость по земле, м/с. */
+  v?: number;
 }
 
 export interface Creature {
@@ -28,7 +31,14 @@ export interface Creature {
   /** Где пасть (для огня из пасти). */
   readonly mouth: THREE.Object3D;
   update(dt: number, s: CreatureInput): void;
+  /** Гибель: d — секунд с последнего удара (лапы, крылья, шея обмякают; само тело валит движок). */
+  die?(dt: number, d: number): void;
+  /** Насколько заваливается на бок (рад) и когда касается земли (с). */
+  readonly dieRoll?: number;
+  readonly dieLand?: number;
 }
+/** Плавная ступень 0..1. */
+export const smooth01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /**
  * Перепонка крыла: веер полотнищ между костями. Каждое полотнище — сетка от вершины (запястья) к кромке;
@@ -88,7 +98,7 @@ function membraneGeo(sag: number): THREE.BufferGeometry {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return g;
+  return own(g);
 }
 
 /** Перепончатое крыло: плечо в начале координат, размах вдоль +x, задняя кромка — к −z. */
@@ -551,44 +561,67 @@ class Drake implements Creature {
     this.body.add(this.tail[0]);
     this.tail[5].add(part(G.cone(0.1, 0.2, 4), dark, { pos: [0, 0, -0.26], rot: [-Math.PI / 2, 0, 0], scale: [1, 1, 0.3] }));
   }
+  readonly dieRoll = 0.45;
+  readonly dieLand = 0.58;
+  private mv = 0;
+  private cr = 0;
+  private wph = Math.random() * 9;
+
   update(dt: number, s: CreatureInput) {
-    this.t += dt;
+    if (!s.frozen) this.t += dt;
     const t = this.t;
-    const fast = s.moving ? 1 : 0.6;
-    const flap = Math.sin(t * (9 + fast * 4)) * (0.55 + fast * 0.2);
-    if (!s.frozen) {
-      this.wings[0].rotation.z = -flap;
-      this.wings[1].rotation.z = flap;
-    }
-    this.body.position.y = 1.15 + Math.sin(t * (9 + fast * 4) + 1.2) * 0.07;
-    this.body.rotation.x = s.moving ? 0.12 : 0.02;
-    this.tail.forEach((g, i) => (g.rotation.y = Math.sin(t * 3 - i * 0.7) * 0.22));
-    this.tail.forEach((g, i) => (g.rotation.x = 0.06 + Math.sin(t * 2 - i) * 0.05));
+    this.mv += ((s.moving ? 1 : 0) - this.mv) * Math.min(1, dt * 7);
+    this.cr += ((s.windup ? 1 : 0) - this.cr) * Math.min(1, dt * 14);
+    const mv = this.mv;
+    // Бросок: отлетел назад и вверх, замер с поднятыми крыльями → нырок с укусом → взмыл обратно
+    const a = s.atk;
+    const dive = !this.spit && a < 0.5 ? Math.sin(Math.min(1, a / 0.14) * Math.PI * 0.5) * (1 - smooth01((a - 0.14) / 0.36)) : 0;
+    const kickB = this.spit && a < 0.4 ? Math.exp(-a * 9) : 0;
+    const cr = this.cr * (1 - dive);
+    if (!s.frozen) this.wph += dt * (9 + mv * 3.5 + cr * 5 + dive * 2);
+    // Мах вниз резче, чем вверх; концы крыльев заметно ходят
+    const f0 = Math.sin(this.wph + Math.sin(this.wph) * 0.35);
+    const flap = f0 * (0.6 + mv * 0.15) * (1 - dive * 0.6) - cr * 0.35 + dive * 0.5;
+    this.wings[0].rotation.set(0, -dive * 0.5, -flap);
+    this.wings[1].rotation.set(0, dive * 0.5, flap);
+    this.body.position.y = 1.15 - Math.cos(this.wph) * 0.09 + cr * 0.2 - dive * 0.38;
+    this.body.position.z = -cr * 0.28 + dive * 0.55 - kickB * 0.2;
+    this.body.rotation.x = 0.02 + mv * 0.16 - cr * 0.3 + dive * 0.42 - kickB * 0.2;
+    this.body.rotation.z = Math.sin(t * 1.1) * 0.07;
+    this.tail.forEach((g, i) => {
+      g.rotation.y = Math.sin(t * 3 - i * 0.7) * (0.22 - mv * 0.08);
+      g.rotation.x = 0.06 + Math.sin(this.wph - 0.9 - i * 0.55) * 0.07 - dive * 0.1 + cr * 0.08;
+    });
     // Шея и голова: покой, замах, укус/плевок
-    let neckX = -0.45;
-    let headX = 0.5;
-    let jaw = 0.05 + Math.max(0, Math.sin(t * 1.3)) * 0.05;
-    if (s.windup) {
-      neckX = -0.85;
-      headX = 0.2;
-      jaw = 0.6;
-    }
-    const a = s.atk / 0.3;
-    if (a < 1) {
-      const e = Math.sin(a * Math.PI);
-      neckX = -0.45 + e * 0.55;
-      headX = 0.5 + e * 0.15;
-      jaw = this.spit ? 0.7 * e : a < 0.5 ? 0.6 : 0.6 * (1 - (a - 0.5) * 2);
-    }
-    this.neck[0].rotation.x = neckX;
+    let neckX = -0.45 - cr * 0.45 + dive * 0.6 + kickB * 0.6;
+    const headX = 0.5 - cr * 0.3 + dive * 0.1 + kickB * 0.15;
+    let jaw = 0.05 + Math.max(0, Math.sin(t * 1.3)) * 0.05 + cr * 0.4;
+    if (a < 0.4) jaw = this.spit ? 0.8 * (1 - a / 0.4) : a < 0.12 ? 0.85 : 0.04;
+    neckX += Math.sin(this.wph + 0.8) * 0.03;
+    this.neck[0].rotation.set(neckX, Math.sin(t * 0.9) * 0.15 * (1 - cr), 0);
     this.neck[1].rotation.x = neckX * 0.35;
     this.neck[2].rotation.x = neckX * 0.2 + 0.25;
     this.head.rotation.x = headX;
     this.jaw.rotation.x = jaw;
-    if (this.throat) {
-      const k = s.windup ? 1.6 : 1;
-      this.throat.scale.setScalar(k * (1 + Math.sin(t * 6) * 0.08));
-    }
+    if (this.throat) this.throat.scale.setScalar((1 + cr * 0.75) * (1 + Math.sin(t * 6) * 0.08));
+  }
+
+  die(_dt: number, d: number) {
+    // Крылья складываются вверх, тело штопором падает наземь, крылья распластываются
+    const air = smooth01(d / 0.15);
+    const y = Math.max(0.34, 1.15 + 0.5 * d - 6 * d * d);
+    const land = smooth01((d - 0.52) / 0.3);
+    const tw = Math.sin(d * 24) * 0.12 * Math.max(0, 1 - d / 1.3);
+    this.body.position.set(0, y, 0);
+    this.body.rotation.set(-0.35 * air * (1 - land) + land * 0.08, smooth01(d / 0.55) * 1.9, (1 - land) * air * 0.6);
+    const up = -1.15 * air * (1 - land) + land * 0.12;
+    this.wings[0].rotation.set(0, -land * 0.35, -up + tw);
+    this.wings[1].rotation.set(0, land * 0.2, up * 0.85 + tw);
+    this.neck.forEach((n, i) => n.rotation.set(-0.35 * air * (1 - land) + land * (i === 0 ? 0.3 : 0.04), land * 0.18, 0));
+    this.head.rotation.set(-0.3 * air * (1 - land) + land * 0.1, land * 0.25, land * 0.35);
+    this.jaw.rotation.x = 0.7 * air - land * 0.4;
+    this.tail.forEach((g, i) => g.rotation.set(0.12 * air * (1 - land) - land * (i === 0 ? 0.2 : -0.05), Math.sin(d * 9 - i) * 0.25 * Math.max(0, 1 - d) + land * 0.08, 0));
+    if (this.throat) this.throat.scale.setScalar(Math.max(0.3, 1 - land * 0.7));
   }
 }
 
@@ -786,6 +819,38 @@ class Dragon implements Creature {
     B.add(this.tail[0]);
     const end = this.tail[this.tail.length - 1];
     end.add(part(G.cone(0.35, 0.7, 4), 0x2a0a06, { pos: [0, 0, -0.85], rot: [-Math.PI / 2, 0, Math.PI / 4], scale: [1, 1, 0.35] }));
+  }
+
+  readonly dieRoll = 0.14;
+  readonly dieLand = 0.85;
+
+  die(_dt: number, d: number) {
+    // Вскидывается с последним рёвом, крылья распахнуты → лапы подламываются, туша рушится на брюхо → шея хлещет
+    // о землю, крылья медленно оседают
+    const rear = smooth01(d / 0.28) * (1 - smooth01((d - 0.42) / 0.38));
+    const fall = Math.pow(Math.min(1, Math.max(0, d - 0.42) / 0.43), 2);
+    const nk = smooth01((d - 0.72) / 0.38);
+    const spread = smooth01((d - 0.8) / 0.7);
+    const thud = d > 0.85 ? Math.sin(Math.min(1, (d - 0.85) / 0.35) * Math.PI) * 0.08 : 0;
+    const B = this.body;
+    B.position.set(0, 1.9 + rear * 0.45 - fall * 1.02 + thud, 0);
+    B.rotation.set(-rear * 0.42 + fall * 0.03, 0, 0);
+    for (const L of this.legs) {
+      const sd = L.front ? 1 : -1;
+      L.hip.rotation.set((L.front ? -0.05 : 0.12) + rear * (L.front ? -0.7 : -0.1) - fall * 1.05 * sd, 0, 0);
+      L.knee.rotation.x = (L.front ? -0.1 : 0.25) + rear * (L.front ? 0.8 : 0.1) + fall * (L.front ? 1.5 : -1.1);
+    }
+    const n = this.neck.length;
+    this.neck.forEach((g, i) => g.rotation.set((i === 0 ? -0.75 : 0.12) - rear * 0.16 + nk * (i === 0 ? 0.62 : i < n - 1 ? 0.05 : -0.12), Math.sin(d * 7 - i * 0.4) * 0.06 * (1 - nk) + nk * 0.07, 0));
+    this.head.rotation.set(0.85 - rear * 0.95 - nk * 0.55, 0, nk * 0.16);
+    this.jaw.rotation.x = 0.62 * rear + 0.12 + nk * 0.08;
+    (this.throat.material as THREE.MeshBasicMaterial).opacity = rear * 0.7 * (1 - nk);
+    this.wings.forEach((w, i) => {
+      const s1 = i === 0 ? -1 : 1;
+      const tr = Math.sin(d * 28) * 0.06 * rear;
+      w.rotation.set(0, s1 * (0.78 - rear * 0.65 - spread * 0.35), s1 * (0.42 - rear * 0.75 - fall * 0.35 * (1 - spread) - spread * 0.62 + tr));
+    });
+    this.tail.forEach((g, i) => g.rotation.set(0.05 - (i < 2 ? 0.08 : 0) + fall * (i === 0 ? 0.12 : -0.015), Math.sin(d * 5 - i * 0.55) * 0.22 * Math.max(0, 1 - d / 1.8) + 0.05, 0));
   }
 
   update(dt: number, s: CreatureInput) {

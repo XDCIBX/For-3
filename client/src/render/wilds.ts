@@ -3,7 +3,7 @@ import { G, part } from './toon';
 import { furTex, hairTex, hideTex } from './textures';
 import { furRing } from './garments';
 import { fine } from './details';
-import type { Creature, CreatureInput } from './dragons';
+import { smooth01, type Creature, type CreatureInput } from './dragons';
 
 /**
  * Звери открытого мира: лютый волк (стая) и вепрь. Четвероногие с той же схемой, что у дракончиков:
@@ -148,25 +148,62 @@ class DireWolf implements Creature {
     g.scale.setScalar(1.12);
   }
 
+  private mv = 0;
+  private cr = 0;
+
   update(dt: number, s: CreatureInput) {
     this.t += dt;
-    if (s.moving) this.walk += dt * 13;
-    const mv = s.moving ? 1 : 0;
+    const t = this.t;
+    this.mv += ((s.moving ? 1 : 0) - this.mv) * Math.min(1, dt * 9);
+    this.cr += ((s.windup ? 1 : 0) - this.cr) * Math.min(1, dt * 16);
+    const mv = this.mv;
+    const v = s.moving ? Math.max(2, s.v ?? 4) : 3;
+    const run = Math.min(1, Math.max(0, (v - 2) / 2.2));
+    if (mv > 0.02) this.walk += dt * (5 + v * 1.15) * Math.min(1, mv * 1.4);
     const w = this.walk;
+    // Бросок: присел и отпрянул → прыжок с раскрытой пастью → щёлкнул зубами, мотнул головой
+    const a = s.atk;
+    const lunge = a < 0.42 ? Math.sin(Math.min(1, a / 0.42) * Math.PI) : 0;
+    const reach = a < 0.42 ? Math.sin(Math.min(1, a / 0.3) * Math.PI * 0.5) * (1 - smooth01((a - 0.22) / 0.2)) : 0;
+    const shake = a > 0.12 && a < 0.5 ? Math.sin((a - 0.12) * 34) * (0.5 - a) * 1.2 : 0;
+    const cr = this.cr * (1 - reach);
     for (const l of this.legs) {
-      // Галоп: передние и задние пары со сдвигом
-      const ph = w + (l.front ? 0 : Math.PI * 0.6) + (l.side > 0 ? 0.35 : 0);
-      l.hip.rotation.x = l.hip0 + Math.sin(ph) * 0.75 * mv;
-      l.knee.rotation.x = l.knee0 + (l.front ? -1 : 1) * Math.max(0, Math.sin(ph + 1.2)) * 0.8 * mv;
+      // Галоп: пары передних и задних с малым сдвигом, корпус то сжимается, то вытягивается; рысь — по диагонали
+      const ga = w + (l.front ? 0 : Math.PI * 0.85) + (l.side > 0 ? 0.45 : 0);
+      const tr = w + (l.front === l.side > 0 ? 0 : Math.PI);
+      const sh = Math.sin(ga) * run + Math.sin(tr) * (1 - run);
+      const fold = Math.max(0, Math.cos(ga)) * run + Math.max(0, Math.cos(tr)) * (1 - run);
+      const amp = (0.42 + run * 0.4) * mv;
+      const air = reach * (l.front ? -0.95 : 0.75);
+      l.hip.rotation.x = l.hip0 - sh * amp + air + cr * (l.front ? -0.5 : -0.35);
+      l.knee.rotation.x = l.knee0 + (l.front ? 1 : 0.8) * fold * (0.6 + run * 0.55) * mv + cr * (l.front ? 0.75 : 0.6) - reach * (l.front ? 0.1 : 0.5);
     }
-    const lunge = s.atk < 0.35 ? Math.sin((s.atk / 0.35) * Math.PI) : 0;
-    this.body.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.07 * mv - (s.windup ? 0.12 : 0);
-    this.body.position.z = lunge * 0.35;
-    this.body.rotation.x = Math.sin(w * 2) * 0.05 * mv + (s.windup ? 0.12 : 0) - lunge * 0.15;
-    this.head.rotation.x = (s.windup ? 0.25 : 0) - lunge * 0.3 + Math.sin(this.t * 2) * 0.04;
-    this.jaw.rotation.x = s.windup ? 0.35 : lunge * 0.7 + (s.moving ? 0.12 : 0.05);
-    this.tail.rotation.x = 0.2 * mv + Math.sin(this.t * 2) * 0.1;
-    this.tail.rotation.y = Math.sin(this.t * (s.moving ? 9 : 3)) * 0.3;
+    const bob = Math.sin(w - 0.6);
+    this.body.position.y = 0.95 + (bob * 0.09 * run + Math.abs(Math.sin(w)) * 0.03 * (1 - run)) * mv - cr * 0.2 + lunge * 0.22;
+    this.body.position.z = reach * 0.6 - cr * 0.18;
+    this.body.rotation.x = -Math.cos(w - 0.6) * 0.13 * run * mv + cr * 0.1 - reach * 0.22;
+    this.body.rotation.z = Math.sin(t * 0.9) * 0.02 * (1 - mv);
+    this.head.rotation.x = cr * 0.12 - reach * 0.12 + Math.cos(w - 0.9) * 0.12 * run * mv + Math.sin(t * 2) * 0.04 * (1 - mv) - 0.05 * mv;
+    this.head.rotation.y = Math.sin(t * 0.7) * 0.25 * (1 - mv) * (1 - cr) + shake;
+    this.head.rotation.z = shake * 0.7;
+    this.jaw.rotation.x = cr * 0.3 + Math.sin(t * 40) * 0.02 * cr + (a < 0.13 ? 0.85 * Math.min(1, a / 0.05) : a < 0.2 ? 0.05 : 0) + mv * (0.12 + Math.sin(w) * 0.05) + 0.05;
+    this.tail.rotation.x = 0.25 * mv + cr * 0.35 - reach * 0.4 + Math.sin(t * 2) * 0.1 * (1 - mv) + Math.sin(w - 1.2) * 0.12 * mv;
+    this.tail.rotation.y = Math.sin(t * (mv > 0.5 ? 6 : 2.4)) * (0.3 - mv * 0.12);
+  }
+
+  die(_dt: number, d: number) {
+    // Лапы ещё перебирают и обмякают, голова падает, язык пасти открыт, хвост опускается
+    const lim = smooth01(d / 0.6);
+    const kick = Math.sin(d * 17) * 0.35 * Math.max(0, 1 - Math.abs(d - 0.7) / 0.7);
+    this.legs.forEach((l, i) => {
+      l.hip.rotation.x += ((l.front ? -0.55 : 0.35) + (i % 2 ? 0.22 : -0.1) + kick * (i % 2 ? 1 : -0.7) - l.hip.rotation.x) * 0.22;
+      l.knee.rotation.x += (l.knee0 + (l.front ? 0.9 : 0.35) + (i % 2 ? 0.25 : 0) - l.knee.rotation.x) * 0.2;
+    });
+    this.body.position.set(0, 0.95 - lim * 0.5, 0);
+    this.body.rotation.set(0, 0, 0);
+    this.head.rotation.set(-0.25 * Math.sin(Math.min(1, d / 0.3) * Math.PI) + lim * 0.35, lim * 0.3, lim * 0.35);
+    this.jaw.rotation.x = 0.55 * Math.min(1, d / 0.1) - lim * 0.2;
+    this.tail.rotation.set(0.1 - lim * 0.25, lim * 0.5, 0);
   }
 }
 
@@ -222,23 +259,51 @@ class Boar implements Creature {
     g.scale.setScalar(1.1);
   }
 
+  private mv = 0;
+  private cr = 0;
+
   update(dt: number, s: CreatureInput) {
     this.t += dt;
-    if (s.moving) this.walk += dt * 12;
-    const mv = s.moving ? 1 : 0;
+    const t = this.t;
+    this.mv += ((s.moving ? 1 : 0) - this.mv) * Math.min(1, dt * 9);
+    this.cr += ((s.windup ? 1 : 0) - this.cr) * Math.min(1, dt * 14);
+    const mv = this.mv;
+    const v = s.moving ? Math.max(2, s.v ?? 4) : 3;
+    if (mv > 0.02) this.walk += dt * (6.5 + v * 1.7) * Math.min(1, mv * 1.4);
     const w = this.walk;
+    // Удар клыками: голова у самой земли → рывок и подсечка снизу вверх
+    const a = s.atk;
+    const toss = a < 0.5 ? Math.sin(Math.min(1, a / 0.16) * Math.PI * 0.5) * (1 - smooth01((a - 0.16) / 0.34)) : 0;
+    const cr = this.cr * (1 - toss);
+    // Перед ударом роет землю копытом
+    const paw = cr * Math.sin(t * 15);
     for (const l of this.legs) {
-      const ph = w + (l.front === (l.side > 0) ? 0 : Math.PI);
-      l.hip.rotation.x = l.hip0 + Math.sin(ph) * 0.6 * mv;
-      l.knee.rotation.x = l.knee0 + (l.front ? -1 : 1) * Math.max(0, Math.sin(ph + 1.1)) * 0.6 * mv;
+      const ph = w + (l.front === l.side > 0 ? 0 : Math.PI);
+      const dig = l.front && l.side > 0 ? cr * (0.25 + paw * 0.45) : 0;
+      l.hip.rotation.x = l.hip0 - Math.sin(ph) * 0.62 * mv - dig + toss * (l.front ? -0.5 : 0.35);
+      l.knee.rotation.x = l.knee0 + Math.max(0, Math.cos(ph)) * 0.8 * mv + Math.abs(dig) * 0.9 + toss * (l.front ? 0.5 : 0);
     }
-    // Удар клыками: голова снизу вверх
-    const toss = s.atk < 0.4 ? Math.sin((s.atk / 0.4) * Math.PI) : 0;
-    this.body.position.y = 0.82 + Math.abs(Math.sin(w)) * 0.05 * mv - (s.windup ? 0.08 : 0);
-    this.body.position.z = toss * 0.25;
-    this.body.rotation.x = s.windup ? 0.12 : -toss * 0.12;
-    this.head.rotation.x = (s.windup ? 0.35 : 0) - toss * 0.7 + Math.sin(this.t * 1.5) * 0.03;
-    this.tail.rotation.z = Math.sin(this.t * 6) * 0.4;
+    this.body.position.y = 0.82 + Math.abs(Math.sin(w)) * 0.05 * mv - cr * 0.08 + toss * 0.07;
+    this.body.position.z = toss * 0.42 - cr * 0.12;
+    this.body.rotation.x = cr * 0.14 - toss * 0.2 + Math.sin(w * 2) * 0.035 * mv;
+    this.body.rotation.z = Math.sin(w) * 0.04 * mv;
+    this.head.rotation.x = cr * 0.42 - toss * 0.85 + Math.sin(w * 2 + 0.6) * 0.06 * mv + (Math.sin(t * 1.5) * 0.05 + 0.08) * (1 - mv);
+    this.head.rotation.y = Math.sin(t * 0.8) * 0.18 * (1 - mv) * (1 - cr);
+    this.head.rotation.z = toss * 0.3;
+    this.tail.rotation.z = Math.sin(t * (6 + cr * 14)) * 0.4;
+  }
+
+  die(_dt: number, d: number) {
+    const lim = smooth01(d / 0.6);
+    const kick = Math.sin(d * 15) * 0.3 * Math.max(0, 1 - Math.abs(d - 0.8) / 0.7);
+    this.legs.forEach((l, i) => {
+      l.hip.rotation.x += ((l.front ? -0.45 : 0.4) + kick * (i % 2 ? 1 : -0.8) - l.hip.rotation.x) * 0.22;
+      l.knee.rotation.x += (l.knee0 + (l.front ? 0.5 : 0.25) - l.knee.rotation.x) * 0.2;
+    });
+    this.body.position.set(0, 0.82 - lim * 0.32, 0);
+    this.body.rotation.set(0, 0, 0);
+    this.head.rotation.set(-0.4 * Math.sin(Math.min(1, d / 0.3) * Math.PI) + lim * 0.2, lim * 0.2, lim * 0.2);
+    this.tail.rotation.z = 0.3 * lim;
   }
 }
 
