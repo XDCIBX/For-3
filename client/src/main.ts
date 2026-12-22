@@ -4,6 +4,7 @@ import '@fontsource/rubik/700.css';
 import '@fontsource/rubik/800.css';
 import '@fontsource/rubik/900.css';
 import './styles.css';
+import { BODY, PUSH } from './render/impact';
 import {
   ARENA_OBSTACLES,
   ARENA_RADIUS,
@@ -837,6 +838,22 @@ class App {
     this.engine.tavernRight = Math.min(0.4, 1 - side.getBoundingClientRect().left / w);
   }
 
+  /** Звук удара по мобу: свои — в полную силу, чужие и дальние — тише. */
+  private mobHitSound(e: Extract<GameEvent, { e: 'dmg' }>) {
+    const kind = this.engine.mobKind(Number(e.id));
+    const at = this.engine.heroPos(this.st.myId);
+    const d = at ? Math.hypot(at.x - e.x, at.z - e.z) : 0;
+    const vol = (e.by === this.st.myId ? 1 : e.by ? 0.5 : 0.2) * Math.max(0, 1 - d / 26);
+    if (!kind || !e.by) {
+      if (vol > 0.1) sfx.hit();
+      return;
+    }
+    const how = this.engine.heroHitKind(e.by);
+    sfx.impact(how, BODY[kind], e.c, vol, PUSH[kind] < 0.3);
+    if (e.c || Math.random() < 0.3) sfx.yelp(kind, vol);
+    if (e.c && e.by === this.st.myId) this.haptic(ImpactStyle.Light);
+  }
+
   private handleEvents(events: GameEvent[]) {
     const hud = this.hud;
     if (!hud) return;
@@ -845,6 +862,17 @@ class App {
       switch (e.e) {
         case 'dmg': {
           const mine = e.tp === 'p' && e.id === me;
+          if (e.tp === 'm') {
+            // Число и звук — в миг касания клинка, вместе с искрами
+            const show = () => {
+              hud.float(String(e.v), e.c ? 'crit' : '', e.x, 2.2, e.z, e.c ? 1.0 : 0.8);
+              this.mobHitSound(e);
+            };
+            const wait = this.engine.hitDelay(e);
+            if (wait > 0.016) window.setTimeout(show, wait * 1000);
+            else show();
+            break;
+          }
           hud.float(String(e.v), e.c ? 'crit' : mine ? 'hurt' : e.tp === 'p' ? 'hurt' : '', e.x, 2.2, e.z, e.c ? 1.0 : 0.8);
           if (mine) {
             sfx.hurt();

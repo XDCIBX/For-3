@@ -19,7 +19,15 @@ function grad(id: string, a: string, b: string) {
   return `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
 }
 
-export function itemIcon(tpl: string, rarity: Rarity): string {
+/** Плоский значок — подмена, пока не готов объёмный: у новых вещей берётся рисунок ближайшей по виду. */
+const LIKE: Record<string, string> = {
+  spear: 'glaives', flail: 'hammer', spellblade: 'sword', astrolabe: 'orb', harpbow: 'bow', repeater: 'crossbow', chakrams: 'warblades', katars: 'daggers', lantern: 'bell', drum: 'bell',
+  gauntlets: 'knuckles', boneclubs: 'hammer', multigun: 'handcannon', harpoon: 'blunderbuss', greathelm: 'helm', hornhelm: 'helm', skullhelm: 'helm', circlet: 'helm', scale: 'plate', coat: 'leather',
+  harness: 'leather', furboots: 'boots', spurs: 'boots', torc: 'amulet', vial: 'talisman', signet: 'ring', serpent: 'band',
+};
+
+export function itemIcon(id: string, rarity: Rarity): string {
+  const tpl = LIKE[id] ?? id;
   const g = `g${uid++}`;
   const [m1, m2] = METAL[rarity];
   const defs = grad(g, m1, m2);

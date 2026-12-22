@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MobKind } from '@game/shared';
+import { HitFlash, Jolt, PUSH } from './impact';
 import { G, blobShadow, glow, part, toon } from './toon';
 import { bake, releaseBaked } from './bake';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
@@ -233,6 +234,8 @@ export class MobModel {
   private walk = 0;
   private atkT = 99;
   private popT = 0;
+  private readonly jolt = new Jolt();
+  private readonly flash = new HitFlash(this.inner);
   private weapon: THREE.Object3D | null = null;
   /** Бросок молота: время с начала замаха, с броска и с поимки. */
   private windT = 99;
@@ -256,7 +259,8 @@ export class MobModel {
 
   constructor(kind: MobKind) {
     this.kind = kind;
-    this.root.add(this.inner);
+    this.root.add(this.jolt.group);
+    this.jolt.group.add(this.inner);
     let shadow = 1.2;
     let height = 1.4;
     let scale = 1;
@@ -907,6 +911,8 @@ export class MobModel {
     this.spawnK = 0;
     this.atkT = 99;
     this.popT = 0;
+    this.jolt.reset();
+    this.flash.reset();
     this.inner.rotation.set(0, 0, 0);
     this.inner.scale.setScalar(1);
     this.inner.position.set(0, 0, 0);
@@ -1020,7 +1026,28 @@ export class MobModel {
     this.popT = 0.15;
   }
 
+  /** Урон без удара (горение): слабый проблеск. */
+  tick() {
+    this.flash.hit(0.36);
+  }
+
+  /** Удар: вспышка тела, отдача от бьющего и миг замирания. dx, dz — направление удара в мире. */
+  strike(dx: number, dz: number, crit: boolean, blunt: boolean) {
+    const k = PUSH[this.kind] * (crit ? 1.5 : 1) * (blunt ? 1.3 : 1);
+    // Великан, вспыхивающий целиком от каждого удара, мигал бы на весь экран
+    this.flash.hit((crit ? 1.25 : 1) * (PUSH[this.kind] < 0.3 ? 0.5 : 1));
+    this.jolt.hit(dx, dz, this.root.rotation.y, k, this.dying ? 0 : crit ? 0.1 : 0.055);
+    // Последний удар решает, куда падать: спереди — навзничь, сзади — ничком
+    const a = this.root.rotation.y;
+    const back = dx * Math.sin(a) + dz * Math.cos(a);
+    if (Math.abs(back) > 0.25) this.dieDir = back < 0 ? -1 : 1;
+  }
+
   update(dt: number, st: MobAnimInput) {
+    this.flash.update(dt);
+    this.jolt.update(dt);
+    // Миг удара: поза застывает, движется только отдача
+    if (this.jolt.stop > 0 && !this.dying) dt *= 0.08;
     this.t += dt;
     this.atkT += dt;
     const t = this.t;

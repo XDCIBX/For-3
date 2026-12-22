@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TEMPLATE_BY_ID, emptyEquip, makeItem, type HeroClass, type Rarity } from '@game/shared';
 import { buildWeapon } from './weapons';
-import { buildAmulet, buildHelmet, buildRing, type Built } from './equipment';
+import { buildAmulet, buildRing, type Built } from './equipment';
+import { buildHelmet } from './headwear';
 import { HeroModel } from './heroes';
 import { CompanionModel } from './companions';
 import { headShape } from './anatomy';
@@ -57,17 +58,17 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
     const g = new THREE.Group();
     g.add(w);
     // Наискосок, остриём вверх-вправо, слегка в три четверти — видно фаски и объём
-    if (tpl === 'crossbow') {
+    if (tpl === 'crossbow' || tpl === 'repeater') {
       // В профиль болтом вверх-вправо, сверху чуть видна дуга с тетивой
       w.rotation.y = Math.PI / 2 - 0.45;
       g.rotation.set(0.55, 0, 0.55);
     }
-    else if (tpl === 'bow' || tpl === 'recurve') {
+    else if (tpl === 'bow' || tpl === 'recurve' || tpl === 'harpbow') {
       // Лук плоскостью к зрителю, чуть наклонён
       w.rotation.set(0, -Math.PI / 2 + 0.35, 0);
       g.rotation.z = -0.55;
     }
-    else if (tpl === 'tome' || tpl === 'claws' || tpl === 'knuckles') w.rotation.set(0.2, 0.5, 0);
+    else if (tpl === 'tome' || tpl === 'claws' || tpl === 'knuckles' || tpl === 'gauntlets' || tpl === 'chakrams' || tpl === 'drum' || tpl === 'astrolabe') w.rotation.set(0.2, 0.5, 0);
     else w.rotation.set(0, 0.55, -Math.PI / 4);
     return { obj: g };
   }

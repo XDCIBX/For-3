@@ -2,8 +2,11 @@
 // window.__fx('warrior:0', 0.12) — сбрасывает сцену, применяет умение и проматывает время ровно на 0,12 с.
 import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
-import type { HeroClass, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
-import { HeroModel } from '../src/render/heroes';
+import { MOBS } from '@game/shared';
+import { BODY, hitKind } from '../src/render/impact';
+import { MobModel } from '../src/render/mobs';
+import type { HeroClass, MobKind, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
+import { HERO_COLORS, HeroModel } from '../src/render/heroes';
 import { MinionModel } from '../src/render/minions';
 import { makeEnvironment } from '../src/render/env';
 import { Particles } from '../src/render/particles';
@@ -26,6 +29,12 @@ const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
 const far = q.has('far');
 cam.position.set(2.5, far ? 13 : 7, far ? 13 : 8);
 cam.lookAt(2.5, 0.6, 0);
+// ?zoom=2 — крупнее
+if (q.has('zoom')) {
+  cam.zoom = Number(q.get('zoom'));
+  cam.lookAt(1.9, 1.1, 0);
+  cam.updateProjectionMatrix();
+}
 scene.add(new THREE.HemisphereLight(0xdff2ff, 0x6a5a4a, 0.5));
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
 sun.position.set(4, 8, 6);
@@ -250,6 +259,55 @@ function step(dt: number) {
   while (time < t - 1e-6) step(Math.min(dt, t - time));
   step(0);
   renderer.toneMappingExposure = 0.95 * (1 + effects.exposure);
+  renderer.render(scene, cam);
+};
+/**
+ * Удар по мобу: __hit('warrior', 'sword', 'goblin', 0.1, crit, n) — t секунд после касания, n — номер удара в серии.
+ * Герой бьёт настоящей анимацией, искры и отдача — как в игре.
+ */
+let mob: MobModel | null = null;
+(window as unknown as { __hit: (cls: HeroClass, w: string, kind: MobKind, t: number, crit?: boolean, n?: number) => void }).__hit = (cls, w, kind, t, crit = false, n = 0) => {
+  reset();
+  setHero(cls);
+  heroPath = null;
+  st = { whirl: false, dash: false, demon: false, beast: false, buff: false };
+  stFlags = '';
+  const h = hero!;
+  h.setEquip({ weapon: { id: w, slot: 'weapon', tpl: w, rarity: 'epic' } } as never);
+  const how = hitKind(cls, w);
+  const melee = cls === 'warrior' || cls === 'hunter' || cls === 'werewolf';
+  const R = MOBS[kind].radius;
+  const D = melee ? R + 1.15 : 3.4;
+  h.root.position.set(2.5 - D, 0, 0);
+  h.root.rotation.y = ROT;
+  if (mob?.kind !== kind) {
+    mob?.root.removeFromParent();
+    mob = new MobModel(kind);
+  }
+  mob.reset();
+  scene.add(mob.root);
+  extra.push(mob.root);
+  mob.root.position.set(2.5, 0, 0);
+  mob.root.rotation.y = -ROT;
+  const mst = { moving: false, windup: false, stun: false, frozen: false, burn: false, slow: false, spawning: false };
+  const run = (d: number) => {
+    for (let l = d; l > 1e-6; l -= 1 / 120) {
+      const dt = Math.min(l, 1 / 120);
+      step(dt);
+      mob!.update(dt, mst);
+    }
+  };
+  run(2);
+  for (let i = 0; i <= n; i++) {
+    h.playCast(0);
+    if (i < n) run(0.5);
+  }
+  run(Math.max(0.001, h.contactIn()));
+  mob.strike(1, 0, crit, how === 'blunt');
+  effects.impact(2.5 - R * 0.75, Math.min(mob.height * 0.58, 1.35), 0, 1, 0, how, BODY[kind], { crit, k: Math.min(1.7, 0.8 + R * 0.45), near: melee, color: HERO_COLORS[cls] });
+  if (melee) h.hitStop(crit ? 0.09 : 0.05);
+  run(t);
+  step(0);
   renderer.render(scene, cam);
 };
 (window as unknown as { __ready: boolean }).__ready = true;

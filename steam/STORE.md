@@ -101,7 +101,7 @@ the strongest party reaches the dragon’s lair.
 [/list]
 
 [h2]One shop for everyone[/h2]
-Between waves the party rests at the Drunken Dragon tavern. The stock is shared: whatever one hero buys disappears for the others. 170 weapons and armor pieces in five rarities — from a training sword to relic gear that visibly changes your hero.
+Between waves the party rests at the Drunken Dragon tavern. The stock is shared: whatever one hero buys disappears for the others. 295 weapons and armor pieces in five rarities — from a training sword to relic gear that visibly changes your hero.
 
 [h2]Friends — and rivals[/h2]
 Gold from a monster goes to whoever lands the final blow, and waves 5, 10, 15, 20 and 24 turn the party against each other in duels. Winning earns gold, losing costs it. Then back to fighting side by side.
@@ -112,7 +112,7 @@ From wave 21 you fight in the dragon’s lair against drakes, fire spitters and 
 [h2]Features[/h2]
 [list]
 [*]Online co-op for 3 players with a 4-letter room code — or play solo with two bots
-[*]7 classes, 28 skills, 170 items in 5 rarities
+[*]7 classes, 28 skills, 295 items in 5 rarities
 [*]25 hand-tuned waves, 2 bosses, PvP duel rounds
 [*]Gamepad, keyboard & mouse and touch controls
 [*]The host can pause the game for everyone
@@ -146,7 +146,7 @@ From wave 21 you fight in the dragon’s lair against drakes, fire spitters and 
 [/list]
 
 [h2]Одна лавка на всех[/h2]
-Между волнами отряд отдыхает в таверне «Пьяный дракон». Товар общий: что купил один герой, исчезает у остальных. 170 видов оружия и брони пяти редкостей — от тренировочного меча до реликвий, которые заметно меняют облик героя.
+Между волнами отряд отдыхает в таверне «Пьяный дракон». Товар общий: что купил один герой, исчезает у остальных. 295 видов оружия и брони пяти редкостей — от тренировочного меча до реликвий, которые заметно меняют облик героя.
 
 [h2]Друзья — и соперники[/h2]
 Золото с чудовища получает тот, кто нанёс последний удар, а на волнах 5, 10, 15, 20 и 24 отряд сходится в дуэлях каждый с каждым. Победа приносит золото, поражение отнимает. А потом — снова плечом к плечу.
@@ -157,7 +157,7 @@ From wave 21 you fight in the dragon’s lair against drakes, fire spitters and 
 [h2]Особенности[/h2]
 [list]
 [*]Сетевой кооператив на троих по коду комнаты из 4 символов — или одиночная игра с двумя ботами
-[*]7 классов, 28 умений, 170 предметов пяти редкостей
+[*]7 классов, 28 умений, 295 предметов пяти редкостей
 [*]25 выверенных волн, 2 босса, раунды ПвП-дуэлей
 [*]Геймпад, клавиатура и мышь, сенсорное управление
 [*]Хост может поставить игру на паузу для всех
@@ -191,7 +191,7 @@ solo el grupo más fuerte llegará a la guarida del dragón.
 [/list]
 
 [h2]Una tienda para todos[/h2]
-Entre oleadas el grupo descansa en la taberna El Dragón Borracho. La mercancía es compartida: lo que compra un héroe desaparece para los demás. 170 armas y armaduras de cinco rarezas, desde una espada de entrenamiento hasta reliquias que cambian el aspecto de tu héroe.
+Entre oleadas el grupo descansa en la taberna El Dragón Borracho. La mercancía es compartida: lo que compra un héroe desaparece para los demás. 295 armas y armaduras de cinco rarezas, desde una espada de entrenamiento hasta reliquias que cambian el aspecto de tu héroe.
 
 [h2]Amigos… y rivales[/h2]
 El oro de un monstruo es para quien asesta el golpe final, y en las oleadas 5, 10, 15, 20 y 24 el grupo se enfrenta en duelos de todos contra todos. Ganar da oro; perder lo quita. Y después, otra vez codo con codo.
@@ -202,7 +202,7 @@ Desde la oleada 21 se lucha en la guarida del dragón contra dragoncillos, escup
 [h2]Características[/h2]
 [list]
 [*]Cooperativo en línea para 3 jugadores con un código de sala de 4 letras, o en solitario con dos bots
-[*]7 clases, 28 habilidades, 170 objetos de 5 rarezas
+[*]7 clases, 28 habilidades, 295 objetos de 5 rarezas
 [*]25 oleadas ajustadas a mano, 2 jefes y rondas de duelos JcJ
 [*]Mando, teclado y ratón, y controles táctiles
 [*]El anfitrión puede pausar la partida para todos
@@ -236,7 +236,7 @@ PvP-Duelle – nur die stärkste Gruppe erreicht den Drachenhort.
 [/list]
 
 [h2]Ein Laden für alle[/h2]
-Zwischen den Wellen rastet die Gruppe in der Taverne „Zum Betrunkenen Drachen“. Das Angebot ist gemeinsam: Was ein Held kauft, ist für die anderen weg. 170 Waffen und Rüstungsteile in fünf Seltenheiten – vom Übungsschwert bis zu Relikten, die das Aussehen deines Helden sichtbar verändern.
+Zwischen den Wellen rastet die Gruppe in der Taverne „Zum Betrunkenen Drachen“. Das Angebot ist gemeinsam: Was ein Held kauft, ist für die anderen weg. 295 Waffen und Rüstungsteile in fünf Seltenheiten – vom Übungsschwert bis zu Relikten, die das Aussehen deines Helden sichtbar verändern.
 
 [h2]Freunde – und Rivalen[/h2]
 Das Gold eines Monsters bekommt, wer den letzten Schlag landet, und in den Wellen 5, 10, 15, 20 und 24 tritt die Gruppe in Duellen jeder gegen jeden an. Ein Sieg bringt Gold, eine Niederlage kostet Gold. Danach geht es wieder Seite an Seite weiter.
@@ -247,7 +247,7 @@ Ab Welle 21 kämpft ihr im Drachenhort gegen Jungdrachen, Feuerspucker und Glutg
 [h2]Features[/h2]
 [list]
 [*]Online-Koop für 3 Spieler per 4-stelligem Raumcode – oder allein mit zwei Bots
-[*]7 Klassen, 28 Fähigkeiten, 170 Gegenstände in 5 Seltenheiten
+[*]7 Klassen, 28 Fähigkeiten, 295 Gegenstände in 5 Seltenheiten
 [*]25 handabgestimmte Wellen, 2 Bosse, PvP-Duellrunden
 [*]Gamepad, Maus und Tastatur sowie Touch-Steuerung
 [*]Der Gastgeber kann das Spiel für alle pausieren
@@ -281,7 +281,7 @@ et survivez aux duels JcJ : seule l’équipe la plus forte atteindra l’antre 
 [/list]
 
 [h2]Une seule boutique pour tous[/h2]
-Entre les vagues, l’équipe se repose à la taverne du Dragon Ivre. Le stock est commun : ce qu’un héros achète disparaît pour les autres. 170 armes et pièces d’armure en cinq raretés, de l’épée d’entraînement aux reliques qui transforment visiblement votre héros.
+Entre les vagues, l’équipe se repose à la taverne du Dragon Ivre. Le stock est commun : ce qu’un héros achète disparaît pour les autres. 295 armes et pièces d’armure en cinq raretés, de l’épée d’entraînement aux reliques qui transforment visiblement votre héros.
 
 [h2]Amis… et rivaux[/h2]
 L’or d’un monstre revient à celui qui porte le coup fatal, et aux vagues 5, 10, 15, 20 et 24 l’équipe s’affronte en duels, chacun contre chacun. Gagner rapporte de l’or, perdre en coûte. Puis on repart côte à côte.
@@ -292,7 +292,7 @@ Dès la vague 21, on se bat dans l’antre du dragon contre des dragonnets, des 
 [h2]Caractéristiques[/h2]
 [list]
 [*]Coopération en ligne à 3 avec un code de salon à 4 caractères — ou en solo avec deux bots
-[*]7 classes, 28 compétences, 170 objets en 5 raretés
+[*]7 classes, 28 compétences, 295 objets en 5 raretés
 [*]25 vagues réglées à la main, 2 boss, des manches de duels JcJ
 [*]Manette, clavier et souris, commandes tactiles
 [*]L’hôte peut mettre la partie en pause pour tous
@@ -326,7 +326,7 @@ ai duelli PvP: solo la squadra più forte arriverà alla tana del drago.
 [/list]
 
 [h2]Una bottega per tutti[/h2]
-Tra un’ondata e l’altra la squadra riposa alla taverna del Drago Ubriaco. La merce è condivisa: ciò che compra un eroe sparisce per gli altri. 170 armi e pezzi d’armatura in cinque rarità, dalla spada da allenamento alle reliquie che cambiano visibilmente l’aspetto del tuo eroe.
+Tra un’ondata e l’altra la squadra riposa alla taverna del Drago Ubriaco. La merce è condivisa: ciò che compra un eroe sparisce per gli altri. 295 armi e pezzi d’armatura in cinque rarità, dalla spada da allenamento alle reliquie che cambiano visibilmente l’aspetto del tuo eroe.
 
 [h2]Amici… e rivali[/h2]
 L’oro di un mostro va a chi infligge il colpo finale, e nelle ondate 5, 10, 15, 20 e 24 la squadra si sfida in duelli tutti contro tutti. Vincere fa guadagnare oro, perdere lo toglie. Poi si torna a combattere fianco a fianco.
@@ -337,7 +337,7 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 [h2]Caratteristiche[/h2]
 [list]
 [*]Cooperativa online per 3 giocatori con un codice stanza di 4 caratteri, oppure in solitario con due bot
-[*]7 classi, 28 abilità, 170 oggetti in 5 rarità
+[*]7 classi, 28 abilità, 295 oggetti in 5 rarità
 [*]25 ondate calibrate a mano, 2 boss, round di duelli PvP
 [*]Controller, mouse e tastiera, comandi touch
 [*]L’host può mettere in pausa la partita per tutti
@@ -371,7 +371,7 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 [/list]
 
 [h2]Ένα μαγαζί για όλους[/h2]
-Ανάμεσα στα κύματα η ομάδα ξεκουράζεται στην ταβέρνα «Ο Μεθυσμένος Δράκος». Το εμπόρευμα είναι κοινό: ό,τι αγοράσει ένας ήρωας χάνεται για τους άλλους. 170 όπλα και κομμάτια πανοπλίας σε πέντε σπανιότητες, από ξίφος εξάσκησης μέχρι κειμήλια που αλλάζουν ορατά την εμφάνιση του ήρωά σας.
+Ανάμεσα στα κύματα η ομάδα ξεκουράζεται στην ταβέρνα «Ο Μεθυσμένος Δράκος». Το εμπόρευμα είναι κοινό: ό,τι αγοράσει ένας ήρωας χάνεται για τους άλλους. 295 όπλα και κομμάτια πανοπλίας σε πέντε σπανιότητες, από ξίφος εξάσκησης μέχρι κειμήλια που αλλάζουν ορατά την εμφάνιση του ήρωά σας.
 
 [h2]Φίλοι… και αντίπαλοι[/h2]
 Το χρυσάφι ενός τέρατος το παίρνει όποιος δώσει το τελειωτικό χτύπημα, και στα κύματα 5, 10, 15, 20 και 24 η ομάδα αναμετριέται σε μονομαχίες όλοι με όλους. Η νίκη δίνει χρυσάφι, η ήττα αφαιρεί. Και μετά, ξανά πλάι πλάι.
@@ -382,7 +382,7 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 [h2]Χαρακτηριστικά[/h2]
 [list]
 [*]Διαδικτυακό συνεργατικό για 3 παίκτες με κωδικό δωματίου 4 χαρακτήρων — ή μόνοι με δύο bots
-[*]7 κλάσεις, 28 ικανότητες, 170 αντικείμενα σε 5 σπανιότητες
+[*]7 κλάσεις, 28 ικανότητες, 295 αντικείμενα σε 5 σπανιότητες
 [*]25 κύματα ρυθμισμένα με το χέρι, 2 αφεντικά, γύροι μονομαχιών PvP
 [*]Χειριστήριο, πληκτρολόγιο και ποντίκι, αφή
 [*]Ο οικοδεσπότης μπορεί να βάλει παύση για όλους

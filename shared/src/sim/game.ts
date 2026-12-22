@@ -1625,7 +1625,7 @@ export class Game {
     const dealt = Math.max(1, Math.round(v));
     m.hp -= dealt;
     if (pid) m.lastHit = pid;
-    this.events.push({ e: 'dmg', x: r2(m.x), z: r2(m.z), v: dealt, c: crit, tp: 'm', id: m.id });
+    this.events.push({ e: 'dmg', x: r2(m.x), z: r2(m.z), v: dealt, c: crit, tp: 'm', id: m.id, ...(pid ? { by: pid } : {}), ...(pid && this.basicAttack ? { b: 1 as const } : {}) });
     if (m.hp <= 0) this.killMob(m, pid);
     return dealt;
   }

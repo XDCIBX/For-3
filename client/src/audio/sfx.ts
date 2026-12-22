@@ -1,3 +1,6 @@
+import type { MobKind } from '@game/shared';
+import type { BodyMat, HitKind } from '../render/impact';
+
 /** Процедурные звуки и музыка на WebAudio — никаких файлов, всё синтезируется. */
 export type MusicKind = 'none' | 'calm' | 'battle' | 'tavern' | 'lair' | 'dragon';
 
@@ -125,6 +128,86 @@ class Sfx {
   }
   dash() {
     this.noise(0.25, 0.3, 600, 1, 'bandpass', 0, 4);
+  }
+  /**
+   * Удар по телу: звук складывается из оружия (лезвие режет воздух, молот бухает, пуля щёлкает, магия звенит)
+   * и материала цели (кость трещит, слизь чавкает, чешуя и латы звенят, дерево стучит). vol — громкость по расстоянию.
+   */
+  impact(hit: HitKind, body: BodyMat, crit: boolean, vol: number, heavy = false) {
+    if (vol < 0.05 || this.throttle('impact', 38)) return;
+    const r = 0.88 + Math.random() * 0.26;
+    const v = Math.min(1, vol) * 1.3;
+    // Плотный низ — вес удара
+    const low = { blade: 120, blunt: 78, pierce: 150, claw: 135, magic: 170, bullet: 95 }[hit] * (heavy ? 0.7 : 1) * r;
+    this.tone(low, hit === 'blunt' || crit ? 0.2 : 0.12, 'sine', v * (hit === 'blunt' ? 0.55 : 0.38), 0.42);
+    switch (hit) {
+      case 'blade':
+        this.noise(0.11, v * 0.42, 3200 * r, 1.4, 'bandpass', 0, 0.35);
+        break;
+      case 'claw':
+        for (let i = 0; i < 3; i++) this.noise(0.06, v * 0.3, (2300 + i * 500) * r, 2, 'bandpass', i * 0.022, 0.5);
+        break;
+      case 'blunt':
+        this.noise(0.14, v * 0.6, 420 * r, 0.8, 'lowpass');
+        this.noise(0.04, v * 0.35, 1800 * r, 1);
+        break;
+      case 'pierce':
+        this.noise(0.05, v * 0.45, 2600 * r, 2.2);
+        this.noise(0.09, v * 0.25, 700 * r, 1, 'bandpass', 0.015);
+        break;
+      case 'bullet':
+        this.noise(0.05, v * 0.55, 1500 * r, 0.8);
+        this.noise(0.12, v * 0.22, 5200 * r, 3, 'bandpass', 0.01, 0.4);
+        break;
+      case 'magic':
+        this.tone(980 * r, 0.16, 'triangle', v * 0.12, 0.45);
+        this.tone(1470 * r, 0.22, 'sine', v * 0.07, 0.7, 0.01);
+        this.noise(0.13, v * 0.22, 1900 * r, 1.2, 'bandpass', 0, 0.5);
+        break;
+    }
+    // Голос материала — громче самого удара: по нему и слышно, в кого попал
+    const mv = v * 1.8;
+    switch (body) {
+      case 'bone':
+        for (let i = 0; i < 3; i++) this.tone((760 + Math.random() * 700) * r, 0.045, 'square', mv * 0.075, 0.7, 0.008 + i * 0.026);
+        this.noise(0.05, mv * 0.3, 2100, 3, 'bandpass', 0.01);
+        break;
+      case 'slime':
+        this.tone(330 * r, 0.16, 'sine', mv * 0.28, 0.3, 0.01);
+        this.noise(0.17, mv * 0.35, 620 * r, 3.5, 'bandpass', 0.01, 2.2);
+        break;
+      case 'scale':
+      case 'armor':
+        this.tone(1850 * r, 0.24, 'triangle', mv * 0.1, 0.96, 0.004);
+        this.tone(2790 * r, 0.17, 'sine', mv * 0.07, 0.97, 0.004);
+        break;
+      case 'wood':
+        this.tone(290 * r, 0.07, 'square', mv * 0.13, 0.75, 0.004);
+        this.noise(0.09, mv * 0.32, 950 * r, 3, 'bandpass', 0.01);
+        break;
+      case 'fire':
+        this.noise(0.28, mv * 0.3, 2600 * r, 0.7, 'highpass', 0.01, 0.6);
+        break;
+      default:
+        this.noise(0.09, mv * 0.38, 520 * r, 1.2, 'lowpass', 0.006);
+    }
+    if (crit) {
+      this.tone(1250 * r, 0.2, 'triangle', v * 0.16, 0.6);
+      this.noise(0.16, v * 0.3, 4200, 1, 'highpass', 0.01);
+    }
+  }
+  /** Короткий вскрик моба от удара — не каждый раз. */
+  yelp(kind: MobKind, vol: number) {
+    if (vol < 0.15 || this.throttle('yelp', 260)) return;
+    const base: Partial<Record<MobKind, [number, number, OscillatorType]>> = {
+      goblin: [620, 0.12, 'sawtooth'], bandit: [210, 0.14, 'sawtooth'], orc: [130, 0.2, 'sawtooth'], troll: [80, 0.34, 'sawtooth'], ogre: [88, 0.32, 'sawtooth'],
+      direwolf: [520, 0.16, 'triangle'], boar: [260, 0.16, 'sawtooth'], drake: [430, 0.18, 'sawtooth'], spitter: [350, 0.18, 'sawtooth'], dragon: [62, 0.5, 'sawtooth'], treant: [96, 0.34, 'square'],
+    };
+    const b = base[kind];
+    if (!b) return;
+    const f = b[0] * (0.88 + Math.random() * 0.26);
+    this.tone(f, b[1], b[2], vol * 0.07, 0.62, 0.03);
+    this.tone(f * 1.52, b[1] * 0.7, 'triangle', vol * 0.04, 0.55, 0.03);
   }
   hit() {
     if (this.throttle('hit', 45)) return;

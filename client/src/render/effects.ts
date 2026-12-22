@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { HeroClass, MobKind, ProjKind, ZoneSnap } from '@game/shared';
+import type { BodyMat, HitKind } from './impact';
 import { G, addOutline, toon } from './toon';
 import { buildTrollHammer } from './mobs';
 import type { Particles } from './particles';
-import { arcTex, crackTex, dangerTex, frostTex, ringTex, runeTex, scorchTex, softTex, starTex, trailTex, wallTex } from './textures';
+import { arcTex, crackTex, dangerTex, frostTex, ringTex, runeTex, scorchTex, softTex, starTex, cutTex, trailTex, wallTex } from './textures';
 
 interface Fx {
   obj: THREE.Object3D;
@@ -1149,6 +1150,90 @@ export class Effects {
       this.shake = Math.max(this.shake, 0.45);
     }
     this.fx.burst(x, 0.9, z, { n: 9, speed: 3.2, up: 1.5, life: 0.32, size: 0.2, colors: c });
+  }
+
+  /**
+   * Удар достиг цели: блик и след по виду оружия, крошка по материалу тела, всё летит по направлению удара.
+   * y — высота попадания, (dx, dz) — направление, k — размер цели (великаны крупнее), full — без упрощения.
+   */
+  impact(x: number, y: number, z: number, dx: number, dz: number, hit: HitKind, body: BodyMat, o: { crit?: boolean; k?: number; full?: boolean; color?: number; near?: boolean } = {}) {
+    const crit = !!o.crit;
+    const k = (o.k ?? 1) * (crit ? 1.45 : 1);
+    const yaw = Math.atan2(dx, dz);
+    const TINT: Record<HitKind, [number, number]> = {
+      blade: [0xffffff, 0xffe2a0], blunt: [0xffe0a0, 0xffb040], pierce: [0xffffff, 0xfff0a0], claw: [0xffd0c0, 0xff4a3a], magic: [0xe8dcff, o.color ?? 0x9a6aff], bullet: [0xfff0c0, 0xffa030],
+    };
+    const [c0, c1] = TINT[hit];
+    this.star(x, y, z, crit ? 0xffd050 : c0, (hit === 'blunt' ? 2.1 : 1.6) * k, crit ? 0.24 : 0.17);
+    if (o.full !== false) {
+      // След оружия на цели: рассечение, царапины, укол насквозь, ударное кольцо
+      const [px, pz] = [x - dx * 0.25, z - dz * 0.25];
+      if (hit === 'blade') this.cut(px, y, pz, yaw, 1.9 * k, (this.cutDir = -this.cutDir) * 0.65, crit ? 0xffd060 : 0xffffff);
+      else if (hit === 'claw') for (const i of [-1, 0, 1]) this.cut(px + dz * i * 0.2 * k, y + i * 0.05, pz - dx * i * 0.2 * k, yaw, 1.25 * k, (this.cutDir > 0 ? 1 : -1) * 1.0, i ? 0xff6a50 : 0xffe0d8);
+      else if (hit === 'pierce' && o.near) this.cut(px, y, pz, yaw, 1.7 * k, 0, 0xfff0a0);
+      else if (hit === 'pierce' || hit === 'bullet') this.speedLines(x - dx * 0.6, z - dz * 0.6, yaw, [c0, c1], crit ? 4 : 2, 9, 0.16);
+      else this.shock(x, y, z, yaw, (hit === 'blunt' ? 1.0 : 0.8) * k, c1);
+      if (hit === 'claw') this.cutDir = -this.cutDir;
+      if (hit === 'blunt' || crit) this.ring(x + dx * 0.3, z + dz * 0.3, 1.5 * k, 0xd8c8a8, 0.32, 0.1, 0.3, 0.7);
+      this.light(x, y + 0.2, z, crit ? 0xffc040 : c1, crit ? 9 : 5, 4 * k, 0.14);
+    }
+    // Осколки, кляксы, щепки — конусом по ходу удара
+    const CHIP: Record<BodyMat, { c: number[]; n: number; size: number; g: number; add?: boolean; up: number }> = {
+      flesh: { c: [0xb8302a, 0x8a1f1c, 0xd84a3a], n: 7, size: 0.13, g: 13, up: 2.4 },
+      fur: { c: [0xb8302a, 0x8a8580, 0x5a5450], n: 8, size: 0.13, g: 9, up: 2.6 },
+      bone: { c: [0xf2ebd6, 0xd8cfb4, 0xb8ab8c], n: 10, size: 0.14, g: 13, up: 3.4 },
+      slime: { c: [0x8aff6a, 0x5ad04a, 0xc8ffb0], n: 10, size: 0.2, g: 11, up: 3 },
+      fire: { c: [0xffd060, 0xff7a20, 0xff3a10], n: 11, size: 0.17, g: 2, add: true, up: 2.2 },
+      scale: { c: [0xffd060, 0xff8a40, 0xffffff], n: 9, size: 0.12, g: 8, add: true, up: 2.6 },
+      wood: { c: [0x8a5a34, 0x5f3d22, 0x7aa03a], n: 10, size: 0.16, g: 9, up: 3 },
+      armor: { c: [0xffe9a0, 0xffffff, 0xffb040], n: 10, size: 0.1, g: 9, add: true, up: 2.8 },
+    };
+    const ch = CHIP[body];
+    const cone = (n: number, colors: number[], size: number, sp: number, up: number, g: number, additive: boolean, life: number) => {
+      const cnt = Math.round(n * this.fx.density * (o.full === false ? 0.5 : 1));
+      for (let i = 0; i < cnt; i++) {
+        const a = yaw + (Math.random() - 0.5) * 1.9;
+        const s = sp * (0.35 + Math.random() * 0.8);
+        const e = { x, y: y + (Math.random() - 0.5) * 0.3, z, vx: Math.sin(a) * s, vy: up * (0.3 + Math.random()), vz: Math.cos(a) * s, life: life * (0.6 + Math.random() * 0.7), size: size * (0.6 + Math.random() * 0.8) * Math.sqrt(k), color: colors[(Math.random() * colors.length) | 0], gravity: g, drag: 1.2 };
+        if (additive) this.fx.glow(e);
+        else this.fx.puff(e);
+      }
+    };
+    cone(ch.n * (crit ? 1.7 : 1), ch.c, ch.size, 4.6 * Math.sqrt(k), ch.up, ch.g, !!ch.add, 0.55);
+    // Искры металла, магическая пыль
+    cone(crit ? 12 : 6, crit ? [0xffe060, 0xffffff, 0xffb030] : [c0, c1], 0.1, 7, 2, hit === 'magic' ? 0 : 7, true, 0.28);
+    if (crit) this.shake = Math.max(this.shake, 0.16);
+  }
+
+  private cutDir = 1;
+  /** Росчерк лезвия на теле цели: яркая полоса, вспыхивает и сужается. Повёрнута к камере поперёк удара. */
+  private cut(x: number, y: number, z: number, yaw: number, len: number, tilt: number, color: number) {
+    for (const [w, c, op] of [[0.3, color, 0.55], [0.1, 0xffffff, 1]] as const) {
+      const mat = new THREE.SpriteMaterial({ map: cutTex(), color: c, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: op, rotation: tilt + Math.sin(yaw) * 0.25 });
+      const s = new THREE.Sprite(mat);
+      s.position.set(x, y, z);
+      s.renderOrder = 8;
+      s.scale.set(len * 0.3, w, 1);
+      this.add(s, 0.2, (k) => {
+        s.scale.set(len * (0.35 + 0.75 * easeOut(Math.min(1, k * 2.2))), w * (1 - k * k), 1);
+        mat.opacity = op * (1 - Math.pow(k, 3));
+      });
+    }
+  }
+
+  /** Ударное кольцо поперёк удара (тяжёлое оружие, магия). */
+  private shock(x: number, y: number, z: number, yaw: number, r: number, color: number) {
+    const mat = new THREE.SpriteMaterial({ map: ringTex(), color, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0.6 });
+    const m = new THREE.Sprite(mat);
+    m.position.set(x, y, z);
+    m.renderOrder = 7;
+    // Сбоку кольцо видно ребром — сплющиваем его вдоль удара
+    const flat = 0.62 + 0.38 * Math.abs(Math.cos(yaw));
+    this.add(m, 0.24, (k) => {
+      const q = Math.max(0.01, 2 * r * (0.25 + 0.75 * easeOut(k)));
+      m.scale.set(q * flat, q, 1);
+      mat.opacity = 0.6 * (1 - k) * (1 + k);
+    });
   }
 
   blood(x: number, z: number, kind: MobKind | 'hero') {

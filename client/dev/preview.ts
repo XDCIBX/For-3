@@ -82,10 +82,10 @@ if (q.get('weapons')) {
   tpls.forEach((t, i) =>
     rars.forEach((r, j) => {
       const w = buildWeapon(t, r, { parts: [], glow: [], spin: [] });
-      w.position.set((i - (tpls.length - 1) / 2) * 1.15, 4.2 - j * 1.15 - (t === 'staff' || t === 'totemstaff' ? 0.5 : 0), 0);
-      if (t === 'crossbow') w.rotation.set(-Math.PI / 2 + 0.4, 0, 0);
-      else if (t === 'bow' || t === 'recurve') w.rotation.set(0, 0, 0);
-      w.scale.setScalar(t === 'staff' || t === 'totemstaff' ? 0.7 : 0.95);
+      w.position.set((i - (tpls.length - 1) / 2) * 1.15, 4.2 - j * 1.15 - (t === 'staff' || t === 'totemstaff' || t === 'lantern' ? 0.5 : 0), 0);
+      if (t === 'crossbow' || t === 'repeater') w.rotation.set(-Math.PI / 2 + 0.4, 0, 0);
+      else if (t === 'bow' || t === 'recurve' || t === 'harpbow') w.rotation.set(0, 0, 0);
+      w.scale.setScalar(t === 'staff' || t === 'totemstaff' || t === 'lantern' ? 0.7 : 0.95);
       scene.add(w);
     }),
   );
@@ -161,6 +161,60 @@ renderer.render(scene, cam);
     h.update(0, still);
   });
   renderer.render(scene, cam);
+};
+// Разбор ударов: строки — варианты удара, столбцы — доли времени. __strike(размер, доли, поворот, угол камеры)
+(window as unknown as { __strike: (S: number, ks: number[], rot: number, el: number, n: number, s?: number) => void }).__strike = (S, ks, rot, el, n, s = 0) => {
+  renderer.setScissorTest(true);
+  const c2 = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
+  const h = heroes[0];
+  h.root.rotation.y = rot;
+  const x = h.root.position.x;
+  const e = (el * Math.PI) / 180;
+  c2.position.set(x, 1.15 + Math.sin(e) * 6.6, Math.cos(e) * 6.6);
+  c2.lookAt(x, 1.05, 0);
+  for (let v = 0; v < n; v++) {
+    for (let q = 0; q < 60 && v === 0; q++) h.update(1 / 30, still);
+    h.playCast(s);
+    const dur = (h as unknown as { castDur: number }).castDur;
+    let t = 0;
+    ks.forEach((k, j) => {
+      for (; t < k * dur - 1e-6; t += 1 / 240) h.update(1 / 240, still);
+      h.root.updateMatrixWorld(true);
+      renderer.setViewport(j * S, v * S, S, S);
+      renderer.setScissor(j * S, v * S, S, S);
+      renderer.render(scene, c2);
+    });
+    for (; t < dur + 0.1; t += 1 / 60) h.update(1 / 60, still);
+  }
+  renderer.setScissorTest(false);
+};
+// Портреты: сетка «герой × поворот» крупно. mode: face — голова, full — в полный рост, top — как камера игры
+(window as unknown as { __portraits: (S: number, V: number[], mode: string) => void }).__portraits = (S, V, mode) => {
+  renderer.setScissorTest(true);
+  const c2 = new THREE.PerspectiveCamera(mode === 'face' ? 24 : 26, 1, 0.1, 100);
+  const head = new THREE.Vector3();
+  heroes.forEach((h, i) => {
+    heroes.forEach((o) => (o.root.visible = o === h));
+    const x = h.root.position.x;
+    V.forEach((rot, j) => {
+      h.root.rotation.y = rot;
+      h.root.updateMatrixWorld(true);
+      h.headWorld(head);
+      if (mode === 'face') {
+        c2.position.set(head.x, head.y + 0.25, head.z + 3.1);
+        c2.lookAt(head.x, head.y + 0.08, head.z);
+      } else if (mode === 'top') {
+        c2.position.set(x, 6.4, 5.2);
+        c2.lookAt(x, 0.95, 0);
+      } else {
+        c2.position.set(x, 1.7, 6.2);
+        c2.lookAt(x, 1.12, 0);
+      }
+      renderer.setViewport(i * S, innerHeight - (j + 1) * S, S, S);
+      renderer.setScissor(i * S, innerHeight - (j + 1) * S, S, S);
+      renderer.render(scene, c2);
+    });
+  });
 };
 (window as unknown as { ready: boolean; heroes: HeroModel[]; THREE: typeof THREE }).ready = true;
 (window as unknown as { heroes: HeroModel[] }).heroes = heroes;

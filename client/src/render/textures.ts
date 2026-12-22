@@ -934,6 +934,26 @@ export function crackTex() {
   );
 }
 
+/** Росчерк лезвия: веретено, чуть изогнутое, с резкой нижней кромкой. */
+export function cutTex() {
+  return make(
+    'cutfx',
+    128,
+    (g, s) => {
+      const c = s / 2;
+      for (const [w, a] of [[0.46, 0.25], [0.3, 0.45], [0.14, 1]] as const) {
+        g.fillStyle = `rgba(255,255,255,${a})`;
+        g.beginPath();
+        g.moveTo(0, c + s * 0.12);
+        g.quadraticCurveTo(c, c - s * w, s, c + s * 0.12);
+        g.quadraticCurveTo(c, c + s * w * 0.35, 0, c + s * 0.12);
+        g.fill();
+      }
+    },
+    false,
+  );
+}
+
 /** Звезда-блик: четыре луча и мягкий ореол (вспышки попаданий и выстрелов). */
 export function starTex() {
   return make(

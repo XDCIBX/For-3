@@ -3,6 +3,7 @@ import type { HeroClass, Rarity } from '@game/shared';
 import { G, RARITY_HEX, part, toon } from './toon';
 import { torsoFrontZ } from './anatomy';
 import { chainTex, clothTex, leatherTex, metalTex, quiltTex, scaleTex } from './textures';
+import { buildCoat, buildHarness, buildScale } from './armorSets';
 import { block, lathe, plate, tube } from './forge';
 import { cape, fine, furPatch } from './details';
 import { add, band, gem, halo, LEATHER, RANK, rivets, robeSkirt, shell, type ArmorLook, type Built, type GearPal, type Rig } from './equipment';
@@ -125,7 +126,7 @@ function chest(x: number, y: number, off = 0.01, k = 1): V3 {
 // ============================================================ Наплечники
 
 /** Наплечник стиля на плече (группа руки). col — основа, tr — кант, cl — ткань/эмаль. */
-function pauldron(kind: Pauldron, rig: Rig, arm: THREE.Group, s: number, out: Built, col: number, tr: number, cl: number, M: Mat, GT: Mat, rank: number, glowCol: number) {
+export function pauldron(kind: Pauldron, rig: Rig, arm: THREE.Group, s: number, out: Built, col: number, tr: number, cl: number, M: Mat, GT: Mat, rank: number, glowCol: number) {
   const A = (o: THREE.Object3D) => add(arm, out, o);
   const ph = s > 0 ? Math.PI / 2 : -Math.PI / 2;
   switch (kind) {
@@ -215,7 +216,7 @@ function pauldron(kind: Pauldron, rig: Rig, arm: THREE.Group, s: number, out: Bu
 
 // ============================================================ Знаки на груди
 
-function emblem(kind: Emblem, T: THREE.Group, out: Built, y: number, k: number, col: number, accent: number, glowCol: number, GT: Mat, rank: number, off = 0.02) {
+export function emblem(kind: Emblem, T: THREE.Group, out: Built, y: number, k: number, col: number, accent: number, glowCol: number, GT: Mat, rank: number, off = 0.02) {
   const g = new THREE.Group();
   const P = (geo: THREE.BufferGeometry, c: number, pos: V3 = [0, 0, 0], o: Mat = GT) => g.add(part(geo, c, { pos, outline: false, ...o }));
   switch (kind) {
@@ -275,7 +276,7 @@ function emblem(kind: Emblem, T: THREE.Group, out: Built, y: number, k: number, 
 
 // ============================================================ Низ доспеха
 
-function skirt(kind: Skirt, rig: Rig, out: Built, col: number, tr: number, cl: number, M: Mat, GT: Mat, rank: number, metalish: boolean) {
+export function skirt(kind: Skirt, rig: Rig, out: Built, col: number, tr: number, cl: number, M: Mat, GT: Mat, rank: number, metalish: boolean) {
   const T = rig.torso;
   const A = (o: THREE.Object3D) => add(T, out, o);
   switch (kind) {
@@ -373,6 +374,9 @@ function skirt(kind: Skirt, rig: Rig, out: Built, col: number, tr: number, cl: n
 
 /** amulet — на герое амулет: знак на груди мельче и ниже, чтобы медальон не налезал на него. */
 export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass, out: Built, amulet = false): ArmorLook {
+  if (tpl === 'scale') return buildScale(rig, r, cls, out, amulet);
+  if (tpl === 'coat') return buildCoat(rig, r, cls, out, amulet);
+  if (tpl === 'harness') return buildHarness(rig, r, cls, out, amulet);
   const rank = RANK[r];
   const S = STYLE[cls];
   const st = S.steel[r];

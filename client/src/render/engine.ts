@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BODY, hitKind } from './impact';
 import { installGrade } from './grade';
 import { releaseBaked } from './bake';
 import { DETAIL, setDetail } from './detail';
@@ -11,7 +12,7 @@ import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { GATE_POS, MOBS, PLAZA, isSiegePhase, type GameEvent, type HeroClass, type MinionSnap, type MobSnap, type Phase } from '@game/shared';
+import { GATE_POS, MOBS, PLAZA, isSiegePhase, type GameEvent, type HeroClass, type MinionSnap, type MobKind, type MobSnap, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
@@ -609,7 +610,6 @@ export class Engine {
       v.tz = m.z;
       v.trot = m.r;
       v.t0 = now;
-      if (m.hp < v.lastHp) v.model.pop();
       v.lastHp = m.hp;
       v.info = m;
       v.bar.set(m.hp / m.mhp);
@@ -789,7 +789,57 @@ export class Engine {
   }
 
   /** Визуальные реакции на игровые события. */
+  /** Вид моба по номеру (и среди падающих) и способ удара героя — для звука. */
+  mobKind(id: number): MobKind | undefined {
+    return (this.mobs.get(id) ?? this.dying.find((d) => d.info.id === id))?.info.k;
+  }
+  heroHitKind(pid: string) {
+    const m = this.heroes.get(pid)?.model;
+    return hitKind(m?.cls, m?.weaponTpl ?? '');
+  }
+
+  /** Удары, которые клинок ещё не донёс до цели. */
+  private pendingHits: { t: number; e: Extract<GameEvent, { e: 'dmg' }>; nth: number }[] = [];
+  /** Задержка показа удара: обычная атака вблизи ждёт касания клинка. */
+  hitDelay(e: Extract<GameEvent, { e: 'dmg' }>): number {
+    const h = e.b && e.by ? this.heroes.get(e.by) : undefined;
+    if (!h) return 0;
+    const p = h.model.root.position;
+    return Math.hypot(e.x - p.x, e.z - p.z) < 5 ? h.model.contactIn() : 0;
+  }
+
+  /** Удар по мобу: вспышка, отдача от бьющего, искры и крошка по оружию и телу, миг замирания у бойца. */
+  private mobHit(e: Extract<GameEvent, { e: 'dmg' }>, nth: number) {
+    const id = Number(e.id);
+    // Добитый моб уже среди падающих — последний удар виден на нём
+    const v = this.mobs.get(id) ?? this.dying.find((d) => d.info.id === id);
+    if (!v) return;
+    const kind = v.info.k;
+    const hero = e.by ? this.heroes.get(e.by) : undefined;
+    if (!hero) {
+      // Горение и прочий урон без удара — только лёгкий пых
+      v.model.tick();
+      this.effects.blood(e.x, e.z, kind);
+      return;
+    }
+    const at = hero.model.root.position;
+    let [dx, dz] = [e.x - at.x, e.z - at.z];
+    const d = Math.hypot(dx, dz);
+    if (d > 0.01) [dx, dz] = [dx / d, dz / d];
+    else [dx, dz] = [Math.sin(hero.rot), Math.cos(hero.rot)];
+    const how = hitKind(hero.model.cls, hero.model.weaponTpl);
+    v.model.strike(dx, dz, e.c, how === 'blunt');
+    const r = MOBS[kind].radius;
+    const p = v.model.root.position;
+    // Великану бьют по груди и ногам — на высоте оружия, а не посередине роста
+    const y = Math.min(v.model.height * 0.58, 1.35);
+    this.effects.impact(p.x - dx * r * 0.75, y, p.z - dz * r * 0.75, dx, dz, how, BODY[kind], { crit: e.c, k: Math.min(1.7, 0.8 + r * 0.45), full: nth <= 5, near: !!e.b && d < 5, color: HERO_COLORS[hero.model.cls] });
+    if (e.b && d < 4.5) hero.model.hitStop(e.c ? 0.09 : 0.05);
+    if (e.by === this.myId && e.b) this.shake(how === 'blunt' ? 0.14 : e.c ? 0.12 : 0.05);
+  }
+
   onEvents(events: GameEvent[]) {
+    let hits = 0;
     for (const e of events) {
       switch (e.e) {
         case 'cast': {
@@ -948,8 +998,9 @@ export class Engine {
           } else if (e.tp === 'n') {
             this.minions.get(Number(e.id))?.model.pop();
           } else {
-            const m = this.mobs.get(Number(e.id));
-            if (m) this.effects.blood(e.x, e.z, m.info.k);
+            const wait = this.hitDelay(e);
+            if (wait > 0.016) this.pendingHits.push({ t: wait, e, nth: ++hits });
+            else this.mobHit(e, ++hits);
           }
           break;
         case 'mdie': {
@@ -1091,6 +1142,13 @@ export class Engine {
     const now = performance.now();
     this.adaptResolution(now);
     TIME.value += dt;
+    for (let i = this.pendingHits.length - 1; i >= 0; i--) {
+      const h = this.pendingHits[i];
+      h.t -= dt;
+      if (h.t > 0) continue;
+      this.pendingHits.splice(i, 1);
+      this.mobHit(h.e, h.nth);
+    }
     const k = Math.min(1, (now - this.lastSnap) / Math.max(30, this.interval));
     const inTown = this.mode === 'game' && (this.phase === 'town' || this.phase === 'siege_prep') && !!this.townStage;
     const inTavern = (this.mode === 'game' && this.phase === 'tavern') || inTown;
