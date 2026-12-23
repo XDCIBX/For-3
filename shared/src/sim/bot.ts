@@ -45,6 +45,38 @@ function rescue(g: Game, p: Player): Player | null {
   return hot <= (p.hp > p.stats.maxHp * 0.5 ? 6 : 2) || q.rv > 0.4 ? q : null;
 }
 
+/** Полёт умений для упреждения: скорость снаряда (0 — падает на место) и задержка до удара, с. */
+const FLIGHT: Record<string, [number, number]> = {
+  'mage:0': [18, 0], 'mage:1': [14, 0], 'mage:3': [0, 0.7],
+  'archer:0': [27, 0], 'archer:1': [25, 0], 'archer:3': [0, 0.5],
+  'hunter:2': [20, 0], 'summoner:0': [17, 0], 'summoner:3': [0, 0.3],
+  'dwarf:0': [24, 0], 'dwarf:1': [0, 0.8],
+  paladin: [0, 0.8], frost: [0, 0.8], pyro: [14, 0], hawkeye: [62, 0.6], tempest: [0, 0.8], voidlord: [0, 0.6],
+  wildcaller: [15, 0.1], grove: [0, 0.5], gunner: [0, 0.9], mountain: [0, 0.5],
+};
+
+/** Чужие удары по земле, из которых соперник в дуэли старается выйти: сперва те, что вот-вот ударят. */
+const DODGE: Record<string, number> = {
+  meteor: 1.7, bomb: 1.7, judge: 1.7, rocketfall: 1.3, lavaball: 1.3, minimeteor: 1.3,
+  rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9,
+};
+function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
+  const out = { x: 0, z: 0 };
+  for (const zn of g.zones.values()) {
+    const w = DODGE[zn.kind];
+    // Замечает не каждый: примерно два из трёх
+    if (!w || zn.owner === p.id || (zn.id * 7919) % 3 === 0) continue;
+    const ex = p.x - zn.x;
+    const ez = p.z - zn.z;
+    const d = Math.hypot(ex, ez) || 0.01;
+    if (d > zn.r + PLAYER_RADIUS + 0.4) continue;
+    const k = melee && w < 1.3 ? w * 0.6 : w;
+    out.x += (ex / d) * k;
+    out.z += (ez / d) * k;
+  }
+  return out;
+}
+
 /** Простой ИИ для ботов — заполняют пустые места в команде. */
 export function updateBot(g: Game, p: Player, dt: number) {
   if (g.phase === 'lobby') {
@@ -222,6 +254,11 @@ export function updateBot(g: Game, p: Player, dt: number) {
       mz += (ez / d) * 2.2;
     }
   }
+  if (g.phase === 'duel') {
+    const e = dodge(g, p, melee);
+    mx += e.x;
+    mz += e.z;
+  }
   // Рядом с павшим не уходим — только уклоняемся от ударов по земле
   if (fallen && Math.hypot(mx, mz) < 2) {
     const fx = fallen.x - p.x;
@@ -242,7 +279,22 @@ export function updateBot(g: Game, p: Player, dt: number) {
   };
   const sk = CLASSES[p.cls].skills;
   const ready = (i: number) => p.cds[i] <= 0;
-  const cast = (i: number, a = aim(), d = dist) => g.castSkill(p, i, a.dx, a.dz, d);
+  // Против героя — с упреждением: стреляет и бросает туда, куда он бежит (но не безошибочно)
+  const foe = target.kind === 'p' && g.phase === 'duel' ? target.p : null;
+  const cast = (i: number, a = aim(), d = dist) => {
+    const [speed, delay] = (foe && FLIGHT[i === 4 ? p.path! : `${p.cls}:${i}`]) || [0, 0];
+    if (foe && (speed || delay)) {
+      const v = foe.dash ? 0 : g.effectiveSpeed(foe);
+      const t = (delay + (speed ? dist / speed : 0)) * (0.35 + Math.random() * 0.75);
+      const ex = dx + foe.input.mx * v * t;
+      const ez = dz + foe.input.mz * v * t;
+      const l = Math.hypot(ex, ez) || 0.01;
+      const off = Math.atan2(a.dx, a.dz) - Math.atan2(nx, nz);
+      const b = Math.atan2(ex, ez) + off;
+      return g.castSkill(p, i, Math.sin(b), Math.cos(b), l);
+    }
+    g.castSkill(p, i, a.dx, a.dz, d);
+  };
 
   // Умение пути — по толпе, боссу или сопернику
   if (p.path && ready(4)) {

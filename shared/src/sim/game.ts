@@ -29,6 +29,7 @@ import { HERO_CLASSES } from '../types';
 import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
 import { navigate, newNav, type Nav } from '../path';
 import { updateBot } from './bot';
+import { DUEL_DMG, DUEL_STEADY, duelEven, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
 import { SKILL_TAGS, afterCast, castPath, comboOf, dashEnd, dot, fireCombo, has, onKill, perkTick, projEnd, projHit, pull, pv, updateDots, updatePerkZone } from './perks';
 
@@ -63,6 +64,8 @@ export interface Player {
   cdMax: number[];
   stunT: number;
   frozenT: number;
+  /** Соперник в дуэли только что был оглушён или заморожен: повторно — не сразу. */
+  steadyT: number;
   slowT: number;
   slowAmt: number;
   invulnT: number;
@@ -228,31 +231,6 @@ export const TEST_WORLD_TIME = 120;
 /** Доля силы умений, с которой бьют помощники (волки, голем, тотем, турель): на волнах и в дуэлях. */
 const MINION_POWER = 0.9;
 const MINION_POWER_DUEL = 1.3;
-/**
- * Сила урона класса по другому герою в дуэлях — своя на каждой ПвП-волне (5, 10, 15, 20, 24): классы по-разному
- * растут со снаряжением (воин силён рано, маг — поздно). Подобрано прогонами tools/sim/pvp.ts так, чтобы при
- * равном снаряжении у каждого класса было ~50 % побед. На волны с мобами не влияет.
- */
-export const DUEL_POWER: Record<HeroClass, number[]> = {
-  warrior: [0.85, 0.94, 0.93, 1.1, 1.06],
-  mage: [1.03, 0.9, 0.94, 0.84, 0.84],
-  archer: [1.04, 0.93, 1.02, 0.98, 0.9],
-  hunter: [1.08, 1.08, 1.22, 1.22, 1.42],
-  summoner: [1.05, 1.08, 1.13, 1.02, 0.9],
-  werewolf: [0.95, 1.06, 0.82, 0.89, 1],
-  dwarf: [1.02, 1.01, 0.99, 0.99, 0.97],
-};
-const DUEL_WAVES = [5, 10, 15, 20, 24];
-export function duelPower(cls: HeroClass, round: number): number {
-  const t = DUEL_POWER[cls];
-  // Волна ПвП → ближайшая из таблицы (на случай других номеров — между соседними)
-  let i = DUEL_WAVES.findIndex((w) => round <= w);
-  if (i < 0) i = DUEL_WAVES.length - 1;
-  if (i === 0 || round === DUEL_WAVES[i]) return t[i];
-  const k = (round - DUEL_WAVES[i - 1]) / (DUEL_WAVES[i] - DUEL_WAVES[i - 1]);
-  return t[i - 1] + (t[i] - t[i - 1]) * k;
-}
-
 /** Выстрел турели гнома (доля урона гнома). */
 const TURRET_SHOT = 0.6;
 
@@ -510,6 +488,7 @@ export class Game {
       cdMax: [1, 1, 1, 1, 1],
       stunT: 0,
       frozenT: 0,
+      steadyT: 0,
       slowT: 0,
       slowAmt: 0,
       invulnT: 0,
@@ -762,7 +741,7 @@ export class Game {
 
   /** Снять временные состояния героя: вихрь, рывок, формы, оглушения, баффы. */
   private clearStatus(p: Player) {
-    p.stunT = p.frozenT = p.slowT = p.invulnT = p.warcryT = p.rageT = p.hasteT = p.whirlT = p.demonT = p.beastT = 0;
+    p.stunT = p.frozenT = p.steadyT = p.slowT = p.invulnT = p.warcryT = p.rageT = p.hasteT = p.whirlT = p.demonT = p.beastT = 0;
     p.slowAmt = 0;
     p.guard = p.guardMax = p.guardT = p.stormT = p.beamT = p.drawT = p.rv = 0;
     p.massacre = null;
@@ -1761,6 +1740,12 @@ export class Game {
     return { v, crit };
   }
 
+  /** Во сколько раз слабее или сильнее герой бьёт другого героя и его помощников: дуэли выровнены (data/balance.ts). */
+  private versus(p: Player, o: Player | undefined, minion = false): number {
+    const even = minion && o && this.phase === 'duel' ? duelEven(o.cls, o.stats) : 1;
+    return even * (this.phase === 'duel' ? DUEL_DMG : 0.75) * duelPower(p.path ?? p.cls, p.cls, p.stats, o ? (o.path ?? o.cls) : null);
+  }
+
   hit(p: Player, t: Target, mult: number, fx?: { stun?: number; freeze?: number; slow?: number; slowT?: number }, pre?: { v: number; crit: boolean }) {
     const roll = pre ?? this.rollDamage(p, mult);
     const crit = roll.crit;
@@ -1769,6 +1754,7 @@ export class Game {
     if (t.kind === 'm') {
       const m = t.m;
       const combo = comboOf(this, p, m, this.tag, !!fx?.freeze);
+      v *= wavePower(p.path ?? p.cls, p.cls, p.stats);
       if (m.vulnT > 0) v *= 1 + m.vulnAmt;
       if (m.frozenT > 0 && p.cls === 'mage') v *= 1 + (p.path === 'frost' ? 0.15 : 0) + (this.tag === 'spark' ? pv(p, 'm_rime') / 100 : 0);
       if (this.minionStrike && m.markT > 0 && m.markBy === p.id) v *= 1 + pv(p, 's_mark') / 100;
@@ -1794,13 +1780,20 @@ export class Game {
     } else if (t.kind === 'n') {
       // Стены, ворота и башни герою не по зубам — их ломают катапульты
       const build = t.n.u && STRUCTURES.includes(t.n.u.kind) ? HERO_VS_BUILD : 1;
-      dealt = this.damageMinion(t.n, v * 0.75 * build, crit);
+      dealt = this.damageMinion(t.n, v * build * (t.n.u ? 0.75 : this.versus(p, this.players.get(t.n.owner), true)), crit);
     } else {
       const o = t.p;
-      // В ПвП контроль слабее
-      if (fx?.stun) o.stunT = Math.max(o.stunT, fx.stun * 0.6);
+      // В ПвП контроль слабее и не складывается в цепочку: после него соперник какое-то время держится на ногах
+      const firm = o.steadyT > 0;
+      if (fx?.stun && !firm) {
+        o.stunT = Math.max(o.stunT, fx.stun * 0.6);
+        o.steadyT = o.stunT + DUEL_STEADY;
+      }
       if (fx?.freeze) {
-        o.frozenT = Math.max(o.frozenT, fx.freeze * 0.4);
+        if (!firm) {
+          o.frozenT = Math.max(o.frozenT, fx.freeze * 0.4);
+          o.steadyT = o.frozenT + DUEL_STEADY;
+        }
         o.slowT = Math.max(o.slowT, 2);
         o.slowAmt = Math.max(o.slowAmt, 0.4);
       }
@@ -1808,7 +1801,7 @@ export class Game {
         o.slowT = Math.max(o.slowT, fx.slowT ?? 1);
         o.slowAmt = Math.max(o.slowAmt, fx.slow);
       }
-      dealt = this.damagePlayer(o, v * 0.75 * (this.phase === 'duel' || this.phase === 'siege' ? duelPower(p.cls, this.round) : 1), crit, p.id);
+      dealt = this.damagePlayer(o, v * this.versus(p, o), crit, p.id);
     }
     p.dmgDealt += dealt;
     const ls = (p.stats.lifesteal + (p.demonT > 0 ? 0.15 : 0) + (p.stormT > 0 ? 0.12 : 0) + (p.path === 'avenger' ? 0.05 : p.path === 'bloodfang' ? 0.06 : 0)) * (this.phase === 'duel' ? 0.5 : 1);
@@ -1922,6 +1915,7 @@ export class Game {
       }
     }
     v *= 50 / (50 + t.stats.armor);
+    if (this.phase === 'duel') v *= duelEven(t.cls, t.stats);
     let dmg = Math.max(1, Math.round(v));
     const total = dmg;
     if (t.guard > 0) {
@@ -1944,7 +1938,7 @@ export class Game {
   /** Урон помощнику. */
   damageMinion(n: Minion, v: number, crit: boolean): number {
     if (n.hp <= 0 || !this.minions.has(n.id)) return 0;
-    const dealt = Math.max(1, Math.round(v * (50 / (50 + n.armor))));
+    const dealt = Math.max(1, Math.round((v * 50) / (50 + n.armor)));
     n.hp -= dealt;
     this.events.push({ e: 'dmg', x: r2(n.x), z: r2(n.z), v: dealt, c: crit, tp: 'n', id: n.id });
     if (n.hp <= 0) this.killMinion(n, true);
@@ -2628,6 +2622,7 @@ export class Game {
       for (let i = 0; i < 5; i++) p.cds[i] = Math.max(0, p.cds[i] - dt);
       p.stunT = Math.max(0, p.stunT - dt);
       p.frozenT = Math.max(0, p.frozenT - dt);
+      p.steadyT = Math.max(0, p.steadyT - dt);
       p.slowT = Math.max(0, p.slowT - dt);
       if (p.slowT <= 0) p.slowAmt = 0;
       p.invulnT = Math.max(0, p.invulnT - dt);

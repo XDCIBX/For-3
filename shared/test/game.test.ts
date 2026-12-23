@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { Game, type Player } from '../src/sim/game';
 import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
-import { COMPANION_OF, computeStats, emptyEquip, generateShop, makeItem } from '../src/data/items';
+import { COMPANION_OF, TEMPLATE_BY_ID, computeStats, emptyEquip, generateShop, makeItem } from '../src/data/items';
 import { HERO_CLASSES, type HeroClass } from '../src/types';
 import { mobScale, roundComposition } from '../src/data/mobs';
-import { PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
+import { PATHS, PATH_IDS, PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
+import { DUEL_POWER, WAVE_POWER, duelEven, duelPower } from '../src/data/balance';
 import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
@@ -1256,4 +1257,50 @@ test('рывок, оборванный посреди удара (отражен
   a.dash = { vx: 14, vz: 0, t: 0.03, kind: 'charge', hit: new Set() } as typeof a.dash;
   run(g, 0.5);
   assert.ok(m.hp < m.maxHp);
+});
+
+test('дуэль: после оглушения соперник держится на ногах — цепочкой контроля не удержать', () => {
+  const g = new Game(5);
+  g.addBot();
+  g.addBot();
+  const [a, b] = [...g.players.values()];
+  a.cls = 'dwarf';
+  b.cls = 'mage';
+  g.startRound = 5;
+  g.startGame();
+  run(g, 20, () => g.phase === 'duel');
+  b.steadyT = 0;
+  const foe = { kind: 'p' as const, p: b, x: b.x, z: b.z, rad: 0.5 };
+  g.hit(a, foe, 0.01, { stun: 1 });
+  assert.ok(b.stunT > 0.5);
+  b.stunT = 0;
+  g.hit(a, foe, 0.01, { stun: 1 });
+  assert.equal(b.stunT, 0, 'второе оглушение подряд не действует');
+  b.steadyT = 0;
+  g.hit(a, foe, 0.01, { freeze: 2 });
+  assert.ok(b.frozenT > 0.5);
+});
+
+test('баланс: поправки есть у всех бойцов, пары взаимны, броня в дуэли не решает всё', () => {
+  const all = [...HERO_CLASSES, ...PATH_IDS];
+  for (const s of all) for (const t of [DUEL_POWER, WAVE_POWER]) assert.ok(t[s] > 0.55 && t[s] < 1.7, `${s}: ${t[s]}`);
+  const wear = (cls: HeroClass, ids: string[]) => {
+    const e = emptyEquip();
+    for (const id of ids) {
+      const it = makeItem(TEMPLATE_BY_ID[id], 'legendary', 20);
+      e[it.slot] = it;
+    }
+    return computeStats(cls, e);
+  };
+  const plate = wear('mage', ['staff', 'greathelm', 'plate', 'greaves', 'torc', 'signet']);
+  const robe = wear('mage', ['staff', 'circlet', 'robe', 'boots', 'vial', 'serpent']);
+  for (const a of PATH_IDS) for (const b of PATH_IDS) {
+    if (a === b) continue;
+    const k = duelPower(a, PATHS[a].cls, robe, b) / duelPower(a, PATHS[a].cls, robe, null);
+    const back = duelPower(b, PATHS[b].cls, robe, a) / duelPower(b, PATHS[b].cls, robe, null);
+    assert.ok(Math.abs(k * back - 1) < 0.02, `${a} — ${b}`);
+  }
+  const tough = (s: typeof plate) => (s.maxHp * (50 + s.armor)) / duelEven('mage', s);
+  const ratio = tough(plate) / tough(robe);
+  assert.ok(ratio > 1.2 && ratio < 3, `латы против мантии: ${ratio.toFixed(2)}`);
 });

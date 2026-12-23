@@ -1,6 +1,7 @@
 import { PLAYER_RADIUS } from '../constants';
 import { PATHS, perkVal, type ComboId, type HitTag } from '../data/perks';
 import { MOBS } from '../data/mobs';
+import { DUEL_PATH } from '../data/balance';
 import type { HeroClass } from '../types';
 import { resolveCollision } from '../world';
 import type { Game, Mob, Player, Proj, Target, Zone } from './game';
@@ -28,8 +29,8 @@ export const SKILL_TAGS: Record<HeroClass, HitTag[]> = {
 export const pv = (p: Player, id: string, i = 0): number => perkVal(id, p.perks[id] ?? 0, i);
 export const has = (p: Player, id: string): boolean => (p.perks[id] ?? 0) > 0;
 
-/** Сила умения пути: карточка «Сила пути»; в дуэлях умения путей слабее. */
-export const pathPower = (g: Game, p: Player): number => (1 + pv(p, 'p_might') / 100) * (g.phase === 'duel' ? 0.5 : g.phase === 'siege' ? 0.65 : 1);
+/** Сила умения пути: карточка «Сила пути»; против героев умения путей слабее, у каждого пути по-своему (DUEL_PATH). */
+export const pathPower = (g: Game, p: Player): number => (1 + pv(p, 'p_might') / 100) * (g.phase === 'duel' ? DUEL_PATH[p.path!] : g.phase === 'siege' ? 0.65 : 1);
 
 /** Союзники героя (в дуэли и осаде — только он сам). */
 export function alliesOf(g: Game, p: Player): Player[] {
