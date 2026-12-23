@@ -1,5 +1,6 @@
 // Эффекты умений покадрово: /dev/fx.html?q=high
 // window.__fx('warrior:0', 0.12) — сбрасывает сцену, применяет умение и проматывает время ровно на 0,12 с.
+import { releaseBaked } from '../src/render/bake';
 import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
 import { MOBS, PATHS } from '@game/shared';
@@ -66,7 +67,7 @@ const DZ = Math.cos(ROT);
 
 function setHero(cls: HeroClass) {
   if (hero && heroCls === cls) return;
-  hero?.root.removeFromParent();
+  if (hero) drop(hero.root);
   hero = new HeroModel(cls);
   heroCls = cls;
   scene.add(hero.root);
@@ -295,15 +296,21 @@ function setup(skill: string) {
   }
 }
 
+/** Убрать со сцены так же, как движок: со своими формами и скелетами. */
+function drop(o: THREE.Object3D) {
+  o.removeFromParent();
+  releaseBaked(o);
+}
+
 function reset() {
   effects.clear();
   fx.clear();
-  for (const p of projs) p.obj.removeFromParent();
-  for (const z of [...zones, ...leaving]) z.obj.removeFromParent();
+  for (const p of projs) drop(p.obj);
+  for (const z of [...zones, ...leaving]) drop(z.obj);
   leaving = [];
   revive = null;
-  for (const m of minions) m.root.removeFromParent();
-  for (const o of extra) o.removeFromParent();
+  for (const m of minions) drop(m.root);
+  for (const o of extra) drop(o);
   projs = [];
   zones = [];
   minions = [];
@@ -333,7 +340,7 @@ function step(dt: number) {
     p.update(dt, performance.now(), fx);
   }
   for (const z of zones) z.update(dt, fx);
-  leaving = leaving.filter((z) => z.leave(dt, fx) || (z.obj.removeFromParent(), false));
+  leaving = leaving.filter((z) => z.leave(dt, fx) || (drop(z.obj), false));
   revive?.update(dt, true, Math.min(1, time / 2), fx);
   if (flags) powerAura(effects, flags, h.root.position.x, h.root.position.z, dt);
   for (const m of minions) m.update(dt, false);
@@ -401,6 +408,7 @@ let mob: MobModel | null = null;
   renderer.render(scene, cam);
 };
 (window as unknown as { __ready: boolean }).__ready = true;
+(window as unknown as { __r: THREE.WebGLRenderer }).__r = renderer;
 if (q.get('skill')) {
   const sk = q.get('skill')!;
   const loop = () => {

@@ -322,7 +322,6 @@ export const de: UiDict = {
   'combo.wildfire': 'Feuersturm!',
   'combo.arc': 'Kettenblitz!',
   'combo.hunt': 'Hetzjagd!',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Geh näher, um aufzuhelfen',
   'hud.raising': 'Du wirst aufgehoben…',
   'hud.mateFallen': 'Ein Gefährte kann dich aufheben: 3 s danebenstehen',

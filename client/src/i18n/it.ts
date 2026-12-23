@@ -322,7 +322,6 @@ export const it: UiDict = {
   'combo.wildfire': 'Fuoco selvaggio!',
   'combo.arc': 'Fulmine a catena!',
   'combo.hunt': 'La caccia!',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Avvicinati per rialzarlo',
   'hud.raising': 'Ti stanno rialzando…',
   'hud.mateFallen': 'Un compagno può rialzarti: 3 s accanto a te',

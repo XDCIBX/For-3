@@ -322,7 +322,6 @@ export const el: UiDict = {
   'combo.wildfire': 'Πύρινη λαίλαπα!',
   'combo.arc': 'Αλυσιδωτός κεραυνός!',
   'combo.hunt': 'Κυνήγι!',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Πλησιάστε για να τον σηκώσετε',
   'hud.raising': 'Σας σηκώνουν…',
   'hud.mateFallen': 'Σύντροφος μπορεί να σας σηκώσει: 3 δ δίπλα σας',

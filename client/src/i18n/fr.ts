@@ -322,7 +322,6 @@ export const fr: UiDict = {
   'combo.wildfire': 'Brasier !',
   'combo.arc': 'Foudre en chaîne !',
   'combo.hunt': 'La curée !',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Approchez pour le relever',
   'hud.raising': 'On vous relève…',
   'hud.mateFallen': 'Un allié peut vous relever : 3 s à vos côtés',

@@ -1014,9 +1014,7 @@ class App {
           if (e.by === me) this.haptic(ImpactStyle.Light);
           break;
         case 'combo': {
-          const a = this.st.players.get(e.a);
-          const b = this.st.players.get(e.b);
-          hud.combo(e.k, a && b ? t('combo.pair', { a: playerName(b.n), b: playerName(a.n) }) : '', e.x, e.z);
+          hud.combo(e.k, e.x, e.z);
           sfx.combo(e.k, Math.max(this.near(e.x, e.z), e.a === me || e.b === me ? 0.7 : 0));
           if (e.a === me || e.b === me) this.haptic(ImpactStyle.Medium);
           break;

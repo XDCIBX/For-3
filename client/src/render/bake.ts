@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseFlow } from './flow';
 import { addOutline, charMat, toon } from './toon';
 import { charLayer } from './charAtlas';
 
@@ -50,20 +51,21 @@ function flush() {
   pending.clear();
 }
 
-/** Освободить склейки внутри объекта (модель героя снята, сцена больше не нужна). */
 /** Помечает геометрию, принадлежащую одной модели: её освобождает releaseBaked (общие из кэша не помечать). */
 export function own<T extends THREE.BufferGeometry>(g: T): T {
   g.userData.own = true;
   return g;
 }
 
+/** Освободить склейки внутри объекта (модель героя снята, сцена больше не нужна). */
 export function releaseBaked(root: THREE.Object3D) {
+  releaseFlow(root);
   const skeletons = new Set<THREE.Skeleton>();
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     // Контур делит геометрию со своим мешем — считаем её один раз
     if (m.isMesh && m.userData.baked && m.name !== 'outline' && refs.has(m.geometry)) release(m.geometry);
-    else if (m.isMesh && m.geometry?.userData.own) m.geometry.dispose();
+    else if (m.geometry?.userData.own) m.geometry.dispose();
     const sk = m.userData?.skeleton as THREE.Skeleton | undefined;
     if (sk) skeletons.add(sk);
   });

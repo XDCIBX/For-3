@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MinionKind } from '@game/shared';
 import { G, blobShadow, faceted, glow, part, toon } from './toon';
-import { bake, releaseBaked } from './bake';
+import { bake, own, releaseBaked } from './bake';
 
 const SPIRIT = 0x6ff0ff;
 
@@ -181,10 +181,10 @@ export class MinionModel {
     B.add(top);
     this.top = top;
     // Круг лечения
-    const ring = new THREE.Mesh(new THREE.RingGeometry(5.3, 5.5, 64).rotateX(-Math.PI / 2), glow(SPIRIT, 0.35));
+    const ring = new THREE.Mesh(own(new THREE.RingGeometry(5.42, 5.5, 64).rotateX(-Math.PI / 2)), glow(SPIRIT, 0.1));
     ring.position.y = 0.06;
     this.root.add(ring);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(5.5, 48).rotateX(-Math.PI / 2), glow(SPIRIT, 0.06));
+    const disc = new THREE.Mesh(own(new THREE.CircleGeometry(5.5, 48).rotateX(-Math.PI / 2)), glow(SPIRIT, 0.06));
     disc.position.y = 0.05;
     this.root.add(disc);
     return 2.3;

@@ -16,6 +16,8 @@ import { GATE_POS, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type Her
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
+import { SHAPE, flow } from './flow';
+import { flatGeo } from './fxkit';
 import { Effects, ProjView, ZoneView } from './effects';
 import { comboFx, mobAura, powerAura, powerFx } from './powerfx';
 import { ReviveView } from './revive';
@@ -228,9 +230,9 @@ export class Engine {
     this.effects = new Effects(this.fx);
 
     // Индикаторы прицеливания
-    this.aimArrow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), glow(0xffffff, 0.35));
-    this.aimCircle = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), glow(0xffffff, 0.6));
-    this.aimRange = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64).rotateX(-Math.PI / 2), glow(0xffffff, 0.35));
+    this.aimArrow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), glow(0xffffff, 0.25));
+    this.aimCircle = new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 64).rotateX(-Math.PI / 2), glow(0xffffff, 0.4));
+    this.aimRange = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 72).rotateX(-Math.PI / 2), glow(0xffffff, 0.2));
     this.aimGroup.add(this.aimArrow, this.aimCircle, this.aimRange);
     this.aimGroup.position.y = 0.1;
     this.aimGroup.visible = false;
@@ -629,7 +631,7 @@ export class Engine {
     if (!this.extraGroup) {
       this.extraGroup = new THREE.Group();
       const mob = new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
-      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'));
+      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }));
     }
     return this.extraGroup;
   }

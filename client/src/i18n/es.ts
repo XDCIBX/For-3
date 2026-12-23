@@ -322,7 +322,6 @@ export const es: UiDict = {
   'combo.wildfire': '¡Fuego desatado!',
   'combo.arc': '¡Rayo en cadena!',
   'combo.hunt': '¡Cacería!',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Acércate para levantarlo',
   'hud.raising': 'Te están levantando…',
   'hud.mateFallen': 'Un compañero puede levantarte: 3 s a tu lado',

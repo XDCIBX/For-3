@@ -323,16 +323,16 @@
 
 /* ---------- Связки ---------- */
 .fl.combo {
+  z-index: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  font-size: 27px;
+  gap: 4px;
+  font-size: 14px;
   color: var(--pc);
-  -webkit-text-stroke: 4px var(--ink);
+  -webkit-text-stroke: 3px var(--ink);
   line-height: 1;
 }
-.fl.combo .cb { width: 46px; height: 46px; -webkit-text-stroke: 0; }
-.fl.combo small { margin-top: 3px; font-size: 12px; color: #fff; -webkit-text-stroke: 3px var(--ink); }
+.fl.combo .cb { width: 19px; height: 19px; -webkit-text-stroke: 0; }
 
 /* ---------- Босс ---------- */
 .boss-bars {

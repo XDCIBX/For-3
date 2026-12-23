@@ -322,7 +322,6 @@ export const en: UiDict = {
   'combo.wildfire': 'Wildfire!',
   'combo.arc': 'Chain lightning!',
   'combo.hunt': 'The hunt!',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Stand close to raise them',
   'hud.raising': 'You are being raised…',
   'hud.mateFallen': 'A friend can raise you: stand close for 3 s',

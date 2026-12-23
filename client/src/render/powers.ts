@@ -7,9 +7,11 @@ import { G, addOutline, toon } from './toon';
 import type { Particles } from './particles';
 import { headShape } from './anatomy';
 import { plate, tube } from './forge';
-import { arcGeo, beamGeo, easeOut, flatGeo, glowSprite, laneTex, texMat, trailGeo, wallGeo, grid } from './fxkit';
-import { arcTex, barkTex, cloudTex, crackTex, dangerTex, frostTex, leafCardTex, paleMoonTex, rimTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, swirlTex, trailTex, wallTex, webTex, windTex } from './textures';
+import { arcGeo, beamGeo, crystalGeo, easeOut, flatGeo, glowSprite, laneTex, texMat, trailGeo, wallGeo } from './fxkit';
+import { arcTex, barkTex, cloudTex, crackTex, dangerTex, frostTex, leafCardTex, paleMoonTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, trailTex, webTex } from './textures';
 import { leafCards } from './rocks';
+import { SHAPE, flow, natureOf, palette, quadGeo, type FlowMesh, type PalId } from './flow';
+import { edgeTex } from './sigils';
 import { fine } from './details';
 
 /**
@@ -30,6 +32,44 @@ export interface PowerZone {
 }
 
 export const POWER_ZONES = new Set<ZoneKind>(['judge', 'holy', 'blizzard', 'storm', 'rift', 'beam', 'grove', 'moon', 'volcano', 'lavaball', 'rocketfall', 'trap', 'minimeteor', 'lava', 'webfall', 'web', 'grave', 'bones', 'lane', 'leapfall', 'rime']);
+
+/** Граница области: тонкая и неяркая — взгляд должен цепляться за само умение. */
+const border = (color: number, r: number) => layer(edgeTex(), color, r, 0.08, false, 0);
+
+/** Лежащая на земле стихия: лужа, иней, водоворот. */
+function ground(pal: PalId, r: number, y: number, o: { swirl?: boolean; op?: number; erode?: number; heat?: number } = {}): FlowMesh {
+  const N = natureOf(pal);
+  const m = flow(flatGeo, o.swirl
+    ? { shape: SHAPE.vortex, pal, rep: [3, 1.2], flow: [0.05, 0.5], chan: N.chan, bias: N.bias, soft: 0.28, add: N.add * 0.6, a: 3, b: 0.5, heat: o.heat ?? 0.66, erode: o.erode ?? 0.15, op: 0 }
+    : { shape: SHAPE.disc, pal, rep: [Math.max(1, r * 0.4), Math.max(1, r * 0.4)], flow: [0.04, 0.06], chan: N.chan, bias: N.bias, soft: 0.32, add: N.add * 0.5, a: 0.35, heat: o.heat ?? 0.7, erode: o.erode ?? 0.2, op: 0 });
+  m.position.y = y;
+  m.scale.setScalar(r);
+  return m;
+}
+/** Стенка живой стихии вокруг области. */
+function veil(pal: PalId, r: number, h: number, o: { geo?: THREE.BufferGeometry; up?: number; around?: number; erode?: number; a?: number } = {}): FlowMesh {
+  const N = natureOf(pal);
+  const m = flow(o.geo ?? wallGeo, { shape: SHAPE.wall, pal, rep: [Math.max(2, Math.round(r * 1.3)), 0.4 + h * 0.13], flow: [o.around ?? 0.08, -(o.up ?? N.speed * 0.8)], chan: N.chan, bias: N.bias, turn: true, soft: N.soft + 0.08, add: N.add * 0.8, a: o.a ?? 0.12, b: 0.2, heat: 0.78, erode: o.erode ?? 0.25, op: 0 });
+  m.scale.set(r, h, r);
+  return m;
+}
+/** Шлейф снаряда: две скрещённые ленты потока. */
+function stream(o: THREE.Object3D, pal: PalId | number, w: number, len: number, op = 1) {
+  const N = natureOf(pal);
+  for (const [q, roll] of [[1, 0], [0.8, Math.PI / 2]]) {
+    const m = flow(trailGeo, { shape: SHAPE.trail, pal: palette(pal), rep: [0.45, 0.25 + len * 0.09], flow: [0.03, -1.9], chan: [N.chan[0] * 0.7, N.chan[1] * 0.7, N.chan[2] * 0.5, 0.35], turn: true, soft: 0.26, add: N.add, a: 1.1, erode: 0.12, op });
+    m.scale.set(w * q, 1, len);
+    m.rotation.z = roll;
+    o.add(m);
+  }
+}
+/** Рваная оболочка пламени вокруг снаряда, лицом к камере. */
+function shell(pal: PalId, r: number, op = 1): FlowMesh {
+  const N = natureOf(pal);
+  const m = flow(quadGeo, { shape: SHAPE.puff, pal, rep: [0.8, 0.8], flow: [0.1, 0.8], chan: N.chan, bias: N.bias, soft: 0.2, add: N.add, a: 0.2, erode: 0.2, op });
+  m.scale.setScalar(r);
+  return m;
+}
 
 /** Лежащий на земле слой с маской. */
 export function layer(tex: THREE.Texture, color: number, r: number, y: number, additive = false, op = 1): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
@@ -168,27 +208,21 @@ export interface PowerProj {
 /** Летящий серп: слои ореола, цвета и белой кромки; выпуклая сторона — вперёд. */
 function crescentWave(o: THREE.Group, r: number, col: number, core: number, back: number, tilt: number) {
   const g = new THREE.Group();
-  for (const [c, rr, w, op, add] of [
-    [col, r * 1.12, 0.62, 0.55, false],
-    [col, r, 0.42, 0.95, true],
-    [core, r * 0.99, 0.13, 1, true],
-  ] as const) {
-    const mat = texMat(arcTex(), c, op, add);
-    mat.polygonOffset = false;
-    // Дуга симметрична: две половины от середины
-    for (const s of [-1, 1]) {
-      const m = new THREE.Mesh(arcGeo(1.9, w), mat);
-      m.scale.set(rr * s, rr, rr);
+  const N = natureOf(col);
+  // Дуга симметрична: две половины от середины; рваное тело и чистая кромка лезвия
+  for (const s of [-1, 1]) {
+    const body = flow(arcGeo(1.9, 0.62), { shape: SHAPE.arc, pal: palette(col), rep: [1, 0.4], flow: [-1.2, 0.2], chan: [N.chan[0] * 0.6, N.chan[1] * 0.6, 0, 0.45], soft: 0.24, add: 0.6, erode: 0.08 });
+    const edge = new THREE.Mesh(arcGeo(1.9, 0.13), texMat(arcTex(), core, 1, true));
+    edge.material.polygonOffset = false;
+    for (const [m, q] of [[body, 1.1], [edge, 1.08]] as const) {
+      m.scale.set(r * q * s, r * q, r * q);
       m.position.z = -r * 0.55;
       m.renderOrder = 5;
       g.add(m);
     }
   }
   g.rotation.z = tilt;
-  const tr = new THREE.Mesh(trailGeo, texMat(trailTex(), back, 0.45, false));
-  tr.scale.set(r * 1.5, 1, r * 1.6);
-  tr.position.z = r * 0.1;
-  g.add(tr);
+  stream(g, back, r * 1.5, r * 1.5, 0.3);
   o.add(g);
   return g;
 }
@@ -234,11 +268,20 @@ function phoenixModel() {
     for (let i = 0; i < 6; i++) add(i < 3 ? a : b, feather, hot, [(i < 3 ? 0.15 + i * 0.2 : 0.05 + (i - 3) * 0.2) * s, 0.05, 0.02], [-Math.PI / 2 + 0.1, 0, s * (0.15 + (i > 2 ? (i - 2) * 0.22 : 0))], [0.8, 0.5, 1]);
     wings.push({ a, b, s });
   }
+  // С маховых перьев срывается пламя
+  for (const { a, b, s } of wings)
+    for (let i = 0; i < 5; i++) {
+      const f = flow(trailGeo, { shape: SHAPE.trail, pal: 'fire', rep: [0.5, 0.45], flow: [0.03, -1.6], chan: [0.55, 0.45, 0, 0], soft: 0.2, add: 0.8, a: 0.8, erode: 0.14 });
+      f.scale.set(0.85, 1, 1.5 + i * 0.12);
+      f.position.set((i < 2 ? 0.25 + i * 0.3 : 0.1 + (i - 2) * 0.3) * s, 0.02, -0.25);
+      f.rotation.y = -s * (0.1 + i * 0.09);
+      (i < 2 ? a : b).add(f);
+    }
   // Хвост: длинные ленты огня
   const tails: THREE.Mesh[] = [];
   for (let i = 0; i < 5; i++) {
-    const m = new THREE.Mesh(trailGeo, texMat(trailTex(), [0xff6a1a, 0xffc040, 0xffe890, 0xffc040, 0xff6a1a][i], 0.95));
-    m.scale.set(0.42, 1, 3.4 - Math.abs(i - 2) * 0.5);
+    const m = flow(trailGeo, { shape: SHAPE.trail, pal: i % 2 ? 'amber' : 'fire', rep: [0.4, 0.5], flow: [0.03, -1.7], chan: [0.5, 0.4, 0, 0.2], turn: true, soft: 0.2, add: 0.8, a: 0.9, erode: 0.08 });
+    m.scale.set(0.8, 1, 3.8 - Math.abs(i - 2) * 0.5);
     m.position.set((i - 2) * 0.1, 0, -0.35);
     m.rotation.y = (i - 2) * 0.13;
     root.add(m);
@@ -249,14 +292,7 @@ function phoenixModel() {
 }
 
 export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
-  const trail = (color: number, w: number, len: number, op: number, additive = true) => {
-    for (const [rz, k] of [[0, 1], [Math.PI / 2, 0.7]]) {
-      const m = new THREE.Mesh(trailGeo, texMat(trailTex(), color, op * (rz ? 0.65 : 1), additive));
-      m.scale.set(w * k, 1, len);
-      m.rotation.z = rz;
-      o.add(m);
-    }
-  };
+  const trail = (pal: PalId, w: number, len: number, op = 1) => stream(o, pal, w, len, op);
   let acc = 0;
   const every = (dt: number, step: number, f: () => void) => {
     acc += dt;
@@ -326,8 +362,7 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
       head.rotation.x = Math.PI / 2;
       head.position.z = 1.6;
       o.add(head);
-      trail(0xffd040, 1.9, 9, 0.8);
-      trail(0xffffff, 0.7, 7, 0.95);
+      trail('gold', 2.4, 9);
       const g = glowSprite(0xffd860, 3.6, 0.8);
       g.position.z = 1.6;
       const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -364,7 +399,7 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
       const f = glowSprite(0xffa030, 0.9, 0.9);
       f.position.z = -0.4;
       o.add(f);
-      trail(0xff8a30, 0.4, 1.8, 0.9);
+      trail('fire', 0.75, 2.6);
       return {
         y: 1.3,
         update(dt, t, _o, fx) {
@@ -389,7 +424,7 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
       const g = glowSprite(0xff8a30, 1.2, 0.8);
       g.position.z = 0.42;
       o.add(shaft, bomb, tip, g);
-      trail(0xff9a40, 0.35, 3, 0.9);
+      trail('fire', 0.7, 3.4);
       return {
         y: 1.05,
         update(dt, _t, _o, fx) {
@@ -400,7 +435,8 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
     }
     case 'firelet': {
       o.add(new THREE.Mesh(G.sphere(0.15, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff0b0 })), glowSprite(0xff5a1a, 1.5, 0.8), glowSprite(0xffb030, 0.9, 0.8));
-      trail(0xff7020, 0.6, 2.4, 0.9);
+      trail('fire', 0.85, 2.8);
+      o.add(shell('fire', 0.42));
       return { y: 1, update: (dt, _t, _o, fx) => every(dt, 0.02, () => fx.glow({ x: o.position.x, y: 1, z: o.position.z, vx: R() - 0.5, vy: R(), vz: R() - 0.5, life: 0.35, size: 0.35, grow: -0.5, color: pick([0xff7020, 0xffd040]) })) };
     }
     case 'gbolt':
@@ -430,7 +466,7 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
       const g = glowSprite(0x3affa0, 1.6 * k, 0.5);
       g.position.z = -0.25;
       o.add(back, g);
-      trail(0x1fd088, 1.05 * k, 3 * k, 0.9);
+      trail('spirit', 1.4 * k, 3.6 * k);
       const ph = R() * 6;
       return {
         y: 1.2,
@@ -634,12 +670,12 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
   const at = (x: number, z: number) => ({ x: o.position.x + x, z: o.position.z + z });
   /** Опасная зона врага: красный круг, наливается к удару. */
   const danger = (col = 0xff2a2a) => {
-    const f = layer(dangerTex(), col, r0, 0.07, false, 0.85);
-    const rg = layer(ringTex(), col, r0, 0.08, false, 1);
+    const f = layer(dangerTex(), col, r0, 0.07, false, 0.55);
+    const rg = border(col, r0);
     o.add(f, rg);
     return (k: number, t: number) => {
       f.scale.setScalar(Math.max(0.01, r0 * k));
-      rg.material.opacity = 0.65 + Math.sin(t * 22) * 0.35;
+      rg.material.opacity = 0.55 + Math.sin(t * 22) * 0.25;
     };
   };
 
@@ -649,17 +685,16 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       const b = layer(softTex(), 0xffe08a, r0 * 1.2, 0.06, true, 0);
       const { g, mats } = skySword();
       g.scale.setScalar(1.05);
-      const shaft = new THREE.Mesh(beamGeo, texMat(wallTex(), 0xffd860, 0));
-      shaft.scale.set(r0 * 0.3, 11, r0 * 0.3);
+      const shaft = veil('gold', r0 * 0.34, 11, { geo: beamGeo, up: 1.6, erode: 0.3 });
       o.add(a, b, g, shaft);
       return {
         update(dt, t, z, fx) {
           const k = clamp01(t / Math.max(0.01, z.delay));
-          a.material.opacity = 0.95 * Math.min(1, k * 3);
+          a.material.opacity = 0.5 * Math.min(1, k * 3);
           a.scale.setScalar(r0 * (0.5 + 0.5 * easeOut(Math.min(1, k * 1.6))));
           a.rotation.y = t * 0.9;
-          b.material.opacity = 0.5 * k;
-          shaft.material.opacity = 0.3 * Math.min(1, k * 2);
+          b.material.opacity = 0.35 * k;
+          shaft.material.op = 0.75 * k * k;
           // Меч проявляется в вышине и падает в последний миг
           const f = clamp01((k - 0.72) / 0.28);
           g.position.y = 4.2 - 4.0 * f * f * f + (1 - k) * 1.6;
@@ -676,16 +711,17 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     case 'holy': {
       const a = layer(sigilTex(), 0xf0a818, r0, 0.07, false, 0);
       const b = layer(softTex(), 0xffd860, r0 * 1.15, 0.05, true, 0);
-      const w = new THREE.Mesh(wallGeo, texMat(wallTex(), 0xffc030, 0, false));
-      w.scale.set(r0 * 0.97, 1.0, r0 * 0.97);
-      o.add(a, b, w);
+      const w = veil('gold', r0 * 0.96, 1.5, { up: 0.5, erode: 0.34 });
+      const pool = ground('gold', r0, 0.06, { erode: 0.34 });
+      o.add(a, b, w, pool);
       return {
         fade: 0.6,
         update(dt, t, _z, fx, life) {
           const f = Math.min(1, t / 0.4) * life;
-          a.material.opacity = (0.62 + 0.12 * Math.sin(t * 4)) * f;
-          b.material.opacity = 0.34 * f;
-          w.material.opacity = (0.32 + 0.1 * Math.sin(t * 5)) * f;
+          a.material.opacity = (0.3 + 0.06 * Math.sin(t * 4)) * f;
+          pool.material.op = 0.55 * f;
+          b.material.opacity = 0.2 * f;
+          w.material.op = 0.6 * f;
           a.rotation.y = t * 0.25;
           rate(dt, 26 * life, () => {
             const [x, zz] = inDisc(r0);
@@ -695,25 +731,24 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       };
     }
     case 'blizzard': {
-      const fr = layer(frostTex(), 0x5ab4e8, r0 * 1.03, 0.06, false, 0);
-      const sw = layer(swirlTex(), 0xe8f8ff, r0, 0.1, false, 0);
-      const sw2 = layer(swirlTex(), 0x9adcff, r0 * 0.95, 1.5, true, 0);
-      const rg = layer(ringTex(), 0x7accf4, r0 * 1.04, 0.09, false, 0);
-      o.add(layer(softTex(), 0xd8f2ff, r0 * 1.1, 0.05, false, 0.5));
-      const walls: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[] = [];
+      const fr = ground('ice', r0 * 1.03, 0.06, { erode: 0.14 });
+      const sw = ground('frost', r0, 0.1, { swirl: true, erode: 0.1 });
+      const sw2 = ground('frost', r0 * 0.95, 1.5, { swirl: true, erode: 0.3 });
+      const walls: FlowMesh[] = [];
       // Воронка: струи ветра расширяются кверху
       const funnel = own(new THREE.CylinderGeometry(1.18, 1, 1, 40, 1, true).translate(0, 0.5, 0));
-      for (const [rr, h, c] of [[0.98, 2.6, 0x6ac0ee], [0.72, 3.8, 0xe8f8ff], [0.42, 5, 0xffffff], [0.2, 5.6, 0xa8e0ff]] as const) {
-        const w = new THREE.Mesh(funnel, texMat(windTex(), c, 0, false));
+      for (const [rr, h, c] of [[0.98, 2.2, 'ice'], [0.72, 3.4, 'steel'], [0.42, 4.6, 'ice'], [0.2, 5.4, 'steel']] as const) {
+        const w = flow(funnel, { shape: SHAPE.wall, pal: c, rep: [3, 0.7], flow: [0.5, -0.15], chan: [0.3, 0, 0, 0.8], soft: 0.3, add: 0.15, a: 0.35, b: 0.15, heat: 0.7, erode: 0.42, op: 0 });
         w.scale.set(r0 * rr, h, r0 * rr);
         w.renderOrder = 4;
         walls.push(w);
         o.add(w);
       }
-      o.add(fr, sw, sw2, rg);
-      const ice = toon(0xe0f6ff, { emissive: 0x4ab8ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.9 });
+      o.add(fr, sw, sw2);
+      const ice = toon(0x9ad8f8, { emissive: 0x1a7ac8, emissiveIntensity: 0.4, transparent: true, opacity: 0.9, vertexColors: true });
       const shards = Array.from({ length: 16 }, (_, i) => {
-        const s = new THREE.Mesh(G.cone(0.1 + (i % 3) * 0.035, 0.75 + (i % 4) * 0.12, 5), ice);
+        const s = new THREE.Mesh(crystalGeo(i), ice);
+        s.scale.set(1.1, 0.8 + (i % 4) * 0.15, 1.1);
         s.rotation.x = Math.PI;
         s.userData = { p: i / 16, a: i * 2.4, d: r0 * Math.sqrt((i + 0.5) / 16) * 0.95 };
         o.add(s);
@@ -723,9 +758,10 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       const crown: THREE.Mesh[] = [];
       for (let i = 0; i < 18; i++) {
         const a = (i / 18) * TAU + R() * 0.2;
-        const h = grid(0.8 + R() * 1.1);
-        const m = new THREE.Mesh(G.cone(0.24, h, 5), ice);
-        m.position.set(Math.cos(a) * r0 * 0.98, h * 0.35, Math.sin(a) * r0 * 0.98);
+        const h = 0.8 + R() * 1.1;
+        const m = new THREE.Mesh(crystalGeo(i), ice);
+        m.userData.h = h;
+        m.position.set(Math.cos(a) * r0 * 0.98, -0.05, Math.sin(a) * r0 * 0.98);
         m.rotation.set(Math.sin(a) * 0.45, R() * 3, -Math.cos(a) * 0.45);
         crown.push(m);
         o.add(m);
@@ -734,17 +770,17 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
         fade: 0.7,
         update(dt, t, _z, fx, life) {
           const f = Math.min(1, t / 0.5) * life;
-          fr.material.opacity = 0.9 * f;
-          sw.material.opacity = 0.26 * f;
-          sw2.material.opacity = 0.16 * f;
-          rg.material.opacity = 0.45 * f;
+          // Метель стоит долго: сквозь неё должно быть видно и героев, и врагов
+          fr.material.op = 0.6 * f;
+          sw.material.op = 0.34 * f;
+          sw2.material.op = 0.14 * f;
           sw.rotation.y = -t * 2.6;
           sw2.rotation.y = -t * 4.2;
           walls.forEach((w, i) => {
             w.rotation.y = -t * (2.4 + i * 1.5);
-            w.material.opacity = [0.6, 0.5, 0.4, 0.4][i] * f;
+            w.material.op = [0.5, 0.36, 0.3, 0.26][i] * f;
           });
-          for (const m of crown) m.scale.set(1, Math.max(0.01, easeOut(Math.min(1, t / 0.35)) * life), 1);
+          for (const m of crown) m.scale.set(1.5, Math.max(0.01, m.userData.h * easeOut(Math.min(1, t / 0.35)) * life), 1.5);
           for (const s of shards) {
             const u = (t * 1.5 + s.userData.p) % 1;
             const a = s.userData.a + Math.floor(t * 1.5 + s.userData.p) * 1.7;
@@ -766,10 +802,12 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       };
     }
     case 'storm': {
-      const rg = layer(rimTex(), 0x2a8af0, r0, 0.08, false, 0);
+      const rg = border(0x2a8af0, r0);
       const sh = layer(softTex(), 0x1a2a4a, r0 * 1.25, 0.06, false, 0);
       const rn = layer(runeTex(), 0x4ab0ff, r0 * 0.96, 0.09, false, 0);
-      o.add(sh, rg, rn);
+      const wind = veil('storm', r0 * 0.94, 5.2, { around: 0.4, up: 0.1, erode: 0.42, a: 0.3 });
+      const wet = ground('storm', r0 * 0.95, 0.07, { swirl: true, erode: 0.36 });
+      o.add(sh, rg, rn, wind, wet);
       const cloud = new THREE.Group();
       cloud.position.y = 5.8;
       o.add(cloud);
@@ -798,9 +836,12 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
         fade: 0.8,
         update(dt, t, _z, fx, life) {
           const f = Math.min(1, t / 0.6) * life;
-          rg.material.opacity = 0.85 * f;
+          rg.material.opacity = 0.28 * f;
           sh.material.opacity = 0.42 * f;
-          rn.material.opacity = 0.35 * f;
+          rn.material.opacity = 0.12 * f;
+          wind.material.op = 0.45 * f;
+          wet.material.op = 0.55 * f;
+          wet.rotation.y = -t * 1.6;
           rn.rotation.y = -t * 0.5;
           cloud.rotation.y = t * 0.35;
           const g = 0.4 + 0.6 * easeOut(Math.min(1, t / 0.6));
@@ -820,7 +861,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           for (const s of lit) s.material.opacity *= Math.exp(-dt * 9);
           rate(dt, 85 * life * f, () => {
             const [x, zz] = inDisc(r0 * 0.95);
-            fx.glow({ ...at(x + 0.6, zz), y: 5.6, vx: -2.2, vy: -17, life: 0.32, size: 0.09, color: 0xbfe0ff });
+            fx.glow({ ...at(x + 0.6, zz), y: 5.6, vx: -2.2, vy: -17, life: 0.32, size: 0.3, shape: 'spark', color: 0xbfe0ff });
             if (R() < 0.35) fx.glow({ ...at(x, zz), y: 0.1, vx: (R() - 0.5) * 2, vy: 1.6, vz: (R() - 0.5) * 2, life: 0.22, size: 0.08, color: 0xd8f0ff, gravity: 8 });
           });
         },
@@ -829,20 +870,21 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     case 'rift': {
       const hole = layer(softTex(), 0x08000f, r0 * 1.25, 0.07, false, 0);
       o.add(layer(softTex(), 0x08000f, r0 * 0.9, 0.075, false, 0.9));
-      const s1 = layer(swirlTex(), 0x5a14c8, r0 * 0.98, 0.09, false, 0);
-      const s2 = layer(swirlTex(), 0xa040ff, r0 * 0.7, 0.12, true, 0);
-      const s3 = layer(swirlTex(), 0x7affa0, r0 * 0.36, 0.14, true, 0);
-      const rg = layer(rimTex(), 0x8a2aff, r0, 0.1, false, 0);
+      const s1 = ground('shadow', r0 * 0.98, 0.09, { swirl: true, erode: 0.08 });
+      const s2 = ground('arcane', r0 * 0.72, 0.12, { swirl: true, erode: 0.2 });
+      const s3 = ground('fel', r0 * 0.38, 0.14, { swirl: true, erode: 0.2 });
+      const rg = border(0x8a2aff, r0);
       const cr = layer(crackTex(), 0x9a3aff, r0 * 1.1, 0.065, true, 0);
       o.add(hole, cr, s1, s2, s3, rg);
       // Чёрное ядро с горящим ободом висит над дырой
       const core = new THREE.Group();
       core.position.y = 1.5;
       const ball = new THREE.Mesh(G.sphere(0.6, 24, 18), new THREE.MeshBasicMaterial({ color: 0x07000f }));
-      const rim = glowSprite(0x6a12e0, 3.6, 0.95, false);
+      const rim = shell('shadow', 1.5);
+      rim.renderOrder = 4;
       const rim2 = glowSprite(0xe0b0ff, 1.9, 0.8);
-      const d1 = new THREE.Mesh(flatGeo, texMat(swirlTex(), 0xc070ff, 0.95));
-      d1.scale.setScalar(1.75);
+      const d1 = ground('arcane', 1.8, 0, { swirl: true, erode: 0.12 });
+      d1.material.op = 1;
       const d2 = new THREE.Mesh(flatGeo, texMat(ringTex(), 0xf0d8ff, 0.8));
       d2.scale.setScalar(1.05);
       const disc = new THREE.Group();
@@ -864,10 +906,10 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           const f = Math.min(1, t / 0.35) * life;
           const end = clamp01((t - (z.dur + z.delay - 0.35)) / 0.35);
           hole.material.opacity = 0.95 * f;
-          s1.material.opacity = 0.95 * f;
-          s2.material.opacity = 0.6 * f;
-          s3.material.opacity = 0.45 * f;
-          rg.material.opacity = 0.95 * f;
+          s1.material.op = 0.95 * f;
+          s2.material.op = 0.85 * f;
+          s3.material.op = 0.8 * f;
+          rg.material.opacity = 0.28 * f;
           cr.material.opacity = 0.35 * f;
           s1.rotation.y = t * 3.2;
           s2.rotation.y = t * 5.4;
@@ -875,7 +917,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           const c = f * (1 + 0.06 * Math.sin(t * 26)) * (1 - end * 0.75);
           core.scale.setScalar(Math.max(0.01, c));
           d1.rotation.y = t * 9;
-          rim.material.opacity = 0.9 * f;
+          rim.material.op = f;
           rocks.forEach((m, i) => {
             const u = (t * 0.7 + m.userData.p) % 1;
             const d = r0 * (1 - u) * 0.95 + 0.2;
@@ -904,15 +946,15 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       const rib = own(new THREE.PlaneGeometry(1, 1, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5));
       const rp = rib.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < rp.count; i++) rp.setX(i, rp.getX(i) * (0.22 + 0.78 * Math.pow(rp.getZ(i), 0.6)));
-      const flow = streamTex().clone();
-      flow.repeat.set(1, 1.6);
+      const flowTex = streamTex().clone();
+      flowTex.repeat.set(1, 1.6);
       for (const [c, w, op, add] of [
-        [0x0f8a2a, 4.4, 0.8, false],
-        [0x3aff3a, 3.2, 0.85, true],
-        [0xe8ffc0, 1.4, 1, true],
+        [0x0f8a2a, 3.2, 0.5, false],
+        [0x3aff3a, 1.6, 0.3, true],
+        [0xe8ffc0, 0.6, 0.6, true],
       ] as const) {
         for (let q = 0; q < 3; q++) {
-          const m = new THREE.Mesh(rib, texMat(flow, c, op, add));
+          const m = new THREE.Mesh(rib, texMat(flowTex, c, op, add));
           m.material.polygonOffset = false;
           m.rotation.z = (q / 3) * Math.PI;
           m.position.z = 0.3;
@@ -922,6 +964,23 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           g.add(m);
         }
       }
+      // Труба живой скверны вокруг луча: узор летит от глаз к цели
+      const jacketGeo = own(new THREE.CylinderGeometry(1, 0.35, 1, 20, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2));
+      const jackets = [[1, 'fel', 0.36], [0.45, 'nature', 0.26]].map(([w, pal, er]) => {
+        const m = flow(jacketGeo, { shape: SHAPE.wall, pal: pal as PalId, rep: [2, 1.4], flow: [0.35, -3], chan: [0.35, 0.45, 0, 0.35], turn: true, soft: 0.22, add: 0.75, a: 0.75, b: 0.05, heat: 0.75, erode: er as number, op: 0 });
+        m.userData.w = w;
+        m.renderOrder = 6;
+        g.add(m);
+        return m;
+      });
+      const scar = flow(trailGeo, { shape: SHAPE.trail, pal: 'fel', rep: [0.8, 1.2], flow: [0, -0.4], chan: [0.5, 0.5, 0, 0], soft: 0.25, add: 0.3, a: 0.3, heat: 0.5, erode: 0.3, op: 0 });
+      scar.scale.set(3, 1, -len * 0.98);
+      scar.position.set(0, 0.09, 0.6);
+      scar.renderOrder = 2;
+      o.add(scar);
+      const boom = shell('fel', 1.9, 0);
+      boom.position.set(0, 0.9, len * 0.93);
+      o.add(boom);
       const eyes = [-1, 1].map((s) => {
         const e = glowSprite(0x9aff6a, 0.9, 0.95);
         e.position.set(0.09 * s, 0.12, 0.28);
@@ -949,7 +1008,15 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
             m.scale.set(w, 1, Math.max(0.01, len * on));
             m.material.opacity = m.userData.op * on;
           });
-          flow.offset.y = -t * 3.2;
+          flowTex.offset.y = -t * 3.2;
+          for (const m of jackets) {
+            m.scale.set(m.userData.w, m.userData.w, Math.max(0.01, len * on));
+            m.rotation.z = t * 5;
+            m.material.op = on;
+          }
+          scar.material.op = 0.7 * on;
+          boom.material.op = on;
+          boom.scale.setScalar(1.7 + R() * 0.4);
           g.rotation.x = 0.06;
           sc.material.opacity = 0.55 * on;
           burn.material.opacity = 0.8 * on;
@@ -970,7 +1037,10 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       const T = groveTree();
       o.add(T.g);
       const gr = layer(softTex(), 0x6ae03a, r0 * 1.15, 0.06, true, 0);
-      const rg = layer(rimTex(), 0x3aa020, r0, 0.08, false, 0);
+      const rg = border(0x3aa020, r0);
+      const life0 = ground('nature', r0 * 0.96, 0.075, { swirl: true, erode: 0.34 });
+      const breath = veil('nature', r0 * 0.6, 3.4, { up: 0.5, around: 0.12, erode: 0.45, a: 0.25 });
+      o.add(life0, breath);
       const rn = layer(runeTex(), 0x6ad83a, r0 * 0.94, 0.07, false, 0);
       o.add(gr, rg, rn);
       // Цветы и трава прорастают кругом
@@ -1006,13 +1076,16 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           fl.scale.set(1, Math.max(0.01, easeOut(clamp01((t - 0.2) / 0.5)) * life), 1);
           const f = Math.min(1, t / 0.5) * life;
           gr.material.opacity = 0.4 * f;
-          rg.material.opacity = 0.75 * f;
-          rn.material.opacity = 0.4 * f;
+          rg.material.opacity = 0.3 * f;
+          rn.material.opacity = 0.16 * f;
+          life0.material.op = 0.6 * f;
+          life0.rotation.y = -t * 0.5;
+          breath.material.op = 0.5 * f;
           rn.rotation.y = t * 0.3;
           rate(dt, 34 * life, () => {
             const [x, zz] = inDisc(r0 * 0.9);
             if (R() < 0.45) fx.glow({ ...at(x, zz), y: 0.1, vy: 1.1 + R(), life: 1.3, size: 0.17, grow: -0.08, color: pick([0xa8ff5a, 0xe8ffb0, 0x5ad83a]) });
-            else fx.puff({ ...at(x * 0.5, zz * 0.5), y: 4 + R(), vx: Math.sin(t * 2 + x), vy: -1.1, vz: Math.cos(t * 2 + zz), life: 2.6, size: 0.17, color: pick([0x8ae04a, 0xc8f07a, 0x5ab83a]), alpha: 0.95 });
+            else fx.puff({ ...at(x * 0.5, zz * 0.5), y: 4 + R(), vx: Math.sin(t * 2 + x), vy: -1.1, vz: Math.cos(t * 2 + zz), life: 2.6, size: 0.3, shape: 'leaf', color: pick([0x8ae04a, 0xc8f07a, 0x5ab83a]), alpha: 0.95 });
           });
         },
       };
@@ -1028,9 +1101,10 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       ringM.renderOrder = 5;
       ringM.rotation.x = 0.55;
       m.add(h1, h2, ball, ringM);
-      const shaft = new THREE.Mesh(beamGeo, texMat(wallTex(), 0x8ab8ff, 0));
-      shaft.scale.set(2.6, 7.6, 2.6);
-      const g1 = layer(rimTex(), 0x4a80e0, r0, 0.08, false, 0);
+      const shaft = veil('moon', 2.6, 7, { geo: beamGeo, up: 0.35, around: 0.05, erode: 0.38 });
+      const g1 = border(0x4a80e0, r0);
+      const tide = ground('moon', r0 * 0.97, 0.07, { swirl: true, erode: 0.38 });
+      o.add(tide);
       const g2 = layer(softTex(), 0x9ac0ff, r0 * 0.7, 0.06, true, 0);
       const g3 = layer(runeTex(), 0x7aa8f0, 2.6, 0.09, false, 0);
       o.add(shaft, g1, g2, g3);
@@ -1045,10 +1119,12 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           h1.material.opacity = (0.5 + 0.08 * Math.sin(t * 3)) * f;
           h2.material.opacity = 0.26 * f;
           ringM.material.opacity = 0.3 * f;
-          shaft.material.opacity = 0.08 * f;
-          g1.material.opacity = 0.9 * f;
+          shaft.material.op = 0.4 * f;
+          tide.material.op = 0.42 * f;
+          tide.rotation.y = -t * 0.7;
+          g1.material.opacity = 0.32 * f;
           g2.material.opacity = 0.26 * f;
-          g3.material.opacity = 0.5 * f;
+          g3.material.opacity = 0.25 * f;
           g3.rotation.y = -t * 0.8;
           rate(dt, 34 * life, () => {
             const [x, zz] = inDisc(r0 * 0.9);
@@ -1059,20 +1135,19 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     }
     case 'volcano': {
       const body = new THREE.Mesh(volcanoGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }));
-      const lake = layer(softTex(), 0xffc040, 0.85, 2.45, true, 1);
+      const lake = ground('lava', 0.85, 2.5, { erode: 0.05, heat: 1 });
       const gl = glowSprite(0xff6a18, 4.2, 0.6);
       gl.position.y = 3.1;
       const cr = layer(crackTex(), 0xff5a10, r0 * 1.25, 0.07, true, 0);
       const sc = layer(scorchTex(), 0xffffff, r0 * 1.15, 0.05, false, 0);
-      const pool = layer(softTex(), 0xff6a18, r0 * 1.3, 0.06, true, 0);
+      const pool = ground('lava', r0 * 1.15, 0.06, { erode: 0.2, heat: 1 });
       const mt = new THREE.Group();
       mt.add(body, lake, gl);
       // Ручьи лавы
-      const lavaM = new THREE.MeshBasicMaterial({ color: 0xffa030 });
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * TAU - 0.26 + Math.sin(i * 2.3) * 0.2;
         const p = ([[0.84, 3.0], [1.12, 2.62], [1.46, 1.84], [1.95, 0.98], [2.5, 0.36], [3.15, 0.08]] as [number, number][]).map(([d, y], k) => [Math.cos(a + Math.sin(k * 1.7 + i) * 0.17) * d * 0.96, y, Math.sin(a + Math.sin(k * 1.7 + i) * 0.17) * d * 0.96] as [number, number, number]);
-        const s = new THREE.Mesh(tube(`vlcS${i}`, p, 0.085 + (i % 3) * 0.03, 0.17, 7, 30), lavaM);
+        const s = flow(tube(`vlcS${i}`, p, 0.11 + (i % 3) * 0.03, 0.22, 7, 30), { shape: SHAPE.ball, pal: 'lava', rep: [0.5, 1.1], flow: [0, 0.35], chan: [0.3, 0.35, -0.6, 0], bias: 0.5, soft: 0.1, add: 0.4, a: 0, erode: -0.2 });
         mt.add(s);
       }
       const rocks = toon(0x4a3a34, { rough: 0.95 });
@@ -1091,18 +1166,17 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           const s = easeOut(k) * life;
           mt.position.set(Math.sin(t * 47) * 0.04, -3.1 * (1 - s), Math.cos(t * 53) * 0.04);
           const hot = 0.75 + 0.25 * Math.sin(t * 7);
-          lavaM.color.setRGB(1, 0.42 + hot * 0.2, 0.08 + hot * 0.06);
-          lake.material.opacity = hot * s;
+          lake.material.op = s;
           gl.material.opacity = 0.55 * hot * s;
           gl.scale.setScalar(4 + Math.sin(t * 9) * 0.4);
-          cr.material.opacity = 0.95 * s;
+          cr.material.opacity = 0.4 * s;
           sc.material.opacity = 0.85 * s;
-          pool.material.opacity = 0.35 * s * hot;
+          pool.material.op = 0.95 * s;
           rate(dt, 70 * life, () => {
             const a = R() * TAU;
             const p = at(Math.cos(a) * 0.4, Math.sin(a) * 0.4);
             fx.glow({ ...p, y: 2.7, vx: Math.cos(a) * 1.6, vy: 5 + R() * 5, vz: Math.sin(a) * 1.6, life: 1, size: 0.2 + R() * 0.2, color: pick([0xffd060, 0xff8a20, 0xff4a10]), gravity: 9 });
-            if (R() < 0.3) fx.puff({ ...p, y: 3, vx: 0.6 + R(), vy: 2.2 + R(), life: 2, size: 0.9, grow: 1.3, color: pick([0x6a5e58, 0x8a7c74]), alpha: 0.24 });
+            if (R() < 0.3) fx.puff({ ...p, y: 3, vx: 0.6 + R(), vy: 2.2 + R(), life: 2, size: 1.1, grow: 1.4, color: pick([0x5a4e48, 0x7a6c64]), alpha: 0.4 });
           });
         },
       };
@@ -1111,8 +1185,8 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     case 'rocketfall':
     case 'minimeteor': {
       const col = z0.k === 'rocketfall' ? 0xffb030 : 0xff6a1a;
-      const a = layer(z0.k === 'minimeteor' ? runeTex() : ringTex(), col, r0, 0.08, false, 0.9);
-      const b = layer(softTex(), col, r0, 0.07, true, 0.2);
+      const a = border(col, r0);
+      const b = layer(softTex(), col, r0, 0.07, true, 0.1);
       o.add(a, b);
       let fall: THREE.Group | null = null;
       if (z0.k === 'rocketfall') {
@@ -1120,9 +1194,9 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
         const m = rocketModel(1.5);
         m.rotation.x = Math.PI / 2;
         fall.add(m);
-        const t1 = new THREE.Mesh(trailGeo, texMat(trailTex(), 0xff9a30, 0.95));
-        t1.scale.set(0.7, 1, 3.6);
-        t1.rotation.set(Math.PI / 2, 0, 0);
+        const t1 = new THREE.Group();
+        stream(t1, 'fire', 1, 4);
+        t1.rotation.x = Math.PI / 2;
         fall.add(t1);
         const fl = glowSprite(0xffc050, 1.6, 0.9);
         fl.position.y = 0.6;
@@ -1133,12 +1207,8 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
         addOutline(rock, 0.03);
         fall.add(rock, glowSprite(0xff7020, 2.2, 0.8), glowSprite(0xfff0a0, 1.1, 0.8));
         const tail = new THREE.Group();
-        for (const [c, w, rz] of [[0xff6a20, 1.2, 0], [0xffd080, 0.6, Math.PI / 2]] as const) {
-          const q = new THREE.Mesh(trailGeo, texMat(trailTex(), c, 0.85));
-          q.scale.set(w, 1, 4.5);
-          q.rotation.z = rz;
-          tail.add(q);
-        }
+        stream(tail, 'fire', 1.7, 5);
+        fall.add(shell('fire', 0.95));
         tail.lookAt(7, -16, 5);
         fall.add(tail);
       }
@@ -1148,9 +1218,9 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           const left = z.delay - t;
           const k = clamp01(t / Math.max(0.01, z.delay));
           a.rotation.y = t * 1.6;
-          a.material.opacity = 0.55 + 0.35 * Math.sin(t * 20);
+          a.material.opacity = 0.22 + 0.08 * Math.sin(t * 20);
           b.scale.setScalar(Math.max(0.01, r0 * k));
-          b.material.opacity = 0.2 + 0.4 * k;
+          b.material.opacity = 0.05 + 0.14 * k;
           if (!fall) return;
           const T = z0.k === 'rocketfall' ? 0.5 : 0.7;
           fall.visible = left < T;
@@ -1172,7 +1242,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       const T = trapModel();
       T.g.scale.setScalar(1.15);
       o.add(T.g);
-      const rg = layer(ringTex(), 0x9ae04a, r0, 0.06, false, 0.4);
+      const rg = border(0x9ae04a, r0);
       const g = glowSprite(0xb8ff6a, 0.5, 0.7);
       g.position.y = 0.2;
       o.add(rg, g);
@@ -1183,7 +1253,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           T.g.position.y = (1 - k) * 0.8;
           const shut = 1 - life;
           for (const j of T.jaws) j.rotation.x = -shut * 1.35;
-          rg.material.opacity = (0.28 + 0.14 * Math.sin(t * 4)) * life;
+          rg.material.opacity = (0.22 + 0.08 * Math.sin(t * 4)) * life;
           g.material.opacity = (0.45 + 0.25 * Math.sin(t * 6)) * life;
         },
       };
@@ -1191,7 +1261,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     case 'lava': {
       const a = layer(scorchTex(), 0xffffff, r0 * 1.08, 0.05, false, 0);
       const b = layer(crackTex(), 0xff5a10, r0, 0.07, true, 0);
-      const c = layer(softTex(), 0xff6a14, r0, 0.06, true, 0);
+      const c = ground('lava', r0 * 1.02, 0.06, { erode: 0.16, heat: 1 });
       a.rotation.y = b.rotation.y = R() * 6;
       o.add(a, b, c);
       return {
@@ -1199,8 +1269,8 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
         update(dt, t, _z, fx, life) {
           const f = Math.min(1, t / 0.2) * life;
           a.material.opacity = 0.8 * f;
-          b.material.opacity = (0.85 + 0.15 * Math.sin(t * 9)) * f;
-          c.material.opacity = (0.5 + 0.1 * Math.sin(t * 6)) * f;
+          b.material.opacity = 0.3 * f;
+          c.material.op = f;
           rate(dt, 9 * r0 * life, () => {
             const [x, zz] = inDisc(r0 * 0.9);
             fx.glow({ ...at(x, zz), y: 0.1, vy: 1.3 + R() * 1.4, life: 0.6, size: 0.4, grow: -0.5, color: pick([0xff6a18, 0xffb030, 0xff4a10]) });
@@ -1322,9 +1392,9 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
         fade: 0.3,
         update(_dt, t, z, _fx, life) {
           const k = clamp01(t / Math.max(0.01, z.dur || 0.85));
-          st.material.opacity = 0.85 * Math.min(1, k * 4) * life;
+          st.material.opacity = 0.5 * Math.min(1, k * 4) * life;
           fl.scale.z = Math.max(0.01, len * k);
-          fl.material.opacity = 0.26 * life;
+          fl.material.opacity = 0.2 * life;
         },
       };
     }

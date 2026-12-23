@@ -4,8 +4,11 @@ import type { Effects } from './effects';
 import { G, toon } from './toon';
 import { plate } from './forge';
 import { skySword } from './powers';
-import { arcGeo, easeOut, flatGeo, glowSprite, texMat, trailGeo, grid } from './fxkit';
-import { arcTex, crackTex, frostTex, rimTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, swirlTex, trailTex, webTex } from './textures';
+import type { PShape } from './particles';
+import { SHAPE, flow, type FlowMesh, type PalId } from './flow';
+import { edgeTex } from './sigils';
+import { arcGeo, easeOut, wallGeo, flatGeo, glowSprite, texMat, trailGeo, grid } from './fxkit';
+import { arcTex, crackTex, frostTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, swirlTex, trailTex, webTex } from './textures';
 
 /** Разовые эффекты умений путей, карточек усилений, связок и боссов — на приёмах Effects. */
 
@@ -160,13 +163,13 @@ function shards(E: Effects, x: number, z: number, o: { n: number; color: number;
 
 /** Расходящаяся тонкая кромка — для широких волн (обычное кольцо на большом радиусе слишком толстое). */
 function rim(E: Effects, x: number, z: number, r: number, color: number, dur = 0.6) {
-  const mat = texMat(rimTex(), color, 1, false);
+  const mat = texMat(edgeTex(), color, 0.45, false);
   const m = new THREE.Mesh(flatGeo, mat);
   m.position.set(x, 0.085, z);
   m.renderOrder = 2;
   E.add(m, dur, (k) => {
     m.scale.setScalar(Math.max(0.01, r * (0.2 + 0.8 * easeOut(k))));
-    mat.opacity = 1 - k * k;
+    mat.opacity = 0.45 * (1 - k * k);
   });
 }
 
@@ -245,22 +248,23 @@ function claws(E: Effects, x: number, y: number, z: number, yaw: number, color: 
 }
 
 /** Огненный (или иной) взрыв малого размера своим цветом. */
-function pop(E: Effects, x: number, z: number, r: number, c: { main: number; hot: number; deep: number; smoke?: number }, o: { spikes?: boolean; shake?: number; scorch?: boolean } = {}) {
-  E.flash(x, 0.9, z, c.hot, r * 1.7, 0.26);
-  E.star(x, 0.9, z, 0xffffff, r * 1.4, 0.2);
-  E.ring(x, z, r * 1.15, c.main, 0.42);
-  E.wall(x, z, r, r * 0.55, c.main, 0.42);
-  E.flashDisc(x, z, r, c.main, 0.4);
+function pop(E: Effects, x: number, z: number, r: number, c: PopLook, o: { spikes?: boolean; shake?: number; scorch?: boolean } = {}) {
+  E.flash(x, 0.9, z, c.hot, r * 1.3, 0.2);
+  E.star(x, 0.9, z, 0xffffff, r * 1.1, 0.16);
+  E.blast(x, 0.7, z, r * 0.72, c.pal, { n: 5, dur: 0.6, smoke: c.ghost ? null : 'smoke' });
+  E.wall(x, z, r, r * 0.5, c.pal, 0.42);
+  E.stain(x, z, r * 0.95, c.pal, 0.8, 0.55);
   if (o.scorch !== false) E.decal(scorchTex(), x, z, r * 0.95, 0xffffff, 1.6, { additive: false, opacity: 0.65, grow: 0 });
-  E.fx.burst(x, 0.6, z, { n: 18, speed: r * 2.6, up: 3.5, life: 0.55, size: 0.34, grow: -0.3, colors: [c.main, c.hot, c.deep], drag: 1.6 });
-  E.fx.burst(x, 0.5, z, { n: 7, speed: r * 0.9, up: 1.8, life: 1, size: 0.7, grow: 0.9, colors: [c.smoke ?? 0x9a8e84], alpha: 0.35, drag: 2 }, false);
+  E.fx.burst(x, 0.6, z, { n: 16, speed: r * 2.6, up: 3.5, life: 0.55, size: 0.34, grow: -0.3, colors: [c.main, c.hot, c.deep], drag: 1.6, shape: c.shape });
   E.light(x, 1.4, z, c.main, 18, r * 3.4, 0.3);
   if (o.shake) E.rattle(o.shake, x, z);
 }
 
-const FIRE = { main: 0xff7a1a, hot: 0xffd060, deep: 0xff3a10 };
-const FEL = { main: 0x8a3aff, hot: 0xd8a0ff, deep: 0x4a12b0, smoke: 0x2a1a3a };
-const GHOST = { main: 0x2ad8c0, hot: 0xc8fff0, deep: 0x0a8a88, smoke: 0x2a5a5a };
+/** Вид взрыва: стихия, цвета частиц и их форма; ghost — тает, не оставляя дыма. */
+interface PopLook { pal: PalId; main: number; hot: number; deep: number; shape?: PShape; ghost?: boolean }
+const FIRE: PopLook = { pal: 'fire', main: 0xff7a1a, hot: 0xffd060, deep: 0xff3a10 };
+const FEL: PopLook = { pal: 'shadow', main: 0x8a3aff, hot: 0xd8a0ff, deep: 0x4a12b0, shape: 'wisp' };
+const GHOST: PopLook = { pal: 'spirit', main: 0x2ad8c0, hot: 0xc8fff0, deep: 0x0a8a88, shape: 'wisp', ghost: true };
 const SOUL = { main: 0x1fd088, hot: 0xb0ffd8, deep: 0x0a7a50, smoke: 0x16302a };
 
 /** Поток душ от точки к точке: огоньки по дуге. */
@@ -322,7 +326,19 @@ function bloodStorm(E: Effects, r: number, follow: () => THREE.Vector3 | null, x
     g.add(m);
     return m;
   };
-  const L = [lay(rimTex(), 0xd81a10, 0.08, 1, false, 0.95), lay(swirlTex(), 0xc01810, 0.1, 0.95, false, 0.42), lay(crackTex(), 0xff3a14, 0.07, 0.95, true, 0.8)];
+  const L = [lay(edgeTex(), 0xd81a10, 0.08, 1, false, 0.28), lay(crackTex(), 0xff3a14, 0.07, 0.95, true, 0.45)];
+  const pool = flow(flatGeo, { shape: SHAPE.vortex, pal: 'blood', rep: [3, 1.2], flow: [0.05, 0.5], chan: [0.35, 0.65, 0, 0], soft: 0.28, add: 0.45, a: 3, b: 0.5, erode: 0.14, op: 0 });
+  pool.position.y = 0.1;
+  pool.scale.setScalar(r * 0.97);
+  // Стена кровавого ветра
+  const gale: FlowMesh[] = ([['blood', 0.94, 1.9, 0.75], ['rage', 0.62, 2.7, 0.6]] as const).map(([pal, k, h, op]) => {
+    const m = flow(wallGeo, { shape: SHAPE.wall, pal, rep: [4, 0.5], flow: [0.7, -0.25], chan: [0.3, 0.15, 0, 0.65], soft: 0.28, add: 0.5, a: 0.25, b: 0.25, erode: 0.34, op: 0 });
+    m.scale.set(r * k, h, r * k);
+    m.userData.op = op;
+    g.add(m);
+    return m;
+  });
+  g.add(pool);
   const arcs = Array.from({ length: 3 }, (_, i) => {
     const m = new THREE.Mesh(arcGeo(1.9, 0.3), texMat(arcTex(), i ? 0xff3a18 : 0xff6a30, 0.9, true));
     m.position.y = 1.0;
@@ -346,7 +362,12 @@ function bloodStorm(E: Effects, r: number, follow: () => THREE.Vector3 | null, x
       a.ax.position.z = r * 0.78 * f;
     }
     for (const m of L) (m.material as THREE.MeshBasicMaterial).opacity = (m.userData.op as number) * f;
-    L[1].rotation.y += dt * 4;
+    pool.rotation.y -= dt * 4;
+    pool.material.op = 0.9 * f;
+    for (const m of gale) {
+      m.rotation.y += dt * 3;
+      m.material.op = (m.userData.op as number) * f;
+    }
     for (const m of arcs) (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * f;
     acc += dt * 90 * f;
     while (acc >= 1) {
@@ -369,13 +390,15 @@ function judgement(E: Effects, x: number, z: number, r: number) {
     for (const m of mats) m.opacity = (m.userData.op as number) * (k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55);
   });
   E.pillar(x, z, r * 0.3, 11, 0xffc030, 0.7, 0xfff6d0);
-  E.decal(sigilTex(), x, z, r * 1.15, 0xffb820, 1.4, { additive: false, grow: 0.1, spin: 0.4 });
+  E.decal(sigilTex(), x, z, r * 1.1, 0xffb820, 1.4, { additive: false, grow: 0.1, spin: 0.4, opacity: 0.5 });
+  E.stain(x, z, r * 1.1, 'gold', 1.2, 0.8);
+  E.blast(x, 0.7, z, r * 0.55, 'gold', { n: 5, dur: 0.55, smoke: 'dust' });
   E.cracks(x, z, r, 0xffc040, 1.3);
   rim(E, x, z, r * 1.6, 0xffd060, 0.7);
   E.ring(x, z, r * 1.1, 0xffffff, 0.4, 0.12);
-  E.wall(x, z, r * 1.15, 2.4, 0xffb820, 0.6);
+  E.wall(x, z, r * 1.15, 2.4, 'gold', 0.6);
   E.wall(x, z, r * 0.7, 3.4, 0xfff0b0, 0.5, { additive: true, op: 0.6 });
-  E.star(x, 0.8, z, 0xffffff, 5, 0.3);
+  E.star(x, 0.8, z, 0xffffff, 3.6, 0.24);
   for (let i = 0; i < 10; i++) {
     const m = new THREE.Mesh(trailGeo, texMat(trailTex(), i % 2 ? 0xffe080 : 0xffffff, 0.9));
     const a = (i / 10) * TAU;
@@ -396,7 +419,8 @@ function judgement(E: Effects, x: number, z: number, r: number) {
 
 /** Плоский луч с неба на цель (луна). */
 function moonRay(E: Effects, x: number, z: number, r: number) {
-  E.pillar(x, z, r * 0.42, 8.5, 0x7ab0ff, 0.5, 0xf4f8ff);
+  E.pillar(x, z, r * 0.42, 8.5, 'moon', 0.5, 0xf4f8ff);
+  E.blast(x, 0.5, z, r * 0.6, 'moon', { n: 4, dur: 0.45, smoke: null });
   const m = new THREE.Mesh(arcGeo(3.6, 0.5), texMat(arcTex(), 0xe8f2ff, 1));
   m.position.set(x, 0.12, z);
   m.rotation.y = R() * 6;
@@ -539,28 +563,30 @@ export const COMBO_COLOR: Record<ComboId, number> = { shatter: 0x7adcff, steam: 
 
 export function comboFx(E: Effects, k: ComboId, x: number, z: number) {
   const c = COMBO_COLOR[k];
-  // Общая подпись всех связок: двойное кольцо и крупный блик
-  rim(E, x, z, 3.4, c, 0.6);
-  E.ring(x, z, 2.2, 0xffffff, 0.35, 0.12);
-  E.star(x, 1.1, z, 0xffffff, 5, 0.32);
+  // Общая подпись всех связок: блик и расходящаяся волна цвета связки
+  rim(E, x, z, 3.4, c, 0.5);
+  E.star(x, 1.1, z, 0xffffff, 3.4, 0.24);
   E.light(x, 1.8, z, c, 40, 11, 0.45);
   E.flashScreen(0.1);
   E.rattle(0.4, x, z);
   if (k === 'shatter') {
     shards(E, x, z, { n: 20, color: 0xd8f6ff, glow: 0x3ab4ff, size: 0.17, speed: 8.5, up: 6.5, y: 1 });
     spikes(E, x, z, { r0: 0.7, r1: 2.4, n: 13, h: 1.3, color: 0xc8f0ff, glow: 0x2a9cf0, w: 0.2, lean: 0.75, dur: 0.75, ripple: 0.08 });
-    E.decal(frostTex(), x, z, 3, 0x5ac0f0, 1.4, { additive: false });
-    E.wall(x, z, 3, 1.3, 0x7adcff, 0.45);
-    E.fx.burst(x, 0.9, z, { n: 26, speed: 6, up: 3, life: 0.6, size: 0.2, colors: [0xffffff, 0x9fe8ff, 0x5ac0ff] });
+    E.stain(x, z, 3, 'ice', 1.4, 0.8);
+    E.blast(x, 0.9, z, 1.3, 'frost', { n: 4, dur: 0.45, smoke: null });
+    E.wall(x, z, 3, 1.3, 'ice', 0.45);
+    E.fx.burst(x, 0.9, z, { n: 26, speed: 6, up: 3, life: 0.7, size: 0.32, shape: 'snow', colors: [0xffffff, 0x9fe8ff, 0x5ac0ff] });
   } else if (k === 'steam') {
-    mist(E, x, z, 4.2, [0xffffff, 0xe8f4f8, 0xd0e4ec], 34, 0.6, 0.6);
+    E.blast(x, 0.9, z, 2.1, 'frost', { n: 7, dur: 1.0, smoke: null, rise: 1.3 });
+    mist(E, x, z, 4.2, [0xffffff, 0xe8f4f8, 0xd0e4ec], 24, 0.5, 0.6);
     E.wall(x, z, 3.5, 1.8, 0xd8eef6, 0.6);
     E.decal(frostTex(), x, z, 2.6, 0x8ac8e0, 0.9, { additive: false, opacity: 0.6 });
     E.fx.burst(x, 0.5, z, { n: 22, speed: 5, up: 6, life: 0.7, size: 0.2, colors: [0xff9a40, 0xffffff, 0x9fe0ff], gravity: 5 });
   } else if (k === 'wildfire') {
     E.swirl(x, z, { r: 2.6, h: 3.6, dur: 0.85, rate: 190, colors: [0xff6a18, 0xffb030, 0xff3a10, 0xffe080], size: 0.5, arms: 4, spin: 9 });
-    E.wall(x, z, 3.5, 2.4, 0xff7a1a, 0.6);
-    E.wall(x, z, 2.4, 3, 0xffc040, 0.5, { delay: 0.08 });
+    E.blast(x, 0.9, z, 1.9, 'fire', { n: 7, dur: 0.8 });
+    E.vortex(x, z, 3.2, 'fire', 0.9, { spin: 9, op: 0.95 });
+    E.wall(x, z, 3.5, 2.4, 'fire', 0.6);
     E.decal(scorchTex(), x, z, 3, 0xffffff, 2, { additive: false, opacity: 0.8 });
     E.cracks(x, z, 2.8, 0xff6a18, 1);
   } else if (k === 'arc') {
@@ -569,28 +595,33 @@ export function comboFx(E: Effects, k: ComboId, x: number, z: number) {
       const a = (i / 7) * TAU + R() * 0.4;
       lightning(E, c0, new THREE.Vector3(x + Math.cos(a) * 3.6, 0.2 + R() * 1.4, z + Math.sin(a) * 3.6), 0x4a90ff, 0.95, 0.4);
     }
-    E.flash(x, 1.1, z, 0x7ac4ff, 4, 0.3);
+    E.flash(x, 1.1, z, 0x7ac4ff, 3, 0.25);
+    E.blast(x, 1.1, z, 1.1, 'storm', { n: 4, dur: 0.4, smoke: null });
+    E.stain(x, z, 2.8, 'storm', 0.6, 0.7);
     E.cracks(x, z, 2.6, 0x5ab0ff, 0.6);
     E.fx.burst(x, 1, z, { n: 22, speed: 7, up: 3, life: 0.4, size: 0.15, colors: [0xffffff, 0x9fd8ff], gravity: 6 });
   } else {
     claws(E, x, 1.1, z, 0.6, 0xff3048, 1.7);
     E.later(0.09, () => claws(E, x, 1.1, z, -0.8, 0xff7a6a, 1.7));
-    E.fx.burst(x, 1, z, { n: 24, speed: 5, up: 3.5, life: 0.7, size: 0.19, colors: [0xff3048, 0xff8a7a, 0x8a0818], gravity: 9 });
+    E.blast(x, 1, z, 1.1, 'blood', { n: 4, dur: 0.45, smoke: null });
+    E.emblem('wolf', x, 2.7, z, 'blood', 1.7, 0.7, { rise: 0.6 });
+    E.fx.burst(x, 1, z, { n: 24, speed: 5, up: 3.5, life: 0.7, size: 0.24, shape: 'drop', colors: [0xff3048, 0xff8a7a, 0x8a0818], gravity: 9 });
   }
 }
 
 /** Кадры призрачного оружия: метеор-магнит стягивает кольца к центру. */
 function inward(E: Effects, x: number, z: number, r: number, color: number, dur: number, n = 4) {
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(flatGeo, texMat(ringTex(), color, 0, false));
+    const m = new THREE.Mesh(flatGeo, texMat(edgeTex(), color, 0, false));
     m.position.set(x, 0.09 + i * 0.01, z);
     const at = (i / n) * 0.7;
     E.add(m, dur, (k) => {
       const u = Math.max(0, Math.min(1, (k - at) / 0.3));
       m.scale.setScalar(Math.max(0.01, r * (1 - u * 0.95)));
-      (m.material as THREE.MeshBasicMaterial).opacity = Math.sin(u * Math.PI) * 0.9;
+      (m.material as THREE.MeshBasicMaterial).opacity = Math.sin(u * Math.PI) * 0.4;
     });
   }
+  E.vortex(x, z, r, color, dur, { spin: 6, op: 0.75 });
   E.swirl(x, z, { r, h: 0.7, dur, rate: 70, colors: [color, 0xffffff], size: 0.18, spin: 5, inward: true });
 }
 
@@ -660,7 +691,7 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       E.pillar(x, z, r * 0.3, 3.6, 0x8a3aff, 0.45, 0xe8d0ff);
       return true;
     case 'brand':
-      pop(E, x, z, r, { main: 0x6adf3a, hot: 0xd8ff9a, deep: 0x2a8a1a, smoke: 0x24301c }, { scorch: false });
+      pop(E, x, z, r, { pal: 'fel', main: 0x6adf3a, hot: 0xd8ff9a, deep: 0x2a8a1a, shape: 'rune', ghost: true }, { scorch: false });
       E.decal(runeTex(), x, z, r * 0.8, 0x5adf3a, 0.6, { spin: 3 });
       return true;
     case 'clawring':
@@ -719,7 +750,7 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       pop(E, x, z, r, FIRE, { shake: 0.12 });
       return true;
     case 'rocketpop':
-      pop(E, x, z, r, { main: 0xff8a20, hot: 0xffe080, deep: 0xff4a10, smoke: 0xa89c90 }, { shake: 0.22 });
+      pop(E, x, z, r, { pal: 'amber', main: 0xff8a20, hot: 0xffe080, deep: 0xff4a10 }, { shake: 0.22 });
       shards(E, x, z, { n: 5, color: 0x5a4a3a, size: 0.13, speed: 5, up: 5, round: true });
       return true;
     case 'lavapop':
@@ -750,9 +781,10 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       return true;
     case 'phoenix': {
       const [s, c] = [Math.sin(rot), Math.cos(rot)];
-      E.pillar(x, z, 1.1, 6, 0xff6a18, 0.55, 0xffe8a0);
-      E.wall(x, z, 2.8, 2, 0xff7a1a, 0.5);
-      E.star(x + s, 1.7, z + c, 0xfff0b0, 5, 0.3);
+      E.blast(x + s * 0.6, 1.1, z + c * 0.6, 1.5, 'fire', { n: 6, dur: 0.6 });
+      E.wall(x, z, 2.8, 2, 'fire', 0.5);
+      E.vortex(x, z, 2.6, 'fire', 0.8, { spin: 7, op: 0.9 });
+      E.star(x + s, 1.7, z + c, 0xfff0b0, 3.4, 0.24);
       E.swirl(x, z, { r: 1.6, h: 3, dur: 0.5, rate: 160, colors: [0xff6a18, 0xffc040, 0xff3a10], size: 0.42, spin: 9 });
       E.dashTrail(x, z, rot, 14, 1.4, (px, pz) => {
         const o = (R() - 0.5) * 2;
@@ -764,7 +796,7 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
     }
     case 'phoenixend':
       E.explosion(x, z, r);
-      E.pillar(x, z, r * 0.4, 9, 0xff7a1a, 0.8, 0xfff0b0);
+      E.pillar(x, z, r * 0.4, 9, 'fire', 0.8, 0xfff0b0);
       E.swirl(x, z, { r: r * 0.7, h: 5, dur: 0.8, rate: 150, colors: [0xff6a18, 0xffc040, 0xffe8a0], size: 0.45, spin: 8 });
       E.wall(x, z, r * 1.2, 2.6, 0xff8a20, 0.6);
       E.star(x, 1.6, z, 0xffffff, 6, 0.35);
@@ -793,14 +825,14 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
           E.fx.glow({ x: g.position.x + Math.cos(a) * 1.7, y: 1.3 + h, z: g.position.z + Math.sin(a) * 1.7, vx: -Math.cos(a) * 5, vy: -h * 3, vz: -Math.sin(a) * 5, life: 0.32, size: 0.2, color: pick([0xffe080, 0xffffff, 0xc8f06a]) });
         }
       });
-      E.decal(sigilTex(), x, z, 1.7, 0xf0c030, 0.75, { additive: false, spin: 3, opacity: 0.8 });
+      E.sigil('archer', x, z, 1.8, 0xe0a820, 0.8, { spin: 3 });
       return true;
     }
     case 'dawnshot': {
       const [s, c] = [Math.sin(rot), Math.cos(rot)];
       // Полоса рассвета остаётся в воздухе и на земле
       for (const [col, w, y, op, dur, add] of [[0xffb020, 2.0, 0.1, 0.75, 0.8, false], [0xffe070, 1.5, 1.25, 0.8, 0.5, true], [0xffffff, 0.45, 1.27, 1, 0.4, true]] as const) {
-        const m = new THREE.Mesh(trailGeo, texMat(softTex(), col, op, add));
+        const m = new THREE.Mesh(trailGeo, texMat(softTex(), col, op * 0.7, add));
         m.position.set(x + s * r, y, z + c * r);
         m.rotation.y = rot;
         E.add(m, dur, (k) => {
@@ -821,8 +853,10 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
           (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
         });
       }
-      E.star(x + s, 1.3, z + c, 0xffffff, 6, 0.3);
-      E.wall(x, z, 2.4, 1.2, 0xffd860, 0.4);
+      E.jet(x + s * 0.6, 1.25, z + c * 0.6, rot, r * 1.5, 2.6, 'gold', 0.6);
+      E.star(x + s, 1.3, z + c, 0xffffff, 4, 0.24);
+      E.emblem('bow', x, 3.2, z, 'gold', 2.2, 0.8, { rise: 0.8 });
+      E.wall(x, z, 2.4, 1.2, 'gold', 0.4);
       E.light(x + s * 2, 1.6, z + c * 2, 0xffe080, 50, 13, 0.4);
       E.fx.burst(x + s, 1.2, z + c, { n: 26, speed: 6, up: 2.5, life: 0.6, size: 0.19, colors: [0xffe080, 0xffffff, 0xc8f06a], drag: 2 });
       E.flashScreen(0.14);
@@ -830,20 +864,25 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       return true;
     }
     case 'wildhunt':
-      for (let i = 0; i < 3; i++) E.wall(x, z, 4.5, 1.3, i % 2 ? 0x9affe8 : 0x1fb8a8, 0.7, { delay: i * 0.14 });
+      for (let i = 0; i < 2; i++) E.wall(x, z, 4.5, 1.5, 'spirit', 0.75, { delay: i * 0.18 });
       rim(E, x, z, 5, 0x1fb8a8, 0.8);
-      E.pillar(x, z, 0.9, 5, 0x2ad8c0, 0.6, 0xe0fff8);
-      mist(E, x, z, 3.5, [0x8af0e0, 0xc8fff4, 0x4ac8c0], 20, 0.35);
-      E.decal(runeTex(), x, z, 2.6, 0x2ad8c0, 0.9, { spin: 3 });
+      E.pillar(x, z, 0.9, 5, 'spirit', 0.6, 0xe0fff8);
+      E.emblem('wolf', x, 3.4, z, 'spirit', 3.2, 1.2, { rise: 0.8 });
+      E.vortex(x, z, 3.6, 'spirit', 1.1, { spin: 6, op: 0.9 });
+      E.sigil('summoner', x, z, 2.8, 0x2ad8c0, 1.1, { spin: 2 });
+      E.fx.burst(x, 0.8, z, { n: 22, speed: 4, up: 3, life: 1, size: 0.34, shape: 'wisp', colors: [0x8af0e0, 0xc8fff4, 0x4ac8c0], drag: 1.4 });
       return true;
     case 'bloodmark': {
-      const m = new THREE.Mesh(flatGeo, texMat(rimTex(), 0xe01a30, 0, false));
+      const m = new THREE.Mesh(flatGeo, texMat(edgeTex(), 0xe01a30, 0, false));
       m.position.set(x, 0.09, z);
       E.add(m, 1.5, (k) => {
         m.scale.setScalar(r * (k < 0.12 ? easeOut(k / 0.12) : 1));
-        (m.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - k * k);
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.32 * (1 - k * k);
       });
-      E.pillar(x, z, 0.8, 4.5, 0xd01028, 0.45, 0xffb0b0);
+      E.pillar(x, z, 0.8, 4.5, 'blood', 0.45, 0xffb0b0);
+      E.vortex(x, z, r * 0.8, 'blood', 1.1, { spin: 7, op: 0.9 });
+      E.sigil('werewolf', x, z, 2.4, 0xd01028, 1.1, { spin: 2 });
+      E.emblem('wolf', x, 3.2, z, 'blood', 2.8, 1.0, { rise: 0.6 });
       E.light(x, 1.6, z, 0xff2a40, 26, 9, 0.4);
       return true;
     }
@@ -878,14 +917,14 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
           const a = (i % 3) - 1;
           const m = new THREE.Group();
           const s = glowSprite(0xffb040, 1.2, 0.95);
-          const t = new THREE.Mesh(trailGeo, texMat(trailTex(), 0xff9a30, 0.9));
-          t.scale.set(0.45, 1, 2.4);
+          const t = flow(trailGeo, { shape: SHAPE.trail, pal: 'fire', rep: [0.5, 0.5], flow: [0.03, -2], soft: 0.22, add: 0.8, a: 1, erode: 0.1 });
+          t.scale.set(0.9, 1, 3);
           t.rotation.x = -Math.PI / 2;
           m.add(s, t);
           const [bx, bz] = [p.x - Math.sin(rot) * 0.3 + Math.cos(rot) * a * 0.35, p.z - Math.cos(rot) * 0.3 - Math.sin(rot) * a * 0.35];
           E.add(m, 0.55, (k) => {
             m.position.set(bx + Math.sin(rot) * k * k * 2.5 + a * k * 0.6, 1.5 + k * k * 13 + k * 2, bz + Math.cos(rot) * k * k * 2.5);
-            E.fx.puff({ x: m.position.x, y: m.position.y - 0.5, z: m.position.z, vy: -0.6, life: 0.9, size: 0.3, grow: 0.9, color: 0xf0ece4, alpha: 0.45 });
+            E.fx.puff({ x: m.position.x, y: m.position.y - 0.5, z: m.position.z, vy: -0.6, life: 0.9, size: 0.4, grow: 1, color: 0xd8d0c4, alpha: 0.6 });
           });
           E.fx.burst(bx, 1.5, bz, { n: 4, speed: 2.4, up: 0.4, life: 0.3, size: 0.24, colors: [0xffd060, 0xff8a30] });
         });
@@ -895,18 +934,19 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       return true;
     case 'riftend':
       pop(E, x, z, r, FEL, { shake: 0.6 });
-      E.pillar(x, z, r * 0.35, 8, 0x8a3aff, 0.6, 0xf0e0ff);
-      E.wall(x, z, r * 1.2, 2.4, 0x9a4aff, 0.55);
+      E.pillar(x, z, r * 0.35, 8, 'arcane', 0.6, 0xf0e0ff);
+      E.wall(x, z, r * 1.2, 2.4, 'shadow', 0.55);
+      E.vortex(x, z, r * 1.1, 'arcane', 0.9, { out: true, spin: 9 });
       E.cracks(x, z, r * 1.1, 0xa45bff, 1.2);
-      E.star(x, 1.5, z, 0xffffff, 6, 0.3);
+      E.star(x, 1.5, z, 0xffffff, 4, 0.24);
       shards(E, x, z, { n: 12, color: 0x3a2a4a, glow: 0x7a2ae0, size: 0.15, speed: 8, up: 6, round: true });
       E.flashScreen(0.14);
       return true;
     case 'grove':
       spikes(E, x, z, { r0: 1.6, r1: r * 0.95, n: 26, h: 1.2, color: 0x6a5034, w: 0.17, lean: -0.55, dur: 1.9, ripple: 0.25, sides: 6 });
-      E.ring(x, z, r * 1.1, 0x7ae03a, 0.7);
-      E.wall(x, z, r, 1.6, 0x6ad83a, 0.6);
-      E.fx.burst(x, 0.5, z, { n: 26, speed: 6, up: 5, life: 1, size: 0.22, colors: [0x8ae04a, 0xc8ff8a, 0x5ab83a], gravity: 5, drag: 1 });
+      E.wall(x, z, r, 1.9, 'nature', 0.7);
+      E.vortex(x, z, r, 'nature', 1.2, { out: true, spin: 4 });
+      E.fx.burst(x, 0.5, z, { n: 30, speed: 6, up: 6, life: 1.3, size: 0.38, shape: 'leaf', colors: [0x8ae04a, 0xc8ff8a, 0x5ab83a], gravity: 5, drag: 1 });
       E.dust(x, z, 14);
       E.light(x, 2, z, 0x8aff5a, 26, 11, 0.5);
       E.rattle(0.4, x, z);
@@ -916,8 +956,9 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       return true;
     case 'volcano':
       E.quake(x, z, r);
-      E.pillar(x, z, 1.1, 8, 0xff5a10, 0.8, 0xffe0a0);
-      E.wall(x, z, r * 1.2, 1.8, 0xff7a20, 0.6);
+      E.pillar(x, z, 1.1, 8, 'fire', 0.8, 0xffe0a0);
+      E.blast(x, 2.6, z, 1.8, 'fire', { n: 7, dur: 1, rise: 1.6 });
+      E.wall(x, z, r * 1.2, 1.8, 'lava', 0.6);
       E.fx.burst(x, 2.4, z, { n: 34, speed: 5, up: 11, life: 1.2, size: 0.32, colors: [0xffd060, 0xff7a20, 0xff3a10], gravity: 12 });
       E.light(x, 3, z, 0xff7a20, 50, 14, 0.7);
       return true;
@@ -1100,26 +1141,26 @@ export function mobAura(E: Effects, st: string, x: number, z: number, r: number,
 }
 
 /** Попадания новых снарядов: [цвет, второй цвет, размер]. */
-export const POWER_HIT: Record<string, [number, number, number]> = {
-  steel: [0xbfe4ff, 0x4aa8ff, 1.6],
-  dark: [0xc090ff, 0x7a2ae0, 1.6],
-  phoenix: [0xffc040, 0xff5a14, 2.4],
-  dawnarrow: [0xffe880, 0xffffff, 3.2],
-  dawn: [0xffe880, 0xffffff, 3.2],
-  hunt: [0x9affe8, 0x2ad8c0, 2],
-  rocket: [0xffc050, 0xff6a18, 1.8],
-  blastarrow: [0xffc050, 0xff6a18, 1.8],
-  firelet: [0xffa040, 0xff4a10, 1.4],
-  gbolt: [0x7affc0, 0x0fa868, 1.7],
-  skull: [0x9affd0, 0x0fa868, 2.2],
-  crescent: [0xc8b0ff, 0x6a4af0, 2.2],
+export const POWER_HIT: Record<string, [number, number, number, PalId]> = {
+  steel: [0xbfe4ff, 0x4aa8ff, 1.6, 'steel'],
+  dark: [0xc090ff, 0x7a2ae0, 1.6, 'shadow'],
+  phoenix: [0xffc040, 0xff5a14, 2.4, 'fire'],
+  dawnarrow: [0xffe880, 0xffffff, 3.2, 'gold'],
+  dawn: [0xffe880, 0xffffff, 3.2, 'gold'],
+  hunt: [0x9affe8, 0x2ad8c0, 2, 'spirit'],
+  rocket: [0xffc050, 0xff6a18, 1.8, 'amber'],
+  blastarrow: [0xffc050, 0xff6a18, 1.8, 'amber'],
+  firelet: [0xffa040, 0xff4a10, 1.4, 'fire'],
+  gbolt: [0x7affc0, 0x0fa868, 1.7, 'spirit'],
+  skull: [0x9affd0, 0x0fa868, 2.2, 'spirit'],
+  crescent: [0xc8b0ff, 0x6a4af0, 2.2, 'arcane'],
 };
 export function powerHit(E: Effects, x: number, z: number, k: string): boolean {
   const c = POWER_HIT[k];
   if (!c) return false;
   E.flash(x, 1, z, c[0], c[2] * 0.8, 0.18);
   E.star(x, 1, z, c[0], c[2], 0.18);
-  E.ring(x, z, c[2] * 0.75, c[1], 0.32, 0.9, 0.2);
+  E.blast(x, 1, z, c[2] * 0.36, c[3], { n: 3, dur: 0.34, smoke: null });
   E.fx.burst(x, 1, z, { n: 11, speed: 4, up: 2, life: 0.4, size: 0.2, colors: [c[0], c[1], 0xffffff] });
   if (k === 'skull' || k === 'gbolt') E.fx.burst(x, 1, z, { n: 5, speed: 2, up: 1.5, life: 0.7, size: 0.5, grow: 0.7, colors: [SOUL.smoke], alpha: 0.4 }, false);
   return true;

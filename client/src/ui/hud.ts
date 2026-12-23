@@ -146,9 +146,9 @@ export class Hud {
     this.floaters.push({ el: e, x, y, z, t: 0, dur, vx: (Math.random() - 0.5) * 30 });
   }
 
-  /** Связка двух героев: значок, название и кто с кем. */
-  combo(k: ComboId, who: string, x: number, z: number) {
-    this.float('', 'combo', x, 3, z, 1.7);
+  /** Связка двух героев: маленькая строка «значок + название» над местом удара. */
+  combo(k: ComboId, x: number, z: number) {
+    this.float('', 'combo', x, 2.6, z, 1.2);
     const f = this.floaters[this.floaters.length - 1];
     if (!f?.el.classList.contains('combo') || f.t > 0) return;
     f.vx = 0;
@@ -160,7 +160,7 @@ export class Hud {
     if (live.length > 1) f.row = live[0].row;
     for (const o of live) if (o.row === f.row) o.t = o.dur;
     f.el.style.setProperty('--pc', COMBO_COLOR[k]);
-    f.el.innerHTML = `<span class="cb">${comboIcon(k)}</span>${t(`combo.${k}` as UiKey)}<small>${esc(who)}</small>`;
+    f.el.innerHTML = `<span class="cb">${comboIcon(k)}</span>${t(`combo.${k}` as UiKey)}`;
   }
 
   /** Полосы боссов: у близнецов — две, у павшего на колено — отсчёт. */
@@ -273,7 +273,7 @@ export class Hud {
       let x = this.scr.x + f.vx * k;
       // Надпись связки не прячется под полосой босса и за краем
       if (f.big) {
-        y = Math.max(y, Math.min(165, this.engine.viewH * 0.3)) + (f.row ?? 0) * 94;
+        y = Math.max(y, Math.min(165, this.engine.viewH * 0.3)) + (f.row ?? 0) * 24;
         x = Math.max(110, Math.min(this.engine.viewW - 110, x));
       }
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%,-50%) scale(${s})`;

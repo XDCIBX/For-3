@@ -109,3 +109,42 @@ export function laneTex(): THREE.CanvasTexture {
   laneCanvas.wrapT = THREE.RepeatWrapping;
   return laneCanvas;
 }
+
+/** Гранёные формы для эффектов: заготовки высотой 1, размер — масштабом меша (своих форм на удар не заводим). */
+const facets = new Map<string, THREE.BufferGeometry>();
+function facet(key: string, rows: [number, number][], n: number, jag: number, seed: number, paint: (y: number, r: number) => number): THREE.BufferGeometry {
+  let g = facets.get(key);
+  if (g) return g;
+  let s = seed * 7919 + 13;
+  const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  const P = rows.map(([r, y], j) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2 + j * 0.25;
+      const q = r * (1 + (rnd() - 0.5) * jag);
+      return [Math.cos(a) * q, y + (r > 0 ? (rnd() - 0.5) * jag * 0.18 : 0), Math.sin(a) * q];
+    }),
+  );
+  const pos: number[] = [];
+  const col: number[] = [];
+  for (let j = 0; j < rows.length - 1; j++)
+    for (let i = 0; i < n; i++) {
+      const [a, b, c, d] = [P[j][i], P[j][(i + 1) % n], P[j + 1][i], P[j + 1][(i + 1) % n]];
+      for (const t of [[a, c, b], [b, c, d]]) {
+        const v = paint((t[0][1] + t[1][1] + t[2][1]) / 3, rnd());
+        for (const p of t) {
+          pos.push(p[0], p[1], p[2]);
+          col.push(v, v, v);
+        }
+      }
+    }
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  facets.set(key, g);
+  return g;
+}
+/** Ледяной кристалл: гранёная призма со скошенной вершиной, грани разной светлоты. */
+export const crystalGeo = (v = 0) => facet(`cr${v % 4}`, [[0.1, 0], [0.17, 0.22], [0.15, 0.68], [0, 1]], 6, 0.28, 3 + (v % 4), (y, r) => 0.62 + y * 0.32 + r * 0.22);
+/** Каменный клык: рваная глыба, снизу темнее, на сколах светлее. */
+export const fangGeo = (v = 0) => facet(`fg${v % 4}`, [[0.26, 0], [0.24, 0.25], [0.15, 0.6], [0.07, 0.86], [0, 1]], 6, 0.6, 11 + (v % 4), (y, r) => 0.5 + y * 0.35 + r * 0.32);

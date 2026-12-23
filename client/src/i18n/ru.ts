@@ -335,7 +335,6 @@ export const ru = {
   'combo.wildfire': 'Огненный вихрь!',
   'combo.arc': 'Цепная молния!',
   'combo.hunt': 'Травля!',
-  'combo.pair': '{a} + {b}',
   'hud.raiseGo': 'Встаньте рядом, чтобы поднять',
   'hud.raising': 'Вас поднимают…',
   'hud.mateFallen': 'Товарищ может поднять вас: стоять рядом 3 с',
