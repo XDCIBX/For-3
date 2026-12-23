@@ -23,3 +23,4 @@ desktop/release/
 *.local.env
 deploy/vps/.env
 steam/steampipe/build/
+/run_*.png
