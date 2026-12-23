@@ -1,10 +1,18 @@
 import * as THREE from 'three';
+import { own } from './bake';
 import type { HeroClass, MobKind, ProjKind, ZoneSnap } from '@game/shared';
 import type { BodyMat, HitKind } from './impact';
 import { FOCUS, G, addOutline, toon } from './toon';
 import { buildTrollHammer } from './mobs';
 import type { Particles } from './particles';
 import { arcTex, crackTex, dangerTex, frostTex, ringTex, runeTex, scorchTex, softTex, starTex, cutTex, trailTex, wallTex } from './textures';
+
+import { arcGeo, beamGeo, easeOut, flatGeo, glowSprite, laneTex, lerpA, texMat, trailGeo, wallGeo, grid } from './fxkit';
+import { bossDeath, powerHit } from './powerfx';
+import { POWER_PROJ, POWER_ZONES, buildPowerProj, buildPowerZone, type PowerZone } from './powers';
+
+/** След падающей стрелы дождя: вертикальная лента над древком. */
+const RAIN_TRAIL = new THREE.PlaneGeometry(0.18, 2.2).translate(0, 1.2, 0);
 
 interface Fx {
   obj: THREE.Object3D;
@@ -13,82 +21,11 @@ interface Fx {
   tick: (k: number, dt: number) => void;
 }
 
-/** Плоскость на земле радиусом 1 (текстура занимает весь квадрат). */
-const flatGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
-/** Шлейф: нос в начале координат, хвост тянется назад по -z. */
-const trailGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
-/** Стенка ударной волны: открытый цилиндр радиусом 1 и высотой 1, основание на земле. */
-const wallGeo = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true).translate(0, 0.5, 0);
-/** Столп света: слегка сужается кверху. */
-/** След падающей стрелы дождя: вертикальная лента над древком. */
-const RAIN_TRAIL = new THREE.PlaneGeometry(0.18, 2.2).translate(0, 1.2, 0);
-const beamGeo = new THREE.CylinderGeometry(0.75, 1, 1, 24, 1, true).translate(0, 0.5, 0);
-
-const arcCache = new Map<string, THREE.BufferGeometry>();
-/**
- * Лента-серп в плоскости XZ: середина дуги смотрит вдоль +z, голова — на угле +theta/2.
- * Ширина серпа плавно сходит на нет к концам (полумесяц); u — вдоль дуги, v — поперёк.
- */
-function arcGeo(theta: number, w: number): THREE.BufferGeometry {
-  const key = `${theta.toFixed(2)}|${w.toFixed(2)}`;
-  let g = arcCache.get(key);
-  if (g) return g;
-  const n = 40;
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  for (let i = 0; i <= n; i++) {
-    const u = i / n;
-    const a = -theta / 2 + u * theta;
-    const f = Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(u, 1.5) * 1.04)), 0.7);
-    const r0 = 1 - w * f;
-    pos.push(Math.sin(a) * r0, 0, Math.cos(a) * r0, Math.sin(a), 0, Math.cos(a));
-    uv.push(u, 0, u, 1);
-    if (i < n) {
-      const b = i * 2;
-      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
-    }
-  }
-  g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  arcCache.set(key, g);
-  return g;
-}
-
-function texMat(tex: THREE.Texture, color: number, opacity = 1, additive = true): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    map: tex,
-    color,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    // Иначе three рисует прозрачное двустороннее в два прохода и дважды за кадр пересобирает материал
-    forceSinglePass: true,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-  });
-}
-
-function glowSprite(color: number, size: number, opacity = 0.8, additive = true): THREE.Sprite {
-  const s = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: softTex(), color, transparent: true, opacity, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }),
-  );
-  s.scale.setScalar(size);
-  return s;
-}
-
-const easeOut = (k: number) => 1 - Math.pow(1 - k, 3);
-const lerpA = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
-
 /** Одноразовые визуальные эффекты: взмахи, ударные волны, взрывы, монеты. */
 export class Effects {
   private list: Fx[] = [];
   scene: THREE.Scene | null = null;
-  private fx: Particles;
+  readonly fx: Particles;
   shake = 0;
   /** Вспышка экспозиции (доля): тяжёлые удары на миг высветляют кадр. */
   exposure = 0;
@@ -99,7 +36,7 @@ export class Effects {
     this.fx = fx;
   }
 
-  private add(obj: THREE.Object3D, dur: number, tick: Fx['tick']) {
+  add(obj: THREE.Object3D, dur: number, tick: Fx['tick']) {
     this.scene?.add(obj);
     this.list.push({ obj, t: 0, dur, tick });
   }
@@ -218,7 +155,7 @@ export class Effects {
     });
   }
 
-  private flash(x: number, y: number, z: number, color: number, size: number, dur: number) {
+  flash(x: number, y: number, z: number, color: number, size: number, dur: number) {
     const s = glowSprite(color, size, 0.65);
     s.position.set(x, y, z);
     this.add(s, dur, (k) => {
@@ -228,14 +165,14 @@ export class Effects {
   }
 
   /** Каменные клыки, вырывающиеся из земли по кругу и уходящие обратно (землетрясение, приземление). */
-  private rockSpikes(x: number, z: number, r: number, n: number) {
+  rockSpikes(x: number, z: number, r: number, n: number) {
     const g = new THREE.Group();
     const mat = toon(0x6a5a4a, { rough: 0.95 });
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
       const d = r * (0.45 + Math.random() * 0.45);
-      const h = 0.6 + Math.random() * 0.9;
-      const sp = new THREE.Mesh(G.cone(0.22 + Math.random() * 0.12, h, 5), mat);
+      const h = grid(0.6 + Math.random() * 0.9);
+      const sp = new THREE.Mesh(G.cone(grid(0.22 + Math.random() * 0.12, 0.04), h, 5), mat);
       sp.position.set(Math.cos(a) * d, h * 0.4, Math.sin(a) * d);
       sp.rotation.set(Math.sin(a) * 0.5, Math.random() * 3, -Math.cos(a) * 0.5);
       g.add(sp);
@@ -255,7 +192,7 @@ export class Effects {
    * Серп-лента: след оружия. dir = 1 — голова дуги бежит против часовой (если смотреть сверху),
    * −1 — зеркально. tilt — наклон плоскости взмаха вокруг направления удара (косой удар).
    */
-  private arc(
+  arc(
     x: number,
     y: number,
     z: number,
@@ -284,7 +221,7 @@ export class Effects {
   }
 
   /** Стенка ударной волны: светящийся обод, расходящийся от центра и тающий кверху. */
-  private wall(x: number, z: number, r: number, h: number, color: number, dur = 0.5, o: { from?: number; op?: number; delay?: number; additive?: boolean } = {}) {
+  wall(x: number, z: number, r: number, h: number, color: number, dur = 0.5, o: { from?: number; op?: number; delay?: number; additive?: boolean } = {}) {
     const op = o.op ?? 0.9;
     // Обычное смешивание: цвет волны виден и на светлом песке (сложение выбеливает)
     const mat = texMat(wallTex(), color, 0, o.additive ?? false);
@@ -307,7 +244,7 @@ export class Effects {
   }
 
   /** Столп света: два вложенных луча (цветной и светлая сердцевина) бьют вверх и сходят на нет. */
-  private pillar(x: number, z: number, r: number, h: number, color: number, dur = 0.8, core = 0xffffff) {
+  pillar(x: number, z: number, r: number, h: number, color: number, dur = 0.8, core = 0xffffff) {
     for (const [c, rr, op, spin, add] of [
       [color, r, 0.6, 3, false],
       [core, r * 0.42, 0.55, -5, true],
@@ -329,7 +266,7 @@ export class Effects {
   }
 
   /** Вихрь частиц, поднимающийся спиралью (превращения, призывы). follow — следовать за героем. */
-  private swirl(
+  swirl(
     x: number,
     z: number,
     o: { r: number; h: number; dur: number; rate: number; colors: number[]; size?: number; arms?: number; spin?: number; inward?: boolean; smoke?: boolean; follow?: () => THREE.Vector3 | null },
@@ -371,7 +308,7 @@ export class Effects {
   }
 
   /** Звёздный блик (четыре луча) — вспышка в точке удара, выстрела, каста. */
-  private star(x: number, y: number, z: number, color: number, size: number, dur = 0.22) {
+  star(x: number, y: number, z: number, color: number, size: number, dur = 0.22) {
     const mat = new THREE.SpriteMaterial({ map: starTex(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, rotation: Math.random() * Math.PI });
     const s = new THREE.Sprite(mat);
     s.position.set(x, y, z);
@@ -385,12 +322,12 @@ export class Effects {
   }
 
   /** Светящиеся трещины на земле (лава, сила земли, скверна). */
-  private cracks(x: number, z: number, r: number, color: number, dur: number) {
+  cracks(x: number, z: number, r: number, color: number, dur: number) {
     this.decal(crackTex(), x, z, r, color, dur, { grow: 0.08, opacity: 1 });
   }
 
   /** Шлейф частиц вдоль пути рывка: точка бежит со скоростью героя. */
-  private dashTrail(x: number, z: number, rot: number, speed: number, dur: number, emit: (px: number, pz: number) => void) {
+  dashTrail(x: number, z: number, rot: number, speed: number, dur: number, emit: (px: number, pz: number) => void) {
     const obj = new THREE.Object3D();
     let t = 0;
     let acc = 0;
@@ -406,7 +343,7 @@ export class Effects {
   }
 
   /** Полосы скорости: тонкие светлые шлейфы вдоль направления рывка. */
-  private speedLines(x: number, z: number, rot: number, colors: number[], n: number, speed: number, dur = 0.35) {
+  speedLines(x: number, z: number, rot: number, colors: number[], n: number, speed: number, dur = 0.35) {
     for (let i = 0; i < n; i++) {
       const mat = texMat(trailTex(), colors[i % colors.length], 0.8);
       mat.polygonOffset = false;
@@ -610,7 +547,7 @@ export class Effects {
     for (let i = 0; i < 22; i++) {
       const a = (i / 22) * Math.PI * 2 + Math.random() * 0.2;
       const d = r * (0.45 + (i % 3) * 0.18);
-      const h = 1.0 + (i % 3) * 0.45 + Math.random() * 0.3;
+      const h = grid(1.0 + (i % 3) * 0.45 + Math.random() * 0.3);
       const sp = new THREE.Mesh(G.cone(0.18 + (i % 2) * 0.09, h, 4), mat);
       sp.position.set(Math.cos(a) * d, h * 0.35, Math.sin(a) * d);
       sp.rotation.set(Math.sin(a) * 0.5, Math.random(), -Math.cos(a) * 0.5);
@@ -693,7 +630,7 @@ export class Effects {
   }
 
   /** Вызвать действие с задержкой (через пустой объект-таймер). */
-  private later(delay: number, fn: () => void) {
+  later(delay: number, fn: () => void) {
     let done = false;
     this.add(new THREE.Object3D(), delay, (k) => {
       if (k >= 1 && !done) {
@@ -1141,6 +1078,7 @@ export class Effects {
   }
 
   hit(x: number, z: number, kind: string) {
+    if (powerHit(this, x, z, kind)) return;
     const colors: Record<string, number[]> = {
       arrow: [0xffffff, 0xfff0a0],
       bolt: [0xc8a0ff, 0x8a5cff, 0xffffff],
@@ -1222,7 +1160,7 @@ export class Effects {
 
   private cutDir = 1;
   /** Росчерк лезвия на теле цели: яркая полоса, вспыхивает и сужается. Повёрнута к камере поперёк удара. */
-  private cut(x: number, y: number, z: number, yaw: number, len: number, tilt: number, color: number) {
+  cut(x: number, y: number, z: number, yaw: number, len: number, tilt: number, color: number) {
     for (const [w, c, op] of [[0.3, color, 0.55], [0.1, 0xffffff, 1]] as const) {
       const mat = new THREE.SpriteMaterial({ map: cutTex(), color: c, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: op, rotation: tilt + Math.sin(yaw) * 0.25 });
       const s = new THREE.Sprite(mat);
@@ -1262,12 +1200,19 @@ export class Effects {
       drake: [0xffd060, 0xff8a40],
       spitter: [0xffd060, 0xff8a40],
       dragon: [0xffd060, 0xff6a20, 0xffffff],
+      spider: [0xd8a0ff, 0xffffff],
+      spiderling: [0xd8a0ff, 0x9a5ac8],
+      egg: [0xffa8e8, 0xffffff],
+      necro: [0x9affd0, 0xffffff, 0x1fd088],
+      dawn: [0xffe0a0, 0xffffff],
+      dusk: [0xc8b8ff, 0xffffff],
       hero: [0xff6a5a, 0xffffff],
     };
     this.fx.burst(x, 1.0, z, { n: 5, speed: 2.5, up: 2, life: 0.35, size: 0.16, colors: c[kind], gravity: 6 }, kind !== 'slime' && kind !== 'skeleton');
   }
 
   death(x: number, z: number, kind: MobKind) {
+    if (bossDeath(this, kind, x, z)) return;
     const big = kind === 'dragon' ? 5 : kind === 'troll' ? 3 : kind === 'orc' ? 1.6 : 1;
     if (kind === 'ember' || kind === 'drake' || kind === 'spitter' || kind === 'dragon') {
       // Огненные создания рассыпаются искрами и пеплом
@@ -1441,6 +1386,8 @@ export class ProjView {
   private spin: THREE.Group | null = null;
   private tumble = false;
   private height = 1.0;
+  /** Снаряды путей и боссов (powers.ts). */
+  private power: ReturnType<typeof buildPowerProj> | null = null;
   constructor(kind: ProjKind) {
     this.kind = kind;
     const o = this.obj;
@@ -1476,7 +1423,10 @@ export class ProjView {
       this.orbit = g;
       o.add(g);
     };
-    if (kind === 'arrow' || kind === 'earrow') {
+    if (POWER_PROJ.has(kind)) {
+      this.power = buildPowerProj(kind, o);
+      this.height = this.power.y ?? 1;
+    } else if (kind === 'arrow' || kind === 'earrow') {
       const shaft = new THREE.Mesh(G.cyl(0.03, 0.03, 0.9, 5), toon(kind === 'arrow' ? 0xc9a36a : 0x3a2a2a));
       shaft.rotation.x = Math.PI / 2;
       const head = new THREE.Mesh(G.cone(0.08, 0.2, 5), toon(kind === 'arrow' ? 0xe0e8f0 : 0xd04a3a));
@@ -1567,11 +1517,18 @@ export class ProjView {
     }
     o.position.y = 1.0;
   }
+  dispose() {
+    this.power?.dispose?.();
+  }
   update(dt: number, now: number, fx: Particles) {
     this.t += dt;
     const t = Math.max(-0.05, Math.min(0.15, (now - this.t0) / 1000));
     this.obj.position.set(this.x + this.vx * t, this.height, this.z + this.vz * t);
     this.obj.rotation.y = Math.atan2(this.vx, this.vz);
+    if (this.power) {
+      this.power.update(dt, this.t, this.obj, fx);
+      return;
+    }
     this.glows.forEach((g, i) => g.s.scale.setScalar(g.base * (1 + Math.sin(this.t * (20 + i * 7)) * 0.12)));
     if (this.orbit) this.orbit.rotation.z += dt * 14;
     if (this.core) (this.core.material as THREE.SpriteMaterial).rotation += dt * 4;
@@ -1611,8 +1568,14 @@ export class ProjView {
 export class ZoneView {
   readonly obj = new THREE.Group();
   readonly kind: string;
-  private fill: THREE.Mesh;
-  private ring: THREE.Mesh;
+  private fill!: THREE.Mesh;
+  private ring!: THREE.Mesh;
+  /** Зоны путей и боссов (powers.ts). */
+  private power: PowerZone | null = null;
+  /** За кем следует зона (луна над героем, взгляд скверны): точка и поворот. */
+  anchor: (() => { x: number; z: number; rot: number } | null) | null = null;
+  /** Зона кончилась и тает: сколько секунд назад. */
+  private left = 0;
   private meteor: THREE.Group | null = null;
   private arrows: THREE.Group[] = [];
   private emitT = 0;
@@ -1622,11 +1585,16 @@ export class ZoneView {
     this.kind = z.k;
     this.data = z;
     this.localT = z.t;
+    if (POWER_ZONES.has(z.k)) {
+      this.obj.position.set(z.x, 0, z.z);
+      this.power = buildPowerZone(z, this.obj);
+      return;
+    }
     const col = z.k === 'rain' ? 0x8ad0ff : z.k === 'burn' || z.k === 'dfire' ? 0xff6a20 : z.k === 'meteor' ? 0xff6a1a : z.k === 'bomb' ? 0xffa030 : z.k === 'dball' ? 0xff4a10 : z.k === 'boulder' ? 0xff9a40 : 0xff2a2a;
     if (z.k === 'breath') {
       // Конус дыхания: красная подсказка, потом — пламя
       const arc = z.arc ?? 0.6;
-      const sector = new THREE.CircleGeometry(1, 28, -Math.PI / 2 - arc, arc * 2).rotateX(-Math.PI / 2);
+      const sector = own(new THREE.CircleGeometry(1, 28, -Math.PI / 2 - arc, arc * 2).rotateX(-Math.PI / 2));
       this.fill = new THREE.Mesh(sector, new THREE.MeshBasicMaterial({ color: 0xff2a10, transparent: true, opacity: 0.35, depthWrite: false }));
       this.ring = new THREE.Mesh(sector, new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
       const edge = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.sin(-arc), 0, Math.cos(-arc)), new THREE.Vector3(0, 0, 0), new THREE.Vector3(Math.sin(arc), 0, Math.cos(arc))]);
@@ -1717,8 +1685,24 @@ export class ZoneView {
       }
     }
   }
+  /** Зона закончилась. true — ещё тает, не убирать. */
+  leave(dt: number, fx: Particles): boolean {
+    if (!this.power?.fade) return false;
+    this.left += dt;
+    if (this.left >= this.power.fade) return false;
+    this.localT += dt;
+    this.power.update(dt, this.localT, this.data, fx, 1 - this.left / this.power.fade);
+    return true;
+  }
   update(dt: number, fx: Particles) {
     this.localT += dt;
+    if (this.power) {
+      const a = this.anchor?.();
+      this.obj.position.set(a ? a.x : this.data.x, 0, a ? a.z : this.data.z);
+      if (this.data.a !== undefined) this.obj.rotation.y = a ? a.rot : this.data.a;
+      this.power.update(dt, this.localT, this.data, fx, 1);
+      return;
+    }
     const z = this.data;
     const t = this.localT;
     if (z.k === 'breath') {
@@ -1810,34 +1794,4 @@ export class ZoneView {
       }
     }
   }
-}
-
-let laneCanvas: THREE.CanvasTexture | null = null;
-/** Полоса-подсказка: мягкие края и шевроны, указывающие направление. */
-function laneTex(): THREE.CanvasTexture {
-  if (laneCanvas) return laneCanvas;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 256;
-  const g = c.getContext('2d')!;
-  const edge = g.createLinearGradient(0, 0, 64, 0);
-  edge.addColorStop(0, 'rgba(255,255,255,1)');
-  edge.addColorStop(0.12, 'rgba(255,255,255,0.55)');
-  edge.addColorStop(0.88, 'rgba(255,255,255,0.55)');
-  edge.addColorStop(1, 'rgba(255,255,255,1)');
-  g.fillStyle = edge;
-  g.fillRect(0, 0, 64, 256);
-  g.strokeStyle = 'rgba(255,255,255,0.85)';
-  g.lineWidth = 6;
-  for (let y = 16; y < 256; y += 48) {
-    g.beginPath();
-    g.moveTo(14, y + 18);
-    g.lineTo(32, y);
-    g.lineTo(50, y + 18);
-    g.stroke();
-  }
-  laneCanvas = new THREE.CanvasTexture(c);
-  laneCanvas.colorSpace = THREE.SRGBColorSpace;
-  laneCanvas.wrapT = THREE.RepeatWrapping;
-  return laneCanvas;
 }

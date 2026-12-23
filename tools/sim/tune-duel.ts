@@ -6,7 +6,9 @@ import { DT } from '../../shared/src/constants';
 import { HERO_CLASSES, type HeroClass } from '../../shared/src/types';
 import { COMPANION_OF, makeItem, TEMPLATE_BY_ID, computeStats } from '../../shared/src/data/items';
 
-const ROUNDS = [5, 10, 15, 20, 24];
+const ALL = [5, 10, 15, 20, 24];
+// R=5,10 — подбирать только эти волны (удобно делить на несколько процессов)
+const ROUNDS = (process.env.R ?? ALL.join()).split(',').map(Number);
 const REPS = +(process.env.REPS ?? 60);
 const IT = +(process.env.IT ?? 8);
 const STEP = +(process.env.STEP ?? 0.45);
@@ -64,17 +66,18 @@ const pct = (x: number) => `${Math.round(x * 100)}%`.padStart(4);
 if (process.argv[1]?.includes('tune-duel')) {
   for (let it = 0; it <= IT; it++) {
     const res: Record<number, Record<HeroClass, number>> = {};
-    for (const [ri, r] of ROUNDS.entries()) res[r] = measure(r, REPS, 10000 * (it + 1) + ri * 1000);
+    for (const r of ROUNDS) res[r] = measure(r, REPS, 10000 * (it + 1) + ALL.indexOf(r) * 1000);
     let worst = 0;
     console.log(`\nитерация ${it}:  ` + ROUNDS.map((r) => `в${r}`.padStart(13)).join(''));
     for (const c of HERO_CLASSES) {
-      console.log(`  ${c.padEnd(9)}` + ROUNDS.map((r, ri) => `${pct(res[r][c])} ×${fmt(DUEL_POWER[c][ri])}`.padStart(13)).join(''));
+      console.log(`  ${c.padEnd(9)}` + ROUNDS.map((r) => `${pct(res[r][c])} ×${fmt(DUEL_POWER[c][ALL.indexOf(r)])}`.padStart(13)).join(''));
       for (const r of ROUNDS) worst = Math.max(worst, Math.abs(res[r][c] - 0.5));
     }
     console.log(`  наибольшее отклонение от 50 %: ${Math.round(worst * 100)} п.`);
     if (it === IT) break;
     // Поправка: множитель × (0.5 / винрейт)^STEP, затем нормируем среднее геометрическое на волне к 1
-    for (const [ri, r] of ROUNDS.entries()) {
+    for (const r of ROUNDS) {
+      const ri = ALL.indexOf(r);
       for (const c of HERO_CLASSES) {
         const wr = Math.min(0.92, Math.max(0.08, res[r][c]));
         DUEL_POWER[c][ri] *= Math.pow(0.5 / wr, STEP);

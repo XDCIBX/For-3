@@ -1,5 +1,6 @@
 import type { UiDict } from './ru';
 import type { DataDict } from './index';
+import { dePerks } from './perks.de';
 
 export const de: UiDict = {
   defaultName: 'Held',
@@ -38,7 +39,7 @@ export const de: UiDict = {
   'help.p4': '⚔ Die Wellen <b>5, 10, 15, 20 und 24 sind PvP</b>: Jeder duelliert sich mit jedem. Ein Sieg bringt Gold, eine Niederlage kostet Gold.',
   'help.p5': '🐉 Der Drache beißt, speit Feuer im Kegel, fegt mit Schwanz und Flügeln um sich und schleudert Feuerbälle – verlasse die roten Markierungen und den brennenden Boden.',
   'help.p6': '🎮 <b>Steuerung:</b> Die linke Bildschirmhälfte ist der Joystick. Rechts liegen Angriff und Fähigkeiten. Tippe eine Fähigkeit für automatisches Zielen an oder ziehe, um von Hand zu zielen. Auf ✕ ziehen bricht ab.',
-  'help.p7': '⌨ Am Computer: WASD zum Bewegen, Leertaste/Klick zum Angreifen, 1/2/3 für Fähigkeiten (Richtung Mauszeiger).',
+  'help.p7': '⌨ Am Computer: WASD zum Bewegen, Leertaste/Klick zum Angreifen, 1/2/3/4 für Fähigkeiten (Richtung Mauszeiger).',
   'help.p8': '❚❚ Pause: Die ❚❚-Taste (oder Esc/P) des Gastgebers pausiert das Spiel für alle; nur der Gastgeber kann fortsetzen.',
   'help.ok': 'Verstanden!',
 
@@ -297,6 +298,50 @@ export const de: UiDict = {
   'fs.exitTitle': 'Vollbildmodus verlassen',
   'fs.iosHint': 'Auf dem iPhone: Teilen → Zum Home-Bildschirm, dann öffnet sich das Spiel im Vollbild',
   'fs.denied': 'Der Browser hat den Vollbildmodus nicht erlaubt',
+
+  // Карточки усилений, пути, связки, подъём, боссы
+  'help.p9': '🃏 Wähle nach jeder Welle eine von <b>drei Karten</b> – sie verändern deine Fähigkeiten bis zum Ende. Nach Welle 10 wählt der Held einen <b>Pfad</b>: neue Fähigkeit, neue Eigenschaft, neues Aussehen.',
+  'help.p10': '🤝 Gefallene Gefährten kannst du <b>aufheben</b>: Bleib 3 Sekunden bei ihnen stehen. Fähigkeiten verschiedener Helden auf denselben Feind bilden <b>Kombos</b>: Ein Hammerschlag zerschmettert einen gefrorenen Feind.',
+  'perk.title': 'Wähle eine Verbesserung',
+  'perk.sub': 'Die Karte verändert deine Fähigkeiten bis zum Ende',
+  'path.title': 'Wähle deinen Pfad',
+  'path.sub': 'Neue Fähigkeit, neue Eigenschaft, neues Aussehen',
+  'perk.new': 'Neu',
+  'perk.rank': 'Stufe {n}',
+  'perk.common': 'Alle Fähigkeiten',
+  'perk.pathSkill': 'Pfadfähigkeit',
+  'path.skill': 'Neue Fähigkeit',
+  'path.trait': 'Eigenschaft',
+  'path.choose': 'Pfad wählen',
+  'perk.wait': 'Warten auf die anderen…',
+  'perk.mine': 'Meine Verbesserungen',
+  'perk.mineNone': 'Noch keine Karten',
+  'perk.key': 'Taste {n}',
+  'combo.shatter': 'Zerschmettert!',
+  'combo.steam': 'Dampfexplosion!',
+  'combo.wildfire': 'Feuersturm!',
+  'combo.arc': 'Kettenblitz!',
+  'combo.hunt': 'Hetzjagd!',
+  'combo.pair': '{a} + {b}',
+  'hud.raiseGo': 'Geh näher, um aufzuhelfen',
+  'hud.raising': 'Du wirst aufgehoben…',
+  'hud.mateFallen': 'Ein Gefährte kann dich aufheben: 3 s danebenstehen',
+  'hud.down': 'am Boden · {n} s',
+  'banner.spider': 'BRUTMUTTER',
+  'banner.spiderSub': 'Zerstört die Eier, bevor die Jungen schlüpfen',
+  'banner.necro': 'NEKROMANT',
+  'banner.necroSub': 'Trefft ihn beim Ritual, dann erheben sich die Toten nicht',
+  'banner.twins': 'ZWILLINGSRITTER',
+  'banner.twinsSub': 'Bringt beide zu Fall: Einer allein hebt den anderen auf',
+  'banner.trolls': 'TROLLHÄUPTLINGE',
+  'banner.trollsSub': 'Zwei sind auf der Jagd – Vorsicht, fliegender Hammer',
+  'm.riteBroken': 'Ritual gebrochen! Der Nekromant ist betäubt',
+  'm.twinDown': '{mob} kniet! Erledigt den anderen in {n} s',
+  'm.twinUp': '{mob} steht wieder!',
+  'm.twinsAppear': 'Die Zwillingsritter treten an!',
+  'm.raised': '{by} hilft {name} auf',
+  'steam.perk': 'Wählt eine Verbesserung',
+  'path.became': '{name}: {path}',
 };
 
 export const deData: DataDict = {
@@ -407,7 +452,8 @@ export const deData: DataDict = {
     bloodmoon: ['Kleiner Blutmond'],
     copperbot: ['Kupferner Schmiedehelfer'],
   },
-  mobs: { slime: 'Schleim', goblin: 'Goblin', skeleton: 'Skelettschütze', orc: 'Ork-Schläger', troll: 'Trollhäuptling', ember: 'Glutgeist', drake: 'Jungdrache', spitter: 'Feuerspucker', dragon: 'Roter Drache', direwolf: 'Schreckenswolf', bandit: 'Bandit', boar: 'Keiler', ogre: 'Oger-Anführer', treant: 'Baumhirte' },
+  mobs: { slime: 'Schleim', goblin: 'Goblin', skeleton: 'Skelettschütze', orc: 'Ork-Schläger', troll: 'Trollhäuptling', ember: 'Glutgeist', drake: 'Jungdrache', spitter: 'Feuerspucker', dragon: 'Roter Drache', direwolf: 'Schreckenswolf', bandit: 'Bandit', boar: 'Keiler', ogre: 'Oger-Anführer', treant: 'Baumhirte', spider: 'Brutmutter', spiderling: 'Spinnling', egg: 'Eigelege', necro: 'Nekromant', dawn: 'Ritter der Morgenröte', dusk: 'Ritter der Dämmerung' },
+  ...dePerks,
   stats: { maxHp: 'Leben', damage: 'Angriff', armor: 'Rüstung', speed: 'Tempo', attackSpeed: 'Angr.-Tempo', crit: 'Kritisch', cdr: 'Abklingzeit', regen: 'Regeneration', lifesteal: 'Lebensraub', skillPower: 'Fähigkeitsmacht' },
   slots: { weapon: 'Waffe', helmet: 'Kopf', armor: 'Rüstung', boots: 'Schuhe', amulet: 'Amulett', ring: 'Ring', companion: 'Begleiter' },
   rarity: { common: 'Gewöhnlich', rare: 'Selten', epic: 'Episch', legendary: 'Legendär', relic: 'Relikt' },

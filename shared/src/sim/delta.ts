@@ -24,7 +24,7 @@ const LISTS = ['P', 'M', 'S', 'R', 'Z'] as const;
 /** Поля, которые клиент продолжает сам: значение + то же изменение, что в прошлый тик. */
 const LINEAR: Record<string, readonly string[]> = { P: ['x', 'z', 'cd', 'rs'], M: ['x', 'z'], S: ['x', 'z', 'l'], R: ['x', 'z'], Z: ['t'] };
 /** Редкие и громоздкие поля игрока: сравниваются по содержимому. */
-const HEAVY = new Set(['eq', 'stats', 'town']);
+const HEAVY = new Set(['eq', 'stats', 'town', 'pk', 'of']);
 /** Ключ, без которого запись объекта неполна. */
 const REQUIRED: Record<string, string> = { P: 'c', M: 'k', S: 'k', R: 'k', Z: 'k' };
 const TOL = 0.0101;
@@ -162,7 +162,7 @@ export class DeltaEncoder {
 
   /** Запись игрока без снаряжения, характеристик и поселения, если у клиентов они уже есть. */
   private light(e: Entry): Entry {
-    if (e.eq === undefined && e.stats === undefined && e.town === undefined) return e;
+    if (e.eq === undefined && e.stats === undefined && e.town === undefined && e.pk === undefined) return e;
     const r: Entry = { id: e.id };
     for (const f in e) if (!HEAVY.has(f) || (e[f] !== undefined && this.changed(`${e.id}|${f}`, e[f]))) r[f] = e[f];
     return r;

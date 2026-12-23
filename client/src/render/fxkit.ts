@@ -1,0 +1,111 @@
+import * as THREE from 'three';
+import { softTex } from './textures';
+
+/** Общие заготовки эффектов: ленты, стенки, столпы, материалы с масками. Ими пользуются effects.ts и powers.ts. */
+
+/** Плоскость на земле радиусом 1 (текстура занимает весь квадрат). */
+export const flatGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+/** Шлейф: нос в начале координат, хвост тянется назад по -z. */
+export const trailGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
+/** Стенка ударной волны: открытый цилиндр радиусом 1 и высотой 1, основание на земле. */
+export const wallGeo = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true).translate(0, 0.5, 0);
+/** Столп света: слегка сужается кверху. */
+export const beamGeo = new THREE.CylinderGeometry(0.75, 1, 1, 24, 1, true).translate(0, 0.5, 0);
+
+/**
+ * Случайный размер — по сетке: геометрии G.* лежат в кэше по размерам, и «свой» размер у каждого осколка
+ * заводил бы новую форму на каждый удар.
+ */
+export const grid = (v: number, step = 0.15) => Math.round(v / step) * step;
+
+const arcCache = new Map<string, THREE.BufferGeometry>();
+/**
+ * Лента-серп в плоскости XZ: середина дуги смотрит вдоль +z, голова — на угле +theta/2.
+ * Ширина серпа плавно сходит на нет к концам (полумесяц); u — вдоль дуги, v — поперёк.
+ */
+export function arcGeo(theta: number, w: number): THREE.BufferGeometry {
+  const key = `${theta.toFixed(2)}|${w.toFixed(2)}`;
+  let g = arcCache.get(key);
+  if (g) return g;
+  const n = 40;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const a = -theta / 2 + u * theta;
+    const f = Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(u, 1.5) * 1.04)), 0.7);
+    const r0 = 1 - w * f;
+    pos.push(Math.sin(a) * r0, 0, Math.cos(a) * r0, Math.sin(a), 0, Math.cos(a));
+    uv.push(u, 0, u, 1);
+    if (i < n) {
+      const b = i * 2;
+      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
+  }
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  arcCache.set(key, g);
+  return g;
+}
+
+export function texMat(tex: THREE.Texture, color: number, opacity = 1, additive = true): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    map: tex,
+    color,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    // Иначе three рисует прозрачное двустороннее в два прохода и дважды за кадр пересобирает материал
+    forceSinglePass: true,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+}
+
+export function glowSprite(color: number, size: number, opacity = 0.8, additive = true): THREE.Sprite {
+  const s = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: softTex(), color, transparent: true, opacity, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }),
+  );
+  s.scale.setScalar(size);
+  // Поверх отметок на земле: те глубину не пишут и иначе закрасили бы свечение
+  s.renderOrder = 4;
+  return s;
+}
+
+export const easeOut = (k: number) => 1 - Math.pow(1 - k, 3);
+export const lerpA = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+
+let laneCanvas: THREE.CanvasTexture | null = null;
+/** Полоса-подсказка: мягкие края и шевроны, указывающие направление. */
+export function laneTex(): THREE.CanvasTexture {
+  if (laneCanvas) return laneCanvas;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  const edge = g.createLinearGradient(0, 0, 64, 0);
+  edge.addColorStop(0, 'rgba(255,255,255,1)');
+  edge.addColorStop(0.12, 'rgba(255,255,255,0.55)');
+  edge.addColorStop(0.88, 'rgba(255,255,255,0.55)');
+  edge.addColorStop(1, 'rgba(255,255,255,1)');
+  g.fillStyle = edge;
+  g.fillRect(0, 0, 64, 256);
+  g.strokeStyle = 'rgba(255,255,255,0.85)';
+  g.lineWidth = 6;
+  for (let y = 16; y < 256; y += 48) {
+    g.beginPath();
+    g.moveTo(14, y + 18);
+    g.lineTo(32, y);
+    g.lineTo(50, y + 18);
+    g.stroke();
+  }
+  laneCanvas = new THREE.CanvasTexture(c);
+  laneCanvas.colorSpace = THREE.SRGBColorSpace;
+  laneCanvas.wrapT = THREE.RepeatWrapping;
+  return laneCanvas;
+}

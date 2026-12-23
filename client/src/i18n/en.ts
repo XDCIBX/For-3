@@ -1,5 +1,6 @@
 import type { UiDict } from './ru';
 import type { DataDict } from './index';
+import { enPerks } from './perks.en';
 
 export const en: UiDict = {
   defaultName: 'Hero',
@@ -38,7 +39,7 @@ export const en: UiDict = {
   'help.p4': '⚔ Waves <b>5, 10, 15, 20 and 24 are PvP</b>: everyone duels everyone. Winning earns gold, losing costs gold.',
   'help.p5': '🐉 The dragon bites, breathes fire in a cone, sweeps its tail and wings around itself and lobs fireballs — get out of the red markers and off the burning ground.',
   'help.p6': '🎮 <b>Controls:</b> the left half of the screen is the joystick. On the right are attack and skills. Tap a skill to auto-aim or drag to aim manually. Drag onto ✕ to cancel.',
-  'help.p7': '⌨ On a computer: WASD to move, Space/click to attack, 1/2/3 for skills (toward the cursor).',
+  'help.p7': '⌨ On a computer: WASD to move, Space/click to attack, 1/2/3/4 for skills (toward the cursor).',
   'help.p8': '❚❚ Pause: the room host’s ❚❚ button (or Esc/P) pauses the game for everyone; only the host can resume.',
   'help.ok': 'Got it!',
 
@@ -297,6 +298,50 @@ export const en: UiDict = {
   'fs.exitTitle': 'Exit fullscreen mode',
   'fs.iosHint': 'On iPhone: Share → Add to Home Screen, and the game opens fullscreen',
   'fs.denied': 'The browser did not allow fullscreen mode',
+
+  // Карточки усилений, пути, связки, подъём, боссы
+  'help.p9': '🃏 After every wave choose one of <b>three cards</b> — they change your skills for the rest of the game. After wave 10 the hero chooses a <b>path</b>: a new skill, a new trait and a new look.',
+  'help.p10': '🤝 A fallen friend can be <b>raised</b>: stand next to them for 3 seconds. Skills of different heroes on the same enemy form <b>combos</b>: for example, a hammer blow shatters a frozen enemy.',
+  'perk.title': 'Choose an upgrade',
+  'perk.sub': 'The card changes your skills for the rest of the game',
+  'path.title': 'Choose your path',
+  'path.sub': 'A new skill, a new trait and a new look',
+  'perk.new': 'New',
+  'perk.rank': 'Rank {n}',
+  'perk.common': 'All skills',
+  'perk.pathSkill': 'Path skill',
+  'path.skill': 'New skill',
+  'path.trait': 'Trait',
+  'path.choose': 'Choose this path',
+  'perk.wait': 'Waiting for the others…',
+  'perk.mine': 'My upgrades',
+  'perk.mineNone': 'No cards yet',
+  'perk.key': 'key {n}',
+  'combo.shatter': 'Shatter!',
+  'combo.steam': 'Steam blast!',
+  'combo.wildfire': 'Wildfire!',
+  'combo.arc': 'Chain lightning!',
+  'combo.hunt': 'The hunt!',
+  'combo.pair': '{a} + {b}',
+  'hud.raiseGo': 'Stand close to raise them',
+  'hud.raising': 'You are being raised…',
+  'hud.mateFallen': 'A friend can raise you: stand close for 3 s',
+  'hud.down': 'down · {n} s',
+  'banner.spider': 'BROOD MOTHER',
+  'banner.spiderSub': 'Smash the eggs before the spiderlings hatch',
+  'banner.necro': 'NECROMANCER',
+  'banner.necroSub': 'Hit him during the rite and the dead won’t rise',
+  'banner.twins': 'TWIN KNIGHTS',
+  'banner.twinsSub': 'Bring both down: a lone twin raises the other',
+  'banner.trolls': 'TROLL CHIEFTAINS',
+  'banner.trollsSub': 'Two are on the hunt — beware the thrown hammer',
+  'm.riteBroken': 'The rite is broken! The Necromancer is stunned',
+  'm.twinDown': '{mob} is on one knee! Finish the other within {n} s',
+  'm.twinUp': '{mob} is back on their feet!',
+  'm.twinsAppear': 'The Twin Knights enter the battle!',
+  'm.raised': '{by} raised {name}',
+  'steam.perk': 'Choosing an upgrade',
+  'path.became': '{name}: {path}',
 };
 
 export const enData: DataDict = {
@@ -407,7 +452,8 @@ export const enData: DataDict = {
     bloodmoon: ['Lesser Blood Moon'],
     copperbot: ['The Smith’s Copper Helper'],
   },
-  mobs: { slime: 'Slime', goblin: 'Goblin', skeleton: 'Skeleton Archer', orc: 'Orc Brute', troll: 'Troll Chieftain', ember: 'Ember', drake: 'Drake', spitter: 'Fire Spitter', dragon: 'Red Dragon', direwolf: 'Dire Wolf', bandit: 'Bandit', boar: 'Wild Boar', ogre: 'Ogre Chieftain', treant: 'Treant' },
+  mobs: { slime: 'Slime', goblin: 'Goblin', skeleton: 'Skeleton Archer', orc: 'Orc Brute', troll: 'Troll Chieftain', ember: 'Ember', drake: 'Drake', spitter: 'Fire Spitter', dragon: 'Red Dragon', direwolf: 'Dire Wolf', bandit: 'Bandit', boar: 'Wild Boar', ogre: 'Ogre Chieftain', treant: 'Treant', spider: 'Brood Mother', spiderling: 'Spiderling', egg: 'Egg Sac', necro: 'Necromancer', dawn: 'Knight of Dawn', dusk: 'Knight of Dusk' },
+  ...enPerks,
   stats: { maxHp: 'Health', damage: 'Attack', armor: 'Armor', speed: 'Speed', attackSpeed: 'Atk. speed', crit: 'Crit chance', cdr: 'Cooldown', regen: 'Regeneration', lifesteal: 'Lifesteal', skillPower: 'Skill power' },
   slots: { weapon: 'Weapon', helmet: 'Head', armor: 'Armor', boots: 'Boots', amulet: 'Amulet', ring: 'Ring', companion: 'Companion' },
   rarity: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary', relic: 'Relic' },

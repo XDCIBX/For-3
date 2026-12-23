@@ -394,7 +394,8 @@ export function footShape(size = 1, boot = true): THREE.BufferGeometry {
     const main = new THREE.CapsuleGeometry(0.065 * s, 0.17 * s, 4, 10).rotateX(Math.PI / 2).scale(1, 0.72, 1).translate(0, -0.055 * s, 0.05 * s);
     parts.push(main.toNonIndexed());
     if (boot) parts.push(new THREE.CylinderGeometry(0.07 * s, 0.075 * s, 0.12 * s, 10).translate(0, -0.01 * s, -0.005 * s).toNonIndexed());
-    parts.push(new THREE.BoxGeometry(0.13 * s, 0.025 * s, 0.31 * s).translate(0, -0.1 * s, 0.05 * s).toNonIndexed());
+    // Подошва повторяет очертание стопы (прямоугольная доска торчала из-под носка и пятки, как ласта)
+    parts.push(new THREE.CapsuleGeometry(0.069 * s, 0.17 * s, 3, 10).rotateX(Math.PI / 2).scale(1, 0.19, 1).translate(0, -0.1 * s, 0.05 * s).toNonIndexed());
     const g = mergeGeometries(parts)!;
     g.computeVertexNormals();
     return g;

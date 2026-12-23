@@ -1,6 +1,6 @@
 import type { MobKind } from '../types';
 import type { Rng } from '../rng';
-import { DRAGON_ROUND, LAIR_ROUND, isTrollRound } from '../constants';
+import { DRAGON_ROUND, LAIR_ROUND, isBossRound } from '../constants';
 
 export interface MobDef {
   kind: MobKind;
@@ -26,6 +26,12 @@ export interface MobDef {
   minRound: number;
   /** Удар по площади вокруг себя раз в несколько секунд (огр, древень). */
   slam?: { r: number; mult: number; cd: number };
+  /** Боссы волн 4, 9, 14: дольше стольких секунд не удержать, и следующее оцепенение — не раньше чем через 3 с. */
+  hold?: number;
+  /** Доля надбавки сложности, которая достаётся этому боссу (1 — вся): ранняя волна не должна быть стеной. */
+  diff?: number;
+  /** Стоит на месте и не дерётся (кладка паучихи). */
+  still?: boolean;
 }
 
 export const MOBS: Record<MobKind, MobDef> = {
@@ -34,6 +40,15 @@ export const MOBS: Record<MobKind, MobDef> = {
   skeleton: { kind: 'skeleton', name: 'Скелет-лучник', hp: 48, dmg: 13, speed: 3.0, radius: 0.5, gold: 9, range: 9, atkCd: 2.0, windup: 0.55, ranged: true, projSpeed: 13, keepDist: 6.5, minRound: 2 },
   orc: { kind: 'orc', name: 'Орк-громила', hp: 170, dmg: 30, speed: 2.9, radius: 0.85, gold: 18, range: 0.9, atkCd: 1.7, windup: 0.6, minRound: 3 },
   troll: { kind: 'troll', name: 'Тролль-вождь', hp: 1500, dmg: 42, speed: 3.0, radius: 1.5, gold: 120, range: 1.2, atkCd: 1.8, windup: 0.7, boss: true, minRound: 4 },
+  // Паучиха-матка (4): рвёт дистанцию прыжком с неба, вяжет паутиной, откладывает кладки — их надо успеть разбить
+  spider: { kind: 'spider', name: 'Паучиха-матка', hp: 1150, dmg: 27, speed: 3.3, radius: 1.5, gold: 120, range: 1.1, atkCd: 1.5, windup: 0.5, boss: true, minRound: 99, hold: 0.7, diff: 0.25 },
+  spiderling: { kind: 'spiderling', name: 'Паучок', hp: 30, dmg: 8, speed: 4.7, radius: 0.42, gold: 2, range: 0.45, atkCd: 1.0, windup: 0.25, minRound: 99 },
+  egg: { kind: 'egg', name: 'Кладка', hp: 95, dmg: 0, speed: 0, radius: 0.7, gold: 5, range: 0, atkCd: 99, windup: 0, minRound: 99, still: true },
+  // Некромант (9): поднимает павших врагов, если не сбить ритуал
+  necro: { kind: 'necro', name: 'Некромант', hp: 1250, dmg: 26, speed: 3.1, radius: 0.95, gold: 150, range: 10.5, atkCd: 1.7, windup: 0.5, boss: true, ranged: true, projSpeed: 11, keepDist: 7, minRound: 99, hold: 0.7, diff: 0.7 },
+  // Рыцари-близнецы (14): павшего поднимает брат — добивать обоих разом
+  dawn: { kind: 'dawn', name: 'Рыцарь Зари', hp: 1150, dmg: 36, speed: 3.7, radius: 1.1, gold: 110, range: 1.5, atkCd: 1.7, windup: 0.6, boss: true, minRound: 99, hold: 0.7, diff: 0.75 },
+  dusk: { kind: 'dusk', name: 'Рыцарь Сумрака', hp: 1150, dmg: 34, speed: 3.9, radius: 1.1, gold: 110, range: 1.5, atkCd: 1.5, windup: 0.5, boss: true, minRound: 99, hold: 0.7, diff: 0.75 },
   // Логово дракона (21–23 волны)
   ember: { kind: 'ember', name: 'Огненный сгусток', hp: 70, dmg: 26, speed: 4.6, radius: 0.55, gold: 9, range: 0.5, atkCd: 9, windup: 0.5, explode: 2.3, flying: true, minRound: 21 },
   drake: { kind: 'drake', name: 'Дракончик', hp: 125, dmg: 14, speed: 4.3, radius: 0.7, gold: 14, range: 0.7, atkCd: 0.95, windup: 0.3, flying: true, minRound: 21 },
@@ -85,7 +100,12 @@ export function roundComposition(round: number, players: number, rng: Rng): MobK
     else if (roll < 0.62) k = 'goblin';
     list.push(k);
   }
-  if (isTrollRound(round)) list.push('troll');
-  if (round >= 12 && isTrollRound(round)) list.push('troll');
-  return list;
+  return [...list, ...bossesOf(round)];
+}
+
+/** Боссы волны: каждые пять волн — новый, со своим правилом. */
+export function bossesOf(round: number): MobKind[] {
+  if (round >= DRAGON_ROUND) return ['dragon'];
+  if (!isBossRound(round)) return [];
+  return ([['spider'], ['necro'], ['dawn', 'dusk'], ['troll', 'troll']] as MobKind[][])[Math.min(3, Math.floor(round / 5))];
 }

@@ -1,5 +1,6 @@
 import type { UiDict } from './ru';
 import type { DataDict } from './index';
+import { frPerks } from './perks.fr';
 
 export const fr: UiDict = {
   defaultName: 'Héros',
@@ -38,7 +39,7 @@ export const fr: UiDict = {
   'help.p4': '⚔ Les vagues <b>5, 10, 15, 20 et 24 sont en JcJ</b> : chacun affronte chacun en duel. Gagner rapporte de l’or, perdre en coûte.',
   'help.p5': '🐉 Le dragon mord, crache du feu en cône, balaie tout autour de lui avec sa queue et ses ailes et lance des boules de feu : sortez des marques rouges et du sol en flammes.',
   'help.p6': '🎮 <b>Commandes :</b> la moitié gauche de l’écran sert de joystick. À droite : attaque et compétences. Touchez une compétence pour viser automatiquement ou faites-la glisser pour viser à la main. Glissez sur ✕ pour annuler.',
-  'help.p7': '⌨ Sur ordinateur : ZQSD/WASD pour se déplacer, Espace/clic pour attaquer, 1/2/3 pour les compétences (vers le curseur).',
+  'help.p7': '⌨ Sur ordinateur : ZQSD/WASD pour se déplacer, Espace/clic pour attaquer, 1/2/3/4 pour les compétences (vers le curseur).',
   'help.p8': '❚❚ Pause : le bouton ❚❚ (ou Échap/P) de l’hôte met la partie en pause pour tous ; seul l’hôte peut la reprendre.',
   'help.ok': 'Compris !',
 
@@ -297,6 +298,50 @@ export const fr: UiDict = {
   'fs.exitTitle': 'Quitter le mode plein écran',
   'fs.iosHint': 'Sur iPhone : Partager → Sur l’écran d’accueil, et le jeu s’ouvre en plein écran',
   'fs.denied': 'Le navigateur n’a pas autorisé le plein écran',
+
+  // Карточки усилений, пути, связки, подъём, боссы
+  'help.p9': '🃏 Après chaque vague, choisissez une carte parmi <b>trois</b> : elle change vos compétences jusqu’à la fin. Après la vague 10, le héros choisit une <b>voie</b> : nouvelle compétence, nouveau trait, nouvelle apparence.',
+  'help.p10': '🤝 On peut <b>relever</b> un ami à terre : restez 3 secondes à ses côtés. Les compétences de héros différents sur un même ennemi forment des <b>combos</b> : un coup de marteau fait éclater un ennemi gelé.',
+  'perk.title': 'Choisissez une amélioration',
+  'perk.sub': 'La carte change vos compétences jusqu’à la fin',
+  'path.title': 'Choisissez votre voie',
+  'path.sub': 'Nouvelle compétence, nouveau trait, nouvelle apparence',
+  'perk.new': 'Nouveau',
+  'perk.rank': 'Rang {n}',
+  'perk.common': 'Toutes',
+  'perk.pathSkill': 'Compétence de voie',
+  'path.skill': 'Nouvelle compétence',
+  'path.trait': 'Trait',
+  'path.choose': 'Choisir cette voie',
+  'perk.wait': 'En attente des autres…',
+  'perk.mine': 'Mes améliorations',
+  'perk.mineNone': 'Aucune carte',
+  'perk.key': 'touche {n}',
+  'combo.shatter': 'Éclatement !',
+  'combo.steam': 'Explosion de vapeur !',
+  'combo.wildfire': 'Brasier !',
+  'combo.arc': 'Foudre en chaîne !',
+  'combo.hunt': 'La curée !',
+  'combo.pair': '{a} + {b}',
+  'hud.raiseGo': 'Approchez pour le relever',
+  'hud.raising': 'On vous relève…',
+  'hud.mateFallen': 'Un allié peut vous relever : 3 s à vos côtés',
+  'hud.down': 'à terre · {n} s',
+  'banner.spider': 'MÈRE ARAIGNÉE',
+  'banner.spiderSub': 'Détruisez les œufs avant l’éclosion',
+  'banner.necro': 'NÉCROMANCIEN',
+  'banner.necroSub': 'Frappez-le pendant le rite et les morts ne se lèveront pas',
+  'banner.twins': 'CHEVALIERS JUMEAUX',
+  'banner.twinsSub': 'Abattez les deux : seul, l’un relève l’autre',
+  'banner.trolls': 'CHEFS TROLLS',
+  'banner.trollsSub': 'Ils sont deux en chasse : gare au marteau lancé',
+  'm.riteBroken': 'Rite brisé ! Le nécromancien est étourdi',
+  'm.twinDown': '{mob} à genoux ! Achevez l’autre en {n} s',
+  'm.twinUp': '{mob} est de nouveau debout !',
+  'm.twinsAppear': 'Les Chevaliers jumeaux entrent en lice !',
+  'm.raised': '{by} relève {name}',
+  'steam.perk': 'Choisit une amélioration',
+  'path.became': '{name} : {path}',
 };
 
 export const frData: DataDict = {
@@ -407,7 +452,8 @@ export const frData: DataDict = {
     bloodmoon: ['Petite Lune de sang'],
     copperbot: ['Assistant de cuivre du forgeron'],
   },
-  mobs: { slime: 'Gelée', goblin: 'Gobelin', skeleton: 'Squelette archer', orc: 'Brute orque', troll: 'Chef troll', ember: 'Braise', drake: 'Dragonnet', spitter: 'Cracheur de feu', dragon: 'Dragon rouge', direwolf: 'Loup terrible', bandit: 'Bandit', boar: 'Sanglier', ogre: 'Chef ogre', treant: 'Sylvain' },
+  mobs: { slime: 'Gelée', goblin: 'Gobelin', skeleton: 'Squelette archer', orc: 'Brute orque', troll: 'Chef troll', ember: 'Braise', drake: 'Dragonnet', spitter: 'Cracheur de feu', dragon: 'Dragon rouge', direwolf: 'Loup terrible', bandit: 'Bandit', boar: 'Sanglier', ogre: 'Chef ogre', treant: 'Sylvain', spider: 'Mère araignée', spiderling: 'Araignon', egg: 'Ponte', necro: 'Nécromancien', dawn: 'Chevalier de l’Aube', dusk: 'Chevalier du Crépuscule' },
+  ...frPerks,
   stats: { maxHp: 'Vie', damage: 'Attaque', armor: 'Armure', speed: 'Vitesse', attackSpeed: 'Vit. d’attaque', crit: 'Critique', cdr: 'Recharge', regen: 'Régénération', lifesteal: 'Vol de vie', skillPower: 'Puissance' },
   slots: { weapon: 'Arme', helmet: 'Tête', armor: 'Armure', boots: 'Bottes', amulet: 'Amulette', ring: 'Anneau', companion: 'Compagnon' },
   rarity: { common: 'Commun', rare: 'Rare', epic: 'Épique', legendary: 'Légendaire', relic: 'Relique' },

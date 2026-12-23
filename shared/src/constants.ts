@@ -19,8 +19,8 @@ export const DRAGON_ROUND = 25;
 export function isPvpRound(r: number): boolean {
   return r === DRAGON_ROUND - 1 || (r % PVP_EVERY === 0 && r < LAIR_ROUND);
 }
-/** Волна с боссом-троллем (на острове). */
-export function isTrollRound(r: number): boolean {
+/** Волна с боссом острова: 4 — паучиха, 9 — некромант, 14 — рыцари-близнецы, 19 — тролли-вожди. */
+export function isBossRound(r: number): boolean {
   return r < LAIR_ROUND && r % PVP_EVERY === PVP_EVERY - 1;
 }
 /** Раунды до следующего ПвП (0 — уже ПвП). */
@@ -33,7 +33,13 @@ export const SHOP_SIZE = 8;
 /** Спутник (реликвия) приходит девятым товаром сверх обычных восьми: с какой волны и с какой вероятностью. */
 export const COMPANION_ROUND = 10;
 export const COMPANION_CHANCE = 0.55;
-export const RESPAWN_TIME = 8;
+/** Павший сам поднимется в центре нескоро (в волнах; прибавка за волну — в game.ts), товарищ поднимет за REVIVE_TIME. */
+export const RESPAWN_TIME = 14;
+/** То же в открытом мире и в осаде: там до товарища далеко или это соперник. */
+export const RESPAWN_TIME_WORLD = 8;
+/** Встать рядом с павшим (м) и продержаться столько секунд. */
+export const REVIVE_R = 2.4;
+export const REVIVE_TIME = 3;
 export const DUEL_TIME = 45;
 export const INTRO_TIME = 3;
 export const CLEAR_TIME = 3;

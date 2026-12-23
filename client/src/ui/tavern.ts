@@ -2,6 +2,7 @@ import { SHOP_REROLL_COST, SLOTS, computeStats, sellValue, type Item, type StatK
 import { className, formatStatL as formatStat, itemName, playerName, rarityName, slotName, statLabel, t } from '../i18n';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
+import { perkChips, wireChips } from './perks';
 import { CLASS_BG, el, esc, onTap } from './dom';
 import { COIN, MUG, classIcon, itemIcon } from './icons';
 import { itemIcon3d } from '../render/itemIcons';
@@ -21,6 +22,7 @@ export class TavernUi {
   private lastEquipKey = '';
   private lastPartyKey = '';
   private lastStatsKey = '';
+  private lastPerks = '';
   /** Статы до последней покупки и когда она была — чтобы пару секунд подсвечивать, что изменилось. */
   private prevStats: Stats | null = null;
   private gain: { from: Stats; t: number } | null = null;
@@ -54,6 +56,8 @@ export class TavernUi {
               <div class="gold-box" style="font-size:18px"><span class="coin">${COIN}</span><b>0</b></div>
             </div>
             <div class="equip-grid"></div>
+            <div class="tav-perks"></div>
+            <div class="tav-note"></div>
             <div class="stats"></div>
           </div>
           <button class="btn green" id="tready">${t('tavern.ready')}</button>
@@ -160,6 +164,15 @@ export class TavernUi {
         this.lastStatsKey = sk;
         this.renderStats(me.stats);
       }
+    }
+
+    // Усиления и путь
+    const perks = perkChips(me);
+    if (perks !== this.lastPerks) {
+      this.lastPerks = perks;
+      const row = this.el.querySelector<HTMLElement>('.tav-perks')!;
+      row.innerHTML = perks;
+      wireChips(row, this.el.querySelector<HTMLElement>('.tav-note')!, () => this.st?.me);
     }
 
     // Отряд

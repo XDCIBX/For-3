@@ -1,10 +1,11 @@
-import { CLASSES, DRAGON_ROUND, GATE_ARC, MAX_ROUNDS, PLAZA, WALL_C, WALL_R, isPvpRound, isSiegePhase, roundsToPvp, type WorldData } from '@game/shared';
+import { CLASSES, DRAGON_ROUND, GATE_ARC, MAX_ROUNDS, MOBS, PATHS, PLAZA, REVIVE_R, WALL_C, WALL_R, isPvpRound, isSiegePhase, roundsToPvp, type ComboId, type MobKind, type MobSnap, type PathId, type WorldData } from '@game/shared';
 import { phaseWorld } from '../render/worlds';
 import type { ClientState } from '../net/state';
 import type { Engine } from '../render/engine';
 import { CLASS_BG, el, esc } from './dom';
-import { playerName, t } from '../i18n';
+import { mobName, playerName, t, type UiKey } from '../i18n';
 import { COIN, SWORDS, classIcon } from './icons';
+import { comboIcon, pathIcon } from './perkIcons';
 import { fullscreenButton } from './fullscreen';
 
 interface Floater {
@@ -15,6 +16,19 @@ interface Floater {
   t: number;
   dur: number;
   vx: number;
+  big?: boolean; row?: number;
+}
+
+/** Цвет полосы босса; кого здесь нет — полосы не получает. */
+const BOSS_COLOR: Partial<Record<MobKind, string>> = { spider: '#b45cff', necro: '#3fe07a', dawn: '#ffc23a', dusk: '#7d6bff', troll: '#ff5a3a', ogre: '#ff8a3a', treant: '#7ac83a', dragon: '#ff3a2a' };
+const COMBO_COLOR: Record<ComboId, string> = { shatter: '#9fe8ff', steam: '#eaf4f8', wildfire: '#ff9a3a', arc: '#ffe14a', hunt: '#ffb070' };
+/** Сколько рыцарь-близнец стоит на колене (BOSS.down на сервере). */
+const DOWN_TIME = 10;
+
+interface BossBar {
+  el: HTMLElement;
+  key: string;
+  downAt: number;
 }
 
 /** Игровой интерфейс поверх 3D: здоровье, золото, раунд, команда, мини-карта, сообщения. */
@@ -38,6 +52,8 @@ export class Hud {
   private miniT = 0;
   private qCache = new Map<string, HTMLElement>();
   private lastVals = new Map<string, string>();
+  private bars = new Map<number, BossBar>();
+  private tips = new Map<string, HTMLElement>();
 
   /** querySelector с кэшем — update() вызывается каждый кадр. */
   private q<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -81,6 +97,8 @@ export class Hud {
           </div>
           <div class="mates" style="display:flex;flex-direction:column;gap:5px;align-items:flex-end"></div>
         </div>
+        <div class="boss-bars"></div>
+        <div class="raise-tips"></div>
         <div class="toasts"></div>
         <div class="banner"></div>
         <div class="respawn" style="display:none"></div>
@@ -97,10 +115,12 @@ export class Hud {
     if (fs) this.el.querySelector('#pause')!.before(fs);
   }
 
-  showBanner(text: string, sub = '', color = 'var(--gold)') {
+  /** long — заставка босса: правило надо успеть прочитать. */
+  showBanner(text: string, sub = '', color = 'var(--gold)', long = false) {
     this.banner.innerHTML = `${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
     this.banner.style.color = color;
     this.banner.classList.remove('show');
+    this.banner.classList.toggle('long', long);
     void this.banner.offsetWidth;
     this.banner.classList.add('show');
   }
@@ -124,6 +144,102 @@ export class Hud {
     e.style.opacity = '1';
     this.flBox.appendChild(e);
     this.floaters.push({ el: e, x, y, z, t: 0, dur, vx: (Math.random() - 0.5) * 30 });
+  }
+
+  /** Связка двух героев: значок, название и кто с кем. */
+  combo(k: ComboId, who: string, x: number, z: number) {
+    this.float('', 'combo', x, 3, z, 1.7);
+    const f = this.floaters[this.floaters.length - 1];
+    if (!f?.el.classList.contains('combo') || f.t > 0) return;
+    f.vx = 0;
+    f.big = true;
+    // Несколько связок подряд встают строками, а не друг на друга
+    const live = this.floaters.filter((o) => o !== f && o.big && o.t < o.dur);
+    f.row = live.some((o) => o.row === 0) ? 1 : 0;
+    // Обе строки заняты — новая встаёт на место старшей
+    if (live.length > 1) f.row = live[0].row;
+    for (const o of live) if (o.row === f.row) o.t = o.dur;
+    f.el.style.setProperty('--pc', COMBO_COLOR[k]);
+    f.el.innerHTML = `<span class="cb">${comboIcon(k)}</span>${t(`combo.${k}` as UiKey)}<small>${esc(who)}</small>`;
+  }
+
+  /** Полосы боссов: у близнецов — две, у павшего на колено — отсчёт. */
+  private bossBars(st: ClientState) {
+    const box = this.q('.boss-bars');
+    const list: MobSnap[] = [];
+    if (st.phase === 'battle' || st.phase === 'intro' || st.phase === 'world') {
+      const me = st.me;
+      for (const m of st.snap?.M ?? []) {
+        if (!BOSS_COLOR[m.k] || m.st.includes('z')) continue;
+        // В открытом мире — только тот босс, что рядом
+        if (st.phase === 'world' && (!me || Math.hypot(m.x - me.x, m.z - me.z) > 20)) continue;
+        list.push(m);
+      }
+    }
+    const has = list.length > 0;
+    if (this.el.classList.contains('boss') !== has) this.el.classList.toggle('boss', has);
+    for (const [id, b] of this.bars)
+      if (!list.some((m) => m.id === id)) {
+        b.el.remove();
+        this.bars.delete(id);
+      }
+    for (const m of list) {
+      let b = this.bars.get(m.id);
+      if (!b) {
+        b = { el: el(`<div class="boss-bar" style="--pc:${BOSS_COLOR[m.k]}"><div class="bn"><span>${esc(mobName(m.k))}</span><span></span></div><div class="bh"><i class="lag"></i><i class="hp"></i></div><div class="bd"></div></div>`), key: '', downAt: 0 };
+        this.bars.set(m.id, b);
+        box.appendChild(b.el);
+      }
+      const down = m.a === 'down';
+      if (!down) b.downAt = 0;
+      else if (!b.downAt) b.downAt = performance.now();
+      const left = down ? Math.max(0, DOWN_TIME - (performance.now() - b.downAt) / 1000) : 0;
+      const w = down ? (left / DOWN_TIME) * 100 : Math.max(0, (m.hp / m.mhp) * 100);
+      const note = down ? t('hud.down', { n: Math.ceil(left) }) : '';
+      const key = `${w.toFixed(1)}|${note}`;
+      if (key === b.key) continue;
+      b.key = key;
+      b.el.classList.toggle('down', down);
+      (b.el.querySelector('.bn span:last-child') as HTMLElement).textContent = down ? '' : `${Math.ceil(w)}%`;
+      b.el.querySelector('.bd')!.textContent = note;
+      for (const i of b.el.querySelectorAll<HTMLElement>('.bh i')) i.style.width = `${w.toFixed(1)}%`;
+    }
+  }
+
+  /** Кольцо над павшим товарищем: можно поднять. Место обновляется каждый кадр. */
+  private raiseTips(st: ClientState) {
+    const me = st.me;
+    const on = !!me && me.al && (st.phase === 'battle' || st.phase === 'world');
+    const seen = new Set<string>();
+    if (on)
+      for (const p of st.players.values()) {
+        if (p.id === me!.id || p.al || p.st.includes('x') || (!p.con && !p.bot)) continue;
+        const at = this.engine.heroPos(p.id) ?? p;
+        this.engine.worldToScreen(at.x, 1.9, at.z, this.scr);
+        const W = this.engine.viewW;
+        const H = this.engine.viewH;
+        if (!this.scr.vis || this.scr.x < 0 || this.scr.y < 0 || this.scr.x > W || this.scr.y > H) continue;
+        seen.add(p.id);
+        let tip = this.tips.get(p.id);
+        if (!tip) {
+          tip = el(`<div class="raise-tip"><svg viewBox="0 0 48 48"><circle class="bg" cx="24" cy="24" r="18"/><circle class="run" cx="24" cy="24" r="18" pathLength="100"/><path d="M24 34 C10 25 13 14 20 15 C22 15 24 17 24 19 C24 17 26 15 28 15 C35 14 38 25 24 34 Z" fill="#ff6a7a" stroke="#24161c" stroke-width="2.4"/></svg><span></span></div>`);
+          this.tips.set(p.id, tip);
+          this.q('.raise-tips').appendChild(tip);
+        }
+        const my = this.engine.heroPos(me!.id) ?? me!;
+        const d = Math.hypot(my.x - at.x, my.z - at.z);
+        tip.classList.toggle('idle', p.rv <= 0.01);
+        (tip.querySelector('.run') as SVGElement).style.strokeDashoffset = String(100 - p.rv * 100);
+        const txt = p.rv > 0.01 || d <= REVIVE_R ? '' : d < 9 ? t('hud.raiseGo') : playerName(p.n);
+        const sp = tip.querySelector('span')!;
+        if (sp.textContent !== txt) sp.textContent = txt;
+        tip.style.transform = `translate(${this.scr.x}px, ${this.scr.y}px) translate(-50%, -100%)`;
+      }
+    for (const [id, tip] of this.tips)
+      if (!seen.has(id)) {
+        tip.remove();
+        this.tips.delete(id);
+      }
   }
 
   bumpGold() {
@@ -153,9 +269,17 @@ export class Hud {
       this.engine.worldToScreen(f.x, f.y, f.z, this.scr);
       const rise = k * 50;
       const s = k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - Math.min(0.2, (k - 0.15) * 0.5);
-      f.el.style.transform = `translate(${this.scr.x + f.vx * k}px, ${this.scr.y - rise}px) translate(-50%,-50%) scale(${s})`;
+      let y = this.scr.y - rise;
+      let x = this.scr.x + f.vx * k;
+      // Надпись связки не прячется под полосой босса и за краем
+      if (f.big) {
+        y = Math.max(y, Math.min(165, this.engine.viewH * 0.3)) + (f.row ?? 0) * 94;
+        x = Math.max(110, Math.min(this.engine.viewW - 110, x));
+      }
+      f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%,-50%) scale(${s})`;
       f.el.style.opacity = k > 0.7 ? String(1 - (k - 0.7) / 0.3) : '1';
     }
+    this.raiseTips(st);
     // Остальное меняется только с приходом снимка (20 раз в секунду) — между ними кадры интерфейс не трогают
     this.miniT -= dt;
     if (!me || st.snap === this.seen) return;
@@ -163,21 +287,23 @@ export class Hud {
 
     // Портрет и здоровье
     const portrait = this.q('.portrait')!;
-    if (portrait.dataset.c !== me.c) {
-      portrait.dataset.c = me.c;
+    if (portrait.dataset.c !== me.c + me.pt) {
+      portrait.dataset.c = me.c + me.pt;
       portrait.style.background = CLASS_BG[me.c];
-      portrait.innerHTML = classIcon(me.c);
+      portrait.innerHTML = classIcon(me.c) + (me.pt ? `<span class="pbadge" style="--pc:${PATHS[me.pt as PathId].color}">${pathIcon(me.pt as PathId)}</span>` : '');
     }
     const hpFrac = Math.max(0, me.hp / Math.max(1, me.mhp));
     this.set('hp', `${(hpFrac * 100).toFixed(1)}%`, (v) => (this.q('.bar .hp').style.width = v));
     this.set('lag', `${(hpFrac * 100).toFixed(1)}%`, (v) => (this.q('.bar .lag').style.width = v));
-    this.set('sh', `${me.shm ? (Math.min(1, me.sh / me.mhp) * 100).toFixed(1) : 0}%`, (v) => (this.q('.bar .sh').style.width = v));
+    this.set('sh', `${me.sh > 0 ? (Math.min(1, me.sh / me.mhp) * 100).toFixed(1) : 0}%`, (v) => (this.q('.bar .sh').style.width = v));
     this.set('hpt', `${Math.max(0, Math.ceil(me.hp))} / ${me.mhp}`, (v) => (this.q('.bar span').textContent = v));
     if (me.g !== this.lastGold) {
       this.q('.gold-box b').textContent = String(me.g);
       if (this.lastGold >= 0 && me.g > this.lastGold) this.bumpGold();
       this.lastGold = me.g;
     }
+
+    this.bossBars(st);
 
     // Раунд
     const rt = this.q('.rt')!;
@@ -244,7 +370,7 @@ export class Hud {
     for (const p of mates) {
       const m = matesBox.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
       if (!m) continue;
-      this.set(`mw${p.id}`, `${Math.max(0, (p.hp / p.mhp) * 100).toFixed(1)}%`, (v) => ((m.querySelector('.mb i') as HTMLElement).style.width = v));
+      this.set(`mw${p.id}`, `${(p.al ? Math.max(0, (p.hp / p.mhp) * 100) : p.rv * 100).toFixed(1)}%`, (v) => ((m.querySelector('.mb i') as HTMLElement).style.width = v));
       this.set(`mg${p.id}`, `${p.g}💰`, (v) => ((m.querySelector('.g') as HTMLElement).textContent = v));
       const dead = !p.al || (!p.con && !p.bot);
       if (m.classList.contains('dead') !== dead) m.classList.toggle('dead', dead);
@@ -254,7 +380,16 @@ export class Hud {
     const resp = this.el.querySelector<HTMLElement>('.respawn')!;
     if (!me.al && (st.phase === 'battle' || st.phase === 'world' || st.phase === 'siege')) {
       this.set('respd', '', (v) => (resp.style.display = v));
-      this.set('resp', String(Math.ceil(me.rs)), (v) => (resp.innerHTML = `${t('hud.dead')}<br><span style="font-size:20px">${t('hud.respawn', { n: v })}</span>`));
+      const mates = st.phase !== 'siege' && [...st.players.values()].some((p) => p.id !== me.id && p.al && (p.con || p.bot));
+      const up = me.rv > 0.01;
+      this.set('resp', `${Math.ceil(me.rs)}|${up}|${mates}`, () => {
+        const hint = up ? `<small>${t('hud.raising')}</small><span class="rz"><i></i></span>` : mates ? `<small>${t('hud.mateFallen')}</small>` : '';
+        resp.innerHTML = `${t('hud.dead')}<br><span style="font-size:20px">${t('hud.respawn', { n: Math.ceil(me.rs) })}</span>${hint}`;
+      });
+      if (up) {
+        const bar = resp.querySelector<HTMLElement>('.rz i');
+        if (bar) bar.style.width = `${Math.round(me.rv * 100)}%`;
+      }
     } else this.set('respd', 'none', (v) => (resp.style.display = v));
 
     // Дуэль
@@ -412,9 +547,9 @@ export class Hud {
     }
     if (snap) {
       for (const m of snap.M) {
-        const boss = m.k === 'troll' || m.k === 'dragon' || m.k === 'ogre' || m.k === 'treant';
-        c.fillStyle = boss ? '#ff2a1a' : '#e8463a';
-        const r = m.k === 'dragon' ? 8 : boss ? 5 : 2.5;
+        const boss = MOBS[m.k]?.boss;
+        c.fillStyle = m.k === 'egg' ? '#ffd23a' : boss ? '#ff2a1a' : '#e8463a';
+        const r = m.k === 'dragon' ? 8 : boss ? 5 : m.k === 'spiderling' ? 1.8 : 2.5;
         c.beginPath();
         c.arc(m.x * sc, m.z * sc, r, 0, Math.PI * 2);
         c.fill();

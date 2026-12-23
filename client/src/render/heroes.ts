@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Equip, HeroClass, Item, Rarity } from '@game/shared';
+import type { Equip, HeroClass, Item, PathId, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
 import { chainTex, ringTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, own, releaseBaked, unbake } from './bake';
@@ -16,6 +16,9 @@ import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { block, lathe, plate, tube } from './forge';
 import { CROSS_FIST, EDGE_TURN, EDGED, WORN_EDGE, edgeRoll } from './edge';
 import { CHAKRAM_M, CROSSBOWS, HOLD_UP, STAFFS, STRIKES, WORN, type Frames, type PoseK, type Variant } from './strikes';
+import { PATH_CAST } from './pathPoses';
+import { PathLook } from './pathLook';
+import type { Particles } from './particles';
 import { BladeTrail } from './trail';
 import { FACE, browPiece, buildEye, curve, earGeo, facePatch, faceRibbon, faceZ, headGeo, hoodGeo, hoodRim, lipGeo, wolfHeadGeo, type HoodSpec, type EyeRig } from './face';
 import { beardGeo, clipTris, shellDome, bootGeo, bootShaft, browGeo, clothLimb, featherGeo, furRing, lockBundle, muzzleGeo, surfRibbon, uvTile, type LockSpec } from './garments';
@@ -2012,7 +2015,12 @@ export class HeroModel {
     const key = eq ? Object.values(eq).map((i) => (i ? i.id : '-')).join('|') : 'none';
     if (key === this.equipKey) return false;
     this.equipKey = key;
+    this.lastEquip = eq;
     unbake(this.body);
+    if ((this.look?.path ?? null) !== this.path) {
+      this.look?.dispose();
+      this.look = this.path ? new PathLook(this.path, this.cls, { torso: this.torsoG, head: this.head, armL: this.armL, armR: this.armR, root: this.root }) : null;
+    }
     // Снимаем всё, что было надето
     for (const o of this.built.parts) o.removeFromParent();
     // Цепочки плащей прошлого доспеха уходят вместе с ним
@@ -2302,6 +2310,22 @@ export class HeroModel {
     return !!this.companion;
   }
 
+  /** Путь героя (с 10-й волны): своё умение и свой вид. */
+  path: PathId | null = null;
+  private look: PathLook | null = null;
+  private lastEquip: Equip | null = null;
+  /** Выбрать путь: на герое появляются его знаки; true — модель пересобрана. */
+  setPath(p: PathId | null): boolean {
+    if (p === this.path) return false;
+    this.path = p;
+    this.equipKey = '';
+    return this.setEquip(this.lastEquip);
+  }
+  /** Искры пути вокруг героя. */
+  emitPath(fx: Particles, dt: number) {
+    this.look?.emit(fx, this.root.position.x, this.root.position.z, dt);
+  }
+
   playCast(s: number) {
     this.fromPose = this.castT < this.castDur * 0.98 ? this.lastPose : null;
     this.castS = s;
@@ -2317,7 +2341,8 @@ export class HeroModel {
       werewolf: [0.34, 0.4, 0.8, 0.9],
       dwarf: [0.4, 0.5, 0.6, 0.7],
     };
-    this.castDur = durs[this.cls][s];
+    // Умение пути: своя длительность; без пути (предпросмотр) — как сильнейшее
+    this.castDur = s === 4 ? (this.path ? PATH_CAST[this.path].dur : 0.8) : durs[this.cls][s];
     this.strike = null;
     if (s !== 0) return;
     const st = STRIKES[this.weaponTpl];
@@ -2658,7 +2683,9 @@ export class HeroModel {
       const seq = (frames: [number, Partial<PoseK>][]) => applyPose(k, frames);
       const cls = this.cls;
       const s = this.castS;
-      if (s === 0 && this.strike && this.strike.f.length) {
+      if (s === 4) {
+        if (this.path) seq(PATH_CAST[this.path].f(Math.sin(this.t * 46)));
+      } else if (s === 0 && this.strike && this.strike.f.length) {
         applyPose(k, this.strike.f);
         const sh = STRIKES[this.weaponTpl]?.shake;
         if (sh && k > 0.12 && k < 0.6) {
@@ -2895,7 +2922,7 @@ export class HeroModel {
     // Посох, лук, мушкетон остаются ровными, когда сгибается локоть
     this.handL.rotation.x = (keepL ? elbL : 0) + wristL;
     // Лук стоит вертикально, а арбалет лежит ровно при любом взмахе плеча; на «Дожде стрел» — вверх
-    if (this.cls === 'archer') this.handL.rotation.x = elbL - armLx - (k < 1 && this.castS === 3 ? 1.0 : 0);
+    if (this.cls === 'archer') this.handL.rotation.x = elbL - armLx - (k < 1 && (this.castS === 3 || (this.castS === 4 && this.path === 'tempest')) ? 1.0 : 0);
     // Мушкетон гнома держится по линии прицела при любом взмахе плеча (как лук лучника)
     // Посох на бегу держится почти отвесно, а не валится вперёд с наклоном корпуса и взмахом руки
     if (keepR && k >= 1 && this.fidgetT < 0 && (this.cls === 'mage' || this.cls === 'summoner')) wristR -= (this.leanS + armRx + 0.2) * 0.75;
@@ -3059,13 +3086,14 @@ export class HeroModel {
       this.spiritOrbs.children.forEach((o, i) => (o.position.y = Math.sin(t * 2.5 + i * 2.1) * 0.15));
     }
     this.companion?.update(this.root, { dt, speed: sp, dead: st.dead, cast: this.castT });
+    this.look?.update(dt, { dead: st.dead, cast: this.castS === 4 ? this.castT : 99, run: runK * mvK, hide: demon && this.path === 'voidlord' });
     for (const sp of this.spinParts) {
       if (sp.userData.spinAxis === 'z') sp.rotation.z += dt * 2.5;
       else sp.rotation.y += dt * 1.8;
     }
     // Лучник натягивает тетиву до выстрела, затем отпускает
     const kk = this.castT / this.castDur;
-    this.updateBowDraw(!!this.bowDraw && kk > 0.1 && kk < 0.7 && (this.castS === 0 || this.castS === 1) && !st.dead);
+    this.updateBowDraw(!!this.bowDraw && kk > 0.1 && !st.dead && (this.castS < 2 ? kk < 0.7 : this.castS === 4 && kk < (this.path === 'hawkeye' ? 0.52 : 0.38)));
     this.sinceBasic += dt;
     this.updateArms(dt, kk, st.dead);
   }
@@ -3299,6 +3327,7 @@ export class HeroModel {
 
   dispose() {
     this.companion?.dispose();
+    this.look?.dispose();
     this.companion = null;
     for (const t of this.trails ?? []) t.dispose();
     releaseBaked(this.root);

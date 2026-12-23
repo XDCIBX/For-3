@@ -11,9 +11,10 @@ const { chromium } = require('playwright');
   await p.evaluate(() => document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('button'); if (t) console.warn('КЛИК ' + (t.id || t.className) + ' ' + t.textContent.slice(0, 30)); }, true));
   await p.waitForTimeout(1500);
   await p.evaluate(() => document.querySelector('#solo')?.click()); await p.waitForTimeout(800);
-  await p.evaluate((c) => { const a = window.__app; a.conn.send({ t: 'pick', cls: c }); }, CLS);
+  // Класс занят ботом — бот берёт прежний класс игрока
+  await p.evaluate((c) => { const a = window.__app; const ps = [...a.conn.room.game.players.values()]; const me = ps.find((q) => !q.bot), o = ps.find((q) => q.bot && q.cls === c); if (o) { o.cls = HERO_FREE(ps); } a.conn.send({ t: 'pick', cls: c }); function HERO_FREE(l) { return ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf'].find((k) => !l.some((q) => q.cls === k)); } }, CLS);
   await p.waitForTimeout(300);
-  await p.evaluate(() => document.querySelector('#ready')?.click()); await p.waitForTimeout(300); await p.evaluate(() => document.querySelector('#start')?.click());
+  await p.evaluate(() => document.querySelector('#ready')?.click()); await p.waitForFunction(() => { const b = document.querySelector('#start'); return b && !b.disabled; }); await p.evaluate(() => document.querySelector('#start')?.click());
   // В волнах герои не ранятся (иначе без снаряжения не дойти), поселение и открытый мир короче
   await p.waitForFunction(() => window.__app.conn?.room);
   await p.evaluate(() => {
@@ -47,7 +48,7 @@ const { chromium } = require('playwright');
     if (st.ph === 'battle' || st.ph === 'duel') {
       const x = 120 + Math.random() * 60, y = 150 + Math.random() * 40;
       await p.touchscreen.tap(x, y).catch(() => {});
-      for (const s of ['.sk.s0', '.sk.s1', '.sk.s2', '.sk.s3']) if (Math.random() < 0.4) { const b = await p.$(s); const bb = b && await b.boundingBox(); if (bb) await p.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2); }
+      for (const s of ['.sk.s0', '.sk.s1', '.sk.s2', '.sk.s3', '.sk.s4']) if (Math.random() < 0.4) { const b = await p.$(s); const bb = b && await b.boundingBox(); if (bb) await p.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2); }
       // Ускоряем: через пару секунд боя добиваем мобов (кроме дракона — его ранят частями)
       await p.evaluate(() => {
         if (!window.__app.conn) return;
@@ -55,6 +56,11 @@ const { chromium } = require('playwright');
         for (const m of g.mobs.values()) { if (m.spawnT > 0) continue; if (m.kind === 'dragon') g.damageMob(m, m.maxHp * 0.06, false, null); else if (Math.random() < 0.3) g.damageMob(m, 1e9, false, null); }
         if (g.phase === 'duel') for (const q of g.players.values()) if (q.bot && Math.random() < 0.2) g.damagePlayer(q, 60, false, null);
       });
+    }
+    // Выбор усиления или пути: случайная карточка
+    if (st.ph === 'perk') {
+      const cards = await p.$$('.perk-screen:not(.picked) .pcard');
+      if (cards.length) await cards[Math.floor(Math.random() * cards.length)].tap().catch(() => {});
     }
     if (st.ph === 'tavern' && lastPh !== 'tavern') {
       await p.waitForTimeout(1500);

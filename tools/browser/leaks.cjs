@@ -36,7 +36,7 @@ const { chromium } = require('playwright');
   });
   await tap('#solo'); await p.waitForTimeout(800);
   await p.evaluate((c) => window.__app.conn.send({ t: 'pick', cls: c }), cls);
-  await tap('#ready'); await p.waitForTimeout(300); await tap('#start');
+  await tap('#ready'); await p.waitForFunction(() => !document.querySelector('#start')?.disabled); await tap('#start');
   let marked = false, last = 0;
   for (;;) {
     const st = await p.evaluate(() => {
@@ -49,6 +49,7 @@ const { chromium } = require('playwright');
       const mem = window.__app.engine.renderer.info.memory;
       return { ph: g.phase, r: g.round, geo: mem.geometries, tex: mem.textures };
     });
+    if (st.ph === 'perk') await p.evaluate(() => document.querySelector('.perk-screen:not(.picked) .pcard')?.click());
     if (st.ph === 'tavern') {
       const cards = await p.$$('.item');
       for (const c of cards.slice(0, 2)) await c.evaluate((x) => x.click()).catch(() => {});

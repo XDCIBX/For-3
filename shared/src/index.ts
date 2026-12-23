@@ -9,6 +9,7 @@ export * from './data/items';
 export * from './data/town';
 export * from './data/difficulty';
 export * from './data/mobs';
+export * from './data/perks';
 export * from './sim/game';
 export * from './sim/room';
 export * from './sim/delta';

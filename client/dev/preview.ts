@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
 import { buildWeapon } from '../src/render/weapons';
 import { HeroModel } from '../src/render/heroes';
-import { buildWeapon } from '../src/render/weapons';
 import { MobModel } from '../src/render/mobs';
 import { MinionModel } from '../src/render/minions';
 import { makeEnvironment } from '../src/render/env';
@@ -56,6 +55,9 @@ list.forEach((c, i) => {
     }
     h.setEquip(eq);
   }
+  // ?paths=paladin,frost — путь героя (вид с 10-й волны)
+  const pt = q.get('paths')?.split(',')[i];
+  if (pt) h.setPath(pt as never);
   scene.add(h.root);
   heroes.push(h);
 });
@@ -315,7 +317,7 @@ const fitHeroes = new Map<string, { h: HeroModel; key: string }>();
 };
 
 // Мобы покадрово. Ячейка: { k, walk, v, wind, atk, die, rot, el, hard, n, dk } — ходьба (с), замах (с), время с удара/гибели.
-type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: number; die?: number; rot?: number; el?: number; n?: number; dk?: string; hx?: number; hz?: number; stun?: boolean; zoom?: number };
+type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: number; die?: number; rot?: number; el?: number; n?: number; dk?: string; hx?: number; hz?: number; stun?: boolean; act?: string; at?: number; down?: number; up?: number; ly?: number; zoom?: number };
 (window as unknown as { __mob: (S: number, cols: number, cells: MobCell[]) => void }).__mob = (S, cols, cells) => {
   heroes.forEach((o) => (o.root.visible = false));
   renderer.setScissorTest(true);
@@ -344,6 +346,10 @@ type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: nu
     step(0.5, { stun: !!c.stun });
     if (c.walk) step(c.walk, { moving: true });
     if (c.wind) step(c.wind, { windup: true });
+    // Умение босса act, кадр at секунд от начала; down — столько секунд на колене, up — затем встаёт
+    if (c.act) step(c.at ?? 0, { act: c.act } as object);
+    if (c.down) step(c.down, { down: true } as object);
+    if (c.up) step(c.up, {});
     if (c.atk !== undefined) {
       m.playAttack();
       step(c.atk, {});
@@ -359,7 +365,7 @@ type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: nu
     pool.forEach((o) => (o.root.visible = o === m));
     const el = ((c.el ?? 14) * Math.PI) / 180;
     const at = m.root.position;
-    const h = m.height * 0.45;
+    const h = m.height * (c.ly ?? 0.45);
     const d = m.height * (c.zoom ?? 4.2) + 0.8;
     c2.position.set(at.x, h + Math.sin(el) * d, at.z + Math.cos(el) * d);
     c2.lookAt(at.x, h, at.z);

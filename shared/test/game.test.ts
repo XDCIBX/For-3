@@ -6,6 +6,7 @@ import { Rng } from '../src/rng';
 import { COMPANION_OF, computeStats, emptyEquip, generateShop, makeItem } from '../src/data/items';
 import { HERO_CLASSES, type HeroClass } from '../src/types';
 import { mobScale, roundComposition } from '../src/data/mobs';
+import { PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
 import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
@@ -76,12 +77,20 @@ test('мобов становится больше с каждым раундо�
   assert.ok(r3 > r1, `${r3} > ${r1}`);
 });
 
+/** Все берут первую карточку — и сразу в таверну. */
+function pickAll(g: Game) {
+  assert.equal(g.phase, 'perk');
+  for (const p of g.players.values()) g.handle(p.id, { t: 'perk', id: p.offer[0] });
+  run(g, 3, () => g.phase !== 'perk');
+}
+
 test('общий магазин: купленный предмет пропадает у всех', () => {
   const [g, a, b] = threePlayers();
   g.startGame();
   g.phase = 'clear';
   g.timer = 0.01;
   run(g, 0.1);
+  pickAll(g);
   assert.equal(g.phase, 'tavern');
   const it = g.shop.find((i) => !i.cls || i.cls === a.cls)!;
   a.gold = 10_000;
@@ -103,6 +112,7 @@ test('чужое оружие купить нельзя, без денег — �
   g.phase = 'clear';
   g.timer = 0.01;
   run(g, 0.1);
+  pickAll(g);
   const foreign = g.shop.find((i) => i.cls && i.cls !== a.cls)!;
   a.gold = 10_000;
   g.handle(a.id, { t: 'buy', id: foreign.id });
@@ -424,7 +434,8 @@ test('вихрь и прочие состояния не переносятся 
   p.beastT = 5;
   for (const m of [...g.mobs.values()]) g.mobs.delete(m.id);
   g.spawnQueue = [];
-  run(g, 10, () => g.phase === 'tavern');
+  run(g, 10, () => g.phase === 'perk');
+  pickAll(g);
   assert.equal(g.phase, 'tavern');
   assert.equal(p.whirlT, 0);
   assert.equal(p.stunT, 0);
@@ -626,6 +637,7 @@ test('поселение: после таверны минута на дома, 
   g.phase = 'clear';
   g.timer = 0.01;
   run(g, 0.1);
+  pickAll(g);
   assert.equal(g.phase, 'tavern');
   // В таверне улучшать нельзя
   a.gold = 5000;
@@ -1036,4 +1048,212 @@ test('спутники: по одному на класс, только рели
   assert.ok(seen > 160 && seen < 280, `выпадений: ${seen}`);
   // У торговца открытого мира — всегда
   assert.ok(generateShop(rng, 26, cls).some((x) => x.slot === 'companion'));
+});
+
+/** Бой с одним мобом: два героя рядом, волна больше никого не присылает. */
+function duo(cls: [string, string], seed = 5) {
+  const g = new Game(seed);
+  const a = g.addPlayer('Аня') as Player;
+  const b = g.addPlayer('Боря') as Player;
+  a.cls = cls[0] as Player['cls'];
+  b.cls = cls[1] as Player['cls'];
+  g.startGame();
+  g.phase = 'battle';
+  g.timer = -1;
+  g.spawnQueue = [];
+  g.mobs.clear();
+  for (const p of [a, b]) p.cds = [0, 0, 0, 0, 0];
+  return { g, a, b };
+}
+/** Моб, который уже появился и стоит на месте. */
+function dummy(g: Game, kind: Parameters<Game['spawnMob']>[0], x: number, z: number, hp = 1e6) {
+  const m = g.spawnMob(kind, x, z);
+  m.spawnT = 0;
+  m.hp = m.maxHp = hp;
+  m.speed = 0;
+  m.dmg = 0;
+  return m;
+}
+
+test('карточки: после волны каждому три разных своего класса, взятая усиливает; не успел — берётся первая; на 10-й — путь', () => {
+  const [g, a, b] = threePlayers();
+  g.startGame();
+  g.phase = 'clear';
+  g.timer = 0.01;
+  run(g, 0.1);
+  assert.equal(g.phase, 'perk');
+  for (const p of g.players.values()) {
+    assert.equal(new Set(p.offer).size, 3);
+    for (const id of p.offer) assert.ok(PERK_BY_ID[id].cls === null || PERK_BY_ID[id].cls === p.cls, id);
+  }
+  // Чужую карточку взять нельзя, вторую — тоже
+  g.handle(a.id, { t: 'perk', id: 'нет такой' });
+  assert.equal(a.picked, '');
+  const [first, second] = a.offer;
+  g.handle(a.id, { t: 'perk', id: first });
+  g.handle(a.id, { t: 'perk', id: second });
+  assert.deepEqual(a.perks, { [first]: 1 });
+  const snap = g.snapshot();
+  assert.equal(snap.P[0].pi, first);
+  assert.deepEqual(snap.P[0].pk, { [first]: 1 });
+  const auto = b.offer[0];
+  run(g, 40, () => g.phase !== 'perk');
+  assert.equal(b.perks[auto], 1);
+  assert.equal(g.phase, 'tavern');
+  // Десятая волна: вместо карточек — два пути своего класса, и появляется пятое умение
+  g.round = 10;
+  g.phase = 'clear';
+  g.timer = 0.01;
+  run(g, 0.1);
+  assert.deepEqual(a.offer, pathsOf(a.cls));
+  g.handle(a.id, { t: 'perk', id: a.offer[1] });
+  assert.equal(a.path, pathsOf(a.cls)[1]);
+});
+
+test('каждая карточка и каждый путь каждого класса работают без ошибок и бьют врагов', () => {
+  for (const cls of HERO_CLASSES) {
+    for (const path of pathsOf(cls)) {
+      const { g, a } = duo([cls, cls === 'mage' ? 'archer' : 'mage'], 17);
+      a.path = path;
+      for (const p of PERKS) if (p.cls === null || p.cls === cls) a.perks[p.id] = 3;
+      const m = dummy(g, 'orc', a.x + 2.2, a.z);
+      dummy(g, 'goblin', a.x + 3.4, a.z + 1);
+      for (let s = 4; s >= 0; s--) {
+        a.cds = [0, 0, 0, 0, 0];
+        const hp = m.hp;
+        a.stunT = a.frozenT = 0;
+        a.dash = null;
+        g.handle(a.id, { t: 'cast', s, dx: m.x - a.x, dz: m.z - a.z, d: Math.hypot(m.x - a.x, m.z - a.z) });
+        run(g, 2.5);
+        if (s === 4) assert.ok(m.hp < hp, `${path}: умение пути ранит`);
+        assert.ok(Number.isFinite(a.x + a.z + a.hp + m.hp + m.x), `${path}:${s}`);
+      }
+      run(g, 6);
+      assert.equal(a.massacre, null);
+    }
+  }
+});
+
+test('связки: молот по замороженному другом врагу раскалывает его; в одиночку связки нет', () => {
+  const { g, a, b } = duo(['mage', 'dwarf']);
+  const m = dummy(g, 'orc', a.x + 2, a.z);
+  b.x = m.x;
+  b.z = m.z + 2;
+  g.handle(a.id, { t: 'cast', s: 2, dx: 1, dz: 0, d: 1 });
+  assert.ok(m.frozenT > 0);
+  g.snapshot();
+  g.handle(b.id, { t: 'cast', s: 3, dx: 0, dz: -1, d: 1 });
+  const e = g.snapshot().E.find((x) => x.e === 'combo');
+  assert.ok(e && e.e === 'combo' && e.k === 'shatter' && e.a === b.id && e.b === a.id);
+  assert.equal(m.frozenT, 0, 'лёд расколот');
+  // Маг сам себе связку не замыкает
+  m.comboT = 0;
+  a.cds = [0, 0, 0, 0, 0];
+  g.handle(a.id, { t: 'cast', s: 2, dx: 1, dz: 0, d: 1 });
+  g.snapshot();
+  g.handle(a.id, { t: 'cast', s: 3, dx: m.x - a.x, dz: m.z - a.z, d: 2 });
+  run(g, 1.2);
+  assert.ok(!g.snapshot().E.some((x) => x.e === 'combo'));
+});
+
+test('подъём павшего: товарищ стоит рядом три секунды — герой встаёт там, где упал; отошёл — подъём сползает', () => {
+  const { g, a, b } = duo(['warrior', 'archer']);
+  dummy(g, 'slime', 20, 0);
+  a.x = 6;
+  a.z = 6;
+  b.x = -6;
+  b.z = -6;
+  g.damagePlayer(a, 1e6, false, null);
+  assert.equal(a.alive, false);
+  run(g, 1);
+  assert.equal(a.rv, 0);
+  b.x = 7;
+  b.z = 6;
+  run(g, 1.5);
+  assert.ok(a.rv > 0.4 && a.rv < 0.6, `${a.rv}`);
+  b.x = -6;
+  run(g, 1);
+  assert.ok(a.rv < 0.35);
+  b.x = 7;
+  run(g, 2.4);
+  assert.equal(a.alive, true);
+  assert.ok(Math.hypot(a.x - 6, a.z - 6) < 0.7);
+  assert.ok(a.hp > 0 && a.hp <= a.stats.maxHp * 0.55);
+});
+
+test('паучиха: кладка вылупляется, если её не разбить; из-под потолка бьёт по площади; паутину сжигает огонь', () => {
+  const { g, a } = duo(['mage', 'warrior']);
+  a.stats.maxHp = a.hp = 1e6;
+  const m = g.spawnMob('spider', a.x + 6, a.z);
+  m.spawnT = 0;
+  m.bcd = { web: 99, eggs: 0, leap: 99 };
+  run(g, 1.4);
+  const eggs = [...g.mobs.values()].filter((x) => x.kind === 'egg');
+  assert.ok(eggs.length >= 2);
+  g.damageMob(eggs[0], 1e6, false, a.id);
+  run(g, 9);
+  const kids = [...g.mobs.values()].filter((x) => x.kind === 'spiderling').length;
+  assert.ok(kids >= 3 * (eggs.length - 1) - 1, `паучков ${kids}`);
+  m.bcd = { web: 99, eggs: 99, leap: -5 };
+  run(g, 1.6);
+  assert.equal(m.away, true);
+  assert.ok(!g.targetsFor(a).some((t) => t.kind === 'm' && t.m === m), 'под потолком не достать');
+  run(g, 3);
+  assert.equal(m.away, false);
+  const web = [...g.zones.values()].find((z) => z.kind === 'web')!;
+  assert.ok(web);
+  g.addZone('burn', a.id, web.x, web.z, 2, 2, 0, 0.1);
+  run(g, 0.2);
+  assert.ok(!g.zones.has(web.id), 'огонь сжёг паутину');
+});
+
+test('некромант: поднимает павших из могил; оглушение срывает ритуал', () => {
+  const { g, a } = duo(['warrior', 'mage']);
+  a.stats.maxHp = a.hp = 1e6;
+  const m = g.spawnMob('necro', a.x + 8, a.z);
+  m.spawnT = 0;
+  m.bcd = { raise: 99, skulls: 99, bones: 99, blink: 99 };
+  for (let i = 0; i < 4; i++) g.damageMob(dummy(g, 'goblin', a.x + 5, a.z + i, 1), 1e6, false, a.id);
+  assert.equal([...g.zones.values()].filter((z) => z.kind === 'grave').length, 4);
+  m.bcd.raise = 0;
+  m.maxHp = m.hp = 1e6;
+  run(g, 1);
+  assert.equal(m.act?.k, 'raise');
+  g.hit(a, g.targetsFor(a).find((t) => t.kind === 'm' && t.m === m)!, 0.1, { stun: 1 });
+  assert.equal(m.act, null);
+  assert.ok(m.stunT > 1.5);
+  run(g, 3);
+  m.bcd.raise = 0;
+  run(g, 3.2);
+  const up = [...g.mobs.values()].filter((x) => x.risen);
+  assert.equal(up.length, 4);
+  assert.ok(up.every((x) => x.kind === 'goblin'));
+});
+
+test('рыцари-близнецы: павшего поднимает брат, пали оба — бой окончен', () => {
+  const { g, a } = duo(['warrior', 'mage']);
+  a.stats.maxHp = a.hp = 1e6;
+  const [d, k] = [dummy(g, 'dawn', 10, 0, 1000), dummy(g, 'dusk', -10, 0, 1000)];
+  g.damageMob(d, 5000, false, a.id);
+  assert.ok(g.mobs.has(d.id) && d.downT > 0);
+  assert.equal(g.damageMob(d, 500, false, a.id), 0, 'на колене не добить');
+  run(g, 10.5);
+  assert.ok(d.downT <= 0 && d.hp >= 399, 'брат поднял');
+  g.damageMob(d, 5000, false, a.id);
+  g.damageMob(k, 5000, false, a.id);
+  assert.equal(g.mobs.size, 0);
+});
+
+test('рывок, оборванный посреди удара (отражение, конец дуэли), не роняет игру', () => {
+  const { g, a } = duo(['warrior', 'archer']);
+  const m = dummy(g, 'slime', a.x + 1.2, a.z);
+  const hit = g.hit.bind(g);
+  g.hit = ((...args: Parameters<typeof hit>) => {
+    const r = hit(...args);
+    a.dash = null;
+    return r;
+  }) as typeof g.hit;
+  a.dash = { vx: 14, vz: 0, t: 0.03, kind: 'charge', hit: new Set() } as typeof a.dash;
+  run(g, 0.5);
+  assert.ok(m.hp < m.maxHp);
 });

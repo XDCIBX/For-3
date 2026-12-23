@@ -3,7 +3,8 @@ import { itemScore } from '../data/items';
 import { BUILDINGS, BUILDING_DEFS, upgradeCost, type BuildingId } from '../data/town';
 import type { Game, Player } from './game';
 import { isCombatPhase } from './game';
-import { PLAYER_RADIUS } from '../constants';
+import { PLAYER_RADIUS, REVIVE_R } from '../constants';
+import { PATHS, PERK_BY_ID } from '../data/perks';
 import { navigate, newNav } from '../path';
 
 /** Порядок домов для ботов при равной цене. */
@@ -23,10 +24,39 @@ function followPath(g: Game, p: Player, dt: number) {
   p.input = { mx: dx / d, mz: dz / d };
 }
 
+/** Кого поднимать: ближайший павший, если к нему не идёт другой бот поближе и вокруг не толпа. */
+function rescue(g: Game, p: Player): Player | null {
+  let best: Player | null = null;
+  let bd = g.phase === 'world' ? 30 : 60;
+  const dist = (a: Player, b: Player) => Math.hypot(a.x - b.x, a.z - b.z);
+  for (const q of g.players.values()) {
+    if (q.alive || (!q.bot && !q.connected)) continue;
+    const d = dist(p, q);
+    // Ближе стоит другой бот — это его дело
+    if ([...g.players.values()].some((o) => o !== p && o.bot && o.alive && dist(o, q) < d)) continue;
+    if (d < bd) {
+      bd = d;
+      best = q;
+    }
+  }
+  if (!best) return null;
+  const q = best;
+  const hot = g.targetsFor(p).filter((t) => Math.hypot(t.x - q.x, t.z - q.z) - t.rad < 4).length;
+  return hot <= (p.hp > p.stats.maxHp * 0.5 ? 6 : 2) || q.rv > 0.4 ? q : null;
+}
+
 /** Простой ИИ для ботов — заполняют пустые места в команде. */
 export function updateBot(g: Game, p: Player, dt: number) {
   if (g.phase === 'lobby') {
     p.ready = true;
+    return;
+  }
+  if (g.phase === 'perk') {
+    p.ai.tavernT -= dt;
+    if (p.ai.tavernT > 0 || p.picked || !p.offer.length) return;
+    // Чаще усиливает начатое, но не всегда — отряды выходят разными
+    const w = p.offer.map((id) => (PERK_BY_ID[id]?.cls ? 1 : 0.7) * (p.perks[id] ? 1.6 : 1) * (0.5 + Math.random()));
+    g.takePerk(p, p.offer[w.indexOf(Math.max(...w))]);
     return;
   }
   if (g.phase === 'tavern') {
@@ -111,7 +141,21 @@ export function updateBot(g: Game, p: Player, dt: number) {
 
   // В открытом мире мобы в лагерях по всей карте — ищем дальше
   const target = g.nearestTarget(p, g.phase === 'world' ? 250 : 60);
+  // Павший товарищ: идём поднимать, если рядом не слишком жарко (или спасать больше некому)
+  const fallen = g.phase === 'battle' || g.phase === 'world' ? rescue(g, p) : null;
+  if (fallen) {
+    const fx = fallen.x - p.x;
+    const fz = fallen.z - p.z;
+    const d = Math.hypot(fx, fz) || 0.01;
+    if (d > REVIVE_R * 0.7) {
+      p.input = { mx: fx / d, mz: fz / d };
+      p.ai.goal = { x: fallen.x, z: fallen.z };
+      followPath(g, p, dt);
+      if (d > 5) return;
+    } else p.input = { mx: 0, mz: 0 };
+  }
   if (!target) {
+    if (fallen) return;
     const d = Math.hypot(p.x, p.z);
     p.input = d > 5 ? { mx: -p.x / d, mz: -p.z / d } : { mx: 0, mz: 0 };
     return;
@@ -151,11 +195,21 @@ export function updateBot(g: Game, p: Player, dt: number) {
   }
   // Уклонение от вражеских зон: удар босса, огненные шары и горящая земля, дыхание дракона
   for (const zn of g.zones.values()) {
-    if (zn.owner !== null) continue;
+    if (zn.owner !== null || zn.kind === 'grave' || zn.kind === 'web' || zn.kind === 'rime') continue;
     const ex = p.x - zn.x;
     const ez = p.z - zn.z;
     const d = Math.hypot(ex, ez) || 0.01;
-    if (zn.kind === 'breath') {
+    if (zn.kind === 'lane') {
+      // Полоса рывка рыцаря Зари: в сторону от неё
+      const ax = Math.sin(zn.a ?? 0);
+      const az = Math.cos(zn.a ?? 0);
+      const along = ex * ax + ez * az;
+      const lat = ex * az - ez * ax;
+      if (along < -1 || along > zn.r + 1 || Math.abs(lat) > (zn.arc ?? 1) + 0.9) continue;
+      const side = lat >= 0 ? 1 : -1;
+      mx += az * side * 2.4;
+      mz -= ax * side * 2.4;
+    } else if (zn.kind === 'breath') {
       if (d > zn.r + 1) continue;
       let da = Math.atan2(ex, ez) - (zn.a ?? 0);
       da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -168,10 +222,18 @@ export function updateBot(g: Game, p: Player, dt: number) {
       mz += (ez / d) * 2.2;
     }
   }
+  // Рядом с павшим не уходим — только уклоняемся от ударов по земле
+  if (fallen && Math.hypot(mx, mz) < 2) {
+    const fx = fallen.x - p.x;
+    const fz = fallen.z - p.z;
+    const d = Math.hypot(fx, fz);
+    mx = d > REVIVE_R * 0.7 ? fx / d : 0;
+    mz = d > REVIVE_R * 0.7 ? fz / d : 0;
+  }
   const l = Math.hypot(mx, mz);
   p.input = l > 0.05 ? { mx: mx / Math.max(1, l), mz: mz / Math.max(1, l) } : { mx: 0, mz: 0 };
   // Идём к цели, а не уклоняемся: упёрлись в камень или стену — обойдём
-  if (l > 0.05 && dist > desired + 1 && mx * nx + mz * nz > 0.8) p.ai.goal = { x: target.x, z: target.z };
+  if (!fallen && l > 0.05 && dist > desired + 1 && mx * nx + mz * nz > 0.8) p.ai.goal = { x: target.x, z: target.z };
   followPath(g, p, dt);
 
   const aim = (spread = 0.12) => {
@@ -181,6 +243,16 @@ export function updateBot(g: Game, p: Player, dt: number) {
   const sk = CLASSES[p.cls].skills;
   const ready = (i: number) => p.cds[i] <= 0;
   const cast = (i: number, a = aim(), d = dist) => g.castSkill(p, i, a.dx, a.dz, d);
+
+  // Умение пути — по толпе, боссу или сопернику
+  if (p.path && ready(4)) {
+    const ps = PATHS[p.path].skill;
+    const R = ps.radius && ps.aim !== 'dir' ? ps.radius : 5;
+    const big = target.kind === 'p' || (target.kind === 'm' && target.m.hp > p.stats.skillPower * 12);
+    const reach = ps.aim === 'self' ? R : ps.range;
+    const crowd = ps.aim === 'self' ? near(R) : all.filter((t) => Math.hypot(t.x - target.x, t.z - target.z) < R).length;
+    if (dist - target.rad < reach && (big || crowd >= 4)) return cast(4, aim(0.04), dist);
+  }
 
   switch (p.cls) {
     case 'warrior':

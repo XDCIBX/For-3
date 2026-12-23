@@ -1,4 +1,4 @@
-import type { MobKind } from '@game/shared';
+import type { ComboId, MobKind, PathId } from '@game/shared';
 import type { BodyMat, HitKind } from '../render/impact';
 
 /** Процедурные звуки и музыка на WebAudio — никаких файлов, всё синтезируется. */
@@ -217,6 +217,7 @@ class Sfx {
     const base: Partial<Record<MobKind, [number, number, OscillatorType]>> = {
       goblin: [620, 0.12, 'sawtooth'], bandit: [210, 0.14, 'sawtooth'], orc: [130, 0.2, 'sawtooth'], troll: [80, 0.34, 'sawtooth'], ogre: [88, 0.32, 'sawtooth'],
       direwolf: [520, 0.16, 'triangle'], boar: [260, 0.16, 'sawtooth'], drake: [430, 0.18, 'sawtooth'], spitter: [350, 0.18, 'sawtooth'], dragon: [62, 0.5, 'sawtooth'], treant: [96, 0.34, 'square'],
+      spider: [940, 0.2, 'sawtooth'], spiderling: [1500, 0.08, 'sawtooth'], necro: [175, 0.3, 'sawtooth'], dawn: [155, 0.2, 'sawtooth'], dusk: [128, 0.22, 'sawtooth'],
     };
     const b = base[kind];
     if (!b) return;
@@ -224,6 +225,282 @@ class Sfx {
     this.tone(f, b[1], b[2], vol * 0.07, 0.62, 0.03);
     this.tone(f * 1.52, b[1] * 0.7, 'triangle', vol * 0.04, 0.55, 0.03);
   }
+  // ------------------------------------------------------------------ усиления, пути, связки, боссы
+
+  /** Раскат грома: треск разряда и низкий гул, который уходит вдаль. */
+  private thunder(v: number, delay = 0, len = 1.3) {
+    this.noise(0.09, v * 0.7, 5200, 0.8, 'highpass', delay, 0.3);
+    this.noise(0.22, v * 0.55, 1900, 0.8, 'bandpass', delay + 0.03, 0.3);
+    this.noise(len, v * 0.6, 210, 0.7, 'lowpass', delay + 0.06, 0.35);
+    this.tone(62, len * 0.7, 'sine', v * 0.45, 0.5, delay + 0.05);
+  }
+  /** Аккорд голосов: полифония тёплых синусов (свет, луна, лес). */
+  private choir(notes: number[], v: number, dur: number, delay = 0, gap = 0.05) {
+    notes.forEach((f, i) => {
+      this.tone(f, dur, 'sine', v, 1, delay + i * gap);
+      this.tone(f * 2.003, dur * 0.8, 'triangle', v * 0.28, 1, delay + i * gap);
+    });
+  }
+  /** Вой: голос поднимается, держится и спадает. */
+  private howlVoice(f: number, v: number, delay = 0) {
+    this.tone(f, 0.35, 'triangle', v * 0.6, 1.6, delay);
+    this.tone(f * 1.6, 0.8, 'triangle', v, 0.97, delay + 0.28);
+    this.tone(f * 1.61, 0.8, 'sine', v * 0.8, 0.95, delay + 0.28);
+    this.tone(f * 1.55, 0.5, 'triangle', v * 0.5, 0.62, delay + 1);
+  }
+
+  /** Раздача карточек: три щелчка по столу и мерцание. */
+  cards() {
+    for (let i = 0; i < 3; i++) {
+      this.noise(0.07, 0.28, 2400 + i * 300, 1.6, 'bandpass', i * 0.11, 0.5);
+      this.tone(520 + i * 130, 0.09, 'triangle', 0.1, 1, i * 0.11);
+    }
+    this.choir([1047, 1319, 1568], 0.045, 0.5, 0.34);
+  }
+  /** Карточка взята; путь — торжественнее. */
+  perk(path = false) {
+    if (path) {
+      this.tone(98, 1.1, 'sine', 0.4, 0.7);
+      this.noise(0.9, 0.22, 500, 0.8, 'bandpass', 0, 5);
+      this.choir([392, 523, 659, 784, 1047], 0.09, 1.3, 0.12, 0.09);
+      return;
+    }
+    this.noise(0.3, 0.16, 1200, 1, 'bandpass', 0, 4);
+    this.choir([659, 880, 1109, 1319], 0.075, 0.55, 0.02, 0.055);
+  }
+  /** Павший поднят: сердце и светлый взлёт. */
+  raise() {
+    this.tone(70, 0.16, 'sine', 0.5, 0.7);
+    this.tone(74, 0.2, 'sine', 0.5, 0.7, 0.2);
+    this.choir([523, 659, 784, 1047, 1319], 0.085, 0.7, 0.26, 0.07);
+  }
+  /** Связка двух героев: общий звон и свой характер. */
+  combo(k: ComboId, v: number) {
+    if (v < 0.05 || this.throttle('combo', 120)) return;
+    this.tone(784, 0.3, 'triangle', v * 0.16, 1.5);
+    this.tone(1568, 0.4, 'sine', v * 0.09, 1, 0.08);
+    this.tone(90, 0.35, 'sine', v * 0.45, 0.45);
+    if (k === 'shatter') {
+      for (let i = 0; i < 9; i++) this.tone(1900 + Math.random() * 2600, 0.16, 'triangle', v * 0.055, 0.8, i * 0.018);
+      this.noise(0.35, v * 0.5, 4200, 1, 'highpass', 0.01, 0.5);
+    } else if (k === 'steam') this.noise(0.8, v * 0.5, 3000, 0.7, 'highpass', 0, 0.4);
+    else if (k === 'wildfire') {
+      this.noise(0.8, v * 0.5, 380, 0.8, 'bandpass', 0, 4);
+      this.noise(0.5, v * 0.35, 300, 0.7, 'lowpass', 0.12);
+    } else if (k === 'arc') this.thunder(v * 0.6, 0, 0.6);
+    else {
+      this.howlVoice(330, v * 0.13);
+      this.noise(0.1, v * 0.4, 2600, 1.6, 'bandpass', 0.04, 0.5);
+    }
+  }
+
+  /** Умение пути: замах, у каждого свой голос; сами удары звучат из fx(). */
+  pathCast(id: PathId, v: number) {
+    if (v < 0.05) return;
+    switch (id) {
+      case 'paladin':
+        this.choir([392, 494, 587, 784], v * 0.12, 1, 0, 0.06);
+        this.noise(0.75, v * 0.25, 700, 0.8, 'bandpass', 0, 5);
+        break;
+      case 'berserker':
+        this.shout();
+        this.tone(82, 0.8, 'sawtooth', v * 0.22, 1.35);
+        this.noise(0.8, v * 0.35, 500, 0.8, 'bandpass', 0.1, 3);
+        break;
+      case 'frost':
+        this.freeze();
+        for (let i = 0; i < 3; i++) this.noise(1.6, v * 0.16, 900 + i * 500, 2.5, 'bandpass', i * 0.5, i % 2 ? 0.6 : 1.7);
+        break;
+      case 'pyro':
+        this.noise(1, v * 0.5, 260, 0.8, 'bandpass', 0, 6);
+        this.tone(880, 0.7, 'sawtooth', v * 0.06, 1.9, 0.1);
+        this.tone(1180, 0.6, 'triangle', v * 0.08, 0.6, 0.45);
+        break;
+      case 'hawkeye':
+        for (let i = 0; i < 6; i++) this.tone(260 + i * 70, 0.12, 'triangle', v * 0.07, 1.15, i * 0.09);
+        this.choir([1319, 1760], v * 0.05, 0.6, 0.1);
+        break;
+      case 'tempest':
+        this.bow();
+        this.thunder(v * 0.7, 0.35, 2);
+        break;
+      case 'voidlord':
+        this.tone(220, 1.5, 'sawtooth', v * 0.12, 0.2);
+        this.tone(55, 1.8, 'sine', v * 0.5, 0.8);
+        this.noise(1.6, v * 0.3, 1800, 1, 'bandpass', 0, 0.12);
+        break;
+      case 'avenger':
+        this.tone(110, 2.1, 'sawtooth', v * 0.16, 1.5);
+        this.tone(165, 2.1, 'square', v * 0.07, 1.48);
+        this.noise(2.1, v * 0.3, 1500, 1.5, 'bandpass', 0, 1.6);
+        break;
+      case 'wildcaller':
+        this.howlVoice(300, v * 0.17);
+        this.howlVoice(372, v * 0.12, 0.16);
+        for (let i = 0; i < 10; i++) this.noise(0.06, v * 0.22, 220, 1.5, 'bandpass', 0.35 + i * 0.085);
+        break;
+      case 'grove':
+        for (let i = 0; i < 7; i++) this.tone(150 + Math.random() * 130, 0.16, 'sawtooth', v * 0.05, 1.3, i * 0.09);
+        this.noise(0.9, v * 0.3, 350, 1.4, 'bandpass', 0, 1.8);
+        this.choir([392, 494, 659], v * 0.08, 1.1, 0.45, 0.1);
+        break;
+      case 'alpha':
+        this.howlVoice(262, v * 0.2);
+        this.choir([523, 659, 988], v * 0.06, 1.6, 0.6, 0.12);
+        break;
+      case 'bloodfang':
+        this.tone(95, 0.5, 'sawtooth', v * 0.25, 0.7);
+        this.noise(0.5, v * 0.3, 400, 1.2, 'bandpass', 0, 2.5);
+        break;
+      case 'gunner':
+        for (let i = 0; i < 12; i++) this.noise(0.28, v * 0.22, 900 + i * 40, 1.2, 'bandpass', i * 0.055, 3.2);
+        break;
+      case 'mountain':
+        this.noise(1.8, v * 0.6, 160, 0.8, 'lowpass', 0, 1.6);
+        this.tone(42, 1.6, 'sine', v * 0.6, 1.3);
+        break;
+    }
+  }
+
+  /** Звук эффекта мира: взрывы карточек, удары путей, умения боссов. v — громкость по расстоянию. */
+  fx(k: string, v: number) {
+    if (v < 0.05 || this.throttle(`fx${k}`, k === 'zap' || k === 'lash' || k === 'moonray' ? 90 : 60)) return;
+    switch (k) {
+      // Мелкие взрывы карточек
+      case 'rocketpop':
+      case 'rocketfall':
+      case 'bomblet':
+      case 'arrowpop':
+      case 'lavapop':
+      case 'wolfburst':
+      case 'brand':
+        this.noise(0.4, v * 0.42, 520, 0.7, 'lowpass', 0, 0.25);
+        this.tone(k === 'wolfburst' ? 190 : 105, 0.26, 'sine', v * 0.35, 0.4);
+        break;
+      case 'shade':
+      case 'echo':
+        this.tone(340, 0.35, 'sawtooth', v * 0.09, 0.3);
+        this.noise(0.4, v * 0.3, 900, 1.2, 'bandpass', 0, 0.3);
+        break;
+      case 'zap':
+        this.noise(0.09, v * 0.4, 4600, 1, 'highpass', 0, 0.4);
+        this.tone(1500, 0.09, 'sawtooth', v * 0.06, 0.25);
+        break;
+      case 'titan':
+      case 'spikering':
+        this.noise(0.6, v * 0.55, 260, 0.7, 'lowpass');
+        this.tone(58, 0.45, 'sine', v * 0.45, 0.5);
+        break;
+      case 'magnet':
+      case 'gravity':
+        this.tone(150, 0.5, 'sawtooth', v * 0.08, 2.4);
+        break;
+      case 'trapsnap':
+        this.noise(0.05, v * 0.55, 3200, 3);
+        this.tone(1400, 0.2, 'triangle', v * 0.12, 0.9, 0.01);
+        break;
+      case 'moonray':
+        this.tone(1319, 0.28, 'sine', v * 0.09, 0.7);
+        this.noise(0.12, v * 0.2, 3000, 1.4, 'bandpass', 0, 0.5);
+        break;
+      case 'lash':
+        this.noise(0.13, v * 0.35, 1100, 1.4, 'bandpass', 0, 3);
+        this.noise(0.06, v * 0.35, 2400, 1.5, 'bandpass', 0.1);
+        break;
+      // Развязки умений путей
+      case 'judge':
+        this.noise(1, v * 0.75, 320, 0.7, 'lowpass', 0, 0.3);
+        this.tone(58, 0.9, 'sine', v * 0.6, 0.5);
+        this.choir([784, 988, 1175, 1568], v * 0.1, 1.2, 0.03, 0.03);
+        this.tone(2350, 0.7, 'triangle', v * 0.09, 0.98);
+        break;
+      case 'phoenixend':
+      case 'riftend':
+        this.noise(1, v * 0.7, k === 'riftend' ? 240 : 420, 0.7, 'lowpass', 0, 0.2);
+        this.tone(64, 0.7, 'sine', v * 0.5, 0.4);
+        if (k === 'riftend') this.tone(900, 0.5, 'sawtooth', v * 0.08, 0.1);
+        break;
+      case 'dawnshot':
+        this.noise(0.5, v * 0.5, 2600, 1, 'bandpass', 0, 0.25);
+        this.tone(1760, 0.6, 'triangle', v * 0.2, 0.35);
+        this.choir([1047, 1568, 2093], v * 0.09, 0.8, 0.02, 0.02);
+        this.tone(75, 0.4, 'sine', v * 0.5, 0.5);
+        break;
+      case 'massacre':
+        for (let i = 0; i < 2; i++) this.noise(0.09, v * 0.45, 2400 + i * 700, 1.8, 'bandpass', i * 0.04, 0.4);
+        this.tone(140, 0.12, 'sawtooth', v * 0.14, 0.6);
+        break;
+      case 'lavalob':
+        this.noise(0.4, v * 0.45, 300, 0.9, 'bandpass', 0, 3);
+        this.tone(75, 0.25, 'sine', v * 0.4, 1.6);
+        break;
+      // Паучиха
+      case 'webshot':
+        this.noise(0.3, v * 0.45, 1500, 1.4, 'bandpass', 0, 0.35);
+        this.tone(520, 0.22, 'triangle', v * 0.1, 0.4);
+        break;
+      case 'webbed':
+        this.noise(0.3, v * 0.35, 900, 2.5, 'bandpass', 0, 0.5);
+        break;
+      case 'egg':
+        this.tone(210, 0.24, 'sine', v * 0.3, 0.45);
+        this.noise(0.22, v * 0.3, 600, 3, 'bandpass', 0, 2);
+        break;
+      case 'hatch':
+        this.noise(0.16, v * 0.45, 1300, 2, 'bandpass', 0, 0.5);
+        for (let i = 0; i < 5; i++) this.tone(1500 + Math.random() * 900, 0.06, 'sawtooth', v * 0.05, 1.3, 0.08 + i * 0.05);
+        break;
+      case 'spiderland':
+        this.slam();
+        for (let i = 0; i < 4; i++) this.noise(0.05, v * 0.4, 1800, 3, 'bandpass', 0.05 + i * 0.05);
+        break;
+      // Некромант
+      case 'mist':
+        this.noise(0.6, v * 0.3, 1400, 0.9, 'bandpass', 0, 0.25);
+        this.tone(440, 0.5, 'sine', v * 0.1, 0.4);
+        break;
+      case 'bones':
+        for (let i = 0; i < 6; i++) this.tone(420 + Math.random() * 500, 0.06, 'square', v * 0.07, 0.7, i * 0.035);
+        this.noise(0.4, v * 0.45, 420, 0.9, 'lowpass');
+        break;
+      case 'raisedead':
+        [98, 104, 147, 156].forEach((f, i) => this.tone(f, 1.7, 'sawtooth', v * 0.09, 1.04, i * 0.08));
+        this.noise(1.6, v * 0.35, 300, 1, 'bandpass', 0, 2);
+        break;
+      case 'arise':
+        this.noise(0.4, v * 0.35, 500, 1.2, 'bandpass', 0, 0.5);
+        this.tone(130, 0.4, 'sawtooth', v * 0.1, 1.4);
+        break;
+      case 'ritebreak':
+        this.noise(0.5, v * 0.55, 3000, 0.9, 'highpass', 0, 0.4);
+        this.tone(620, 0.7, 'sawtooth', v * 0.14, 0.2);
+        this.choir([659, 988, 1319], v * 0.09, 0.6, 0.12);
+        break;
+      // Рыцари-близнецы
+      case 'dawnland':
+      case 'duskland':
+        this.slam();
+        this.tone(k === 'dawnland' ? 1175 : 587, 0.9, 'triangle', v * 0.13, 0.97, 0.02);
+        break;
+      case 'lance':
+        this.noise(0.8, v * 0.4, 380, 0.9, 'bandpass', 0, 5);
+        this.tone(880, 0.6, 'triangle', v * 0.1, 1.5);
+        break;
+      case 'crescents':
+        this.noise(0.4, v * 0.45, 2200, 1.4, 'bandpass', 0, 0.35);
+        this.tone(330, 0.5, 'sawtooth', v * 0.1, 0.5);
+        break;
+      case 'oath':
+        this.choir([294, 370, 440, 587], v * 0.14, 1.6, 0, 0.1);
+        break;
+      case 'twindown':
+        this.tone(90, 0.6, 'sine', v * 0.5, 0.5);
+        this.noise(0.35, v * 0.45, 2100, 2.5, 'bandpass', 0, 0.6);
+        [784, 659, 523].forEach((f, i) => this.tone(f, 0.4, 'triangle', v * 0.14, 1, 0.1 + i * 0.12));
+        break;
+    }
+  }
+
   hit() {
     if (this.throttle('hit', 45)) return;
     this.noise(0.08, 0.35, 1600, 1.2);

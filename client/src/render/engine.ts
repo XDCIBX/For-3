@@ -12,11 +12,13 @@ import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { GATE_POS, MOBS, PLAZA, isSiegePhase, type GameEvent, type HeroClass, type MinionSnap, type MobKind, type MobSnap, type Phase } from '@game/shared';
+import { GATE_POS, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionSnap, type MobKind, type MobSnap, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
 import { Effects, ProjView, ZoneView } from './effects';
+import { comboFx, mobAura, powerAura, powerFx } from './powerfx';
+import { ReviveView } from './revive';
 import { SnapClock, Track } from './motion';
 import { MOTE_PX, finishStage, makeEnvironment, type Stage } from './env';
 import { HERO_COLORS, HeroModel } from './heroes';
@@ -58,6 +60,8 @@ class HeroView {
     this.model.root.add(this.bar.group);
   }
 }
+
+const BOSS_MID = new THREE.Vector3();
 
 class MobView {
   model: MobModel;
@@ -165,6 +169,10 @@ export class Engine {
   private fading: MinionView[] = [];
   projs = new Map<number, ProjView>();
   zones = new Map<number, ZoneView>();
+  /** Кончившиеся зоны: тают. */
+  private fadingZones: ZoneView[] = [];
+  /** Знаки над павшими. */
+  private revives = new Map<string, ReviveView>();
   myId = '';
   /** Предсказанная позиция своего героя (задаётся контроллером). */
   pred: { x: number; z: number; rot: number; moving: number } | null = null;
@@ -191,6 +199,8 @@ export class Engine {
   /** Сдвиг картинки вправо, чтобы освободить место под панель меню. */
   menuShift = 0;
   private phase: Phase = 'lobby';
+  /** Насколько камера отошла ради босса, 0..1. */
+  private bossCam = 0;
   private seed = 0;
   quality: Quality = 'high';
   /** Ультра (ПК): живые тени героев и мобов, свечение огня и магии, сглаживание постобработки. */
@@ -387,6 +397,8 @@ export class Engine {
     this.projs.clear();
     for (const z of this.zones.values()) z.obj.removeFromParent();
     this.zones.clear();
+    for (const z of this.fadingZones) z.obj.removeFromParent();
+    this.fadingZones = [];
     for (const n of [...this.minions.values(), ...this.fading]) n.model.dispose();
     this.minions.clear();
     this.fading = [];
@@ -626,6 +638,8 @@ export class Engine {
   private *prepMobs(round: number, players: number): Generator<void> {
     const need = new Map<MobKind, number>();
     for (const k of roundComposition(round, players, new Rng(this.seed + round))) need.set(k, (need.get(k) ?? 0) + 1);
+    // Кого зовёт босс волны: иначе модель собиралась бы посреди боя
+    if (need.has('spider')) need.set('spiderling', 8).set('egg', 3);
     for (const [k, n] of need) {
       let pool = this.mobPool.get(k);
       if (!pool) this.mobPool.set(k, (pool = []));
@@ -724,6 +738,7 @@ export class Engine {
       v.info = p;
       // Боты закупаются разом — переодеваем по одному герою за снимок, своего — сразу
       if (p.eq && (id === this.myId || !dressed)) dressed = v.model.setEquip(p.eq) || dressed;
+      if ((p.pt || null) !== v.model.path && (id === this.myId || !dressed)) dressed = v.model.setPath((p.pt || null) as HeroModel['path']) || dressed;
       v.track.push(tick, p.x, p.z);
       v.trot = p.r;
       const isMe = id === this.myId;
@@ -742,7 +757,7 @@ export class Engine {
       const hidden = (!p.con && !p.bot) || p.st.includes('x');
       // В таверне крупным планом показываем только своего героя
       v.model.root.visible = !hidden && (!inTavern || isMe);
-      if (v.label) v.label.visible = !inTavern && !this.cleanShot;
+      if (v.label) v.label.visible = !inTavern && this.phase !== 'perk' && !this.cleanShot;
       v.bar.group.visible = !inTavern && p.al && !this.cleanShot;
       if (isMe) {
         if (this.selfRing.parent !== v.model.root) v.model.root.add(this.selfRing);
@@ -775,7 +790,8 @@ export class Engine {
       v.lastHp = m.hp;
       v.info = m;
       v.bar.set(m.hp / m.mhp);
-      v.bar.group.visible = (m.hp < m.mhp || !!MOBS[m.k].boss) && !this.cleanShot;
+      // У босса полоса — вверху экрана (ui/hud.ts)
+      v.bar.group.visible = m.hp < m.mhp && !MOBS[m.k].boss && !this.cleanShot;
     }
     for (const [id, v] of this.mobs) {
       if (!seen.has(id)) {
@@ -839,6 +855,8 @@ export class Engine {
     for (const [id, v] of this.projs) {
       if (!pseen.has(id)) {
         v.obj.removeFromParent();
+        releaseBaked(v.obj);
+        v.dispose();
         this.projs.delete(id);
       }
     }
@@ -849,6 +867,17 @@ export class Engine {
       let v = this.zones.get(z.id);
       if (!v) {
         v = new ZoneView(z);
+        // Луна и луч привязаны к герою: ведём их за моделью, а не рывками по снимкам
+        if (z.k === 'moon' || z.k === 'beam') {
+          let bd = 2;
+          for (const h of this.heroes.values()) {
+            const d = Math.hypot(h.info.x - z.x, h.info.z - z.z);
+            if (h.info.al && d < bd) {
+              bd = d;
+              v.anchor = () => (h.model.root.parent ? { x: h.model.root.position.x, z: h.model.root.position.z, rot: h.model.root.rotation.y } : null);
+            }
+          }
+        }
         this.zones.set(z.id, v);
         this.stage.scene.add(v.obj);
       }
@@ -857,9 +886,31 @@ export class Engine {
     }
     for (const [id, v] of this.zones) {
       if (!zseen.has(id)) {
-        v.obj.removeFromParent();
         this.zones.delete(id);
+        this.fadingZones.push(v);
       }
+    }
+  }
+
+  /** Знаки над павшими: зовут на помощь, показывают ход подъёма. */
+  private updateRevives(dt: number) {
+    const fight = this.phase === 'battle' || this.phase === 'world';
+    for (const [id, h] of this.heroes) {
+      const p = h.info;
+      const on = fight && !p.al && !p.st.includes('x') && (p.con || p.bot) && this.heroes.size > 1 && !this.cleanShot;
+      let v = this.revives.get(id);
+      if (!v) {
+        if (!on) continue;
+        this.revives.set(id, (v = new ReviveView(REVIVE_R)));
+      }
+      if (v.obj.parent !== this.stage.scene) this.stage.scene.add(v.obj);
+      v.obj.position.copy(h.model.root.position);
+      v.update(dt, on, p.rv, this.fx);
+    }
+    for (const [id, v] of this.revives) {
+      if (this.heroes.has(id)) continue;
+      v.dispose();
+      this.revives.delete(id);
     }
   }
 
@@ -1152,7 +1203,27 @@ export class Engine {
             case 'droar':
               this.effects.dragonRoar(e.x, e.z);
               break;
+            default: {
+              const mv = e.id !== undefined ? this.mobs.get(e.id) : undefined;
+              const pid = e.pid;
+              const y = mv ? mv.model.height * (e.k === 'webshot' ? 0.45 : 0.8) : undefined;
+              if (e.k === 'massacre' && pid) this.heroes.get(pid)?.model.playCast(0);
+              powerFx(this.effects, e, { y, follow: () => (pid && this.heroes.get(pid)?.info.al && this.heroes.get(pid)!.model.root.parent ? this.heroes.get(pid)!.model.root.position : null) });
+              if (this.arenaStage && /^(judge|bloodstorm|phoenix|dawnshot|riftend|wildhunt|grove|bloodmark|barrage|volcano)$/.test(e.k)) this.arenaStage.excitement = 1;
+            }
           }
+          break;
+        }
+        case 'combo':
+          comboFx(this.effects, e.k, e.x, e.z);
+          break;
+        case 'raise': {
+          const p = this.heroPos(e.pid);
+          if (p) {
+            this.effects.respawn(p.x, p.z);
+            this.effects.ring(p.x, p.z, 3, 0xffd870, 0.7);
+          }
+          this.heroes.get(e.by)?.model.cheer();
           break;
         }
         case 'matk':
@@ -1189,7 +1260,7 @@ export class Engine {
         case 'mdie': {
           this.effects.death(e.x, e.z, e.k);
           const killer = e.by;
-          const n = e.k === 'dragon' ? 40 : e.k === 'troll' ? 14 : e.k === 'orc' ? 5 : 3;
+          const n = e.k === 'dragon' ? 40 : MOBS[e.k].boss ? 14 : e.k === 'orc' ? 5 : e.k === 'spiderling' || e.k === 'egg' ? 1 : 3;
           if (killer) this.effects.coins(e.x, e.z, n, () => this.heroPos(killer));
           break;
         }
@@ -1460,10 +1531,14 @@ export class Engine {
         const tp = v.model.weaponTip(this.tmpV);
         if (tp) this.fx.glow({ x: tp.x + (Math.random() - 0.5) * 0.2, y: tp.y, z: tp.z + (Math.random() - 0.5) * 0.2, vy: 0.6, life: 0.6, size: 0.13, grow: -0.15, color: v.model.weaponSparkleColor });
       }
+      if (root.visible && p.al && !inTavern) v.model.emitPath(this.fx, dt);
       v.bar.update(dt);
       if (p.st.includes('h') && Math.random() < dt * 20) this.fx.glow({ x: root.position.x, y: 0.3 + Math.random(), z: root.position.z, vy: 1.5, life: 0.4, size: 0.15, color: 0x7aff9a });
       if (p.st.includes('l') && Math.random() < dt * 12) this.fx.glow({ x: root.position.x + (Math.random() - 0.5), y: 0.2, z: root.position.z + (Math.random() - 0.5), vy: 0.5, life: 0.5, size: 0.15, color: 0x7ac8ff });
-      if (fst && root.visible) this.effects.aura(v.model.cls, fst, root.position.x, root.position.z, dt);
+      if (fst && root.visible) {
+        this.effects.aura(v.model.cls, fst, root.position.x, root.position.z, dt);
+        powerAura(this.effects, fst, root.position.x, root.position.z, dt);
+      }
     }
     // Мобы
     for (const v of this.mobs.values()) {
@@ -1490,8 +1565,13 @@ export class Engine {
         slow: st.includes('l'),
         spawning: st.includes('p'),
         skill: /[BLSR]/.exec(st)?.[0] ?? '',
+        act: v.info.a ?? '',
+        down: st.includes('k'),
       });
       v.bar.update(dt);
+      // Босс под потолком или в прыжке: полоса над пустым местом только мешает
+      if (v.model.lift > 2.5) v.bar.group.visible = false;
+      if (/[eovz]/.test(st)) mobAura(this.effects, st, root.position.x, root.position.z, MOBS[v.info.k].radius, v.model.height, dt);
       if (v.info.k === 'dragon' || v.info.k === 'spitter') this.mouthFire(v, st);
       if (st.includes('b') && Math.random() < dt * 25) this.fx.glow({ x: root.position.x + (Math.random() - 0.5) * 0.6, y: 0.4 + Math.random() * v.model.height * 0.6, z: root.position.z + (Math.random() - 0.5) * 0.6, vy: 1.5, life: 0.5, size: 0.3, grow: -0.4, color: 0xff7020 });
       if (st.includes('l') && Math.random() < dt * 8) this.fx.glow({ x: root.position.x, y: 0.2, z: root.position.z, vy: 0.4, life: 0.5, size: 0.15, color: 0x7ac8ff });
@@ -1554,6 +1634,14 @@ export class Engine {
     for (const p of this.projs.values()) p.update(dt, t, this.fx);
     this.updateTethers();
     for (const z of this.zones.values()) z.update(dt, this.fx);
+    for (let i = this.fadingZones.length - 1; i >= 0; i--) {
+      const z = this.fadingZones[i];
+      if (z.leave(dt, this.fx)) continue;
+      z.obj.removeFromParent();
+      releaseBaked(z.obj);
+      this.fadingZones.splice(i, 1);
+    }
+    this.updateRevives(dt);
 
     if (this.stage === this.openStage && this.openStage) this.setWalkers(this.openStage);
     this.stage.update(dt, this.fx);
@@ -1854,6 +1942,8 @@ export class Engine {
       target.lerp(new THREE.Vector3(0, 0, 0), 0.35);
     } else {
       offset = new THREE.Vector3(0, 14.5, 12).multiplyScalar(zoom);
+      // Выбор усиления: камера спускается к герою и медленно обходит его
+      if (this.phase === 'perk') offset.set(Math.sin(TIME.value * 0.07) * 5, 6.4, 9.5).multiplyScalar(zoom);
       // Бой с драконом: камера выше и захватывает дракона
       const dragon = [...this.mobs.values()].find((m) => m.info.k === 'dragon');
       if (dragon) {
@@ -1861,6 +1951,22 @@ export class Engine {
         const dp = dragon.model.root.position;
         if (dp.distanceTo(target) < 22) target.lerp(new THREE.Vector3(dp.x, 0, dp.z), 0.3);
       }
+      // Босс рядом: камера чуть выше и подаётся к нему — его умения видны целиком
+      let near = 0;
+      const mid = BOSS_MID.set(0, 0, 0);
+      if (!dragon && this.phase === 'battle')
+        for (const m of this.mobs.values()) {
+          const bp = m.model.root.position;
+          const w = MOBS[m.info.k].boss ? Math.max(0, 1 - bp.distanceTo(target) / 17) : 0;
+          near = Math.max(near, w);
+          mid.addScaledVector(bp, w);
+          mid.y += w;
+        }
+      this.bossCam += (Math.min(1, near * 2) - this.bossCam) * (1 - Math.exp(-dt * 2));
+      offset.multiplyScalar(1 + 0.14 * this.bossCam);
+      if (mid.y > 0) target.lerp(mid.set(mid.x / mid.y, 0, mid.z / mid.y), 0.24 * this.bossCam);
+      // Верх экрана занят полосой босса — поле боя чуть ниже середины
+      target.z -= 1.3 * this.bossCam;
     }
     const want = target.clone().add(offset);
     const kk = 1 - Math.exp(-dt * 6);

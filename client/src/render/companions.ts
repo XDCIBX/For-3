@@ -975,7 +975,7 @@ const _tmp = new THREE.Color();
 
 // ------------------------------------------------------------------ шейдер призрачного пламени
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
   float ch(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 45758.5453); }
   float cn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + vec2(1, 1)), f.x), f.y); }
@@ -985,7 +985,7 @@ const NOISE = /* glsl */ `
  * Пламя на развёртке: v = 0 — основание, 1 — кончики языков. wrapU — сколько ячеек шума по кругу (целое:
  * шум зациклен, шва нет). Обычное смешивание — видно и на светлом песке, сердцевина светится.
  */
-function flameMat(c0: number, c1: number, c2: number, wrapU: number, speed: number): THREE.ShaderMaterial {
+export function flameMat(c0: number, c1: number, c2: number, wrapU: number, speed: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { time: TIME, c0: { value: new THREE.Color(c0) }, c1: { value: new THREE.Color(c1) }, c2: { value: new THREE.Color(c2) }, power: { value: 1 } },
     vertexShader: /* glsl */ `

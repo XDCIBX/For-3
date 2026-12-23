@@ -31,11 +31,13 @@ export function hitKind(cls: HeroClass | undefined, weapon: string): HitKind {
 export const BODY: Record<MobKind, BodyMat> = {
   slime: 'slime', goblin: 'flesh', skeleton: 'bone', orc: 'armor', troll: 'flesh', ember: 'fire', drake: 'scale', spitter: 'scale', dragon: 'scale',
   direwolf: 'fur', bandit: 'flesh', boar: 'fur', ogre: 'flesh', treant: 'wood',
+  spider: 'fur', spiderling: 'fur', egg: 'slime', necro: 'bone', dawn: 'armor', dusk: 'armor',
 };
 
 /** Насколько моба сносит ударом: лёгкие отлетают, великаны едва вздрагивают. */
 export const PUSH: Record<MobKind, number> = {
   slime: 1.15, goblin: 1.1, skeleton: 1, orc: 0.55, troll: 0.16, ember: 1.1, drake: 0.8, spitter: 0.7, dragon: 0.05, direwolf: 0.8, bandit: 0.95, boar: 0.6, ogre: 0.18, treant: 0.12,
+  spider: 0.12, spiderling: 1.2, egg: 0.1, necro: 0.2, dawn: 0.16, dusk: 0.16,
 };
 
 const LEVELS = [0.18, 0.42, 0.8];

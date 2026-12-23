@@ -41,6 +41,7 @@ export type Phase =
   | 'intro'
   | 'battle'
   | 'clear'
+  | 'perk'
   | 'tavern'
   /** Поселение: минута на улучшение домов после таверны. */
   | 'town'
@@ -57,12 +58,22 @@ export type Phase =
   | 'gameover';
 
 /** Мобы острова, обитатели логова (21–23 волны) и финальный босс — дракон. */
-export type MobKind = 'slime' | 'goblin' | 'skeleton' | 'orc' | 'troll' | 'ember' | 'drake' | 'spitter' | 'dragon' | 'direwolf' | 'bandit' | 'boar' | 'ogre' | 'treant';
+export type MobKind = 'slime' | 'goblin' | 'skeleton' | 'orc' | 'troll' | 'ember' | 'drake' | 'spitter' | 'dragon' | 'direwolf' | 'bandit' | 'boar' | 'ogre' | 'treant'
+  /** Боссы острова и их подручные: паучиха (4), некромант (9), рыцари-близнецы (14). */
+  | 'spider' | 'spiderling' | 'egg' | 'necro' | 'dawn' | 'dusk';
 
-export type ProjKind = 'arrow' | 'bolt' | 'fireball' | 'earrow' | 'rock' | 'glaive' | 'spirit' | 'hammer' | 'pellet' | 'flame';
+export type ProjKind = 'arrow' | 'bolt' | 'fireball' | 'earrow' | 'rock' | 'glaive' | 'spirit' | 'hammer' | 'pellet' | 'flame'
+  /** Усиления и пути героев. */
+  | 'steel' | 'dark' | 'phoenix' | 'dawnarrow' | 'hunt' | 'rocket' | 'blastarrow' | 'firelet'
+  /** Боссы: сгусток и череп некроманта, серпы рыцаря Сумрака. */
+  | 'gbolt' | 'skull' | 'crescent';
 
 /** Призванные помощники: призывателя (волк, голем, тотем) и гнома (турель). */
 export type MinionKind = 'wolf' | 'golem' | 'totem' | 'turret' | 'spearman' | 'bowman' | 'knight' | 'catapult' | 'tower' | 'gate' | 'treb';
 /** dball — огненный шар дракона (падает с неба), dfire — горящий след, breath — конус дыхания. */
 /** boulder — камень катапульты или требушета в осаде. */
-export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 'dfire' | 'breath' | 'boulder';
+export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 'dfire' | 'breath' | 'boulder'
+  /** Умения путей и усилений. */
+  | 'judge' | 'holy' | 'blizzard' | 'storm' | 'rift' | 'beam' | 'grove' | 'moon' | 'volcano' | 'lavaball' | 'rocketfall' | 'trap' | 'minimeteor' | 'lava' | 'fissure'
+  /** Боссы: летящий комок паутины и сама паутина, могила, костяные шипы, полоса рывка, прыжок, изморозь. */
+  | 'webfall' | 'web' | 'grave' | 'bones' | 'lane' | 'leapfall' | 'rime';

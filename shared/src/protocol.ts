@@ -1,4 +1,5 @@
 import type { Difficulty } from './data/difficulty';
+import type { ComboId } from './data/perks';
 import type { BuildingId, Town } from './data/town';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from './types';
 
@@ -22,6 +23,8 @@ export type GameMsg =
   | { t: 'upgrade'; b: BuildingId }
   /** Подготовка к осаде: чей город штурмовать. */
   | { t: 'target'; id: string }
+  /** Карточка усиления (или путь) из предложенных. */
+  | { t: 'perk'; id: string }
   /** Пауза: ставит и снимает только хост. */
   | { t: 'pause'; v: boolean };
 
@@ -52,7 +55,7 @@ export interface PlayerSnap {
   rs: number;
   cd: number[];
   cdm: number[];
-  /** Флаги состояния: s — оглушён, f — заморожен, w — вихрь, i — неуязвим, c — боевой клич, h — ускорение, r — ярость, d — рывок, l — замедлен, x — зритель, m — демоническая форма, v — звериная форма оборотня. */
+  /** Флаги состояния: s — оглушён, f — заморожен, w — вихрь, i — неуязвим, c — боевой клич, h — ускорение, r — ярость, d — рывок, l — замедлен, x — зритель, m — демоническая форма, v — звериная форма оборотня, o — кровавая буря, y — резня, b — взгляд скверны, a — натягивает стрелу рассвета. */
   st: string;
   sp: number;
   rdy: boolean;
@@ -66,6 +69,16 @@ export interface PlayerSnap {
   stats?: Stats;
   /** Уровни домов поселения (в полных снимках). */
   town?: Town;
+  /** Путь героя ('' — ещё не выбран). */
+  pt: string;
+  /** Подъём павшего: 0…1. */
+  rv: number;
+  /** Выбор после волны: что взято ('' — ещё думает). */
+  pi: string;
+  /** Карточки героя по ступеням (в полных снимках). */
+  pk?: Record<string, number>;
+  /** Карточки или пути на выбор (в полных снимках). */
+  of?: string[];
 }
 
 export interface MobSnap {
@@ -76,8 +89,10 @@ export interface MobSnap {
   r: number;
   hp: number;
   mhp: number;
-  /** Флаги: s — оглушён, f — заморожен, l — замедлен, w — замах, b — горит, p — появляется, t — замах для броска молота, h — молот в полёте. */
+  /** Флаги: s — оглушён, f — заморожен, l — замедлен, w — замах, b — горит, p — появляется, t — замах для броска молота, h — молот в полёте, e — кровоточит, o — отравлен, v — уязвим, k — на колене, z — поднят некромантом. */
   st: string;
+  /** Умение босса сейчас ('' — нет); есть только у боссов волн 4, 9 и 14. */
+  a?: string;
 }
 
 /** Призванный помощник. */
@@ -124,7 +139,7 @@ export type GameEvent =
   /** why — ключ перевода причины (why.round, why.duelWin…). */
   | { e: 'gold'; pid: string; v: number; x: number; z: number; why?: string }
   | { e: 'cast'; pid: string; s: number; r: number; x?: number; z?: number }
-  | { e: 'fx'; k: string; x: number; z: number; r?: number; rot?: number; pid?: string; /** Моб, к которому относится эффект. */ id?: number }
+  | { e: 'fx'; k: string; x: number; z: number; r?: number; rot?: number; pid?: string; /** Моб, к которому относится эффект. */ id?: number; /** Откуда (цепь, прыжок). */ fx?: number; fz?: number }
   | { e: 'matk'; id: number }
   | { e: 'natk'; id: number }
   | { e: 'summon'; id: number; k: MinionKind; x: number; z: number }
@@ -132,6 +147,12 @@ export type GameEvent =
   | { e: 'mdie'; id: number; k: MobKind; by: string | null; x: number; z: number }
   | { e: 'pdie'; pid: string }
   | { e: 'respawn'; pid: string }
+  /** Товарищ поднял павшего. */
+  | { e: 'raise'; pid: string; by: string }
+  /** Связка умений: a замкнул то, что начал b. */
+  | { e: 'combo'; k: ComboId; a: string; b: string; x: number; z: number }
+  /** Игрок взял карточку или путь. */
+  | { e: 'perk'; pid: string; id: string; r: number }
   /** Сообщение: k — ключ перевода, p — параметры (имена игроков, mob — вид моба). */
   | { e: 'msg'; k: string; p?: Record<string, string | number>; kind?: 'info' | 'good' | 'bad' | 'gold' }
   | { e: 'buy'; pid: string; name: string; tpl: string; rarity: string }

@@ -78,7 +78,7 @@ for (let gi = FROM; gi < FROM + N; gi++) {
       for (const m of g.mobs.values()) {
         const near = Math.min(...ps.filter((p) => p.alive).map((p) => Math.hypot(p.x - m.x, p.z - m.z)), 1e9);
         check(m.id, m.kind, m.x, m.z, MOBS[m.kind].radius, m.hp, 25, ph === 'world' || near > 1e8 || m.windup >= 0 || near < MOBS[m.kind].range + 2 || m.kind === 'dragon');
-        if (m.hp <= 0) note('моб с 0 здоровья жив: ' + m.kind, tag());
+        if (m.hp <= 0 && !(m.downT > 0)) note('моб с 0 здоровья жив: ' + m.kind, tag());
       }
       for (const p of ps) {
         if (p.gold < 0) note('золото < 0', tag());

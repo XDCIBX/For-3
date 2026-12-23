@@ -2,15 +2,17 @@
 // window.__fx('warrior:0', 0.12) — сбрасывает сцену, применяет умение и проматывает время ровно на 0,12 с.
 import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
-import { MOBS } from '@game/shared';
+import { MOBS, PATHS } from '@game/shared';
 import { BODY, hitKind } from '../src/render/impact';
 import { MobModel } from '../src/render/mobs';
-import type { HeroClass, MobKind, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
+import type { ComboId, HeroClass, PathId, MobKind, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
 import { HERO_COLORS, HeroModel } from '../src/render/heroes';
 import { MinionModel } from '../src/render/minions';
 import { makeEnvironment } from '../src/render/env';
 import { Particles } from '../src/render/particles';
 import { Effects, ProjView, ZoneView } from '../src/render/effects';
+import { comboFx, powerAura, powerFx } from '../src/render/powerfx';
+import { ReviveView } from '../src/render/revive';
 import { sandTex, repeated } from '../src/render/textures';
 
 const q = new URLSearchParams(location.search);
@@ -27,8 +29,10 @@ scene.environment = makeEnvironment(renderer, '#4a8ad0', '#d8ecf6', '#5a6a3a', '
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
 // ?far=1 — как в игре (камера выше и дальше)
 const far = q.has('far');
-cam.position.set(2.5, far ? 13 : 7, far ? 13 : 8);
-cam.lookAt(2.5, 0.6, 0);
+const cx = Number(q.get('cx') ?? 2.5);
+cam.position.set(cx, far ? 13 : 7, far ? 13 : 8);
+cam.lookAt(cx, far ? 1.6 : 0.6, 0);
+cam.updateMatrixWorld();
 // ?zoom=2 — крупнее
 if (q.has('zoom')) {
   cam.zoom = Number(q.get('zoom'));
@@ -98,7 +102,88 @@ function zone(k: ZoneKind, x: number, z: number, r: number, delay: number, dur: 
 }
 
 let time = 0;
+/** Умения путей (path:имя), карточки и боссы (fx:вид), связки (combo:вид), снаряды (proj:вид), зоны (zone:вид:радиус:срок:задержка). */
+function setupPower(skill: string): boolean {
+  const [type, k, a1, a2, a3] = skill.split(':');
+  if (!['path', 'fx', 'combo', 'proj', 'zone', 'revive'].includes(type)) return false;
+  const at = (t: number, fn: () => void) => acts.push({ t, fn });
+  const follow = () => hero!.root.position;
+  const F = (kind: string, x: number, z: number, o: object = {}) => powerFx(effects, { k: kind, x, z, rot: ROT, ...o }, { follow, y: 1.6 });
+  const Z = (kind: ZoneKind, x: number, z: number, r: number, delay: number, dur: number, anchor = false) => {
+    const v = zone(kind, x, z, r, delay, dur);
+    if (anchor) v.anchor = () => ({ x: hero!.root.position.x, z: hero!.root.position.z, rot: ROT });
+    if (kind === 'lane' || kind === 'beam') { v.data.a = ROT; v.data.arc = 1.5; }
+    at(time + delay + dur, () => {
+      zones = zones.filter((q) => q !== v);
+      leaving.push(v);
+    });
+    return v;
+  };
+  stFlags = '';
+  st = { whirl: false, dash: false, demon: false, beast: false, buff: false };
+  heroPath = null;
+  if (type === 'path') {
+    const p = PATHS[k as PathId];
+    setHero(p.cls);
+    hero!.setPath?.(k as PathId);
+    hero!.root.position.set(0, 0, 0);
+    hero!.root.rotation.y = ROT;
+    at(0, () => {
+      hero!.playCast(4);
+      effects.cast(p.cls, 4, 0, 0, ROT);
+    });
+    const R = p.skill.radius ?? 0;
+    const X = 6;
+    switch (k) {
+      case 'paladin': at(0, () => Z('judge', X, 0, R, 0.8, 0)); at(0.8, () => { F('judge', X, 0, { r: R }); Z('holy', X, 0, R + 0.6, 0.2, 5); }); break;
+      case 'berserker': stFlags = 'o'; at(0, () => F('bloodstorm', 0, 0, { r: R })); break;
+      case 'frost': at(0, () => Z('blizzard', X, 0, R, 0.4, 5)); break;
+      case 'pyro': at(0, () => { F('phoenix', 0, 0); proj('phoenix', ROT, 14); }); at(0.95, () => { projs.forEach((q) => q.obj.removeFromParent()); projs = []; F('phoenixend', 13.5, 0, { r: 4 }); }); break;
+      case 'hawkeye': stFlags = 'a'; at(0, () => F('draw', 0, 0, { r: 28 })); at(0.6, () => { stFlags = ''; F('dawnshot', 0, 0, { r: 28 }); proj('dawnarrow', ROT, 62); }); break;
+      case 'tempest': at(0, () => Z('storm', X, 0, R, 0.6, 5)); for (let i = 0; i < 14; i++) at(0.6 + i * 0.33, () => { const q = i * 2.4; F('bolt', X + Math.cos(q) * (1 + (i % 4)), Math.sin(q) * (1 + (i % 4)), { r: 1.4 }); }); break;
+      case 'voidlord': at(0, () => Z('rift', X, 0, R, 0.35, 2.6)); at(2.95, () => F('riftend', X, 0, { r: R * 0.8 })); break;
+      case 'avenger': stFlags = 'b'; at(0, () => Z('beam', 0, 0, 11, 0.3, 2.2, true)); at(2.4, () => (stFlags = '')); break;
+      case 'wildcaller': at(0, () => { F('wildhunt', 0, 0); for (let i = -3; i <= 3; i++) { const q = proj('hunt', ROT, 15 + (i % 2 ? 1.2 : 0), -1.2 - Math.abs(i) * 0.55); const f = ticks.get(q)!; ticks.set(q, () => { f(); q.z += i * 1.25; }); } }); break;
+      case 'grove': at(0, () => Z('grove', X, 0, R, 0.5, 7)); at(0.5, () => F('grove', X, 0, { r: R })); for (let i = 0; i < 6; i++) at(1 + i * 0.7, () => { for (let j = 0; j < 3; j++) F('lash', X + Math.cos(i + j * 2.1) * 4, Math.sin(i + j * 2.1) * 4, { fx: X, fz: 0 }); }); break;
+      case 'alpha': at(0, () => Z('moon', 0, 0, R, 0.6, 6, true)); for (let i = 0; i < 12; i++) at(0.7 + i * 0.42, () => F('moonray', Math.cos(i * 2.4) * (3 + (i % 3)), Math.sin(i * 2.4) * (3 + (i % 3)), { r: 1.6 })); break;
+      case 'bloodfang': {
+        stFlags = 'y';
+        at(0, () => F('bloodmark', 0, 0, { r: R }));
+        const P = [[4, -2], [5, 2.5], [1, 3.5], [-2, 1], [3, 0], [6, -1], [2, -3], [4.5, 1]];
+        let lx = 0, lz = 0;
+        P.forEach(([px, pz], i) => at(0.12 + i * 0.16, () => { F('massacre', px, pz, { fx: lx, fz: lz, rot: i }); lx = px + 0.9; lz = pz; hero!.playCast(0); }));
+        heroPath = (t) => { const i = Math.floor((t - 0.12) / 0.16); return i < 0 ? [0, 0] : [P[Math.min(i, 7)][0] + 0.9, P[Math.min(i, 7)][1]]; };
+        break;
+      }
+      case 'gunner': at(0, () => F('barrage', 0, 0)); for (let i = 0; i < 12; i++) { const q = i * 2.4; const d = R * Math.sqrt((i + 0.5) / 12); const [px, pz] = [X + 1 + Math.cos(q) * d, Math.sin(q) * d]; at(0, () => Z('rocketfall', px, pz, 2.1, 0.75 + i * 0.13, 0)); at(0.75 + i * 0.13, () => F('rocketpop', px, pz, { r: 2.1 })); } break;
+      case 'mountain': at(0, () => Z('volcano', X, 0, R, 0.5, 6)); at(0.5, () => F('volcano', X, 0, { r: R })); for (let i = 0; i < 9; i++) { const [px, pz] = [X + Math.cos(i * 2.4) * 5, Math.sin(i * 2.4) * 5]; at(0.6 + i * 0.45, () => { F('lavalob', px, pz, { fx: X, fz: 0 }); Z('lavaball', px, pz, 2, 0.7, 0); }); at(1.3 + i * 0.45, () => F('lavapop', px, pz, { r: 2 })); } break;
+    }
+    return true;
+  }
+  if (!hero) setHero('warrior');
+  hero!.root.position.set(-5, 0, 0);
+  hero!.root.rotation.y = ROT;
+  const r = Number(a1 ?? 3);
+  if (type === 'fx') {
+    if (k === 'webbed' || k === 'echo' || k === 'bloodstorm') hero!.root.position.set(2.5, 0, 0);
+    at(0, () => F(k, 2.5, 0, { r, fx: -3, fz: -2 }));
+  } else if (type === 'combo') at(0, () => comboFx(effects, k as ComboId, 2.5, 0));
+  else if (type === 'proj') at(0, () => proj(k as ProjKind, ROT, Number(a1 ?? 12), -3));
+  else if (type === 'zone') at(0, () => Z(k as ZoneKind, k === 'lane' ? -3 : 2.5, 0, r, Number(a3 ?? 1), Number(a2 ?? 3)));
+  else {
+    const v = new ReviveView(2.4);
+    v.obj.position.set(2.5, 0, 0);
+    scene.add(v.obj);
+    extra.push(v.obj);
+    revive = v;
+  }
+  return true;
+}
+let revive: ReviveView | null = null;
+let leaving: ZoneView[] = [];
+
 function setup(skill: string) {
+  if (setupPower(skill)) return;
   const [cls, ss] = skill.split(':') as [HeroClass, string];
   const s = Number(ss);
   setHero(cls);
@@ -214,7 +299,9 @@ function reset() {
   effects.clear();
   fx.clear();
   for (const p of projs) p.obj.removeFromParent();
-  for (const z of zones) z.obj.removeFromParent();
+  for (const z of [...zones, ...leaving]) z.obj.removeFromParent();
+  leaving = [];
+  revive = null;
   for (const m of minions) m.root.removeFromParent();
   for (const o of extra) o.removeFromParent();
   projs = [];
@@ -246,6 +333,9 @@ function step(dt: number) {
     p.update(dt, performance.now(), fx);
   }
   for (const z of zones) z.update(dt, fx);
+  leaving = leaving.filter((z) => z.leave(dt, fx) || (z.obj.removeFromParent(), false));
+  revive?.update(dt, true, Math.min(1, time / 2), fx);
+  if (flags) powerAura(effects, flags, h.root.position.x, h.root.position.z, dt);
   for (const m of minions) m.update(dt, false);
   fx.update(dt);
   effects.update(dt);

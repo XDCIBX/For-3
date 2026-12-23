@@ -1,5 +1,6 @@
 import type { UiDict } from './ru';
 import type { DataDict } from './index';
+import { esPerks } from './perks.es';
 
 export const es: UiDict = {
   defaultName: 'Héroe',
@@ -38,7 +39,7 @@ export const es: UiDict = {
   'help.p4': '⚔ Las oleadas <b>5, 10, 15, 20 y 24 son JcJ</b>: duelos de todos contra todos. Ganar da oro; perder lo quita.',
   'help.p5': '🐉 El dragón muerde, escupe fuego en cono, barre con la cola y las alas a su alrededor y lanza bolas de fuego: sal de las marcas rojas y del suelo en llamas.',
   'help.p6': '🎮 <b>Controles:</b> la mitad izquierda de la pantalla es el joystick. A la derecha, ataque y habilidades. Toca una habilidad para apuntar automáticamente o arrástrala para apuntar a mano. Arrastra a ✕ para cancelar.',
-  'help.p7': '⌨ En ordenador: WASD para moverse, espacio/clic para atacar, 1/2/3 para habilidades (hacia el cursor).',
+  'help.p7': '⌨ En ordenador: WASD para moverse, espacio/clic para atacar, 1/2/3/4 para habilidades (hacia el cursor).',
   'help.p8': '❚❚ Pausa: el botón ❚❚ (o Esc/P) del anfitrión pausa la partida para todos; solo el anfitrión puede reanudarla.',
   'help.ok': '¡Entendido!',
 
@@ -297,6 +298,50 @@ export const es: UiDict = {
   'fs.exitTitle': 'Salir del modo pantalla completa',
   'fs.iosHint': 'En iPhone: Compartir → Añadir a pantalla de inicio, y el juego se abre a pantalla completa',
   'fs.denied': 'El navegador no permitió la pantalla completa',
+
+  // Карточки усилений, пути, связки, подъём, боссы
+  'help.p9': '🃏 Tras cada oleada elige una de <b>tres cartas</b>: cambian tus habilidades hasta el final. Tras la oleada 10 el héroe elige una <b>senda</b>: nueva habilidad, nuevo rasgo y nuevo aspecto.',
+  'help.p10': '🤝 Puedes <b>levantar</b> a un compañero caído: quédate a su lado 3 segundos. Las habilidades de héroes distintos sobre un mismo enemigo forman <b>combos</b>: un martillazo hace añicos a un enemigo congelado.',
+  'perk.title': 'Elige una mejora',
+  'perk.sub': 'La carta cambia tus habilidades hasta el final',
+  'path.title': 'Elige tu senda',
+  'path.sub': 'Nueva habilidad, nuevo rasgo y nuevo aspecto',
+  'perk.new': 'Nueva',
+  'perk.rank': 'Rango {n}',
+  'perk.common': 'Todas',
+  'perk.pathSkill': 'Habilidad de senda',
+  'path.skill': 'Nueva habilidad',
+  'path.trait': 'Rasgo',
+  'path.choose': 'Elegir esta senda',
+  'perk.wait': 'Esperando a los demás…',
+  'perk.mine': 'Mis mejoras',
+  'perk.mineNone': 'Aún no hay cartas',
+  'perk.key': 'tecla {n}',
+  'combo.shatter': '¡Añicos!',
+  'combo.steam': '¡Explosión de vapor!',
+  'combo.wildfire': '¡Fuego desatado!',
+  'combo.arc': '¡Rayo en cadena!',
+  'combo.hunt': '¡Cacería!',
+  'combo.pair': '{a} + {b}',
+  'hud.raiseGo': 'Acércate para levantarlo',
+  'hud.raising': 'Te están levantando…',
+  'hud.mateFallen': 'Un compañero puede levantarte: 3 s a tu lado',
+  'hud.down': 'caído · {n} s',
+  'banner.spider': 'MADRE ARAÑA',
+  'banner.spiderSub': 'Destruye los huevos antes de que eclosionen',
+  'banner.necro': 'NIGROMANTE',
+  'banner.necroSub': 'Golpéalo durante el rito y los muertos no se alzarán',
+  'banner.twins': 'CABALLEROS GEMELOS',
+  'banner.twinsSub': 'Derriba a ambos: uno solo levanta al otro',
+  'banner.trolls': 'CAUDILLOS TROL',
+  'banner.trollsSub': 'Dos están de caza: cuidado con el martillo arrojado',
+  'm.riteBroken': '¡Rito roto! El nigromante está aturdido',
+  'm.twinDown': '¡{mob} de rodillas! Remata al otro en {n} s',
+  'm.twinUp': '¡{mob} vuelve a la carga!',
+  'm.twinsAppear': '¡Los Caballeros Gemelos entran en combate!',
+  'm.raised': '{by} levanta a {name}',
+  'steam.perk': 'Eligiendo mejora',
+  'path.became': '{name}: {path}',
 };
 
 export const esData: DataDict = {
@@ -407,7 +452,8 @@ export const esData: DataDict = {
     bloodmoon: ['Pequeña Luna de Sangre'],
     copperbot: ['Ayudante de cobre del herrero'],
   },
-  mobs: { slime: 'Limo', goblin: 'Goblin', skeleton: 'Esqueleto arquero', orc: 'Orco bruto', troll: 'Caudillo Trol', ember: 'Ascua', drake: 'Dragoncillo', spitter: 'Escupefuego', dragon: 'Dragón Rojo', direwolf: 'Lobo feroz', bandit: 'Bandido', boar: 'Jabalí', ogre: 'Ogro cabecilla', treant: 'Ent' },
+  mobs: { slime: 'Limo', goblin: 'Goblin', skeleton: 'Esqueleto arquero', orc: 'Orco bruto', troll: 'Caudillo Trol', ember: 'Ascua', drake: 'Dragoncillo', spitter: 'Escupefuego', dragon: 'Dragón Rojo', direwolf: 'Lobo feroz', bandit: 'Bandido', boar: 'Jabalí', ogre: 'Ogro cabecilla', treant: 'Ent', spider: 'Madre Araña', spiderling: 'Arañita', egg: 'Saco de huevos', necro: 'Nigromante', dawn: 'Caballero del Alba', dusk: 'Caballero del Ocaso' },
+  ...esPerks,
   stats: { maxHp: 'Salud', damage: 'Ataque', armor: 'Armadura', speed: 'Velocidad', attackSpeed: 'Vel. ataque', crit: 'Crítico', cdr: 'Recarga', regen: 'Regeneración', lifesteal: 'Robo de vida', skillPower: 'Poder de habilidad' },
   slots: { weapon: 'Arma', helmet: 'Cabeza', armor: 'Armadura', boots: 'Calzado', amulet: 'Amuleto', ring: 'Anillo', companion: 'Compañero' },
   rarity: { common: 'Común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario', relic: 'Reliquia' },

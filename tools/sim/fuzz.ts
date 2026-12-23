@@ -47,7 +47,7 @@ for (let gi = FROM; gi < FROM + N; gi++) {
           const dx = t ? t.x - p.x : rnd() * 2 - 1;
           const dz = t ? t.z - p.z : rnd() * 2 - 1;
           if (t && rnd() < 0.5) g.handle(id, { t: 'in', mx: dx, mz: dz });
-          g.handle(id, { t: 'cast', s: (rnd() * 4) | 0, dx, dz, d: t ? Math.hypot(dx, dz) : rnd() * 14 });
+          g.handle(id, { t: 'cast', s: (rnd() * 5) | 0, dx, dz, d: t ? Math.hypot(dx, dz) : rnd() * 14 });
         }
         else if (r < 0.2005) g.handle(id, { t: 'cast', s: 9, dx: NaN, dz: Infinity, d: -5 } as never);
         else if (r < 0.201) g.handle(id, { t: 'in', mx: 1e9, mz: NaN } as never);
@@ -56,6 +56,7 @@ for (let gi = FROM; gi < FROM + N; gi++) {
         else if (r < 0.2025) g.handle(id, { t: 'kick', id: ids[0] });
         if (g.phase === 'tavern' && rnd() < 0.05 && g.shop.length) g.handle(id, { t: 'buy', id: g.shop[(rnd() * g.shop.length) | 0].id });
         if (g.phase === 'tavern' && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
+        if (g.phase === 'perk' && rnd() < 0.03) g.handle(id, { t: 'perk', id: rnd() < 0.1 ? 'нет' : p.offer[(rnd() * p.offer.length) | 0] ?? '' });
         // Поселение: случайные улучшения (в том числе в чужой фазе и с мусорным id) и «готов»
         if (rnd() < 0.03) g.handle(id, { t: 'upgrade', b: (['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet', 'spearmen', 'bowmen', 'knights', 'catapults', 'nope'] as const)[(rnd() * 13) | 0] as never });
         if ((g.phase === 'town' || g.phase === 'siege_prep') && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });

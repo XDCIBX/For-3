@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TEMPLATE_BY_ID, emptyEquip, makeItem, type HeroClass, type Rarity } from '@game/shared';
+import { TEMPLATE_BY_ID, emptyEquip, makeItem, type Equip, type HeroClass, type PathId, type Rarity } from '@game/shared';
 import { buildWeapon } from './weapons';
 import { buildAmulet, buildRing, type Built } from './equipment';
 import { buildWarShield } from './shields';
@@ -21,7 +21,7 @@ let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let failed = false;
 const cache = new Map<string, string>();
-const queue: { key: string; tpl: string; rarity: Rarity; cls: HeroClass }[] = [];
+const queue: { key: string; make: () => string | null }[] = [];
 let pumping = false;
 
 function setup(): boolean {
@@ -187,6 +187,36 @@ function render(tpl: string, rarity: Rarity, cls: HeroClass): string | null {
   return url;
 }
 
+/** Размер портрета героя (карточка пути). */
+const PW = 330;
+const PH = 430;
+
+/** Герой в облике пути, в своём снаряжении — по пояс, чуть снизу, на прозрачном фоне. */
+function portrait(path: PathId, cls: HeroClass, eq: Equip | null): string | null {
+  if (!setup() || !renderer || !scene) return null;
+  const h = new HeroModel(cls);
+  h.setPath(path);
+  h.setEquip(eq ?? emptyEquip());
+  const still = { speed: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false };
+  // Полторы секунды жизни: плащ, пламя и парящие детали успевают занять свои места
+  for (let i = 0; i < 30; i++) h.update(0.05, still);
+  h.root.rotation.y = 0.32;
+  h.root.children[0].visible = false;
+  scene.add(h.root);
+  h.root.updateMatrixWorld(true);
+  const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.05, 60);
+  const tall = cls === 'dwarf' ? 1.05 : cls === 'werewolf' ? 1.28 : 1.22;
+  cam.position.set(0, tall * 0.95, 5.1 * (cls === 'dwarf' ? 0.94 : 1));
+  cam.lookAt(0, tall, 0);
+  renderer.setSize(PW, PH, false);
+  renderer.render(scene, cam);
+  const url = renderer.domElement.toDataURL('image/png');
+  renderer.setSize(SIZE, SIZE, false);
+  scene.remove(h.root);
+  h.dispose();
+  return url;
+}
+
 function pump() {
   pumping = true;
   const job = queue.shift();
@@ -197,7 +227,7 @@ function pump() {
   if (!cache.has(job.key)) {
     let url: string | null = null;
     try {
-      url = render(job.tpl, job.rarity, job.cls);
+      url = job.make();
     } catch (e) {
       console.warn('icon', job.key, e);
     }
@@ -221,10 +251,22 @@ export function itemIcon3d(tpl: string, rarity: Rarity, cls: HeroClass, fallback
   const url = cache.get(key);
   if (url) return `<img class="i3d" src="${url}" alt="">`;
   if (failed) return fallback;
-  if (!queue.some((q) => q.key === key)) queue.push({ key, tpl, rarity, cls });
-  if (!pumping) {
-    pumping = true;
-    requestAnimationFrame(pump);
-  }
+  order(key, () => render(tpl, rarity, cls));
+  return `<span class="i3d-wait" data-icon="${key}">${fallback}</span>`;
+}
+
+function order(key: string, make: () => string | null) {
+  if (!queue.some((q) => q.key === key)) queue.push({ key, make });
+  if (pumping) return;
+  pumping = true;
+  requestAnimationFrame(pump);
+}
+
+/** Портрет героя в облике пути; пока не готов — подмена. Снаряжение запоминается с первого заказа. */
+export function pathPortrait(path: PathId, cls: HeroClass, eq: Equip | null, fallback = ''): string {
+  const key = `path|${path}|${eq ? Object.values(eq).map((i) => i?.id ?? '-').join() : ''}`;
+  const url = cache.get(key);
+  if (url) return `<img class="i3d" src="${url}" alt="">`;
+  if (!failed) order(key, () => portrait(path, cls, eq));
   return `<span class="i3d-wait" data-icon="${key}">${fallback}</span>`;
 }

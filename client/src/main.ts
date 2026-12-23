@@ -4,23 +4,27 @@ import '@fontsource/rubik/700.css';
 import '@fontsource/rubik/800.css';
 import '@fontsource/rubik/900.css';
 import './styles.css';
+import './perks.css';
 import { BODY, PUSH } from './render/impact';
 import {
   ARENA_OBSTACLES,
   ARENA_RADIUS,
   CLASSES,
+  PATHS,
   PLAYER_RADIUS,
   MOBS,
   canMovePhase,
   type WorldData as WD,
   isPvpRound,
-  isTrollRound,
+  isBossRound,
   DRAGON_ROUND,
   LAIR_ROUND,
   isArenaPhase,
   resolveCollision,
   type GameEvent,
   type HeroClass,
+  type PathId,
+  type SkillDef,
   type Phase,
   type Rarity,
   type S2C,
@@ -44,6 +48,7 @@ import { Hud } from './ui/hud';
 import { LobbyScreen, menuScreen, settingsModal } from './ui/menu';
 import { TavernUi } from './ui/tavern';
 import { TownUi, townCurtain } from './ui/town';
+import { PerkUi, preparePaths } from './ui/perks';
 import { overScreen } from './ui/over';
 import { el, esc, onTap } from './ui/dom';
 import { sfx } from './audio/sfx';
@@ -58,6 +63,9 @@ import { clearSession, loadSession, loadSettings, saveSession, saveSettings, typ
 
 /** Последний выбранный в лобби класс — для кнопки проверки эндгейма. */
 const LAST_CLS_KEY = 'w25-last-class';
+
+/** Заставка волны с боссом: ключ текста и цвет. */
+const BOSS_BANNER: Record<number, [string, string]> = { 4: ['spider', '#c58aff'], 9: ['necro', '#6dff9a'], 14: ['twins', '#ffd561'], 19: ['trolls', '#ff7a4a'] };
 
 type Screen = 'menu' | 'lobby' | 'game';
 
@@ -77,6 +85,8 @@ class App {
   /** Открытый мир: кнопки «Открыть улучшения» и «Торговец» у площади. */
   private actBox: HTMLElement | null = null;
   private townUi: TownUi | null = null;
+  /** Окно выбора усиления или пути после волны. */
+  private perkUi: PerkUi | null = null;
   private overEl: HTMLElement | null = null;
   private pauseEl: HTMLElement | null = null;
   /** Последняя команда паузы: пока снимок её не догнал, показываем то, что нажали. */
@@ -91,8 +101,8 @@ class App {
   /** Сколько поправок уже внесено: история хранит путь без них. */
   private fixed = { x: 0, z: 0 };
   private sentInput = { mx: 0, mz: 0, t: 0 };
-  private castGuard = [0, 0, 0, 0];
-  private cdLeft = [0, 0, 0, 0];
+  private castGuard = [0, 0, 0, 0, 0];
+  private cdLeft = [0, 0, 0, 0, 0];
   private faceT = 0;
   private reconnecting = false;
 
@@ -181,6 +191,8 @@ class App {
   private clearUi() {
     this.controls?.dispose();
     this.controls = null;
+    this.perkUi?.dispose();
+    this.perkUi = null;
     this.ui.innerHTML = '';
     this.lobby = null;
     this.hud = null;
@@ -231,6 +243,8 @@ class App {
     const status =
       this.screen === 'lobby'
         ? t('steam.lobby')
+        : st.phase === 'perk'
+          ? t('steam.perk')
         : st.phase === 'tavern'
           ? t('steam.tavern')
           : st.phase === 'town' || st.phase === 'siege_prep'
@@ -304,7 +318,7 @@ class App {
       this.hud = new Hud(this.engine);
       this.hud.onPause = () => this.pauseButton();
       old.replaceWith(this.hud.el);
-      this.hud.el.style.display = this.st.phase === 'tavern' || this.st.phase === 'town' || this.st.phase === 'siege_prep' ? 'none' : '';
+      this.hud.el.style.display = App.noHud(this.st.phase) ? 'none' : '';
       this.controls?.relocalize();
       if (this.tavernUi) {
         const oldTav = this.tavernUi.el;
@@ -315,6 +329,7 @@ class App {
         oldTav.replaceWith(this.tavernUi.el);
         this.updateTavernShift();
       }
+      if (this.perkUi) this.openPerks();
       if (this.shopUi) this.closeWorldUi();
       this.actBox?.remove();
       this.actBox = null;
@@ -384,6 +399,7 @@ class App {
       },
       me?.c ?? 'warrior',
     );
+    this.controls.setClass(me?.c ?? 'warrior', me?.pt);
     this.ui.appendChild(this.controls.el);
   }
 
@@ -598,6 +614,10 @@ class App {
       this.tavernUi = null;
       this.engine.tavernLeft = this.engine.tavernRight = 0;
     }
+    if (ph !== 'perk' && this.perkUi) {
+      this.perkUi.dispose();
+      this.perkUi = null;
+    }
     // Окно поселения пересоздаётся под каждую фазу (поселение, подготовка; площадь города в открытом мире)
     this.shopUi?.el.remove();
     this.shopUi = null;
@@ -611,26 +631,28 @@ class App {
     if (this.controls) {
       // Джойстик отпускаем, только когда управление прячется; при старте волны или дуэли
       // палец, уже лежащий на джойстике, должен продолжать вести героя
-      const hide = ph === 'tavern' || ph === 'town' || ph === 'siege_prep' || ph === 'gameover';
+      const hide = App.noHud(ph) || ph === 'gameover';
       if (hide) this.controls.release();
       else this.controls.releaseSkills();
       // Сервер обнуляет ввод при расстановке героев — сразу переотправляем текущий
       this.sentInput.t = 0;
       this.controls.el.style.display = hide ? 'none' : '';
     }
-    hud.el.style.display = ph === 'tavern' || ph === 'town' || ph === 'siege_prep' ? 'none' : '';
-    if (this.st.me && this.controls) this.controls.setClass(this.st.me.c);
+    hud.el.style.display = App.noHud(ph) ? 'none' : '';
+    if (this.st.me && this.controls) this.controls.setClass(this.st.me.c, this.st.me.pt);
     this.updatePresence();
     switch (ph) {
       case 'intro': {
         const pvp = isPvpRound(st.round);
         const dragon = st.round === DRAGON_ROUND;
         const lair = st.round >= LAIR_ROUND;
+        const boss = BOSS_BANNER[st.round];
         if (dragon) hud.showBanner(t('banner.dragon'), t('banner.dragonSub'), '#ff4a2a');
+        else if (boss && isBossRound(st.round)) hud.showBanner(t(`banner.${boss[0]}` as UiKey), t(`banner.${boss[0]}Sub` as UiKey), boss[1], true);
         else
           hud.showBanner(
             pvp ? t('banner.pvp') : t('banner.wave', { n: st.round }),
-            pvp ? t('banner.pvpSub') : lair ? t('banner.lairSub') : isTrollRound(st.round) ? t('banner.bossSub') : t('banner.islandSub'),
+            pvp ? t('banner.pvpSub') : lair ? t('banner.lairSub') : t('banner.islandSub'),
             pvp ? '#ff7a5a' : lair ? '#ff8a4a' : 'var(--gold)',
           );
         sfx.fanfare();
@@ -643,6 +665,11 @@ class App {
         if (st.round >= 10) steam.achieve('WAVE_10');
         hud.showBanner(isPvpRound(st.round) ? t('banner.duelsOver') : t('banner.waveClear'), t('banner.goldEach', { n: 15 + 5 * st.round }), '#8aff7a');
         sfx.victory();
+        if (st.me) preparePaths(st.me, st.round);
+        break;
+      case 'perk':
+        this.openPerks();
+        sfx.music('calm');
         break;
       case 'tavern':
         this.tavernUi = new TavernUi(
@@ -712,6 +739,20 @@ class App {
         break;
     }
     void prev;
+  }
+
+  /** Экраны без боевого интерфейса и кнопок. */
+  private static noHud(ph: Phase): boolean {
+    return ph === 'tavern' || ph === 'town' || ph === 'siege_prep' || ph === 'perk';
+  }
+
+  private openPerks() {
+    this.perkUi?.dispose();
+    this.perkUi = new PerkUi((id) => {
+      this.conn?.send({ t: 'perk', id });
+      this.haptic(ImpactStyle.Medium);
+    });
+    this.ui.appendChild(this.perkUi.el);
   }
 
   private makeTownUi(prep = this.st.phase === 'siege_prep'): TownUi {
@@ -848,6 +889,12 @@ class App {
     this.engine.tavernRight = Math.min(0.4, 1 - side.getBoundingClientRect().left / w);
   }
 
+  /** Громкость события по расстоянию до своего героя. */
+  private near(x: number, z: number): number {
+    const at = this.engine.heroPos(this.st.myId);
+    return at ? Math.max(0, 1 - Math.hypot(at.x - x, at.z - z) / 30) : 0.6;
+  }
+
   /** Звук удара по мобу: свои — в полную силу, чужие и дальние — тише. */
   private mobHitSound(e: Extract<GameEvent, { e: 'dmg' }>) {
     const kind = this.engine.mobKind(Number(e.id));
@@ -918,6 +965,13 @@ class App {
         case 'cast': {
           const p = this.st.players.get(e.pid);
           if (!p) break;
+          if (e.s === 4) {
+            const at = this.engine.heroPos(me);
+            const far = at ? Math.hypot(at.x - p.x, at.z - p.z) : 0;
+            sfx.pathCast(p.pt as PathId, (e.pid === me ? 1 : 0.6) * Math.max(0.15, 1 - far / 40));
+            if (e.pid === me) this.haptic(ImpactStyle.Heavy);
+            break;
+          }
           const id = CLASSES[p.c].skills[e.s].id;
           if (id === 'slash' || id === 'whirl' || id === 'twin' || id === 'glaive') sfx.swing();
           else if (id === 'bolt' || id === 'spiritbolt') sfx.magic();
@@ -951,13 +1005,28 @@ class App {
           } else if (e.k === 'bossspawn') {
             sfx.slam();
             // Дракона встречает свой баннер на заставке волны
-            if (this.st.round < LAIR_ROUND) hud.showBanner(t('banner.boss'), t('banner.bossTroll'), '#ff5a3a');
-          }
+            if (this.st.phase === 'world') hud.showBanner(t('banner.boss'), '', '#ff5a3a');
+          } else sfx.fx(e.k, this.near(e.x, e.z));
           break;
         case 'mdie':
           sfx.mobDie();
           if (e.k === 'troll') steam.achieve('TROLL_SLAYER');
           if (e.by === me) this.haptic(ImpactStyle.Light);
+          break;
+        case 'combo': {
+          const a = this.st.players.get(e.a);
+          const b = this.st.players.get(e.b);
+          hud.combo(e.k, a && b ? t('combo.pair', { a: playerName(b.n), b: playerName(a.n) }) : '', e.x, e.z);
+          sfx.combo(e.k, Math.max(this.near(e.x, e.z), e.a === me || e.b === me ? 0.7 : 0));
+          if (e.a === me || e.b === me) this.haptic(ImpactStyle.Medium);
+          break;
+        }
+        case 'raise':
+          sfx.raise();
+          if (e.pid === me || e.by === me) this.haptic(ImpactStyle.Heavy);
+          break;
+        case 'perk':
+          if (e.pid !== me) sfx.click();
           break;
         case 'pdie':
           if (e.pid === me) {
@@ -1006,9 +1075,9 @@ class App {
   private syncCooldowns() {
     const me = this.st.me;
     if (!me) return;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       // Учитываем «полёт» сообщения: локальный откат не меньше серверного
-      this.cdLeft[i] = Math.max(0, me.cd[i] - (this.conn?.rtt ?? 0) / 2);
+      this.cdLeft[i] = Math.max(0, (me.cd[i] ?? 0) - (this.conn?.rtt ?? 0) / 2);
     }
   }
 
@@ -1018,9 +1087,11 @@ class App {
     if (!canMovePhase(this.st.phase)) return;
     if (this.isPaused()) return;
     if (me.st.includes('s') || me.st.includes('f')) return;
+    const def: SkillDef | undefined = s === 4 ? PATHS[me.pt as PathId]?.skill : CLASSES[me.c].skills[s];
+    if (!def) return;
     this.conn?.send({ t: 'cast', s, dx, dz, d });
     this.castGuard[s] = 0.12;
-    if ((dx || dz) && this.pred && CLASSES[me.c].skills[s].aim !== 'self') {
+    if ((dx || dz) && this.pred && def.aim !== 'self') {
       this.pred.rot = Math.atan2(dx, dz);
       this.faceT = 0.45;
     }
@@ -1157,7 +1228,7 @@ class App {
     // Следующий кадр планируем сразу: случайная ошибка в кадре не должна заморозить игру
     requestAnimationFrame((tt) => this.loop(tt));
     try {
-      const calm = this.screen !== 'game' || ['tavern', 'town', 'siege_prep', 'gameover'].includes(this.st.phase);
+      const calm = this.screen !== 'game' || ['perk', 'tavern', 'town', 'siege_prep', 'gameover'].includes(this.st.phase);
       if (!this.engine.due(t, calm || this.settings.eco)) return;
       this.frame(t);
     } catch (e) {
@@ -1177,13 +1248,14 @@ class App {
       this.controls?.update();
       this.predict(dt);
       this.sendInput();
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 5; i++) {
         this.cdLeft[i] = Math.max(0, this.cdLeft[i] - dt);
         this.castGuard[i] = Math.max(0, this.castGuard[i] - dt);
       }
       const me = this.st.me;
       if (me && this.controls) this.controls.setCooldowns(this.cdLeft, me.cdm);
       this.hud?.update(realDt, this.st, this.cdLeft);
+      this.perkUi?.update(this.st);
       this.tavernUi?.update(this.st);
       this.updatePlaza();
       this.townUi?.update(this.st);

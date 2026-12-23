@@ -24,6 +24,13 @@ export interface CreatureInput {
   skill: string;
   /** Скорость по земле, м/с. */
   v?: number;
+  /** Умение босса (web, raise, charge…) и сколько секунд оно длится; '' — нет. */
+  act?: string;
+  actT?: number;
+  /** Рыцарь на колене — ждёт, пока брат поднимет. */
+  down?: boolean;
+  /** Номер удара — для чередования вариантов. */
+  n?: number;
 }
 
 export interface Creature {
@@ -36,6 +43,15 @@ export interface Creature {
   /** Насколько заваливается на бок (рад) и когда касается земли (с). */
   readonly dieRoll?: number;
   readonly dieLand?: number;
+  /** Появление: thread — спускается по нити, leap — прыгает с неба; иначе вырастает из земли. */
+  readonly entry?: string;
+  /** Насколько поднялся над землёй (прыжок): тень бледнеет, полоса здоровья прячется. */
+  lift?: number;
+  dispose?(): void;
+  /** Модель взяли из пула: забыть прежнего моба. */
+  reset?(): void;
+  /** Умение сработало на сервере (удар о землю, залп) — подогнать показ. */
+  cue?(k: string): void;
 }
 /** Плавная ступень 0..1. */
 export const smooth01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));

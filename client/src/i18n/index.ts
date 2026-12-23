@@ -1,4 +1,4 @@
-import { CLASSES, ITEM_TEMPLATES, MOBS, RARITY, RARITIES, SLOT_NAMES, STAT_LABELS, type HeroClass, type MobKind, type Rarity, type Slot, type Stats } from '@game/shared';
+import { CLASSES, PATHS, PERKS, ITEM_TEMPLATES, MOBS, RARITY, RARITIES, SLOT_NAMES, STAT_LABELS, type HeroClass, type MobKind, type PathId, type Rarity, type Slot, type Stats } from '@game/shared';
 import { BOT_NAMES_RU, ru, type UiDict, type UiKey } from './ru';
 export type { UiKey } from './ru';
 import { en, enData } from './en';
@@ -27,8 +27,16 @@ export const LANGS: { id: Lang; name: string }[] = [
   { id: 'el', name: 'Ελληνικά' },
 ];
 
+/** Карточки усилений и пути на одном языке. */
+export interface PerkDict {
+  /** Карточка по id: [название, описание с {0}]. */
+  perks: Record<string, [string, string]>;
+  /** Путь: [название, кто это, черта, умение, описание умения]. */
+  paths: Record<PathId, [string, string, string, string, string]>;
+}
+
 /** Игровые названия на одном языке. */
-export interface DataDict {
+export interface DataDict extends PerkDict {
   classes: Record<HeroClass, { name: string; title: string; desc: string; passive: [string, string]; short?: string }>;
   /** Умение по id: [название, описание]. */
   skills: Record<string, [string, string]>;
@@ -56,7 +64,11 @@ function ruData(): DataDict {
   for (const [k, m] of Object.entries(MOBS)) mobs[k as MobKind] = m.name;
   const rarity = {} as DataDict['rarity'];
   for (const r of RARITIES) rarity[r] = RARITY[r].name;
-  return { classes, skills, items, mobs, stats: STAT_LABELS, slots: SLOT_NAMES, rarity, bots: BOT_NAMES_RU };
+  const perks: DataDict['perks'] = {};
+  for (const p of PERKS) perks[p.id] = [p.name, p.desc];
+  const paths = {} as DataDict['paths'];
+  for (const p of Object.values(PATHS)) paths[p.id] = [p.name, p.desc, p.trait, p.skill.name, p.skill.desc];
+  return { perks, paths, classes, skills, items, mobs, stats: STAT_LABELS, slots: SLOT_NAMES, rarity, bots: BOT_NAMES_RU };
 }
 
 const UI: Record<Lang, UiDict> = { ru, en, es, de, fr, it, el };
@@ -105,8 +117,8 @@ export function tServer(key: string, p?: Params): string {
   if (!(key in ru)) return key;
   const params: Params = { ...p };
   // Моб передаётся видом — подставляем название
-  if (typeof params.mob === 'string') params.mob = mobName(params.mob as MobKind);
-  for (const k of ['name', 'a', 'b', 'd', 'killer']) if (typeof params[k] === 'string') params[k] = playerName(params[k] as string);
+  for (const k of ['mob', 'mob2']) if (typeof params[k] === 'string') params[k] = mobName(params[k] as MobKind);
+  for (const k of ['name', 'by', 'a', 'b', 'd', 'killer']) if (typeof params[k] === 'string') params[k] = playerName(params[k] as string);
   return t(key as UiKey, params);
 }
 
@@ -122,6 +134,10 @@ export const passiveDesc = (c: HeroClass) => data().classes[c]?.passive[1] ?? CL
 export const skillName = (id: string) => data().skills[id]?.[0] ?? DATA.ru.skills[id]?.[0] ?? id;
 export const skillDesc = (id: string) => data().skills[id]?.[1] ?? DATA.ru.skills[id]?.[1] ?? '';
 export const mobName = (k: MobKind) => data().mobs[k] ?? MOBS[k]?.name ?? k;
+export const perkName = (id: string) => (id in PATHS ? pathText(id as PathId)[0] : data().perks[id]?.[0] ?? DATA.ru.perks[id]?.[0] ?? id);
+/** Описание карточки с местами для чисел: {0}. */
+export const perkDesc = (id: string) => data().perks[id]?.[1] ?? DATA.ru.perks[id]?.[1] ?? '';
+export const pathText = (id: PathId) => data().paths[id] ?? DATA.ru.paths[id];
 export const statLabel = (k: keyof Stats) => data().stats[k] ?? STAT_LABELS[k];
 export const slotName = (s: Slot) => data().slots[s] ?? SLOT_NAMES[s];
 export const rarityName = (r: Rarity) => data().rarity[r] ?? RARITY[r].name;

@@ -2014,3 +2014,238 @@ export function moonTex() {
     }
   });
 }
+
+/** Паутина: спицы и провисающие нити, края рваные. Белая маска. */
+export function webTex() {
+  return make('web', 512, (g, s, r) => {
+    const c = s / 2;
+    g.lineCap = 'round';
+    const n = 15;
+    const an = Array.from({ length: n }, (_, i) => ((i + r.range(-0.22, 0.22)) / n) * Math.PI * 2);
+    const len = an.map(() => c * r.range(0.8, 0.98));
+    // Мягкая пелена
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(255,255,255,0.5)');
+    gr.addColorStop(0.35, 'rgba(255,255,255,0.2)');
+    gr.addColorStop(0.95, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, s, s);
+    an.forEach((a, i) => {
+      g.strokeStyle = 'rgba(255,255,255,0.95)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(c, c);
+      g.lineTo(c + Math.cos(a) * len[i], c + Math.sin(a) * len[i]);
+      g.stroke();
+    });
+    for (let k = 1; k <= 11; k++) {
+      g.lineWidth = 2.6;
+      g.strokeStyle = `rgba(255,255,255,${0.9 - k * 0.03})`;
+      for (let i = 0; i < n; i++) {
+        if (k > 8 && r.next() < 0.3) continue;
+        const j = (i + 1) % n;
+        const q = k / 12 + r.range(-0.012, 0.012);
+        const [ra, rb] = [len[i] * q, len[j] * q];
+        const am = an[i] + (((an[j] - an[i] + Math.PI * 4) % (Math.PI * 2)) / 2);
+        const rm = ((ra + rb) / 2) * 0.86;
+        g.beginPath();
+        g.moveTo(c + Math.cos(an[i]) * ra, c + Math.sin(an[i]) * ra);
+        g.quadraticCurveTo(c + Math.cos(am) * rm, c + Math.sin(am) * rm, c + Math.cos(an[j]) * rb, c + Math.sin(an[j]) * rb);
+        g.stroke();
+      }
+    }
+    // Комки в узлах
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    for (let i = 0; i < 26; i++) {
+      const a = an[(r.next() * n) | 0];
+      const q = r.range(0.1, 0.85) * c;
+      g.beginPath();
+      g.arc(c + Math.cos(a) * q, c + Math.sin(a) * q, r.range(2, 6), 0, 7);
+      g.fill();
+    }
+  }, false);
+}
+
+/** Водоворот: рукава спирали, к краю тают. Белая маска. */
+export function swirlTex() {
+  return make('swirl', 256, (g, s) => {
+    const im = g.createImageData(s, s);
+    for (let y = 0; y < s; y++)
+      for (let x = 0; x < s; x++) {
+        const [u, v] = [(x + 0.5) / s * 2 - 1, (y + 0.5) / s * 2 - 1];
+        const d = Math.hypot(u, v);
+        const a = Math.atan2(v, u);
+        const w = 0.5 + 0.5 * Math.sin(a * 4 + Math.log(d + 0.03) * 7);
+        const w2 = 0.5 + 0.5 * Math.sin(a * 9 + Math.log(d + 0.03) * 13 + 1);
+        const f = Math.pow(w, 2.2) * 0.8 + Math.pow(w2, 5) * 0.45;
+        const e = Math.max(0, 1 - Math.pow(d, 3)) * Math.min(1, d * 3.2);
+        const i = (y * s + x) * 4;
+        im.data[i] = im.data[i + 1] = im.data[i + 2] = 255;
+        im.data[i + 3] = 255 * Math.min(1, f * e);
+      }
+    g.putImageData(im, 0, 0);
+  }, false);
+}
+
+/** Солнечная печать: лучи, кольца и крест — освящённая земля паладина. Белая маска. */
+export function sigilTex() {
+  return make('sigil', 512, (g, s) => {
+    const c = s / 2;
+    g.translate(c, c);
+    g.strokeStyle = g.fillStyle = '#fff';
+    const ring = (r: number, w: number, a = 1) => {
+      g.globalAlpha = a;
+      g.lineWidth = w;
+      g.beginPath();
+      g.arc(0, 0, r, 0, 7);
+      g.stroke();
+    };
+    ring(c * 0.95, 7);
+    ring(c * 0.88, 2.5, 0.8);
+    ring(c * 0.62, 4);
+    ring(c * 0.3, 5);
+    for (let i = 0; i < 24; i++) {
+      g.save();
+      g.rotate((i / 24) * Math.PI * 2);
+      g.globalAlpha = i % 2 ? 0.6 : 0.95;
+      g.beginPath();
+      g.moveTo(-(i % 2 ? 5 : 10), -c * 0.64);
+      g.lineTo(0, -c * (i % 2 ? 0.76 : 0.87));
+      g.lineTo(i % 2 ? 5 : 10, -c * 0.64);
+      g.fill();
+      g.restore();
+    }
+    for (let i = 0; i < 4; i++) {
+      g.save();
+      g.rotate((i / 4) * Math.PI * 2);
+      g.globalAlpha = 0.95;
+      g.beginPath();
+      g.moveTo(-6, -c * 0.05);
+      g.lineTo(-20, -c * 0.56);
+      g.lineTo(0, -c * 0.6);
+      g.lineTo(20, -c * 0.56);
+      g.lineTo(6, -c * 0.05);
+      g.fill();
+      g.rotate(Math.PI / 4);
+      g.globalAlpha = 0.7;
+      g.beginPath();
+      g.moveTo(-4, -c * 0.32);
+      g.lineTo(0, -c * 0.58);
+      g.lineTo(4, -c * 0.32);
+      g.fill();
+      g.restore();
+    }
+  }, false);
+}
+
+/** Поверхность светлой луны (развёртка шара). */
+export function paleMoonTex() {
+  return make('paleMoon', 256, (g, s, r) => {
+    g.fillStyle = '#e8f0ff';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 70; i++) {
+      const y = r.range(s * 0.12, s * 0.88);
+      const x = r.range(0, s);
+      const rr = i < 14 ? r.range(16, 40) : r.range(2, 9);
+      for (const dx of [-s, 0, s]) {
+        const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, rr);
+        gr.addColorStop(0, `rgba(120,146,200,${i < 14 ? 0.5 : 0.65})`);
+        gr.addColorStop(0.75, `rgba(130,155,205,${i < 14 ? 0.32 : 0.5})`);
+        gr.addColorStop(1, 'rgba(140,165,210,0)');
+        g.fillStyle = gr;
+        g.fillRect(x + dx - rr, y - rr, rr * 2, rr * 2);
+      }
+    }
+  });
+}
+
+/** Ветер: горизонтальные рваные струи (замкнуты по кругу), сверху и снизу тают. Белая маска для стенок бурана. */
+export function windTex() {
+  return make('wind', 256, (g, s, r) => {
+    for (let i = 0; i < 130; i++) {
+      const y = s * (0.04 + 0.92 * r.next());
+      const k = Math.sin((y / s) * Math.PI);
+      const L = r.range(s * 0.12, s * 0.6);
+      const x = r.range(0, s);
+      const h = r.range(2, i % 5 ? 7 : 22);
+      const a = r.range(0.25, i % 5 ? 0.9 : 0.35) * Math.pow(k, 0.7);
+      for (const dx of [-s, 0, s]) {
+        const gr = g.createLinearGradient(x + dx, 0, x + dx + L, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.75, `rgba(255,255,255,${a})`);
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr;
+        g.fillRect(x + dx, y, L, h);
+      }
+    }
+  });
+}
+
+/** Граница большой зоны: тонкая яркая кромка, мягкий отсвет внутрь и риски по кругу. Белая маска. */
+export function rimTex() {
+  return make('rim', 512, (g, s) => {
+    const c = s / 2;
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(255,255,255,0.05)');
+    gr.addColorStop(0.7, 'rgba(255,255,255,0.1)');
+    gr.addColorStop(0.92, 'rgba(255,255,255,0.38)');
+    gr.addColorStop(0.935, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.96, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.975, 'rgba(255,255,255,0.2)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, s, s);
+    g.translate(c, c);
+    g.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let i = 0; i < 48; i++) {
+      g.save();
+      g.rotate((i / 48) * Math.PI * 2);
+      const L = i % 4 ? 0.025 : 0.065;
+      g.fillRect(-1.5, -c * 0.915, 3, c * L);
+      g.restore();
+    }
+  }, false);
+}
+
+/** Клуб тучи: кучевые завитки с рваным краем. Белая маска, низ темнее. */
+export function cloudTex() {
+  return make('cloud', 256, (g, s, r) => {
+    const c = s / 2;
+    for (let i = 0; i < 70; i++) {
+      const a = r.range(0, 6.28);
+      const d = Math.sqrt(r.next()) * s * 0.27;
+      const rr = s * r.range(0.07, 0.2);
+      const x = c + Math.cos(a) * d * 1.15;
+      const y = c + Math.sin(a) * d * 0.85;
+      const v = Math.round(150 + 105 * Math.max(0, Math.min(1, 0.75 - (y - c) / (s * 0.5))));
+      const gr = g.createRadialGradient(x - rr * 0.2, y - rr * 0.3, 0, x, y, rr);
+      gr.addColorStop(0, `rgba(${v},${v},${v},0.55)`);
+      gr.addColorStop(0.6, `rgba(${v},${v},${v},0.3)`);
+      gr.addColorStop(1, `rgba(${v},${v},${v},0)`);
+      g.fillStyle = gr;
+      g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+  }, false);
+}
+
+/** Поток энергии: поперёк — мягкий жгут, вдоль — бегущие струи (повторяется по v). Белая маска. */
+export function streamTex() {
+  return make('stream', 256, (g, s, r) => {
+    const im = g.createImageData(s, s);
+    const ph = Array.from({ length: 5 }, () => r.range(0, 6.28));
+    for (let y = 0; y < s; y++)
+      for (let x = 0; x < s; x++) {
+        const u = ((x + 0.5) / s) * 2 - 1;
+        const v = (y / s) * Math.PI * 2;
+        const w = 0.13 * Math.sin(v * 2 + ph[0]) + 0.08 * Math.sin(v * 5 + ph[1]);
+        const core = Math.exp(-(((u - w * 0.5) / 0.3) ** 2));
+        const wis = Math.exp(-(((u - 0.4 * Math.sin(v * 3 + ph[2])) / 0.09) ** 2)) * 0.6 + Math.exp(-(((u - 0.55 * Math.sin(v * 2 + ph[3])) / 0.07) ** 2)) * 0.5;
+        const e = Math.max(0, 1 - Math.abs(u) ** 3);
+        const n = 0.8 + 0.2 * Math.sin(v * 7 + u * 5 + ph[4]);
+        const i = (y * s + x) * 4;
+        im.data[i] = im.data[i + 1] = im.data[i + 2] = 255;
+        im.data[i + 3] = 255 * Math.min(1, (core * n + wis) * e);
+      }
+    g.putImageData(im, 0, 0);
+  });
+}

@@ -52,7 +52,7 @@ export class ClientState {
     for (const p of s.P) {
       seen.add(p.id);
       const old = this.players.get(p.id);
-      this.players.set(p.id, { ...p, eq: p.eq ?? old?.eq ?? null, stats: p.stats ?? old?.stats ?? null, town: p.town ?? old?.town });
+      this.players.set(p.id, { ...p, eq: p.eq ?? old?.eq ?? null, stats: p.stats ?? old?.stats ?? null, town: p.town ?? old?.town, pk: p.pk ?? old?.pk, of: p.of ?? old?.of });
     }
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     this.order = s.P.map((p) => p.id);

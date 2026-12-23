@@ -821,6 +821,8 @@ input.field:focus {
 .banner.show {
   animation: banner 2.4s ease-out forwards;
 }
+.banner.show.long { animation-duration: 4.2s; }
+.banner.long { padding: 0 6vw; }
 @keyframes banner {
   0% { opacity: 0; transform: scale(0.4) rotate(-6deg); }
   12% { opacity: 1; transform: scale(1.12) rotate(2deg); }
@@ -1042,7 +1044,7 @@ input.field:focus {
 }
 .cancel-zone {
   position: absolute;
-  right: calc(270px + var(--sar));
+  right: calc(308px + var(--sar));
   bottom: calc(30px + var(--sab));
   width: 64px;
   height: 64px;

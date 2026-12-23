@@ -1,5 +1,6 @@
-import { CLASSES, type HeroClass, type SkillDef } from '@game/shared';
+import { CLASSES, PATHS, type HeroClass, type PathId, type SkillDef } from '@game/shared';
 import { skillIcon } from '../ui/icons';
+import { pathIcon } from '../ui/perkIcons';
 import type { AimState } from '../render/engine';
 import { t } from '../i18n';
 
@@ -18,7 +19,7 @@ const PAD_DEAD = 0.22;
 const padAxis = (v: number | undefined) => (v === undefined || Math.abs(v) < PAD_DEAD ? 0 : (v - Math.sign(v) * PAD_DEAD) / (1 - PAD_DEAD));
 /**
  * Раскладка геймпада (стандартная, как у Xbox): A/RT — атака (удержание — серия),
- * X/LB — умение 1, Y/RB — умение 2, B/LT — умение 3, Start — пауза.
+ * X/LB — умение 1, Y/RB — умение 2, B — умение 3, LT — умение пути, Start — пауза.
  */
 const PAD_SKILLS: [number, number][] = [
   [2, 1],
@@ -26,10 +27,10 @@ const PAD_SKILLS: [number, number][] = [
   [3, 2],
   [5, 2],
   [1, 3],
-  [6, 3],
+  [6, 4],
 ];
 
-const AIM_COLORS = [0xffffff, 0xffd04a, 0x7ae0ff, 0xff7a5a];
+const AIM_COLORS = [0xffffff, 0xffd04a, 0x7ae0ff, 0xff7a5a, 0xffe08a];
 const DRAG_DEAD = 14;
 const DRAG_MAX = 95;
 
@@ -52,9 +53,10 @@ export class Controls {
   private cancel: HTMLElement;
   private overCancel = false;
   private mouse: { x: number; y: number; t: number } | null = null;
-  private wasReady = [true, true, true, true];
-  private lastP = ['', '', '', ''];
+  private wasReady = [true, true, true, true, true];
+  private lastP = ['', '', '', '', ''];
   private cls: HeroClass | null = null;
+  private path = '';
   private disposers: (() => void)[] = [];
   /** Кнопки геймпада, нажатые в прошлом кадре (для срабатывания по нажатию). */
   private padPrev: boolean[] = [];
@@ -75,6 +77,7 @@ export class Controls {
         <div class="sk s1" data-s="1"><div class="si"></div><div class="cd"></div><div class="cdt"></div><div class="key">1</div></div>
         <div class="sk s2" data-s="2"><div class="si"></div><div class="cd"></div><div class="cdt"></div><div class="key">2</div></div>
         <div class="sk s3" data-s="3"><div class="si"></div><div class="cd"></div><div class="cdt"></div><div class="key">3</div></div>
+        <div class="sk s4" data-s="4" hidden><div class="si"></div><div class="cd"></div><div class="cdt"></div><div class="key">4</div></div>
       </div>`;
     this.joy = this.el.querySelector('.joy')!;
     this.knob = this.el.querySelector('.knob')!;
@@ -146,12 +149,30 @@ export class Controls {
     });
   }
 
-  setClass(cls: HeroClass) {
+  setClass(cls: HeroClass, path = '') {
+    this.setPath(path, cls !== this.cls);
     // Иконки перерисовываем только при смене класса — иначе кнопки мигают на каждой смене фазы
     if (cls === this.cls) return;
     this.cls = cls;
-    this.defs = CLASSES[cls].skills;
-    this.btns.forEach((b, i) => (b.querySelector('.si')!.innerHTML = skillIcon(this.defs[i].id)));
+    this.defs = [...CLASSES[cls].skills, ...this.defs.slice(4)];
+    this.btns.slice(0, 4).forEach((b, i) => (b.querySelector('.si')!.innerHTML = skillIcon(this.defs[i].id)));
+  }
+
+  /** Пятая кнопка — умение пути: появляется, когда путь выбран. */
+  private setPath(path: string, force: boolean) {
+    if (path === this.path && !force) return;
+    this.path = path;
+    const def = path ? PATHS[path as PathId] : null;
+    const b = this.btns[4];
+    b.hidden = !def;
+    if (!def) {
+      this.defs.length = Math.min(this.defs.length, 4);
+      return;
+    }
+    while (this.defs.length < 4) this.defs.push(def.skill);
+    this.defs[4] = def.skill;
+    b.style.setProperty('--pc', def.color);
+    b.querySelector('.si')!.innerHTML = pathIcon(def.id);
   }
 
   /**
@@ -288,9 +309,10 @@ export class Controls {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     this.keys.add(e.code);
     if (e.repeat) return;
-    const map: Record<string, number> = { Space: 0, KeyJ: 0, Digit1: 1, KeyQ: 1, KeyK: 1, Digit2: 2, KeyE: 2, KeyL: 2, Digit3: 3, KeyR: 3, Semicolon: 3 };
+    const map: Record<string, number> = { Space: 0, KeyJ: 0, Digit1: 1, KeyQ: 1, KeyK: 1, Digit2: 2, KeyE: 2, KeyL: 2, Digit3: 3, KeyR: 3, Semicolon: 3, Digit4: 4, KeyF: 4 };
     if (e.code in map) {
       e.preventDefault();
+      if (!this.defs[map[e.code]]) return;
       this.castToMouse(map[e.code]);
     }
   }
@@ -358,7 +380,7 @@ export class Controls {
     const rm = Math.hypot(rx, rz);
     this.padAim = rm > 0.3 ? { x: rx / rm, z: rz / rm, m: Math.min(1, rm) } : null;
     if (this.enabled) {
-      for (const [b, slot] of PAD_SKILLS) if (pressed(b) && this.host.ready(slot)) this.castPad(slot);
+      for (const [b, slot] of PAD_SKILLS) if (pressed(b) && this.defs[slot] && this.host.ready(slot)) this.castPad(slot);
     }
     if (pressed(9)) this.host.pause?.();
     this.padPrev = gp.buttons.map((_, i) => btn(i));
@@ -376,7 +398,7 @@ export class Controls {
   private cdEls: { cd: HTMLElement; cdt: HTMLElement; txt: string }[] = [];
 
   setCooldowns(cd: number[], cdm: number[]) {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.defs.length; i++) {
       const b = this.btns[i];
       const el = (this.cdEls[i] ??= { cd: b.querySelector('.cd')!, cdt: b.querySelector('.cdt')!, txt: '' });
       const frac = cdm[i] > 0 ? Math.max(0, Math.min(1, cd[i] / cdm[i])) : 0;
@@ -393,6 +415,7 @@ export class Controls {
         void b.offsetWidth;
         b.classList.add('ready');
       }
+      if (i === 4 && b.classList.contains('up') !== ready) b.classList.toggle('up', ready);
       this.wasReady[i] = ready;
     }
   }

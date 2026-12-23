@@ -167,7 +167,7 @@ function helpModal(): HTMLElement {
       <div class="panel" style="width:min(560px,94vw);max-height:100%;overflow-y:auto">
         <h2>${t('help.title')}</h2>
         <div style="font-size:14px;line-height:1.45">
-          ${(['help.p1', 'help.p2', 'help.p3', 'help.p4', 'help.p5', 'help.p6', 'help.p7', 'help.p8'] as const).map((k) => `<p>${t(k)}</p>`).join('')}
+          ${(['help.p1', 'help.p2', 'help.p3', 'help.p4', 'help.p5', 'help.p6', 'help.p9', 'help.p10', 'help.p7', 'help.p8'] as const).map((k) => `<p>${t(k)}</p>`).join('')}
         </div>
         <button class="btn gold" id="ok">${t('help.ok')}</button>
       </div>
