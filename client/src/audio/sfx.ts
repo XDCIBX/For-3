@@ -290,6 +290,27 @@ class Sfx {
     this.noise(1.1, 0.22, 300, 0.7, 'bandpass', 0, 6);
     [392, 523, 659].forEach((f, i) => this.tone(f, 0.6, 'sine', 0.08, 1, 0.5 + i * 0.12));
   }
+  /** Ворота города: заскрипели и пошли, створки сошлись, решётка упала. */
+  gate(e: 'open' | 'shut' | 'grate', vol: number, big: boolean) {
+    if (vol < 0.05 || this.throttle(`gate${e}`, 200)) return;
+    const v = Math.min(1, vol);
+    if (e === 'open') {
+      // Щелчок засова, затем протяжный скрип петель
+      this.noise(0.05, v * 0.35, 1400, 2);
+      this.tone(170, 0.07, 'triangle', v * 0.2, 0.6);
+      for (let i = 0; i < 5; i++) this.tone(215 + (i % 2) * 34 + i * 16, 0.15, 'sawtooth', v * 0.022, 1.25, 0.14 + i * 0.12);
+      this.noise(0.75, v * 0.12, 420, 3, 'bandpass', 0.12, 1.7);
+      if (big) for (let i = 0; i < 6; i++) this.noise(0.04, v * 0.16, 2600, 5, 'bandpass', 0.06 + i * 0.075);
+    } else if (e === 'shut') {
+      this.tone(big ? 72 : 95, 0.3, 'sine', v * 0.5, 0.5);
+      this.noise(0.16, v * 0.5, 480, 0.8, 'lowpass');
+      this.noise(0.05, v * 0.25, 1500, 2, 'bandpass', 0.24);
+    } else {
+      this.noise(0.12, v * 0.35, 2400, 4);
+      for (const f of [523, 811, 1240]) this.tone(f, 0.35, 'triangle', v * 0.05, 0.96);
+      this.tone(80, 0.2, 'sine', v * 0.35, 0.5);
+    }
+  }
   bell() {
     this.tone(1046, 1.2, 'sine', 0.2);
     this.tone(2093, 0.8, 'sine', 0.06);

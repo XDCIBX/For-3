@@ -879,7 +879,7 @@ test('сквозь дома поселения не пройти: ни в отк
   }
 });
 
-test('торговцы открытого мира: товар как в таверне, покупка только у прилавка, новый товар каждые 5 минут', () => {
+test('торговцы открытого мира: товар как в таверне, покупка только у прилавка, новый товар за золото и перед осадами', () => {
   const g = new Game(91);
   const a = g.addPlayer('Аня') as Player;
   g.startRound = 25;
@@ -888,7 +888,7 @@ test('торговцы открытого мира: товар как в тав�
   assert.equal(g.phase, 'world');
   assert.ok(g.shop.length >= 6, 'товар есть сразу');
   const snap = g.snapshot();
-  assert.equal(snap.sr, 300);
+  assert.equal(snap.sr, 270, '5 минут мира минус 30 секунд');
   assert.ok(g.snapshot().sr !== undefined);
   a.gold = 1e6;
   // Вдали от торговца купить нельзя
@@ -905,18 +905,83 @@ test('торговцы открытого мира: товар как в тав�
   assert.equal(a.equip[it.slot]?.id, it.id);
   assert.ok(!g.shop.some((i) => i.id === it.id));
   assert.ok(a.hp < a.stats.maxHp * 0.5, 'не вылечился');
-  // Через 5 минут — новый товар
-  const before = g.shop.map((i) => i.id).join();
-  g.timer = 900;
-  run(g, 301);
+  const goods = () => g.shop.map((i) => i.id).join();
+  // Новый товар сразу — за 1000 золота, только у торговца; двойное нажатие платит один раз
+  a.gold = 999;
+  let before = goods();
+  g.handle(a.id, { t: 'reroll' });
+  assert.equal(goods(), before, 'не хватает золота');
+  a.gold = 5000;
+  const at = { x: a.x, z: a.z };
+  a.x = a.z = 0;
+  g.handle(a.id, { t: 'reroll' });
+  assert.equal(goods(), before, 'не у торговца');
+  a.x = at.x;
+  a.z = at.z;
+  g.handle(a.id, { t: 'reroll' });
+  g.handle(a.id, { t: 'reroll' });
+  assert.notEqual(goods(), before);
+  assert.equal(a.gold, 4000);
+  // Дальше сам товар меняется один раз — за 30 секунд до осад
+  before = goods();
+  run(g, 268);
+  assert.equal(goods(), before);
+  run(g, 3);
   assert.equal(g.phase, 'world');
-  assert.notEqual(g.shop.map((i) => i.id).join(), before);
-  assert.ok(g.shopT > 290);
+  assert.notEqual(goods(), before);
+  assert.ok(g.timer > 28 && g.timer < 30.5, `осталось ${g.timer}`);
+  before = goods();
+  run(g, 20);
+  assert.equal(goods(), before);
+  assert.equal(g.snapshot().sr, 0);
   // Подготовка к осаде — лавка закрыта
   g.timer = 0.01;
   run(g, 0.2);
   assert.equal(g.phase, 'siege_prep');
   assert.equal(g.shop.length, 0);
+});
+
+test('открытый мир: нетронутый моб бросает погоню у края поводка, а ударивший его герой уводит его за собой через всю карту', () => {
+  const chase = (hit: boolean) => {
+    const g = new Game(92);
+    const a = g.addPlayer('Аня') as Player;
+    g.startRound = 25;
+    g.startGame();
+    g['enterWorld']();
+    run(g, 2);
+    const m = [...g.mobs.values()].find((q) => q.kind === 'direwolf')!;
+    for (const q of [...g.mobs.values()]) if (q !== m) g.mobs.delete(q.id);
+    g.camps = [];
+    m.hp = m.maxHp = 1e6;
+    a.stats.maxHp = a.hp = 1e9;
+    a.x = m.x * 0.94;
+    a.z = m.z * 0.94;
+    if (hit) g.damageMob(m, 5, false, a.id);
+    const home = m.home!;
+    let far = 0;
+    // Герой уходит к центру карты и дальше, моб видит его в нескольких шагах перед собой
+    const step = () => {
+      const d = Math.hypot(a.x - m.x, a.z - m.z);
+      if (d < 9) {
+        const r = Math.hypot(home.x, home.z);
+        a.x -= (home.x / r) * 0.22;
+        a.z -= (home.z / r) * 0.22;
+      }
+      run(g, 0.05);
+      far = Math.max(far, Math.hypot(m.x - home.x, m.z - home.z));
+    };
+    for (let i = 0; i < 500; i++) step();
+    return { g, a, m, far };
+  };
+  const calm = chase(false);
+  assert.ok(calm.far < 27, `нетронутый ушёл на ${calm.far}`);
+  const angry = chase(true);
+  assert.ok(angry.far > 40, `ударенный ушёл на ${angry.far}`);
+  // Герой пал — моб возвращается к лагерю
+  angry.a.alive = false;
+  angry.a.respawn = 1e9;
+  run(angry.g, 40);
+  assert.ok(Math.hypot(angry.m.x - angry.m.home!.x, angry.m.z - angry.m.home!.z) < 6, 'вернулся домой');
 });
 
 test('хутора открытого мира: дом твёрдый, внутри хутора нет деревьев, камней и лагерей, дорога свободна', () => {

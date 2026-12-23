@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Rarity } from '@game/shared';
 import { G, RARITY_HEX, addOutline, faceted, part, toon } from './toon';
 import { torsoFrontZ } from './anatomy';
-import { clothTex, leatherTex, metalTex, softTex, woodTex } from './textures';
+import { leatherTex, metalTex, softTex, woodTex } from './textures';
 import { lathe, plate, tube, wrap } from './forge';
 import { fine } from './details';
 
@@ -355,72 +355,28 @@ export function buildRing(hand: THREE.Object3D, r: Rarity, out: Built, tpl = 'ri
 
 // ================================================================== Щит воина
 
-/**
- * Щит воина зависит от лат: без лат и с простыми — круглый дощатый с железным умбоном;
- * с латами редких и выше — геральдический щит цвета табарда со стальной окантовкой,
- * шевроном, заклёпками и (с эпических) камнем в умбоне.
- */
-export function buildShield(g: THREE.Group, r: Rarity | null, out?: Built) {
+/** Рыцарский щит воина без оружия из лавки. Со своим оружием щит другой — см. shields.ts (buildWarShield). */
+export function buildShield(g: THREE.Group, out?: Built) {
   const put = (o: THREE.Object3D) => (out ? add(g, out, o) : g.add(o));
-  const rank = r ? RANK[r] : 0;
-  {
-    // Изнанка: доски с набитыми поперечинами, ручка под кулаком и ремень на предплечье
-    const LT = { outline: false as const, map: leatherTex(), rough: 0.8 };
-    if (!(r && rank === 0)) {
-      put(part(plate('shieldback', [[-0.27, 0.33], [0.27, 0.33], [0.275, 0.08], [0.24, -0.1], [0.16, -0.25], [0, -0.4], [-0.16, -0.25], [-0.24, -0.1], [-0.275, 0.08]], 0.014, 0.003), 0x8a5a34, { pos: [0, 0, -0.043], outline: false, map: woodTex(), rough: 0.85 }));
-      if (fine()) for (const x of [-0.14, 0, 0.14]) put(part(G.box(0.007, x === 0 ? 0.7 : 0.55, 0.004), 0x4a2c18, { pos: [x, x === 0 ? -0.03 : 0.05, -0.051], outline: false }));
-      for (const y of [0.24, -0.08]) put(part(G.box(y > 0 ? 0.5 : 0.42, 0.04, 0.012), 0x6a6e74, { pos: [0, y, -0.054], outline: false, metal: 0.75, rough: 0.4 }));
-    }
-    // Щит висит вертикально, предплечье проходит за ним поперёк: ручка под кулаком стоймя, ремень — петлёй вокруг руки
-    put(part(tube('shgrip2', [[-0.062, 0.175, -0.045], [-0.062, 0.155, -0.088], [-0.062, 0.05, -0.097], [-0.062, -0.055, -0.088], [-0.062, -0.075, -0.045]], 0.02, 0.02, 7, 18), 0x4a2a18, LT));
-    put(part(tube('shstrap2', [[-0.2, 0.17, -0.04], [-0.2, 0.165, -0.13], [-0.2, 0.115, -0.2], [-0.2, 0.05, -0.215], [-0.2, -0.015, -0.2], [-0.2, -0.065, -0.13], [-0.2, -0.07, -0.04]], 0.012, 0.012, 6, 28, 2.4), 0x4a2a18, LT));
-    if (fine()) for (const [x, y] of [[-0.062, 0.19], [-0.062, -0.09], [-0.2, 0.185], [-0.2, -0.085]]) put(part(G.sphere(0.013, 7, 5), 0xc9a24a, { pos: [x, y, -0.052], outline: false, metal: 0.9, rough: 0.3 }));
-  }
-  if (!r) {
-    // Рыцарский щит (базовый воин): стальная окантовка, поле в четверти (жёлтое и красное), выпуклый крест-паттэ
-    const heater: [number, number][] = [[-0.28, 0.34], [0.28, 0.34], [0.285, 0.08], [0.25, -0.1], [0.17, -0.26], [0, -0.42], [-0.17, -0.26], [-0.25, -0.1], [-0.285, 0.08]];
-    const big = heater.map(([x, y]) => [x * 1.1, y * 1.08 - 0.004] as [number, number]);
-    put(part(plate('kheaterrim', big, 0.05, 0.014), 0xa9b2bb, { pos: [0, 0, -0.012], outline: 0.025, metal: 0.78, rough: 0.3, map: metalTex() }));
-    put(part(plate('kheater', heater, 0.05, 0.008), 0xe0b450, { outline: false, rough: 0.6 }));
-    for (const [sx, sy] of [[1, 1], [-1, -1]] as const) {
-      const q = clipQuadrant(heater, sx, sy);
-      put(part(plate(`kquarter${sx}`, q, 0.012, 0.002), 0xc0412e, { pos: [0, 0, 0.022], outline: false, rough: 0.6 }));
-    }
-    put(part(plate('kcross', crossPattee(0.035, 0.085, 0.22, 0.3, 0.2), 0.022, 0.007), 0xa8321f, { pos: [0, -0.02, 0.03], outline: false, rough: 0.5 }));
-    return;
-  }
-  if (rank === 0) {
-    put(part(G.cyl(0.34, 0.34, 0.06, 22), 0x9a4a2c, { rot: [Math.PI / 2, 0, 0], outline: 0.03, map: woodTex(), rough: 0.8 }));
-    for (const x of [-0.17, 0, 0.17]) put(part(G.box(0.008, x === 0 ? 0.66 : 0.6, 0.012), 0x4a2a18, { pos: [x + 0.085, 0, 0.031], outline: false }));
-    put(part(G.box(0.62, 0.035, 0.014), 0x6a6e74, { pos: [0, 0.12, 0.032], outline: false, metal: 0.7, rough: 0.45 }));
-    put(part(G.box(0.62, 0.035, 0.014), 0x6a6e74, { pos: [0, -0.12, 0.032], outline: false, metal: 0.7, rough: 0.45 }));
-    put(part(G.torus(0.34, 0.03, Math.PI * 2, 6, 28), 0x7c8189, { outline: false, metal: 0.75, rough: 0.4 }));
-    put(part(lathe('shboss', [[0, 0.075], [0.05, 0.065], [0.085, 0.03], [0.1, 0.005], [0.1, 0]], 14), 0x8a9098, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 0.03], outline: false, metal: 0.8, rough: 0.35 }));
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      put(part(G.sphere(0.014, 6, 4), 0x9aa0a8, { pos: [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.032], outline: false, metal: 0.8 }));
-    }
-    return;
-  }
-  const st = STEEL[r];
-  const tr = PTRIM[r];
-  const cl = TABARD[r];
+  // Изнанка: доски с набитыми поперечинами, ручка под кулаком и ремень на предплечье
+  const LT = { outline: false as const, map: leatherTex(), rough: 0.8 };
+  put(part(plate('shieldback', [[-0.27, 0.33], [0.27, 0.33], [0.275, 0.08], [0.24, -0.1], [0.16, -0.25], [0, -0.4], [-0.16, -0.25], [-0.24, -0.1], [-0.275, 0.08]], 0.014, 0.003), 0x8a5a34, { pos: [0, 0, -0.043], outline: false, map: woodTex(), rough: 0.85 }));
+  if (fine()) for (const x of [-0.14, 0, 0.14]) put(part(G.box(0.007, x === 0 ? 0.7 : 0.55, 0.004), 0x4a2c18, { pos: [x, x === 0 ? -0.03 : 0.05, -0.051], outline: false }));
+  for (const y of [0.24, -0.08]) put(part(G.box(y > 0 ? 0.5 : 0.42, 0.04, 0.012), 0x6a6e74, { pos: [0, y, -0.054], outline: false, metal: 0.75, rough: 0.4 }));
+  // Щит висит вертикально, предплечье проходит за ним поперёк: ручка под кулаком стоймя, ремень — петлёй вокруг руки
+  put(part(tube('shgrip2', [[-0.062, 0.175, -0.045], [-0.062, 0.155, -0.088], [-0.062, 0.05, -0.097], [-0.062, -0.055, -0.088], [-0.062, -0.075, -0.045]], 0.02, 0.02, 7, 18), 0x4a2a18, LT));
+  put(part(tube('shstrap2', [[-0.2, 0.17, -0.04], [-0.2, 0.165, -0.13], [-0.2, 0.115, -0.2], [-0.2, 0.05, -0.215], [-0.2, -0.015, -0.2], [-0.2, -0.065, -0.13], [-0.2, -0.07, -0.04]], 0.012, 0.012, 6, 28, 2.4), 0x4a2a18, LT));
+  if (fine()) for (const [x, y] of [[-0.062, 0.19], [-0.062, -0.09], [-0.2, 0.185], [-0.2, -0.085]]) put(part(G.sphere(0.013, 7, 5), 0xc9a24a, { pos: [x, y, -0.052], outline: false, metal: 0.9, rough: 0.3 }));
+  // Рыцарский щит (базовый воин): стальная окантовка, поле в четверти (жёлтое и красное), выпуклый крест-паттэ
   const heater: [number, number][] = [[-0.28, 0.34], [0.28, 0.34], [0.285, 0.08], [0.25, -0.1], [0.17, -0.26], [0, -0.42], [-0.17, -0.26], [-0.25, -0.1], [-0.285, 0.08]];
-  const big = heater.map(([x, y]) => [x * 1.09, y * 1.07 - 0.005] as [number, number]);
-  put(part(plate('heaterrim', big, 0.05, 0.012), st, { pos: [0, 0, -0.012], outline: 0.025, metal: 0.78, rough: 0.28, map: metalTex() }));
-  put(part(plate('heater', heater, 0.05, 0.008), cl, { outline: false, map: clothTex(), rough: 0.55, metal: 0.15 }));
-  // Шеврон и окантовка шеврона
-  const chev: [number, number][] = [[-0.25, -0.12], [0, 0.12], [0.25, -0.12], [0.25, -0.03], [0, 0.21], [-0.25, -0.03]];
-  put(part(plate('heaterchev', chev, 0.012, 0.004), tr, { pos: [0, -0.02, 0.026], outline: false, metal: 0.95, rough: 0.26 }));
-  // Умбон с камнем, заклёпки по краю
-  put(part(lathe('shboss2', [[0, 0.06], [0.045, 0.05], [0.07, 0.02], [0.08, 0]], 14), tr, { rot: [Math.PI / 2, 0, 0], pos: [0, 0.16, 0.026], outline: false, metal: 0.95, rough: 0.26 }));
-  if (rank >= 2) put(gem(RARITY_HEX[r], 0.035, [0, 0.16, 0.085], out));
-  for (const [x, y] of [[-0.24, 0.3], [0, 0.3], [0.24, 0.3], [-0.26, 0.0], [0.26, 0.0], [-0.17, -0.22], [0.17, -0.22], [0, -0.36]] as const)
-    put(part(G.sphere(0.014, 6, 4), tr, { pos: [x, y, 0.028], outline: false, metal: 0.95 }));
-  if (rank >= 3) {
-    // Золотые лилии по углам
-    for (const x of [-0.16, 0.16]) put(part(plate('fleur', [[0, 0.05], [0.02, 0.01], [0.045, 0.02], [0.02, -0.02], [0, -0.05], [-0.02, -0.02], [-0.045, 0.02], [-0.02, 0.01]], 0.01, 0.003), tr, { pos: [x, 0.24, 0.027], outline: false, metal: 0.95, rough: 0.26 }));
+  const big = heater.map(([x, y]) => [x * 1.1, y * 1.08 - 0.004] as [number, number]);
+  put(part(plate('kheaterrim', big, 0.05, 0.014), 0xa9b2bb, { pos: [0, 0, -0.012], outline: 0.025, metal: 0.78, rough: 0.3, map: metalTex() }));
+  put(part(plate('kheater', heater, 0.05, 0.008), 0xe0b450, { outline: false, rough: 0.6 }));
+  for (const [sx, sy] of [[1, 1], [-1, -1]] as const) {
+    const q = clipQuadrant(heater, sx, sy);
+    put(part(plate(`kquarter${sx}`, q, 0.012, 0.002), 0xc0412e, { pos: [0, 0, 0.022], outline: false, rough: 0.6 }));
   }
+  put(part(plate('kcross', crossPattee(0.035, 0.085, 0.22, 0.3, 0.2), 0.022, 0.007), 0xa8321f, { pos: [0, -0.02, 0.03], outline: false, rough: 0.5 }));
 }
 
 /** Четверть многоугольника (x·sx ≥ 0, y·sy ≥ 0) — отсечение двумя полуплоскостями. */

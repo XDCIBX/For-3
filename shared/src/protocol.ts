@@ -16,6 +16,8 @@ export type GameMsg =
   | { t: 'in'; mx: number; mz: number }
   | { t: 'cast'; s: number; dx: number; dz: number; d: number }
   | { t: 'buy'; id: string }
+  /** Торговец открытого мира: новый товар сразу, за золото. */
+  | { t: 'reroll' }
   /** Улучшить дом своего поселения (только в стадии поселения). */
   | { t: 'upgrade'; b: BuildingId }
   /** Подготовка к осаде: чей город штурмовать. */

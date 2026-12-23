@@ -17,6 +17,7 @@ import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
 import { Effects, ProjView, ZoneView } from './effects';
+import { SnapClock, Track } from './motion';
 import { MOTE_PX, finishStage, makeEnvironment, type Stage } from './env';
 import { HERO_COLORS, HeroModel } from './heroes';
 import { IslandStage } from './island';
@@ -25,6 +26,7 @@ import { MinionModel } from './minions';
 import { MobModel } from './mobs';
 import { Particles } from './particles';
 import { TavernStage } from './tavern';
+import type { GateEvent } from './gate';
 import { SiegeStage, TownStage } from './town';
 import { UnitModel, isUnitKind } from './soldiers';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
@@ -44,14 +46,9 @@ class HeroView {
   bar: HpBar;
   label: THREE.Sprite | null = null;
   labelKey = '';
-  fx = 0;
-  fz = 0;
-  tx = 0;
-  tz = 0;
+  readonly track = new Track();
   rot = 0;
   trot = 0;
-  t0 = 0;
-  speed = 0;
   info!: PlayerInfo;
   whirlT = 0;
   constructor(cls: HeroClass) {
@@ -65,13 +62,9 @@ class HeroView {
 class MobView {
   model: MobModel;
   bar: HpBar;
-  fx = 0;
-  fz = 0;
-  tx = 0;
-  tz = 0;
+  readonly track = new Track();
   rot = 0;
   trot = 0;
-  t0 = 0;
   info: MobSnap;
   lastHp: number;
   constructor(m: MobSnap) {
@@ -82,8 +75,7 @@ class MobView {
     this.model.root.add(this.bar.group);
     this.info = m;
     this.lastHp = m.hp;
-    this.fx = this.tx = m.x;
-    this.fz = this.tz = m.z;
+    this.track.reset(-1, m.x, m.z);
     this.rot = this.trot = m.r;
   }
   /** Повторное использование из пула вместо создания новой модели. */
@@ -91,8 +83,7 @@ class MobView {
     this.model.reset();
     this.info = m;
     this.lastHp = m.hp;
-    this.fx = this.tx = m.x;
-    this.fz = this.tz = m.z;
+    this.track.reset(-1, m.x, m.z);
     this.rot = this.trot = m.r;
     this.model.root.position.set(m.x, 0, m.z);
     this.bar.set(1);
@@ -109,13 +100,9 @@ export interface UnitLook {
 class MinionView {
   model: MinionModel | UnitModel;
   bar: HpBar;
-  fx = 0;
-  fz = 0;
-  tx = 0;
-  tz = 0;
+  readonly track = new Track();
   rot = 0;
   trot = 0;
-  t0 = 0;
   info: MinionSnap;
   lastHp: number;
   constructor(n: MinionSnap, look?: UnitLook) {
@@ -127,8 +114,7 @@ class MinionView {
     this.model.root.add(this.bar.group);
     this.info = n;
     this.lastHp = n.hp;
-    this.fx = this.tx = n.x;
-    this.fz = this.tz = n.z;
+    this.track.reset(-1, n.x, n.z);
     this.rot = this.trot = n.r;
     this.model.root.position.set(n.x, 0, n.z);
   }
@@ -149,9 +135,6 @@ const MENU_SEED = 20251;
 
 /** Рендер-движок: сцены, сущности, камера, интерполяция. */
 export type Quality = 'low' | 'high' | 'ultra';
-
-/** Фазы, где герои стоят на месте: сервер шлёт снимки реже (см. Room.due). */
-const STILL_PHASES = new Set<string>(['lobby', 'tavern', 'town', 'siege_prep', 'gameover']);
 
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
@@ -190,9 +173,10 @@ export class Engine {
   mode: 'menu' | 'game' = 'menu';
   private menuHeroes: { model: HeroModel; label: THREE.Sprite | null; key: string }[] = [];
   private menuT = 0;
-  private interval = 50;
-  private wasStill = true;
-  private lastSnap = 0;
+  /** Ровные часы показа: всё, что движется по снимкам, рисуется по ним. */
+  readonly clock = new SnapClock();
+  /** Свой герой: где он на экране относительно расчёта — сглаживает переход между предсказанием и снимками (рывок, оживление). */
+  private slip = { x: 0, z: 0, pred: false };
   private aim: AimState | null = null;
   private aimGroup = new THREE.Group();
   private aimArrow: THREE.Mesh;
@@ -680,20 +664,18 @@ export class Engine {
       const mk = `mobs|${this.seed}|${next}|${this.quality}`;
       if (!this.prep.key && calm && next <= DRAGON_ROUND && !this.prep.done.has(mk)) this.prep.start(mk, this.prepMobs(next, Math.max(1, st.players.size)));
     }
-    // Порция — малая доля кадра: на быстрой машине до 5 мс, на медленной чуть больше, чтобы успеть к переходу
+    // Порция — малая доля кадра: в покое до 5 мс, в бою — до 2 мс, чтобы бег не дёргался; на медленной машине чуть больше,
+    // чтобы успеть к переходу
+    const busy = st.phase === 'battle' || st.phase === 'duel' || st.phase === 'world' || st.phase === 'siege';
     const now = performance.now();
     const gap = Math.min(300, now - this.prepAt);
     this.prepAt = now;
-    this.prep.run(Math.max(5, gap * 0.15));
+    this.prep.run(busy ? Math.max(2, gap * 0.1) : Math.max(5, gap * 0.15));
   }
 
   sync(st: ClientState) {
-    const now = performance.now();
-    // В спокойных фазах снимки редкие — по ним темп движения не меряем
-    const still = st.paused || !st.phase || STILL_PHASES.has(st.phase);
-    if (this.lastSnap && !still && !this.wasStill) this.interval = this.interval * 0.9 + Math.min(150, now - this.lastSnap) * 0.1;
-    this.wasStill = still;
-    this.lastSnap = now;
+    const tick = st.snap?.tick ?? 0;
+    this.clock.push(tick, performance.now());
     this.phase = st.phase;
     if (this.mode !== 'game') return;
     const prevStage = this.stage;
@@ -705,9 +687,18 @@ export class Engine {
     if (townish && prevStage !== this.stage) this.townT = 0;
     // Поселение — своё у каждого игрока: уровни домов и цвет знамён своего героя
     const meInfo = st.players.get(this.myId);
-    if (townish && this.townStage && meInfo) this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
+    if (townish && this.townStage && meInfo) {
+      this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
+      if (prevStage !== this.stage) {
+        this.townStage.onGate = this.gateEvent;
+        this.townStage.welcome();
+      }
+    }
     // Открытый мир: три города героев (по порядку игроков)
-    if (st.phase === 'world' && this.openStage) this.openStage.setCities(this.cityList(st));
+    if (st.phase === 'world' && this.openStage) {
+      this.openStage.setCities(this.cityList(st));
+      this.openStage.onGate = this.gateEvent;
+    }
     // Осада: город защитника и лагерь штурмующих
     const sg = st.snap?.sg;
     const siege = isSiegePhase(st.phase) && sg ? sg : null;
@@ -726,8 +717,6 @@ export class Engine {
       if (!v || v.model.cls !== p.c) {
         v?.model.root.removeFromParent();
         v = new HeroView(p.c);
-        v.fx = v.tx = p.x;
-        v.fz = v.tz = p.z;
         v.rot = v.trot = p.r;
         this.heroes.set(id, v);
         this.stage.scene.add(v.model.root);
@@ -735,20 +724,8 @@ export class Engine {
       v.info = p;
       // Боты закупаются разом — переодеваем по одному герою за снимок, своего — сразу
       if (p.eq && (id === this.myId || !dressed)) dressed = v.model.setEquip(p.eq) || dressed;
-      const d = Math.hypot(p.x - v.tx, p.z - v.tz);
-      if (d > 6) {
-        // Телепорт (новый раунд/арена)
-        v.fx = p.x;
-        v.fz = p.z;
-      } else {
-        v.fx = v.model.root.position.x;
-        v.fz = v.model.root.position.z;
-      }
-      v.speed = d / (this.interval / 1000) / Math.max(1, p.stats?.speed ?? 5.5);
-      v.tx = p.x;
-      v.tz = p.z;
+      v.track.push(tick, p.x, p.z);
       v.trot = p.r;
-      v.t0 = now;
       const isMe = id === this.myId;
       const labelKey = `${p.n}|${isMe}|${inTavern}|${getLang()}`;
       if (labelKey !== v.labelKey) {
@@ -793,12 +770,8 @@ export class Engine {
         this.mobs.set(m.id, v);
         this.stage.scene.add(v.model.root);
       }
-      v.fx = v.model.root.position.x;
-      v.fz = v.model.root.position.z;
-      v.tx = m.x;
-      v.tz = m.z;
+      v.track.push(tick, m.x, m.z);
       v.trot = m.r;
-      v.t0 = now;
       v.lastHp = m.hp;
       v.info = m;
       v.bar.set(m.hp / m.mhp);
@@ -826,12 +799,8 @@ export class Engine {
         this.minions.set(n.id, v);
         this.stage.scene.add(v.model.root);
       }
-      v.fx = v.model.root.position.x;
-      v.fz = v.model.root.position.z;
-      v.tx = n.x;
-      v.tz = n.z;
+      v.track.push(tick, n.x, n.z);
       v.trot = n.r;
-      v.t0 = now;
       if (n.hp < v.lastHp) v.model.pop();
       v.lastHp = n.hp;
       v.info = n;
@@ -865,7 +834,7 @@ export class Engine {
       v.z = p.z;
       v.vx = p.vx;
       v.vz = p.vz;
-      v.t0 = now;
+      v.t0 = this.clock.timeOf(tick);
     }
     for (const [id, v] of this.projs) {
       if (!pseen.has(id)) {
@@ -974,6 +943,29 @@ export class Engine {
     this.townStage?.highlight(b);
   }
 
+  /** Звук ворот — его играет клиент (громкость по расстоянию до своего героя). */
+  onGateSound: ((e: GateEvent, x: number, z: number, big: boolean) => void) | null = null;
+  /** Ворота города пошли, сошлись или упала решётка: пыль из-под створок и звук. */
+  private gateEvent = (e: GateEvent, x: number, z: number, lvl: number) => {
+    if (e === 'open') this.effects.dust(x, z, 5);
+    else this.effects.thud(x, z, e === 'grate' ? 0.9 : 0.6 + lvl * 0.12);
+    this.onGateSound?.(e, x, z, lvl >= 3);
+  };
+
+  /** Кто ходит по открытому миру — для ворот городов. */
+  private setWalkers(s: IslandStage) {
+    const w = s.walkers;
+    let n = 0;
+    const add = (at: THREE.Vector3, hero: boolean) => {
+      const q = (w[n++] ??= { at, hero });
+      q.at = at;
+      q.hero = hero;
+    };
+    for (const v of this.heroes.values()) if (v.info.al && v.model.root.visible) add(v.model.root.position, true);
+    for (const v of this.mobs.values()) add(v.model.root.position, false);
+    w.length = n;
+  }
+
   heroPos(id: string): THREE.Vector3 | null {
     const v = this.heroes.get(id);
     return v ? v.model.root.position : null;
@@ -1026,7 +1018,7 @@ export class Engine {
     const y = Math.min(v.model.height * 0.58, 1.35);
     this.effects.impact(p.x - dx * r * 0.75, y, p.z - dz * r * 0.75, dx, dz, how, BODY[kind], { crit: e.c, k: Math.min(1.7, 0.8 + r * 0.45), full: nth <= 5, near: !!e.b && d < 5, color: HERO_COLORS[hero.model.cls] });
     if (e.b && d < 4.5) hero.model.hitStop(e.c ? 0.09 : 0.05);
-    if (e.by === this.myId && e.b) this.shake(how === 'blunt' ? 0.14 : e.c ? 0.12 : 0.05);
+    if (e.by === this.myId && (e.b || e.c)) this.shake(e.c ? 0.16 : how === 'blunt' ? 0.14 : 0.05);
   }
 
   onEvents(events: GameEvent[]) {
@@ -1080,7 +1072,7 @@ export class Engine {
               this.effects.debris(e.x, e.z, e.k === 'gatefall' ? { kind: 'wood', n: 22, h: 2.4, spread: 4, up: 4 } : { kind: 'stone', n: 26, h: 4.5, spread: 3.5, up: 3 });
               if (e.k === 'collapse') this.effects.debris(e.x, e.z, { kind: 'wood', n: 8, h: 4, spread: 3, up: 3 });
               this.effects.dust(e.x, e.z, e.k === 'gatefall' ? 18 : 14);
-              this.effects.shake = Math.max(this.effects.shake, 0.35);
+              this.effects.rattle(0.35, e.x, e.z);
               break;
             case 'lance':
               // Рыцарь с разгона: удар копытами и клинком — пыль и короткая волна
@@ -1270,7 +1262,7 @@ export class Engine {
    * (упор в процессор, а не в видеокарту), разрешение возвращается и попытки на время прекращаются.
    */
   resScale = 1;
-  private perf = { last: 0, ema: 16, t: 0, vs: 0, vt: 0, win: [Infinity, Infinity], mins: [] as number[], refresh: 16.7, every: 1, good: 0, tryT: 0, tryEma: 0, lockUntil: 0 };
+  private perf = { last: 0, ema: 16, t: 0, vs: 0, vt: 0, win: [Infinity, Infinity], mins: [] as number[], refresh: 16.7, every: 1, good: 0, tryT: 0, tryEma: 0, lockUntil: 0, raised: -1e9, hold: 0, wait: 5000 };
 
   /** Не менять разрешение под FPS (съёмка скриншотов). */
   lockRes = false;
@@ -1327,6 +1319,13 @@ export class Engine {
     p.t = 0;
     const target = p.refresh * p.every;
     const prev = this.resScale;
+    // Подняли разрешение и сразу перестали успевать — значит, прежнее и было верным: следующую попытку откладываем, каждый раз
+    // дольше. Иначе картинка раз в несколько секунд перестраивалась бы туда-обратно, и бег подёргивался
+    if (p.ema > Math.min(18.5, target * 1.2) && now - p.raised < 6000) {
+      p.wait = Math.min(300000, p.wait * 3);
+      p.hold = now + p.wait;
+      p.raised = -1e9;
+    }
     if (p.ema > 18.5) {
       // Меньше ~55 FPS — снижаем решительно
       this.resScale = Math.max(0.5, this.resScale - 0.15);
@@ -1339,10 +1338,11 @@ export class Engine {
         p.tryEma = p.ema;
       }
       p.good = 0;
-    } else if (p.ema < target * 1.06 && this.resScale < 1) {
+    } else if (p.ema < target * 1.06 && this.resScale < 1 && now > p.hold) {
       // Есть запас: повышаем после трёх спокойных секунд подряд
       if (++p.good >= 3) {
         this.resScale = Math.min(1, this.resScale + 0.05);
+        p.raised = now;
         p.good = 0;
       }
     } else p.good = 0;
@@ -1355,6 +1355,21 @@ export class Engine {
       p.tryT = 0;
     }
     if (prev !== this.resScale) this.resize();
+  }
+
+  /** Поставить своего героя: при смене источника (предсказание ↔ снимки) он не прыгает, а плавно сходится. */
+  private placeMe(root: THREE.Object3D, x: number, z: number, pred: boolean, dt: number) {
+    const s = this.slip;
+    if (pred !== s.pred) {
+      s.pred = pred;
+      s.x = root.position.x - x;
+      s.z = root.position.z - z;
+      if (Math.hypot(s.x, s.z) > 3) s.x = s.z = 0;
+    }
+    const f = Math.exp(-dt * 11);
+    s.x *= f;
+    s.z *= f;
+    root.position.set(x + s.x, 0, z + s.z);
   }
 
   /** t — время кадра от requestAnimationFrame (ровное, без дрожания); для частоты кадров нужно оно. */
@@ -1370,7 +1385,8 @@ export class Engine {
       this.pendingHits.splice(i, 1);
       this.mobHit(h.e, h.nth);
     }
-    const k = Math.min(1, (now - this.lastSnap) / Math.max(30, this.interval));
+    this.clock.frame(t, dt <= 0);
+    const tick = this.clock.now;
     const inTown = this.mode === 'game' && (this.phase === 'town' || this.phase === 'siege_prep') && !!this.townStage;
     const inTavern = (this.mode === 'game' && this.phase === 'tavern') || inTown;
     if (inTown) this.townT += dt;
@@ -1386,7 +1402,7 @@ export class Engine {
       const p = v.info;
       const root = v.model.root;
       const isMe = id === this.myId;
-      let speed = v.speed;
+      let speed = 0;
       if (inTown) {
         // Поселение: свой герой стоит на площади у знамени и смотрит на свои дома
         root.position.copy(this.townStage!.heroSpot);
@@ -1399,13 +1415,15 @@ export class Engine {
         v.rot = isMe ? Math.sin((now / 1000) * 0.45) * 0.4 : 0;
         speed = 0;
       } else if (isMe && this.pred && p.al) {
-        root.position.set(this.pred.x, 0, this.pred.z);
-        v.rot = lerpAngle(v.rot, this.pred.rot, Math.min(1, dt * 18));
+        this.placeMe(root, this.pred.x, this.pred.z, true, dt);
+        v.rot = lerpAngle(v.rot, this.pred.rot, 1 - Math.exp(-dt * 18));
         speed = this.pred.moving;
       } else {
-        root.position.set(v.fx + (v.tx - v.fx) * k, 0, v.fz + (v.tz - v.fz) * k);
-        v.rot = lerpAngle(v.rot, v.trot, Math.min(1, dt * 14));
-        if (now - v.t0 > 200) speed = 0;
+        v.track.sample(tick);
+        if (isMe) this.placeMe(root, v.track.x, v.track.z, false, dt);
+        else root.position.set(v.track.x, 0, v.track.z);
+        v.rot = lerpAngle(v.rot, v.trot, 1 - Math.exp(-dt * 14));
+        speed = v.track.v < 0.3 ? 0 : v.track.v / Math.max(1, p.stats?.speed ?? 5.5);
       }
       root.rotation.y = v.rot;
       v.bar.group.rotation.y = -v.rot;
@@ -1450,8 +1468,9 @@ export class Engine {
     // Мобы
     for (const v of this.mobs.values()) {
       const root = v.model.root;
-      root.position.set(v.fx + (v.tx - v.fx) * k, 0, v.fz + (v.tz - v.fz) * k);
-      v.rot = lerpAngle(v.rot, v.trot, Math.min(1, dt * 10));
+      v.track.sample(tick);
+      root.position.set(v.track.x, 0, v.track.z);
+      v.rot = lerpAngle(v.rot, v.trot, 1 - Math.exp(-dt * 10));
       root.rotation.y = v.rot;
       // Стая за краем кадра (открытый мир, дальний угол острова): модель спит, пока камера далеко
       const far = !MOBS[v.info.k].boss && Math.hypot(root.position.x - this.camLook.x, root.position.z - this.camLook.z) > 44;
@@ -1459,7 +1478,7 @@ export class Engine {
       if (far) continue;
       v.bar.group.rotation.y = -v.rot;
       const st = v.info.st;
-      const moving = Math.hypot(v.tx - v.fx, v.tz - v.fz) > 0.02 && now - v.t0 < 200;
+      const moving = v.track.v > 0.4;
       v.model.update(dt, {
         moving,
         windup: st.includes('w'),
@@ -1494,8 +1513,9 @@ export class Engine {
     // Помощники
     for (const v of this.minions.values()) {
       const root = v.model.root;
-      root.position.set(v.fx + (v.tx - v.fx) * k, 0, v.fz + (v.tz - v.fz) * k);
-      v.rot = lerpAngle(v.rot, v.trot, Math.min(1, dt * 12));
+      v.track.sample(tick);
+      root.position.set(v.track.x, 0, v.track.z);
+      v.rot = lerpAngle(v.rot, v.trot, 1 - Math.exp(-dt * 12));
       if (v.model instanceof UnitModel && v.model.fixed) {
         // Сооружение стоит на месте — целится только стрелок или рычаг
         root.rotation.y = 0;
@@ -1505,9 +1525,8 @@ export class Engine {
         root.rotation.y = v.rot;
         v.bar.group.rotation.y = -v.rot;
       }
-      const step = Math.hypot(v.tx - v.fx, v.tz - v.fz);
-      const moving = step > 0.02 && now - v.t0 < 200;
-      if (v.model instanceof UnitModel) v.model.update(dt, moving, moving ? step / 0.05 : 0);
+      const moving = v.track.v > 0.4;
+      if (v.model instanceof UnitModel) v.model.update(dt, moving, moving ? v.track.v : 0);
       else v.model.update(dt, moving);
       v.bar.update(dt);
       if (v.info.k === 'wolf' && Math.random() < dt * 6) this.fx.glow({ x: root.position.x + (Math.random() - 0.5) * 0.5, y: 0.4 + Math.random() * 0.5, z: root.position.z + (Math.random() - 0.5) * 0.5, vy: 0.8, life: 0.6, size: 0.14, color: 0x6ff0ff });
@@ -1532,10 +1551,11 @@ export class Engine {
         this.fading.splice(i, 1);
       }
     }
-    for (const p of this.projs.values()) p.update(dt, now, this.fx);
+    for (const p of this.projs.values()) p.update(dt, t, this.fx);
     this.updateTethers();
     for (const z of this.zones.values()) z.update(dt, this.fx);
 
+    if (this.stage === this.openStage && this.openStage) this.setWalkers(this.openStage);
     this.stage.update(dt, this.fx);
     this.fx.update(dt);
     this.effects.update(dt);
@@ -1850,8 +1870,10 @@ export class Engine {
     cam.position.copy(this.camPos);
     const sh = this.effects.shake;
     if (sh > 0) {
-      cam.position.x += (Math.random() - 0.5) * sh * 0.6;
-      cam.position.y += (Math.random() - 0.5) * sh * 0.6;
+      // Плавные колебания, а не случайный скачок каждый кадр: иначе в бою кажется, что рвётся сам бег
+      const t = TIME.value;
+      cam.position.x += (Math.sin(t * 57) + Math.sin(t * 83 + 1.3) * 0.6) * sh * 0.17;
+      cam.position.y += (Math.sin(t * 67 + 2.1) + Math.sin(t * 91) * 0.6) * sh * 0.17;
     }
     cam.lookAt(this.camLook);
     FOCUS.value.set(target.x, 1.2, target.z);

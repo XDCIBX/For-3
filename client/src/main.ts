@@ -86,6 +86,10 @@ class App {
   // Предсказание движения своего героя
   private pred: { x: number; z: number; rot: number; moving: number } | null = null;
   private hist: { t: number; x: number; z: number }[] = [];
+  /** Насколько расчёт разошёлся с сервером; убирается понемногу каждый кадр (см. settle). */
+  private drift = { x: 0, z: 0 };
+  /** Сколько поправок уже внесено: история хранит путь без них. */
+  private fixed = { x: 0, z: 0 };
   private sentInput = { mx: 0, mz: 0, t: 0 };
   private castGuard = [0, 0, 0, 0];
   private cdLeft = [0, 0, 0, 0];
@@ -98,6 +102,10 @@ class App {
     setDetail(this.settings.quality);
     this.engine = new Engine(document.getElementById('game') as HTMLCanvasElement);
     this.engine.setQuality(this.settings.quality);
+    this.engine.onGateSound = (e, x, z, big) => {
+      const at = this.engine.heroPos(this.st.myId);
+      sfx.gate(e, at ? Math.max(0, 1 - Math.hypot(at.x - x, at.z - z) / 24) : 0.6, big);
+    };
     sfx.setEnabled(this.settings.sound);
     sfx.setMusic(this.settings.music);
     document.addEventListener('pointerdown', () => sfx.unlock(), { once: false, capture: true });
@@ -777,7 +785,7 @@ class App {
       onTap(this.actBox.querySelector<HTMLElement>('[data-act="shop"]')!, () => {
         if (this.shopUi) return;
         this.closeWorldUi();
-        this.shopUi = new TavernUi((id) => this.conn?.send({ t: 'buy', id }), () => this.closeWorldUi(), 'merchant');
+        this.shopUi = new TavernUi((id) => this.conn?.send({ t: 'buy', id }), () => this.closeWorldUi(), 'merchant', () => this.conn?.send({ t: 'reroll' }));
         this.ui.appendChild(this.shopUi.el);
         sfx.bell();
       });
@@ -1030,32 +1038,47 @@ class App {
     }
     if (!this.pred) {
       this.pred = { x: me.x, z: me.z, rot: me.r, moving: 0 };
+      this.drift.x = this.drift.z = this.fixed.x = this.fixed.z = 0;
       this.hist = [];
       this.engine.pred = this.pred;
       return;
     }
-    // Сравниваем с тем, где мы были ~RTT назад
-    const lag = (this.conn?.rtt ?? 0) * 1000 + 25;
-    const t = performance.now() - lag;
-    let ref = this.hist.length ? this.hist[0] : { x: this.pred.x, z: this.pred.z };
-    for (const h of this.hist) if (h.t <= t) ref = h;
-    if (this.conn?.local) ref = { x: this.pred.x, z: this.pred.z };
-    const ex = me.x - ref.x;
-    const ez = me.z - ref.z;
-    const err = Math.hypot(ex, ez);
-    if (err > 2.5) {
+    // Где мы были, когда сервер считал этот тик. Он проходит весь шаг в начале тика, поэтому в среднем на полтика впереди
+    const at = this.engine.clock.timeOf(s.tick) - (this.conn?.rtt ?? 0) * 1000 + 25;
+    const h = this.hist;
+    if (h.length < 2) return;
+    let i = h.length - 1;
+    while (i > 1 && h[i - 1].t > at) i--;
+    const a = h[i - 1];
+    const b = h[i];
+    const k = Math.max(-1, Math.min(4, (at - a.t) / Math.max(1, b.t - a.t)));
+    this.drift.x = me.x - (a.x + (b.x - a.x) * k + this.fixed.x);
+    this.drift.z = me.z - (a.z + (b.z - a.z) * k + this.fixed.z);
+    if (Math.hypot(this.drift.x, this.drift.z) > 2.5) {
       this.pred.x = me.x;
       this.pred.z = me.z;
       this.hist = [];
-    } else if (err > 0.05) {
-      const k = this.conn?.local ? 0.5 : 0.2;
-      this.pred.x += ex * k;
-      this.pred.z += ez * k;
-      for (const h of this.hist) {
-        h.x += ex * k;
-        h.z += ez * k;
-      }
+      this.drift.x = this.drift.z = 0;
     }
+  }
+
+  /**
+   * Поправка расчёта к серверу. Мелкие расхождения (до полутика пути) — обычное дело: их не трогаем, иначе бег дрожит.
+   * Остальное убираем плавно, добавляя к скорости не больше пятой части; большую ошибку — быстрее.
+   */
+  private settle(p: { x: number; z: number }, sp: number, ml: number, dt: number) {
+    const d = this.drift;
+    const err = Math.hypot(d.x, d.z);
+    const free = ml > 0.1 ? 0.2 : 0.1;
+    if (err <= free) return;
+    const v = Math.min((err - free) * 4, sp * 0.2) + Math.max(0, err - 0.8) * 6;
+    const m = Math.min(1, (v * dt) / err);
+    p.x += d.x * m;
+    p.z += d.z * m;
+    this.fixed.x += d.x * m;
+    this.fixed.z += d.z * m;
+    d.x -= d.x * m;
+    d.z -= d.z * m;
   }
 
   private predict(dt: number) {
@@ -1077,12 +1100,13 @@ class App {
     p.x = pos.x;
     p.z = pos.z;
     const ml = Math.hypot(mv.x, mv.z);
+    const now = performance.now();
+    this.hist.push({ t: now, x: p.x - this.fixed.x, z: p.z - this.fixed.z });
+    while (this.hist.length && this.hist[0].t < now - 1500) this.hist.shift();
+    this.settle(p, sp, ml, dt);
     p.moving = sp > 0 ? ml : 0;
     this.faceT -= dt;
     if (ml > 0.1 && sp > 0 && this.faceT <= 0) p.rot = Math.atan2(mv.x, mv.z);
-    const now = performance.now();
-    this.hist.push({ t: now, x: p.x, z: p.z });
-    while (this.hist.length && this.hist[0].t < now - 1500) this.hist.shift();
   }
 
   private sendInput() {

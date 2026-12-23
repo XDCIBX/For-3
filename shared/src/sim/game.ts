@@ -15,7 +15,7 @@ import {
 } from '../constants';
 import { CLASSES } from '../data/classes';
 import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
-import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, WORLD_SHOP_TIME, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
+import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, SHOP_REROLL_COST, WORLD_SHOP_LAST, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
@@ -111,6 +111,8 @@ export interface Mob {
   lastHit: string | null;
   /** Лагерь открытого мира: моб держится рядом и возвращается, потеряв героя. */
   home?: { x: number; z: number };
+  /** Кто его ударил: за ними моб гонится до конца, забыв про поводок (пока герой жив). */
+  foes?: string[];
   /** Обход препятствий, когда моб упёрся (см. path.ts). */
   nav?: Nav;
   /** Дракон: текущее умение и перезарядки умений. */
@@ -272,13 +274,13 @@ export function isSiegePhase(ph: Phase) {
 const WORLD_AGGRO = 13;
 const WORLD_LEASH = 24;
 /** Золото с мобов открытого мира (от обычного за моба такой силы) — чтобы на всё сразу не хватало. */
-const WORLD_GOLD = 0.3;
+const WORLD_GOLD = 0.6;
 /** Подкрепления штурмующих: павшие отряды возвращаются из лагеря раз в столько секунд. */
 export const REINFORCE_T = 45;
 /** Урон героя по сооружениям осады. */
 const HERO_VS_BUILD = 0.35;
 /** Длительность открытого мира и одной осады, с. */
-export const WORLD_TIME = 15 * 60;
+export const WORLD_TIME = 5 * 60;
 export const SIEGE_TIME = 150;
 export const SIEGE_INTRO = 4;
 export const SIEGE_END = 4.5;
@@ -318,6 +320,7 @@ export class Game {
   shop: Item[] = [];
   /** Открытый мир: секунд до нового товара у торговцев. */
   shopT = 0;
+  private rerollAt = -9;
   spawnQueue: MobKind[] = [];
   spawnT = 0;
   mobsTotal = 0;
@@ -547,6 +550,9 @@ export class Game {
       case 'buy':
         this.buy(p, String(msg.id));
         break;
+      case 'reroll':
+        this.reroll(p);
+        break;
       case 'upgrade':
         this.upgrade(p, msg.b);
         break;
@@ -600,7 +606,7 @@ export class Game {
       p.hp = p.stats.maxHp;
     }
     this.difficulty = 'easy';
-    // Открытый мир в проверке короче: 2 минуты вместо 15
+    // Открытый мир в проверке короче: 2 минуты вместо 5
     this.worldTime = TEST_WORLD_TIME;
     // Сначала минута в своём поселении (улучшения на 20 000), затем — открытый мир
     this.enterTown();
@@ -797,15 +803,16 @@ export class Game {
 
   // ------------------------------------------------------------------ после дракона: открытый мир
 
-  /** Дракон повержен: героев переносит на большую карту с их городами; 15 минут на охоту за золотом. */
+  /** Дракон повержен: героев переносит на большую карту с их городами; 5 минут на охоту за золотом. */
   private enterWorld() {
     this.world = generateOpenWorld(this.seed);
     this.mobs.clear();
     this.projs.clear();
     this.zones.clear();
     this.minions.clear();
-    // Торговцы в городах: товар как в таверне, обновляется сейчас и каждые 5 минут
-    this.restockWorldShop();
+    // Торговцы в городах: товар как в таверне, сейчас и ещё раз перед самыми осадами
+    this.shop = this.rollShop();
+    this.shopT = Math.max(0, this.worldTime - WORLD_SHOP_LAST);
     this.camps = (this.world.camps ?? []).map((c) => ({ ...c, ids: [], respawnT: 0 }));
     const ps = this.active();
     ps.forEach((p, i) => {
@@ -823,9 +830,15 @@ export class Game {
     return generateShop(this.rng, this.round + 1, ps.map((p) => p.cls), ps.filter((p) => !p.equip.companion).map((p) => p.cls));
   }
 
-  private restockWorldShop() {
+  /** Новый товар у торговцев сразу, за золото (лавка общая — обновится у всех). */
+  private reroll(p: Player) {
+    // Двое нажали разом (или палец дважды) — платит только первый
+    if (this.phase !== 'world' || !this.atMerchant(p) || p.gold < SHOP_REROLL_COST || this.time - this.rerollAt < 1) return;
+    this.rerollAt = this.time;
+    p.gold -= SHOP_REROLL_COST;
     this.shop = this.rollShop();
-    this.shopT = WORLD_SHOP_TIME;
+    this.msg('m.reroll', { name: p.name }, 'good');
+    this.dirty = true;
   }
 
   /** Открытый мир: герой у торговца (у любого города) — можно покупать. */
@@ -1386,9 +1399,11 @@ export class Game {
       }
       case 'world':
         this.updateCamps(dt);
-        this.shopT -= dt;
-        if (this.shopT <= 0 && this.timer > 1) {
-          this.restockWorldShop();
+        // Последнее обновление лавки — перед самыми осадами
+        if (this.shopT > 0 && (this.shopT -= dt) <= 0) {
+          this.shopT = 0;
+          this.shop = this.rollShop();
+          this.dirty = true;
           this.msg('m.restock', null, 'good');
         }
         if (this.timer <= 0) this.enterSiegePrep();
@@ -1629,7 +1644,11 @@ export class Game {
     if (m.spawnT > 0 || m.hp <= 0) return 0;
     const dealt = Math.max(1, Math.round(v));
     m.hp -= dealt;
-    if (pid) m.lastHit = pid;
+    if (pid) {
+      m.lastHit = pid;
+      // Моб лагеря запоминает обидчика: за ним он побежит и дальше поводка
+      if (m.home && !m.foes?.includes(pid)) (m.foes ??= []).push(pid);
+    }
     this.events.push({ e: 'dmg', x: r2(m.x), z: r2(m.z), v: dealt, c: crit, tp: 'm', id: m.id, ...(pid ? { by: pid } : {}), ...(pid && this.basicAttack ? { b: 1 as const } : {}) });
     if (m.hp <= 0) this.killMob(m, pid);
     return dealt;
@@ -2430,8 +2449,14 @@ export class Game {
 
       m.retarget -= dt;
       let tgt = this.validTarget(m.target);
-      // Моб лагеря далеко не уходит: потеряв героя за поводком, возвращается домой
-      if (m.home && tgt && (Math.hypot(m.x - m.home.x, m.z - m.home.z) > WORLD_LEASH || Math.hypot(tgt.x - m.x, tgt.z - m.z) > WORLD_AGGRO + 4)) {
+      // Моб лагеря далеко не уходит: потеряв героя за поводком, возвращается домой. Но того, кто его ударил, преследует
+      // до конца — пока не падёт один из них
+      if (m.foes) {
+        m.foes = m.foes.filter((id) => this.validTarget(id));
+        if (!m.foes.length) m.foes = undefined;
+      }
+      const foes = m.foes;
+      if (m.home && !foes && tgt && (Math.hypot(m.x - m.home.x, m.z - m.home.z) > WORLD_LEASH || Math.hypot(tgt.x - m.x, tgt.z - m.z) > WORLD_AGGRO + 4)) {
         tgt = null;
         m.target = null;
         m.retarget = 1.2;
@@ -2444,7 +2469,7 @@ export class Game {
         for (const p of this.players.values()) {
           const v = this.validTarget(p.id);
           if (!v) continue;
-          if (m.home && (Math.hypot(p.x - m.x, p.z - m.z) > WORLD_AGGRO || Math.hypot(p.x - m.home.x, p.z - m.home.z) > WORLD_LEASH)) continue;
+          if (foes ? !foes.includes(p.id) : m.home && (Math.hypot(p.x - m.x, p.z - m.z) > WORLD_AGGRO || Math.hypot(p.x - m.home.x, p.z - m.home.z) > WORLD_LEASH)) continue;
           const d = Math.hypot(p.x - m.x, p.z - m.z) * (p.cls === 'warrior' ? 0.85 : 1);
           if (d < bd) {
             bd = d;

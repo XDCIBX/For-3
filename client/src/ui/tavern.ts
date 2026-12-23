@@ -1,4 +1,4 @@
-import { SLOTS, computeStats, sellValue, type Item, type StatKey, type Stats } from '@game/shared';
+import { SHOP_REROLL_COST, SLOTS, computeStats, sellValue, type Item, type StatKey, type Stats } from '@game/shared';
 import { className, formatStatL as formatStat, itemName, playerName, rarityName, slotName, statLabel, t } from '../i18n';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
@@ -31,7 +31,8 @@ export class TavernUi {
   /** Торговец в городе открытого мира: та же лавка поверх игры, без готовности — кнопка «Закрыть». */
   private merchant: boolean;
 
-  constructor(onBuy: (id: string) => void, onReady: (v: boolean) => void, mode: 'tavern' | 'merchant' = 'tavern') {
+  /** onReroll — новый товар за золото (только у торговца). */
+  constructor(onBuy: (id: string) => void, onReady: (v: boolean) => void, mode: 'tavern' | 'merchant' = 'tavern', onReroll?: () => void) {
     this.onBuy = onBuy;
     this.onReady = onReady;
     this.merchant = mode === 'merchant';
@@ -40,6 +41,7 @@ export class TavernUi {
         <div class="shop">
           <div class="shop-head">
             <div class="shop-title">${this.merchant ? `<span class="mug">${COIN}</span> ${t('merchant.title')}` : `<span class="mug">${MUG}</span> ${t('tavern.shop')}`}</div>
+            ${this.merchant ? `<button class="btn reroll" id="treroll">${t('merchant.reroll')} <span class="coin">${COIN}</span><b>${SHOP_REROLL_COST}</b></button>` : ''}
             <div class="timer">45</div>
           </div>
           <div class="party"></div>
@@ -63,6 +65,23 @@ export class TavernUi {
       sfx.click();
       this.onReady(this.merchant ? false : !me.rdy);
     });
+    this.wireReroll(onReroll);
+  }
+
+  /** Кнопка «Новый товар»: не хватает золота — встряхивается, как карточка. */
+  private wireReroll(onReroll?: () => void) {
+    const b = this.el.querySelector<HTMLElement>('#treroll');
+    if (!b) return;
+    onTap(b, () => {
+      if ((this.st?.me?.g ?? 0) < SHOP_REROLL_COST) {
+        sfx.hurt();
+        b.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 200 });
+        return;
+      }
+      sfx.bell();
+      this.setPreview(null);
+      onReroll?.();
+    });
   }
 
   /** Меняем DOM только при реальных изменениях — лишние мутации ломают касания на iOS. */
@@ -79,7 +98,10 @@ export class TavernUi {
     if (this.merchant) {
       // До нового товара (не дольше, чем осталось открытого мира)
       const left = Math.max(0, Math.min(st.restock, Math.ceil(st.timer)));
-      this.setText('.timer', `⏳ ${t('merchant.restock', { t: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}`);
+      const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      this.setText('.timer', st.restock > 0 ? `⏳ ${t('merchant.restock', { t: clock })}` : `⚔️ ${t('merchant.last')}`);
+      const rr = this.el.querySelector('#treroll')!;
+      if (rr.classList.contains('off') !== me.g < SHOP_REROLL_COST) rr.classList.toggle('off');
     } else {
       const sec = Math.ceil(st.timer);
       const timer = this.setText('.timer', `⏳ ${sec}`);

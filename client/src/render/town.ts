@@ -8,7 +8,8 @@ import { fine } from './details';
 import { bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
 import { Flame, finishStage, makeSun, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
-import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, gateModel, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
+import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
+import { CityGate, type GateEvent } from './gate';
 
 /**
  * Поселение героя. Пять домов (кузница, оружейная, храм, алтарь возрождения, банк), укрепления (стены,
@@ -194,6 +195,8 @@ export class CityModel {
   private t = 0;
   private emitT = 0;
   private tmp = new THREE.Vector3();
+  /** Ворота, которые открываются сами (при осаде их нет — там ворота-сооружение). */
+  gate: CityGate | null = null;
   /** Сцена должна перерисовать тени (город перестроился). */
   dirty = true;
 
@@ -492,12 +495,15 @@ export class CityModel {
       });
       // Поперечины изнутри
       each(2.3, (ang) => {
+        if (ang > A1 - 0.01) return; // последняя легла бы поперёк ворот
         const [x, z] = at(ang + 1.15 / WALL_R, WALL_R - 0.26);
         for (const y of [0.45, hgt - 0.45]) g.add(part(wbox(0.12, 0.16, 2.4, 1.2), DARK_WOOD, { pos: [x, y, z], rot: [0, -ang, 0], map: wood, outline: false }));
       });
       if (lvl === 2) {
         // Настил для стрелков на столбах, с перилами; лестницы
-        each(2.2, (ang, i) => {
+        each(2.2, (ang0, i) => {
+          if (ang0 > A1 - 0.01) return;
+          const ang = ang0 + 1.1 / WALL_R;
           const [x, z] = at(ang, WALL_R - 0.62);
           g.add(part(wbox(0.85, 0.08, 2.3, 1.2), 0xa8743f, { pos: [x, 1.5, z], rot: [0, -ang, 0], map: wood, outline: false }));
           g.add(part(G.box(0.12, 1.5, 0.12), DARK_WOOD, { pos: [x, 0.75, z], outline: false }));
@@ -611,8 +617,8 @@ export class CityModel {
       // Зубцы поверху портала
       const mn = Math.round(L / 0.85);
       for (let i = 0; i < mn; i++) g.add(part(wbox(0.5, 0.46, 1.1, 1), sc, { pos: [-L / 2 + (i + 0.5) * (L / mn), T + 0.23, gz], map: ash, outline: false }));
-      // Поднятая решётка: зубья видны над проёмом
-      if (lvl >= 4) for (let i = 0; i < 9; i++) g.add(part(G.cone(0.045, 0.22, 4), IRON, { pos: [-hw + 0.15 + (i * (hw * 2 - 0.3)) / 8, leafH - 0.06, gz + 0.42], rot: [Math.PI, 0, 0], metal: 0.7, outline: false }));
+      // Решётка — подвижная, у ворот (CityGate); при осаде — поднятая: зубья видны над проёмом
+      if (lvl >= 4 && !this.opts.structures) for (let i = 0; i < 9; i++) g.add(part(G.cone(0.045, 0.22, 4), IRON, { pos: [-hw + 0.15 + (i * (hw * 2 - 0.3)) / 8, leafH - 0.06, gz + 0.42], rot: [Math.PI, 0, 0], metal: 0.7, outline: false }));
       if (lvl >= 5) {
         g.add(part(G.box(1.1, 1.3, 0.05), this.classColor, { pos: [0, T - 0.75, gz + 0.58], map: clothTex(), outline: false }));
         g.add(part(G.cyl(0.24, 0.24, 0.04, 14), GOLD, { pos: [0, T - 0.65, gz + 0.62], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
@@ -643,7 +649,12 @@ export class CityModel {
         a.flames.push(f);
       }
     }
-    if (this.opts.structures && lvl > 0) g.add(gateDoor(lvl, this.classColor));
+    if (this.opts.structures && lvl > 0) {
+      const old = this.gate;
+      this.gate = new CityGate(lvl, this.classColor);
+      if (old?.isOpen) this.gate.fling();
+      g.add(this.gate.root);
+    } else this.gate = null;
   }
 
   /** Башни лучников: столько башен, каков уровень; лучник наверху каждой. */
@@ -766,8 +777,23 @@ export class TownStage implements Stage {
     return this.city.spot(b);
   }
 
+  onGate: ((e: GateEvent, x: number, z: number, lvl: number) => void) | null = null;
+  private gateT = 0;
+
+  /** Герой только что вошёл в свой город: ворота ещё распахнуты и закрываются за ним. */
+  welcome() {
+    this.gateT = 1.4;
+    this.city.gate?.fling();
+  }
+
   update(dt: number, fx: Particles) {
     this.city.update(dt, fx);
+    const g = this.city.gate;
+    if (g) {
+      this.gateT -= dt;
+      g.near(this.gateT > 0);
+      g.update(dt, (e) => this.onGate?.(e, GATE_POS.x, GATE_POS.z, g.lvl));
+    }
     if (this.city.dirty) {
       this.city.dirty = false;
       this.shadowsDirty = true;
@@ -878,11 +904,4 @@ export class SiegeStage implements Stage {
       fx.glow({ x: c.x + 3 + (Math.random() - 0.5) * 0.4, y: 0.6, z: c.z + 5 + (Math.random() - 0.5) * 0.4, vy: 1.5 + Math.random(), life: 1.1, size: 0.11, color: 0xffa040 });
     }
   }
-}
-
-/** Ворота: столбы и створки стоят по краям разрыва стены. */
-export function gateDoor(lvl: number, color: number): THREE.Group {
-  const g = gateModel(lvl, color);
-  g.position.set(GATE_POS.x, 0, GATE_POS.z - 0.2);
-  return g;
 }

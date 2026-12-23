@@ -133,8 +133,10 @@ export const MERCHANT_NPC = {
   x: MERCHANT.x + 1.2 * Math.cos(MERCHANT.ry) + 0.5 * Math.sin(MERCHANT.ry),
   z: MERCHANT.z - 1.2 * Math.sin(MERCHANT.ry) + 0.5 * Math.cos(MERCHANT.ry),
 };
-/** Открытый мир: товар у торговцев обновляется в начале и каждые столько секунд. */
-export const WORLD_SHOP_TIME = 300;
+/** Открытый мир: товар у торговцев обновляется в начале и за столько секунд до осад. */
+export const WORLD_SHOP_LAST = 30;
+/** Новый товар у торговца сразу, не дожидаясь срока, — за золото. */
+export const SHOP_REROLL_COST = 1000;
 /** Площадь с флагом — её захватывают штурмующие. */
 export const PLAZA = { x: 0, z: 1.2, r: 3.6 };
 /** Кольцо стен: центр, радиус и разрыв ворот спереди (углы от оси x, ворота смотрят на +z). */

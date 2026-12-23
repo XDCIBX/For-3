@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WALL_C, type MinionKind } from '@game/shared';
 import { G, blobShadow, glow, part } from './toon';
 import { barkTex, boardTex, chainTex, clothTex, hairTex, hideTex, leatherTex, metalTex, quiltTex, shingleTex, stoneTex, woodTex } from './textures';
-import { bake, bakeStatic, releaseBaked } from './bake';
+import { bake, bakePiece, bakeStatic, releaseBaked } from './bake';
 import { blade, block, lathe, plate, tube } from './forge';
 import { earShape, footShape, gait, handShape, headShape, legHeight, limb, noseShape, torsoShape, type LegPose } from './anatomy';
 import { fine, foldedSkirt, strands } from './details';
@@ -198,7 +198,7 @@ export function trebModel(lvl: number, a: Anim): THREE.Group {
   return t;
 }
 
-/** Ворота в проёме стены: две створки из досок; у деревянных — раскосы, с третьего уровня — кованые петли и заклёпки, с пятого — герб. */
+/** Ворота в проёме стены: две створки из досок; у деревянных — раскосы, с третьего уровня — кованые петли и заклёпки, с пятого — гербы. */
 export function gateModel(lvl: number, color: number): THREE.Group {
   const g = new THREE.Group();
   const wood = woodTex();
@@ -231,22 +231,27 @@ export function gateModel(lvl: number, color: number): THREE.Group {
     }
     leaf.add(part(G.torus(0.1, 0.022, Math.PI * 2, 4, 12), IRON, { pos: [-s * w * 0.15, hgt * 0.45, 0.13], metal: 0.8, outline: false }));
     leaf.add(part(G.sphere(0.05, 6, 4), IRON, { pos: [-s * w * 0.15, hgt * 0.45 + 0.1, 0.11], metal: 0.8, outline: false }));
+    if (lvl >= 5) {
+      // Герб хозяина — на каждой створке
+      const at = (z: number): [number, number, number] => [-s * w * 0.5, hgt * 0.64, z];
+      const crest = plate('heater', [[-0.42, 0.45], [0.42, 0.45], [0.42, 0.05], [0, -0.55], [-0.42, 0.05]], 0.05, 0.015);
+      leaf.add(part(crest, GOLD, { pos: at(0.14), scale: 0.98, metal: 0.85, outline: false }));
+      leaf.add(part(crest, color, { pos: at(0.17), scale: 0.9, map: clothTex(), outline: false }));
+      leaf.add(part(G.box(0.09, 0.55, 0.02), GOLD, { pos: at(0.2), metal: 0.85, outline: false }));
+      leaf.add(part(G.box(0.46, 0.09, 0.02), GOLD, { pos: [-s * w * 0.5, hgt * 0.64 + 0.11, 0.2], metal: 0.85, outline: false }));
+    }
+    if (s > 0) {
+      // Засов изнутри — на правой створке, в скобах: закрытый заходит за левую
+      const bolt = new THREE.Group();
+      bolt.userData.bolt = true;
+      bolt.position.set(-w * 0.72, hgt * 0.5, -0.17);
+      bolt.add(beam(w * 0.95, 0.17, 0.13, DARK_WOOD, {}));
+      bolt.add(part(G.box(0.05, 0.2, 0.08), IRON, { pos: [w * 0.12, 0, -0.09], metal: 0.7, outline: false }));
+      leaf.add(bolt);
+      for (const x of [0.32, 0.86]) leaf.add(part(G.box(0.08, 0.28, 0.2), IRON, { pos: [-w * x, hgt * 0.5, -0.13], metal: 0.7, outline: false }));
+    }
     g.add(leaf);
   }
-  if (lvl >= 5) {
-    // Герб хозяина на створках
-    const crest = plate('heater', [[-0.42, 0.45], [0.42, 0.45], [0.42, 0.05], [0, -0.55], [-0.42, 0.05]], 0.05, 0.015);
-    g.add(part(crest, GOLD, { pos: [0, hgt * 0.62, 0.14], scale: 1.08, metal: 0.85, outline: false }));
-    g.add(part(crest, color, { pos: [0, hgt * 0.62, 0.17], map: clothTex(), outline: false }));
-    g.add(part(G.box(0.1, 0.6, 0.02), GOLD, { pos: [0, hgt * 0.62, 0.2], metal: 0.85, outline: false }));
-    g.add(part(G.box(0.5, 0.1, 0.02), GOLD, { pos: [0, hgt * 0.62 + 0.12, 0.2], metal: 0.85, outline: false }));
-  }
-  // Брус-засов изнутри на скобах (своя группа — при разрушении падает вместе со створками)
-  const bar = new THREE.Group();
-  bar.userData.leaf = 0;
-  bar.add(beam(w * 1.7, 0.18, 0.16, DARK_WOOD, { pos: [0, hgt * 0.5, -0.17] }));
-  for (const x of [-w * 0.5, w * 0.5]) bar.add(part(G.box(0.08, 0.28, 0.24), IRON, { pos: [x, hgt * 0.5, -0.14], metal: 0.7, outline: false }));
-  g.add(bar);
   return g;
 }
 
@@ -875,7 +880,7 @@ export class UnitModel {
       const g = gateModel(Math.max(1, lvl), color);
       g.position.z = -0.2;
       this.body.add(g);
-      g.traverse((o) => o.userData.leaf !== undefined && this.leaves.push(o));
+      for (const o of g.children) if (o.userData.leaf !== undefined) this.leaves.push(o);
       this.height = lvl <= 1 ? 2.2 : 3.4;
     } else {
       this.root.add(blobShadow(kind === 'knight' ? 1.6 : kind === 'catapult' ? 2.2 : 0.9));
@@ -899,6 +904,7 @@ export class UnitModel {
     if (this.fixed) {
       for (const o of [...this.anim.archers, ...this.anim.flags, ...this.anim.arms, ...this.leaves]) o.userData.dynamic = true;
       this.body.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
+      for (const o of this.leaves) bakePiece(o);
       bakeStatic(this.body, 100, true);
     } else bake(this.body);
   }

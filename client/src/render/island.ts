@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CITY_R, FARM_COTTAGE, FARM_R, FARM_WELL, FARM_WOOD, GATE_POS, MERCHANT, MERCHANT_NPC, Rng, cityRot, cityToWorld, type Farm, type Obstacle, type Town, type WorldData, type Vec2 } from '@game/shared';
 import { CityModel } from './town';
+import type { GateEvent } from './gate';
 import { MerchantModel } from './soldiers';
 import { ChickenModel, ChimneySmoke, PeasantModel } from './farmfolk';
 import { G, addOutline, faceted, glow, instancedOutline, part, swayToon, toon } from './toon';
@@ -244,6 +245,9 @@ export class IslandStage implements Stage {
   /** Множитель числа мелочей (трава, цветы, кусты) — плотность на большой карте чуть ниже. */
   private dens: number;
   readonly cities: CityModel[] = [];
+  /** Кто ходит по миру (ставит движок каждый кадр): к герою ворота городов открываются заранее, к мобу — вплотную. */
+  readonly walkers: { at: THREE.Vector3; hero: boolean }[] = [];
+  onGate: ((e: GateEvent, x: number, z: number, lvl: number) => void) | null = null;
   /** Торговцы за рыночной лавкой каждого города. */
   private merchants: MerchantModel[] = [];
   /** Жители хуторов (крестьяне, куры) и дым из труб. */
@@ -1849,6 +1853,29 @@ export class IslandStage implements Stage {
     }
   }
 
+  /** Ворота города: подошли — открываются, отошли (внутрь или наружу) — закрываются. */
+  private updateGate(c: CityModel, dt: number) {
+    const g = c.gate;
+    if (!g) return;
+    const ry = c.root.rotation.y;
+    const x = c.root.position.x + Math.sin(ry) * GATE_POS.z;
+    const z = c.root.position.z + Math.cos(ry) * GATE_POS.z;
+    // Закрываются чуть дальше, чем открываются, — чтобы створки не дёргались у самой границы
+    const k = g.isOpen ? 1.2 : 1;
+    let near = false;
+    for (const w of this.walkers) {
+      const r = (w.hero ? 7 : 4.5) * k;
+      const dx = w.at.x - x;
+      const dz = w.at.z - z;
+      if (dx * dx + dz * dz < r * r) {
+        near = true;
+        break;
+      }
+    }
+    g.near(near);
+    g.update(dt, (e) => this.onGate?.(e, x, z, g.lvl));
+  }
+
   update(dt: number, fx: Particles) {
     this.t += dt;
     // Далёкое от героя за кадром: дым и флаги городов не считаем, жителей и торговцев усыпляем. Расстояния — с запасом:
@@ -1858,6 +1885,7 @@ export class IslandStage implements Stage {
       if (!c.root.visible) return;
       const d = Math.hypot(c.root.position.x - fx0, c.root.position.z - fz0);
       if (d < 62 || c.busy) c.update(dt, fx);
+      this.updateGate(c, dt);
       if (c.dirty) {
         c.dirty = false;
         this.shadowsDirty = true;

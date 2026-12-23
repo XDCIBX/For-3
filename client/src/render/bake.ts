@@ -529,6 +529,18 @@ export function bakeStatic(root: THREE.Object3D, chunk = 12, atlas = false) {
   for (const _ of bakeStaticSteps(root, chunk, atlas)) void _;
 }
 
+/** Склеить подвижную деталь (створку ворот) в один меш: она поворачивается целиком, а внутри неподвижна. */
+export function bakePiece(o: THREE.Object3D) {
+  const parent = o.parent;
+  const p = o.position.clone();
+  o.removeFromParent();
+  // Подальше от нуля — чтобы границы участков не разрезали деталь пополам
+  o.position.set(500, 0, 500);
+  bakeStatic(o, 1000, true);
+  o.position.copy(p);
+  parent?.add(o);
+}
+
 /** То же по частям: после каждого участка отдаёт управление (сцену следующей фазы готовим между кадрами). */
 export function* bakeStaticSteps(root: THREE.Object3D, chunk = 12, atlas = false): Generator<void> {
   root.updateWorldMatrix(true, true);

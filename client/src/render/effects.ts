@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { HeroClass, MobKind, ProjKind, ZoneSnap } from '@game/shared';
 import type { BodyMat, HitKind } from './impact';
-import { G, addOutline, toon } from './toon';
+import { FOCUS, G, addOutline, toon } from './toon';
 import { buildTrollHammer } from './mobs';
 import type { Particles } from './particles';
 import { arcTex, crackTex, dangerTex, frostTex, ringTex, runeTex, scorchTex, softTex, starTex, cutTex, trailTex, wallTex } from './textures';
@@ -546,6 +546,12 @@ export class Effects {
     this.dust(x, z, 10);
   }
 
+  /** Дрожь камеры от удара в точке: рядом — в полную силу, вдали (чужой бой на другом краю карты) — никакой. */
+  rattle(v: number, x: number, z: number) {
+    const d = Math.hypot(x - FOCUS.value.x, z - FOCUS.value.z);
+    this.shake = Math.max(this.shake, v * Math.min(1, Math.max(0, (24 - d) / 15)));
+  }
+
   explosion(x: number, z: number, r: number) {
     this.light(x, 1.4, z, 0xff8a30, 45, r * 5, 0.6);
     this.star(x, 1.0, z, 0xfff0c0, r * 2.2, 0.25);
@@ -572,7 +578,7 @@ export class Effects {
     this.fx.burst(x, 0.6, z, { n: 44, speed: r * 3.2, up: 4, life: 0.7, size: 0.45, colors: [0xffe14a, 0xff8a30, 0xff4a1a], gravity: 4, drag: 2.5 });
     this.fx.burst(x, 0.5, z, { n: 22, speed: r * 2.5, up: 7, life: 1.2, size: 0.12, colors: [0xffd04a, 0xff8a30, 0xffffff], gravity: 9, drag: 0.6 });
     this.fx.burst(x, 1.0, z, { n: 12, speed: r * 1.2, up: 2.2, life: 1.5, size: 1.0, grow: 1.6, colors: [0xa8a098, 0xc0b8b0, 0xd0c8c0], drag: 2, alpha: 0.28 }, false);
-    this.shake = Math.max(this.shake, 0.35);
+    this.rattle(0.35, x, z);
   }
 
   meteor(x: number, z: number, r: number) {
@@ -587,7 +593,7 @@ export class Effects {
     this.rockSpikes(x, z, r * 0.9, 8);
     this.fx.burst(x, 0.3, z, { n: 22, speed: r * 2, up: 8, life: 1.2, size: 0.26, colors: [0x8a7a6a, 0xa09080, 0x7a6a5a], gravity: 14, drag: 0.5 }, false);
     this.swirl(x, z, { r: r * 0.8, h: 2, dur: 1.4, rate: 40, colors: [0xffb040, 0xff6a20, 0xffe08a], size: 0.16, spin: 2 });
-    this.shake = Math.max(this.shake, 0.8);
+    this.rattle(0.8, x, z);
   }
 
   nova(x: number, z: number, r: number) {
@@ -648,7 +654,7 @@ export class Effects {
       this.fx.glow({ x: x + Math.cos(a) * 1.2, y: 0.3, z: z + Math.sin(a) * 1.2, vx: Math.cos(a) * 3.5, vy: 2.5 + Math.random() * 2, vz: Math.sin(a) * 3.5, life: 0.7, size: 0.2, color: i % 2 ? 0xff5a2a : 0xffc040, drag: 1.5 });
     }
     this.dust(x, z, 12);
-    this.shake = Math.max(this.shake, 0.35);
+    this.rattle(0.35, x, z);
   }
 
   slam(x: number, z: number, r: number) {
@@ -660,7 +666,7 @@ export class Effects {
     this.decal(scorchTex(), x, z, r * 0.65, 0xc8a080, 2.5, { additive: false, grow: 0.03, opacity: 0.6 });
     this.fx.burst(x, 0.2, z, { n: 34, speed: r * 2, up: 6, life: 0.9, size: 0.35, colors: [0x7a6a5a, 0x9a8a7a, 0x5a4a3a], gravity: 14 }, false);
     this.fx.burst(x, 0.4, z, { n: 14, speed: r, up: 1, life: 1.3, size: 1.0, grow: 1.1, colors: [0xc8b090], alpha: 0.42 }, false);
-    this.shake = Math.max(this.shake, 0.8);
+    this.rattle(0.8, x, z);
   }
 
   /** Двойной удар охотника: два косых серпа крест-накрест (скверна и тень) и зелёные искры. */
@@ -732,7 +738,7 @@ export class Effects {
     this.star(x, 1.6, z, 0xb0ffd0, 3.6, 0.35);
     this.swirl(x, z, { r: 1.2, h: 2.5, dur: 1.0, rate: 120, colors: [0x5dff8a, 0x5dff8a, 0xb070ff, 0xd8ffe0], size: 0.28, spin: -9 });
     this.swirl(x, z, { r: 1.4, h: 1.2, dur: 0.8, rate: 20, colors: [0x3a2a58, 0x4a3a6a], size: 0.8, spin: -5, smoke: true });
-    this.shake = Math.max(this.shake, 0.4);
+    this.rattle(0.4, x, z);
   }
 
   /** Удар голема о землю. */
@@ -744,7 +750,7 @@ export class Effects {
     this.decal(scorchTex(), x, z, r * 0.6, 0xa89880, 1.6, { additive: false, grow: 0.05, opacity: 0.45 });
     this.fx.burst(x, 0.2, z, { n: 18, speed: r * 2, up: 4, life: 0.7, size: 0.28, colors: [0x7a7268, 0x9a9288, 0x6ff0ff], gravity: 12 }, false);
     this.dust(x, z, 6);
-    this.shake = Math.max(this.shake, 0.22);
+    this.rattle(0.22, x, z);
   }
 
   /** Появление помощника: столп духов, двойной круг рун, затягивающийся вихрь. */
@@ -763,7 +769,7 @@ export class Effects {
       this.fx.burst(x, 0.2, z, { n: 16, speed: 2.5, up: 6, life: 0.9, size: 0.24, colors: [0x9a9288, 0xb0a8a0, 0x8a8278], gravity: 12 }, false);
       this.cracks(x, z, 1.8, 0x6ff0ff, 1.4);
       this.dust(x, z, 10);
-      this.shake = Math.max(this.shake, 0.2);
+      this.rattle(0.2, x, z);
     }
   }
 
@@ -802,7 +808,7 @@ export class Effects {
     this.decal(scorchTex(), x, z, r * 0.6, 0xb8a080, 1.6, { additive: false, grow: 0.05, opacity: 0.5 });
     this.fx.burst(x, 0.2, z, { n: 16, speed: r * 2, up: 4, life: 0.7, size: 0.22, colors: [0x9a8a7a, 0xb0a090], gravity: 12 }, false);
     this.dust(x, z, 14);
-    this.shake = Math.max(this.shake, 0.4);
+    this.rattle(0.4, x, z);
   }
 
   /** Вой: звуковые волны — три стенки одна за другой и золотой ореол над головой. */
@@ -829,7 +835,7 @@ export class Effects {
     this.star(x, 2.1, z, 0xfff0b0, 3.2, 0.4);
     this.fx.burst(x, 1.8, z, { n: 18, speed: 3, up: 1, life: 0.6, size: 0.16, colors: [0xffe090, 0xffffff], drag: 2 });
     this.dust(x, z, 10);
-    this.shake = Math.max(this.shake, 0.32);
+    this.rattle(0.32, x, z);
   }
 
   /** Превращение в зверя: огненно-рыжий столп, вихрь шерсти и искр, трещины. */
@@ -845,7 +851,7 @@ export class Effects {
     this.swirl(x, z, { r: 1.3, h: 2.2, dur: 0.9, rate: 100, colors: [0xffa040, 0xff5a2a, 0xffe0a0], size: 0.24, spin: 8 });
     this.swirl(x, z, { r: 1.5, h: 1.4, dur: 0.7, rate: 40, colors: [0x8a5a36, 0x6a4a2a, 0xd8b088], size: 0.2, spin: 10 });
     this.dust(x, z, 14);
-    this.shake = Math.max(this.shake, 0.45);
+    this.rattle(0.45, x, z);
   }
 
   /** Выстрел мушкетона: огненный конус из дула, звезда-вспышка, искры веером и клубы дыма. */
@@ -898,7 +904,7 @@ export class Effects {
     }
     this.fx.burst(x, 0.4, z, { n: 12, speed: r, up: 1, life: 1.2, size: 0.9, grow: 1, colors: [0xc8b090], alpha: 0.4 }, false);
     this.fx.burst(x, 0.3, z, { n: 20, speed: r * 1.5, up: 3, life: 0.7, size: 0.14, colors: [0xffd090, 0xff8a30], gravity: 6 });
-    this.shake = Math.max(this.shake, 0.75);
+    this.rattle(0.75, x, z);
   }
 
   /** Турель собрана: золотой круг, столбик света, искры и болтики. */
@@ -1007,7 +1013,7 @@ export class Effects {
     this.flash(hx, 2.4, hz, 0xffd080, 2.2, 0.25);
     this.ring(hx, hz, 2.4, 0xffffff, 0.35, 1.6);
     this.dust(x, z, 10);
-    this.shake = Math.max(this.shake, 0.3);
+    this.rattle(0.3, x, z);
   }
 
   /** Молот развернулся: искры и вихрь. */
@@ -1021,7 +1027,7 @@ export class Effects {
     this.flash(x, y, z, 0xffc060, 2.6, 0.3);
     this.fx.burst(x, y, z, { n: 18, speed: 3.5, up: 2.5, life: 0.5, size: 0.22, colors: [0xffd060, 0xffffff, 0xff9a40], drag: 2 });
     this.dust(x, z, 8);
-    this.shake = Math.max(this.shake, 0.35);
+    this.rattle(0.35, x, z);
   }
 
   /** Огненный шар дракона летит по дуге из пасти к отметке на земле. */
@@ -1052,7 +1058,7 @@ export class Effects {
     this.ring(x, z, 9, 0xff7a3a, 0.9, 0.1);
     this.ring(x, z, 5, 0xffffff, 0.5, 2.5);
     this.dust(x, z, 18);
-    this.shake = Math.max(this.shake, 0.7);
+    this.rattle(0.7, x, z);
   }
 
   /** Подсветка при применении умения: магический круг под ногами, блик у руки, залп и т. п. */
@@ -1131,7 +1137,7 @@ export class Effects {
     this.ring(x, z, r, 0xb06aff, 0.8, 0.08, 1);
     this.flash(x, 1, z, 0x9a4aff, boss ? 3.5 : 1.6, 0.5);
     this.fx.burst(x, 0.2, z, { n: boss ? 60 : 20, speed: boss ? 4 : 2, up: boss ? 6 : 3.5, life: 1.0, size: boss ? 0.45 : 0.25, colors: [0xb06aff, 0xff7aff, 0x6a2ad0], drag: 2, radius: r * 0.5 });
-    if (boss) this.shake = Math.max(this.shake, 0.6);
+    if (boss) this.rattle(0.6, x, z);
   }
 
   hit(x: number, z: number, kind: string) {
@@ -1157,7 +1163,7 @@ export class Effects {
     if (kind === 'hammer') {
       this.ring(x, z, 2, 0xffd080, 0.35);
       this.fx.burst(x, 0.4, z, { n: 14, speed: 4, up: 4, life: 0.7, size: 0.3, colors: [0x7a6a5a, 0x9a8a7a], gravity: 12 }, false);
-      this.shake = Math.max(this.shake, 0.45);
+      this.rattle(0.45, x, z);
     }
     this.fx.burst(x, 0.9, z, { n: 9, speed: 3.2, up: 1.5, life: 0.32, size: 0.2, colors: c });
   }
@@ -1212,7 +1218,6 @@ export class Effects {
     cone(ch.n * (crit ? 1.7 : 1), ch.c, ch.size, 4.6 * Math.sqrt(k), ch.up, ch.g, !!ch.add, 0.55);
     // Искры металла, магическая пыль
     cone(crit ? 12 : 6, crit ? [0xffe060, 0xffffff, 0xffb030] : [c0, c1], 0.1, 7, 2, hit === 'magic' ? 0 : 7, true, 0.28);
-    if (crit) this.shake = Math.max(this.shake, 0.16);
   }
 
   private cutDir = 1;
@@ -1272,7 +1277,7 @@ export class Effects {
       if (kind === 'dragon') {
         this.ring(x, z, 14, 0xffb040, 1.4);
         this.explosion(x, z, 6);
-        this.shake = Math.max(this.shake, 1.2);
+        this.rattle(1.2, x, z);
       }
       return;
     }
@@ -1283,7 +1288,7 @@ export class Effects {
     if (kind === 'slime') this.fx.burst(x, 0.5, z, { n: 14, speed: 3, up: 3, life: 0.8, size: 0.25, colors: [0x8aff6a, 0x5ad04a], gravity: 10 }, false);
     if (kind === 'troll') {
       this.ring(x, z, 4, 0xffd04a, 0.8);
-      this.shake = Math.max(this.shake, 0.6);
+      this.rattle(0.6, x, z);
     }
   }
 
@@ -1402,7 +1407,7 @@ export class Effects {
     this.fx.burst(x, 0.1, z, { n: Math.round(4 + power * 7), speed: 0.8 + power * 0.9, up: 0.35 + power * 0.15, life: 0.7 + power * 0.2, size: 0.35 + power * 0.2, grow: 0.7, colors: [0xd8c8a8, 0xc8b898, 0xb8a888], drag: 3, alpha: 0.5, radius: 0.2 + power * 0.25 }, false);
     if (power >= 2) {
       this.ring(x, z, power * 1.6, 0xd8c8a8, 0.6, 0.08, 0.3, 0.5);
-      this.shake = Math.max(this.shake, Math.min(0.7, power * 0.18));
+      this.rattle(Math.min(0.7, power * 0.18), x, z);
     }
   }
 
@@ -1564,7 +1569,7 @@ export class ProjView {
   }
   update(dt: number, now: number, fx: Particles) {
     this.t += dt;
-    const t = Math.min(0.15, (now - this.t0) / 1000);
+    const t = Math.max(-0.05, Math.min(0.15, (now - this.t0) / 1000));
     this.obj.position.set(this.x + this.vx * t, this.height, this.z + this.vz * t);
     this.obj.rotation.y = Math.atan2(this.vx, this.vz);
     this.glows.forEach((g, i) => g.s.scale.setScalar(g.base * (1 + Math.sin(this.t * (20 + i * 7)) * 0.12)));

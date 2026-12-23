@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TEMPLATE_BY_ID, emptyEquip, makeItem, type HeroClass, type Rarity } from '@game/shared';
 import { buildWeapon } from './weapons';
 import { buildAmulet, buildRing, type Built } from './equipment';
+import { buildWarShield } from './shields';
 import { buildHelmet } from './headwear';
 import { HeroModel } from './heroes';
 import { CompanionModel } from './companions';
@@ -70,6 +71,14 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
     }
     else if (tpl === 'tome' || tpl === 'claws' || tpl === 'knuckles' || tpl === 'gauntlets' || tpl === 'chakrams' || tpl === 'drum' || tpl === 'astrolabe') w.rotation.set(0.2, 0.5, 0);
     else w.rotation.set(0, 0.55, -Math.PI / 4);
+    // Воину с оружием достаётся и щит — он виден за клинком
+    const sh = new THREE.Group();
+    if (buildWarShield(sh, tpl, rarity, built)) {
+      sh.position.set(tpl === 'spear' ? 0.42 : 0.52, 0.16, -0.35);
+      sh.rotation.set(0.08, 0.3, 0);
+      sh.scale.setScalar(tpl === 'spear' ? 1.15 : 0.85);
+      g.add(sh);
+    }
     return { obj: g };
   }
   if (slot === 'helmet') {

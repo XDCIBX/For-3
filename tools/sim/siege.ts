@@ -1,5 +1,5 @@
 // Эндгейм ботами: открытый мир, подготовка, осады (запуск из shared/: npx tsx ../tools/sim/siege.ts)
-//   N=<игр> WORLD=<секунд мира, по умолчанию 900>. Печатает золото после мира, что построено и итоги осад.
+//   N=<игр> FROM=<с какой> WORLD=<секунд мира, по умолчанию 300>. Печатает золото после мира, что построено и итоги осад.
 import { Game, type Player } from '../../shared/src/sim/game';
 import { DT } from '../../shared/src/constants';
 import { HERO_CLASSES } from '../../shared/src/types';
@@ -13,14 +13,15 @@ let att = 0, total = 0, capT = 0;
 const towns: Record<string, number> = {};
 let worldGold = 0, kills = 0;
 let diag = { gate: 0, cap: 0, au: 0, du: 0, ds: 0 };
-for (let i = 0; i < N; i++) {
+const FROM = +(process.env.FROM ?? 0);
+for (let i = FROM; i < FROM + N; i++) {
   const g = new Game(900 + i * 17);
   const ps = [0, 1, 2].map((k) => {
     const p = g.addBot() as Player;
     p.cls = HERO_CLASSES[(i + k * 3) % 7];
     return p;
   });
-  g.worldTime = +(process.env.WORLD ?? 900);
+  g.worldTime = +(process.env.WORLD ?? 300);
   // Начинаем с 25-й волны, как будто прошли всю игру: снаряжение и дома как у ботов к концу (≈4 уровень)
   g.startRound = 25;
   g.startGame();

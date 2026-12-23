@@ -7,6 +7,7 @@ import { CompanionModel } from './companions';
 import { footShape, pawShape, PAW_TOES, gait, gripShape, handShape, palmStub, legHeight, limb, torsoBackZ, torsoFrontZ, torsoShape, type LegPose } from './anatomy';
 import { braid, cape, fine, finest, foldedSkirt, rivetRing, skirtBand, stitchRing, strands } from './details';
 import { buckle, buildClassArmor, gearPal, seat, strapLoop } from './classArmor';
+import { buildWarShield } from './shields';
 import { add, buildAmulet, buildRing, buildShield, RANK, torsoCross, torsoPatch, type Built, type Rig } from './equipment';
 import { buildBoots } from './footwear';
 import { bodyOf } from './bodywork';
@@ -662,7 +663,7 @@ export class HeroModel {
       }
       // Щит
       const shield = (this.shield = new THREE.Group());
-      buildShield(shield, null);
+      buildShield(shield);
       shield.position.set(-0.08, -0.05, 0.08);
       shield.rotation.y = -Math.PI / 2 + 0.2;
       this.handL.add(shield);
@@ -2087,9 +2088,11 @@ export class HeroModel {
       add(this.torsoG, this.built, seat(bk, B, 0.4, 0.55, o + 0.012, 0.95));
     }
 
+    const wIt = eq?.weapon ?? null;
     if (this.shield) {
       this.shield.clear();
-      buildShield(this.shield, armor?.tpl === 'plate' ? armor.rarity : null, this.built);
+      // Щит — под оружие (вид и редкость); без оружия из лавки — свой рыцарский
+      if (!wIt || !buildWarShield(this.shield, wIt.tpl, wIt.rarity, this.built)) buildShield(this.shield, this.built);
     }
     if (eq?.amulet) {
       const { S } = bodyOf(rig, this.cls);
@@ -2124,7 +2127,6 @@ export class HeroModel {
     else this.buildHeadgear(null);
 
     // Оружие
-    const wIt = eq?.weapon ?? null;
     const tpl = wIt?.tpl ?? DEFAULT_WEAPON[this.cls];
     this.weaponTpl = tpl;
     this.weaponRarity = wIt?.rarity ?? 'common';

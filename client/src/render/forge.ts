@@ -9,7 +9,7 @@ import { DETAIL, seg } from './detail';
  */
 
 const cache = new Map<string, THREE.BufferGeometry>();
-function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+export function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   key = `${DETAIL.level}|${key}`;
   let g = cache.get(key);
   if (!g) cache.set(key, (g = make()));
