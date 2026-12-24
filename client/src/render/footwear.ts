@@ -186,7 +186,7 @@ export function buildBoots(rig: Rig, tpl: string, r: Rarity, out: Built, plain =
     // Ботфорты: узкое голенище, широкий отворот, шпора-звезда
     const t0 = rank === 0 ? 0x8a8f98 : tr;
     const col = rank === 0 ? 0x6a5038 : mix(lea, 0x14100e, 0.45);
-    const inn = rank === 0 ? 0x9a7a54 : rank >= 2 ? cl : mix(lea, 0xd8b080, 0.4);
+    const inn = rank === 0 ? 0x7c4a22 : rank >= 2 ? cl : mix(lea, 0xd8b080, 0.4);
     const ps: Shoe = { toe: sh.toe, pointy: 1 };
     for (const [shin, foot, s] of legs) {
       add(shin, out, part(bootShaft(+(0.083 * k).toFixed(4), +(SL * 0.98).toFixed(4), 0, 1), col, { pos: [0, -SL, 0], ...D, map: gr, rough: 0.36 }));

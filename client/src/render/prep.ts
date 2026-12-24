@@ -51,6 +51,8 @@ export interface WarmOpts {
   /** Точка, вокруг которой начнётся игра в сцене, и радиус: дальнее загрузится по мере подхода. */
   at?: THREE.Vector3;
   radius?: number;
+  /** Прогреть только это (само добавляется в сцену через lend): остальная сцена уже готова. */
+  only?: THREE.Object3D;
 }
 
 const isDrawn = (o: THREE.Object3D) => (o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite || (o as THREE.Line).isLine;
@@ -99,7 +101,7 @@ export function* warmScene(scene: THREE.Scene, o: WarmOpts): Generator<void> {
       back();
     }
   };
-  inScene(() => scene.traverse(pick));
+  inScene(() => (o.only ?? scene).traverse(pick));
   yield;
   const list = [...reps.values()];
   for (let i = 0; i < list.length; i += 3) {
@@ -119,9 +121,10 @@ export function* warmScene(scene: THREE.Scene, o: WarmOpts): Generator<void> {
   const t0 = performance.now();
   while (performance.now() - t0 < 5000 && programs().some((p) => p.isReady && !p.isReady())) yield;
 
-  const parts = scene.children.filter((c) => !(c as THREE.Light).isLight && c.visible && !c.userData.asleep);
+  const root = o.only ?? scene;
+  const parts = root.children.filter((c) => !(c as THREE.Light).isLight && c.visible && !c.userData.asleep);
   let from = 0;
-  let sky = false;
+  let sky = !!o.only;
   while (from < parts.length) {
     let to = from;
     let sum = 0;
@@ -129,7 +132,8 @@ export function* warmScene(scene: THREE.Scene, o: WarmOpts): Generator<void> {
     const now = new Set(parts.slice(from, to));
     from = to;
     inScene(() => {
-      const hidden = scene.children.filter((c) => c.visible && !(c as THREE.Light).isLight && !now.has(c));
+      const hidden = root.children.filter((c) => c.visible && !(c as THREE.Light).isLight && !now.has(c));
+      if (o.only) hidden.push(...scene.children.filter((c) => c.visible && !(c as THREE.Light).isLight && c !== o.only));
       for (const c of hidden) c.visible = false;
       // Небо рисуется своим шейдером — его достаточно один раз
       const bg = scene.background;

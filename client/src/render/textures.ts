@@ -852,13 +852,14 @@ export function arcTex() {
       for (let y = 0; y < s; y++) {
         // canvas сверху вниз, UV снизу вверх: v = 1 - y/s
         const v = 1 - y / (s - 1);
+        // Всё, что зависит только от строки, — один раз: рисунок делается во время игры и не должен стоить кадра
+        const base = 0.18 + 0.82 * Math.pow(v, 2.2) + Math.exp(-Math.pow((v - 0.9) / 0.05, 2)) * 0.9; // свечение и кромка
+        const near = lines.map(([lv, w, la]) => [lv * 30, la * 0.5 * Math.exp(-Math.pow((v - lv) / w, 2))]).filter((l) => l[1] > 0.0005);
         for (let x = 0; x < s; x++) {
           const u = x / (s - 1);
-          const head = Math.pow(u, 1.4) * Math.min(1, (1 - u) * 14);
-          let a = head * (0.18 + 0.82 * Math.pow(v, 2.2));
-          // кромка
-          a += head * Math.exp(-Math.pow((v - 0.9) / 0.05, 2)) * 0.9;
-          for (const [lv, w, la] of lines) a += head * la * 0.5 * Math.exp(-Math.pow((v - lv) / w, 2)) * (0.6 + 0.4 * Math.sin(u * 9 + lv * 30));
+          let a = base;
+          for (const [ph, k] of near) a += k * (0.6 + 0.4 * Math.sin(u * 9 + ph));
+          a *= Math.pow(u, 1.4) * Math.min(1, (1 - u) * 14);
           const i = (y * s + x) * 4;
           img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
           img.data[i + 3] = Math.min(255, a * 255);

@@ -12,7 +12,7 @@ import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { GATE_POS, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionSnap, type MobKind, type MobSnap, type Phase } from '@game/shared';
+import { GATE_POS, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type PathId, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
@@ -27,7 +27,9 @@ import { HERO_COLORS, HeroModel } from './heroes';
 import { WorldFlight } from './flight';
 import { IslandStage } from './island';
 import { LairStage } from './lair';
+import { FxBatch, batchSamples } from './fxbatch';
 import { MinionModel } from './minions';
+import { rehearse } from './rehearse';
 import { MobModel } from './mobs';
 import { Particles } from './particles';
 import { TavernStage } from './tavern';
@@ -112,9 +114,9 @@ class MinionView {
   trot = 0;
   info: MinionSnap;
   lastHp: number;
-  constructor(n: MinionSnap, look?: UnitLook) {
+  constructor(n: MinionSnap, look?: UnitLook, ready?: MinionModel) {
     const unit = isUnitKind(n.k);
-    this.model = unit ? new UnitModel(n.k, look?.color ?? 0xe0533d, look?.lvl ?? 1, n.x, n.z) : new MinionModel(n.k);
+    this.model = unit ? new UnitModel(n.k, look?.color ?? 0xe0533d, look?.lvl ?? 1, n.x, n.z) : (ready ?? new MinionModel(n.k));
     const big = n.k === 'gate' || n.k === 'tower' || n.k === 'treb';
     this.bar = new HpBar(big ? 2.4 : n.k === 'golem' || n.k === 'knight' || n.k === 'catapult' ? 1.4 : 0.9, 0x6ff0ff, big ? 0.16 : 0.11);
     this.bar.group.position.y = this.model.height + 0.35;
@@ -231,6 +233,7 @@ export class Engine {
     this.renderer.toneMappingExposure = 0.95;
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 400);
     this.effects = new Effects(this.fx);
+    this.fx.group.add(this.batch.group);
 
     // Индикаторы прицеливания
     this.aimArrow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), glow(0xffffff, 0.25));
@@ -573,6 +576,7 @@ export class Engine {
     this.prep.reset();
     if (this.extraGroup) releaseBaked(this.extraGroup);
     this.extraGroup = null;
+    this.dropSpare();
     for (const [k, st] of this.islands) {
       if (st === this.stage) continue;
       this.disposeStage(st);
@@ -718,15 +722,76 @@ export class Engine {
     });
   }
 
+  /** Одинаковые детали умений рисуются одной командой. */
+  private batch = new FxBatch();
+  private *fxRoots(): Generator<THREE.Object3D> {
+    yield* this.effects.roots();
+    for (const z of this.zones.values()) yield z.obj;
+    for (const z of this.fadingZones) yield z.obj;
+    for (const p of this.projs.values()) yield p.obj;
+  }
+
   private extraGroup: THREE.Group | null = null;
   /** По одному герою и мобу для подготовки шейдеров (в игре не показываются). */
   private extras(): THREE.Group {
     if (!this.extraGroup) {
       this.extraGroup = new THREE.Group();
       const mob = new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
-      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }));
+      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), ...batchSamples());
     }
     return this.extraGroup;
+  }
+
+  /** Готовые помощники (турель, голем, волки, тотем): призыв берёт модель отсюда, а замена собирается позже, в спокойный кадр. */
+  private spare = new Map<string, MinionModel[]>();
+  private refill: { t: number; k: MinionKind }[] = [];
+
+  private takeSpare(k: string): MinionModel | undefined {
+    const m = this.spare.get(k)?.pop();
+    if (m) this.refill.push({ t: 1.5 + this.refill.length * 0.25, k: m.kind });
+    return m;
+  }
+
+  private refillSpare(dt: number) {
+    for (const r of this.refill) r.t -= dt;
+    if (this.refill.length && this.refill[0].t <= 0) {
+      const { k } = this.refill.shift()!;
+      this.spare.get(k)?.push(new MinionModel(k));
+    }
+  }
+
+  private dropSpare() {
+    for (const l of this.spare.values()) for (const m of l) m.dispose();
+    this.spare.clear();
+    this.refill = [];
+  }
+
+  /** Репетиция умений: рисунки, формы и шейдеры попадают в видеопамять до боя, а не в миг первого залпа. */
+  private *prepSkills(s: Stage, who: { cls: HeroClass; path: PathId | null }[]): Generator<void> {
+    const r = yield* rehearse(who, new Particles());
+    try {
+      yield* warmScene(s.scene, {
+        renderer: this.renderer,
+        target: () => this.drawTarget(),
+        lend: (scene) => {
+          this.effects.attachLights(scene);
+          scene.add(r.group);
+          return () => {
+            this.effects.attachLights(this.stage.scene);
+            r.group.removeFromParent();
+          };
+        },
+        only: r.group,
+        radius: 20,
+      });
+    } finally {
+      r.dispose();
+      const had = new Set(this.spare.keys());
+      for (const m of r.keep) {
+        if (had.has(m.kind)) m.dispose();
+        else this.spare.set(m.kind, [...(this.spare.get(m.kind) ?? []), m]);
+      }
+    }
   }
 
   /** Модели мобов следующей волны — в пул, по нескольку каждого вида: бой начнётся без сборки моделей. */
@@ -772,6 +837,16 @@ export class Engine {
       const next = st.phase === 'lobby' ? 1 : st.round + 1;
       const mk = `mobs|${this.seed}|${next}|${this.quality}`;
       if (!this.prep.key && calm && next <= DRAGON_ROUND && !this.prep.done.has(mk)) this.prep.start(mk, this.prepMobs(next, Math.max(1, st.players.size)));
+      // Умения этих героев: для острова — на заставке волны, для арены — как только она готова
+      const arena = this.arenaStage && this.prep.done.has(this.stageKey(this.arenaStage)) ? this.arenaStage : null;
+      const field = st.phase === 'intro' || st.phase === 'clear' ? this.stage : null;
+      const who = [...st.players.values()].map((p) => ({ cls: p.c, path: (p.pt || null) as PathId | null }));
+      const names = who.map((w) => `${w.cls}:${w.path ?? ''}`).sort().join();
+      for (const s of [field, arena]) {
+        if (!s || this.prep.key) continue;
+        const sk = `skills|${names}|${this.stageKey(s)}`;
+        if (!this.prep.done.has(sk)) this.prep.start(sk, this.prepSkills(s, who));
+      }
     }
     // Порция — малая доля кадра: в покое до 5 мс, в бою — до 2 мс, чтобы бег не дёргался; на медленной машине чуть больше,
     // чтобы успеть к переходу
@@ -906,7 +981,7 @@ export class Engine {
         // Отряд или сооружение — в цвет хозяина и по уровню его постройки
         const own = st.players.get(n.o);
         const lvlOf: Record<string, number> = { tower: own?.town?.towers ?? 1, gate: own?.town?.walls ?? 1, treb: own?.town?.trebuchet ?? 1 };
-        v = new MinionView(n, { color: own ? HERO_COLORS[own.c] : 0xe0533d, lvl: lvlOf[n.k] ?? 1 });
+        v = new MinionView(n, { color: own ? HERO_COLORS[own.c] : 0xe0533d, lvl: lvlOf[n.k] ?? 1 }, this.takeSpare(n.k));
         this.minions.set(n.id, v);
         this.stage.scene.add(v.model.root);
       }
@@ -1744,6 +1819,9 @@ export class Engine {
     this.effects.update(dt);
     this.updateAim();
     this.updateCamera(dt);
+
+    this.refillSpare(dt);
+    this.batch.run(this.fxRoots(), this.camera);
 
     // Вспышка экспозиции от тяжёлых ударов
     this.renderer.toneMappingExposure = 0.95 * (1 + this.effects.exposure);

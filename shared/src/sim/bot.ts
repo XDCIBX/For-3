@@ -1,11 +1,12 @@
 import { CLASSES } from '../data/classes';
 import { itemScore } from '../data/items';
 import { BUILDINGS, BUILDING_DEFS, upgradeCost, type BuildingId } from '../data/town';
-import type { Game, Player } from './game';
+import type { Game, Player, Target } from './game';
 import { isCombatPhase } from './game';
 import { PLAYER_RADIUS, REVIVE_R } from '../constants';
 import { PATHS, PERK_BY_ID } from '../data/perks';
 import { navigate, newNav } from '../path';
+import { siegePlan, type SiegePlan } from './siegeBot';
 
 /** Порядок домов для ботов при равной цене. */
 const TOWN_PRIORITY: BuildingId[] = ['forge', 'armory', 'temple', 'bank', 'shrine'];
@@ -58,7 +59,7 @@ const FLIGHT: Record<string, [number, number]> = {
 /** Чужие удары по земле, из которых соперник в дуэли старается выйти: сперва те, что вот-вот ударят. */
 const DODGE: Record<string, number> = {
   meteor: 1.7, bomb: 1.7, judge: 1.7, rocketfall: 1.3, lavaball: 1.3, minimeteor: 1.3,
-  rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9,
+  boulder: 1.6, rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9,
 };
 function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
   const out = { x: 0, z: 0 };
@@ -75,6 +76,46 @@ function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
     out.z += (ez / d) * k;
   }
   return out;
+}
+
+/** Ход героя-бота в осаде: к своему месту, на месте — бой, не покидая его; из-под камней и умений — в сторону. */
+function siegeMove(g: Game, p: Player, plan: SiegePlan, target: Target | null, melee: boolean, desired: number, dt: number) {
+  const gx = plan.x - p.x;
+  const gz = plan.z - p.z;
+  const gd = Math.hypot(gx, gz) || 0.01;
+  let mx = 0;
+  let mz = 0;
+  let goal = { x: plan.x, z: plan.z };
+  let go = gd > plan.hold;
+  if (target && melee && plan.chase) {
+    const d = Math.hypot(target.x - p.x, target.z - p.z) - target.rad;
+    go = d > 0.9;
+    goal = { x: target.x, z: target.z };
+  }
+  if (go) {
+    const d = Math.hypot(goal.x - p.x, goal.z - p.z) || 0.01;
+    mx = (goal.x - p.x) / d;
+    mz = (goal.z - p.z) / d;
+  } else if (!melee && target) {
+    // Стрелок кружит на своём месте и отступает от тех, кто подошёл вплотную, но с места не сходит
+    const dx = target.x - p.x;
+    const dz = target.z - p.z;
+    const d = Math.hypot(dx, dz) || 0.01;
+    mx = (-dz / d) * p.ai.strafe * 0.6 + (gx / gd) * (gd / Math.max(0.5, plan.hold));
+    mz = (dx / d) * p.ai.strafe * 0.6 + (gz / gd) * (gd / Math.max(0.5, plan.hold));
+    if (d < desired - 3) {
+      mx -= (dx / d) * 0.7;
+      mz -= (dz / d) * 0.7;
+    }
+    if (Math.random() < 0.04) p.ai.strafe *= -1;
+  }
+  const e = dodge(g, p, melee);
+  mx += e.x;
+  mz += e.z;
+  const l = Math.hypot(mx, mz);
+  p.input = l > 0.05 ? { mx: mx / Math.max(1, l), mz: mz / Math.max(1, l) } : { mx: 0, mz: 0 };
+  p.ai.goal = go && !e.x && !e.z ? goal : null;
+  if (p.ai.goal) followPath(g, p, dt);
 }
 
 /** Простой ИИ для ботов — заполняют пустые места в команде. */
@@ -171,8 +212,12 @@ export function updateBot(g: Game, p: Player, dt: number) {
     return;
   }
 
+  const melee = p.cls === 'warrior' || p.cls === 'hunter' || p.cls === 'werewolf';
+  const desired = melee ? 1.4 : p.cls === 'dwarf' ? 5 : p.cls === 'mage' || p.cls === 'summoner' ? 7.5 : 9;
+  // Осада: своя тактика — цель и место в бою выбирает она
+  const plan = g.phase === 'siege' ? siegePlan(g, p, melee, desired + 2) : null;
   // В открытом мире мобы в лагерях по всей карте — ищем дальше
-  const target = g.nearestTarget(p, g.phase === 'world' ? 250 : 60);
+  const target = plan ? plan.target : g.nearestTarget(p, g.phase === 'world' ? 250 : 60);
   // Павший товарищ: идём поднимать, если рядом не слишком жарко (или спасать больше некому)
   const fallen = g.phase === 'battle' || g.phase === 'world' ? rescue(g, p) : null;
   if (fallen) {
@@ -186,6 +231,10 @@ export function updateBot(g: Game, p: Player, dt: number) {
       if (d > 5) return;
     } else p.input = { mx: 0, mz: 0 };
   }
+  if (plan && !target) {
+    siegeMove(g, p, plan, null, melee, desired, dt);
+    return;
+  }
   if (!target) {
     if (fallen) return;
     const d = Math.hypot(p.x, p.z);
@@ -197,81 +246,82 @@ export function updateBot(g: Game, p: Player, dt: number) {
   const dist = Math.hypot(dx, dz) || 0.01;
   const nx = dx / dist;
   const nz = dz / dist;
-  const melee = p.cls === 'warrior' || p.cls === 'hunter' || p.cls === 'werewolf';
-  const desired = melee ? 1.4 : p.cls === 'dwarf' ? 5 : p.cls === 'mage' || p.cls === 'summoner' ? 7.5 : 9;
 
   // Опасность рядом: сколько врагов близко
   const all = g.targetsFor(p);
   const near = (r: number) => all.filter((t) => Math.hypot(t.x - p.x, t.z - p.z) - t.rad < r).length;
 
-  let mx = 0;
-  let mz = 0;
-  if (dist > desired + 1) {
-    mx = nx;
-    mz = nz;
-  } else if (dist < desired - 2 && !melee) {
-    mx = -nx;
-    mz = -nz;
-  }
-  if (!melee && dist < desired + 1.5) {
-    // кружим вокруг цели
-    mx += -nz * p.ai.strafe * 0.7;
-    mz += nx * p.ai.strafe * 0.7;
-    if (Math.random() < 0.03) p.ai.strafe *= -1;
-  }
-  // Не уходим к краю острова
-  const dc = Math.hypot(p.x, p.z);
-  if (dc > g.bound - 4) {
-    mx -= (p.x / dc) * 1.2;
-    mz -= (p.z / dc) * 1.2;
-  }
-  // Уклонение от вражеских зон: удар босса, огненные шары и горящая земля, дыхание дракона
-  for (const zn of g.zones.values()) {
-    if (zn.owner !== null || zn.kind === 'grave' || zn.kind === 'web' || zn.kind === 'rime') continue;
-    const ex = p.x - zn.x;
-    const ez = p.z - zn.z;
-    const d = Math.hypot(ex, ez) || 0.01;
-    if (zn.kind === 'lane') {
-      // Полоса рывка рыцаря Зари: в сторону от неё
-      const ax = Math.sin(zn.a ?? 0);
-      const az = Math.cos(zn.a ?? 0);
-      const along = ex * ax + ez * az;
-      const lat = ex * az - ez * ax;
-      if (along < -1 || along > zn.r + 1 || Math.abs(lat) > (zn.arc ?? 1) + 0.9) continue;
-      const side = lat >= 0 ? 1 : -1;
-      mx += az * side * 2.4;
-      mz -= ax * side * 2.4;
-    } else if (zn.kind === 'breath') {
-      if (d > zn.r + 1) continue;
-      let da = Math.atan2(ex, ez) - (zn.a ?? 0);
-      da = Math.atan2(Math.sin(da), Math.cos(da));
-      if (Math.abs(da) > (zn.arc ?? 0.6) + 0.45) continue;
-      const a = (zn.a ?? 0) + (da >= 0 ? 1 : -1) * (Math.PI / 2);
-      mx += Math.sin(a) * 2.4;
-      mz += Math.cos(a) * 2.4;
-    } else if (d < zn.r + 1.1) {
-      mx += (ex / d) * 2.2;
-      mz += (ez / d) * 2.2;
+  if (plan) siegeMove(g, p, plan, target, melee, desired, dt);
+  else {
+    let mx = 0;
+    let mz = 0;
+    if (dist > desired + 1) {
+      mx = nx;
+      mz = nz;
+    } else if (dist < desired - 2 && !melee) {
+      mx = -nx;
+      mz = -nz;
     }
+    if (!melee && dist < desired + 1.5) {
+      // кружим вокруг цели
+      mx += -nz * p.ai.strafe * 0.7;
+      mz += nx * p.ai.strafe * 0.7;
+      if (Math.random() < 0.03) p.ai.strafe *= -1;
+    }
+    // Не уходим к краю острова
+    const dc = Math.hypot(p.x, p.z);
+    if (dc > g.bound - 4) {
+      mx -= (p.x / dc) * 1.2;
+      mz -= (p.z / dc) * 1.2;
+    }
+    // Уклонение от вражеских зон: удар босса, огненные шары и горящая земля, дыхание дракона
+    for (const zn of g.zones.values()) {
+      if (zn.owner !== null || zn.kind === 'grave' || zn.kind === 'web' || zn.kind === 'rime') continue;
+      const ex = p.x - zn.x;
+      const ez = p.z - zn.z;
+      const d = Math.hypot(ex, ez) || 0.01;
+      if (zn.kind === 'lane') {
+        // Полоса рывка рыцаря Зари: в сторону от неё
+        const ax = Math.sin(zn.a ?? 0);
+        const az = Math.cos(zn.a ?? 0);
+        const along = ex * ax + ez * az;
+        const lat = ex * az - ez * ax;
+        if (along < -1 || along > zn.r + 1 || Math.abs(lat) > (zn.arc ?? 1) + 0.9) continue;
+        const side = lat >= 0 ? 1 : -1;
+        mx += az * side * 2.4;
+        mz -= ax * side * 2.4;
+      } else if (zn.kind === 'breath') {
+        if (d > zn.r + 1) continue;
+        let da = Math.atan2(ex, ez) - (zn.a ?? 0);
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        if (Math.abs(da) > (zn.arc ?? 0.6) + 0.45) continue;
+        const a = (zn.a ?? 0) + (da >= 0 ? 1 : -1) * (Math.PI / 2);
+        mx += Math.sin(a) * 2.4;
+        mz += Math.cos(a) * 2.4;
+      } else if (d < zn.r + 1.1) {
+        mx += (ex / d) * 2.2;
+        mz += (ez / d) * 2.2;
+      }
+    }
+    if (g.phase === 'duel') {
+      const e = dodge(g, p, melee);
+      mx += e.x;
+      mz += e.z;
+    }
+    // Рядом с павшим не уходим — только уклоняемся от ударов по земле
+    if (fallen && Math.hypot(mx, mz) < 2) {
+      const fx = fallen.x - p.x;
+      const fz = fallen.z - p.z;
+      const d = Math.hypot(fx, fz);
+      mx = d > REVIVE_R * 0.7 ? fx / d : 0;
+      mz = d > REVIVE_R * 0.7 ? fz / d : 0;
+    }
+    const l = Math.hypot(mx, mz);
+    p.input = l > 0.05 ? { mx: mx / Math.max(1, l), mz: mz / Math.max(1, l) } : { mx: 0, mz: 0 };
+    // Идём к цели, а не уклоняемся: упёрлись в камень или стену — обойдём
+    if (!fallen && l > 0.05 && dist > desired + 1 && mx * nx + mz * nz > 0.8) p.ai.goal = { x: target.x, z: target.z };
+    followPath(g, p, dt);
   }
-  if (g.phase === 'duel') {
-    const e = dodge(g, p, melee);
-    mx += e.x;
-    mz += e.z;
-  }
-  // Рядом с павшим не уходим — только уклоняемся от ударов по земле
-  if (fallen && Math.hypot(mx, mz) < 2) {
-    const fx = fallen.x - p.x;
-    const fz = fallen.z - p.z;
-    const d = Math.hypot(fx, fz);
-    mx = d > REVIVE_R * 0.7 ? fx / d : 0;
-    mz = d > REVIVE_R * 0.7 ? fz / d : 0;
-  }
-  const l = Math.hypot(mx, mz);
-  p.input = l > 0.05 ? { mx: mx / Math.max(1, l), mz: mz / Math.max(1, l) } : { mx: 0, mz: 0 };
-  // Идём к цели, а не уклоняемся: упёрлись в камень или стену — обойдём
-  if (!fallen && l > 0.05 && dist > desired + 1 && mx * nx + mz * nz > 0.8) p.ai.goal = { x: target.x, z: target.z };
-  followPath(g, p, dt);
 
   const aim = (spread = 0.12) => {
     const a = Math.atan2(nx, nz) + (Math.random() - 0.5) * spread;

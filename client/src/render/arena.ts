@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FireField } from './fire';
 import { ARENA_OBSTACLES, ARENA_RADIUS } from '@game/shared';
-import { G, part, toon } from './toon';
+import { G, natural, part, toon } from './toon';
 import { ashlarTex, boardTex, clothTex, cobbleTex, plasterTex, repeated, sandTex, stoneTex, woodTex } from './textures';
 import { bakeStaticSteps } from './bake';
 import { finishStage, makeSun, skyTexture, type Stage } from './env';
@@ -86,6 +86,54 @@ interface Fan {
   scale: number;
 }
 
+interface CrowdMood {
+  t: { value: number };
+  ex: { value: number };
+}
+
+/**
+ * Материал зрителя: вскакивает (сильнее — самые горячие), машет руками, в покое покачивается и изредка машет. Всё в вершинном
+ * шейдере: раньше процессор пересчитывал и заливал в видеопамять ~200 КБ матриц 30 раз в секунду.
+ */
+function crowdMat(rough: number, arms: boolean, mood: CrowdMood): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: natural(new THREE.Color(0xffffff)), roughness: rough, metalness: 0, envMapIntensity: 0.55 });
+  // В проход затенения (AO) не идёт: там толпа стояла бы неподвижно
+  m.userData.noAO = true;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.crowdT = mood.t;
+    sh.uniforms.crowdEx = mood.ex;
+    sh.vertexShader = sh.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec2 mood;
+        uniform float crowdT;
+        uniform float crowdEx;
+        vec3 crowdTurn(vec3 v) {
+          ${
+            arms
+              ? `float hot = min(1.0, crowdEx * (0.5 + mood.y));
+          float idle = mood.y > 0.75 ? max(0.0, sin(crowdT * 0.7 + mood.x * 3.0)) : 0.0;
+          float an = -max(hot, idle * 0.8) * (2.2 + sin(crowdT * 9.0 + mood.x) * 0.35);
+          v = vec3(v.x, v.y * cos(an) - v.z * sin(an), v.y * sin(an) + v.z * cos(an));`
+              : ''
+          }
+          float sw = sin(crowdT * 1.3 + mood.x) * 0.05;
+          return vec3(v.x * cos(sw) + v.z * sin(sw), v.y, v.z * cos(sw) - v.x * sin(sw));
+        }`,
+      )
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = crowdTurn(objectNormal);')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed = crowdTurn(transformed);
+        transformed.y += ${arms ? '0.55 + ' : ''}max(0.0, sin(crowdT * (5.5 + mood.y * 3.0) + mood.x)) * (0.04 + min(1.0, crowdEx * (0.5 + mood.y)) * 0.32) / length(instanceMatrix[1].xyz);`,
+      );
+  };
+  m.customProgramCacheKey = () => (arms ? 'crowd-arms' : 'crowd');
+  return m;
+}
+
 export class ArenaStage implements Stage {
   readonly name = 'arena';
   readonly scene = new THREE.Scene();
@@ -99,7 +147,8 @@ export class ArenaStage implements Stage {
   private fire!: FireField;
   private t = 0;
   private emitT = 0;
-  private crowdT = 0;
+  /** Время и восторг толпы — для шейдера. */
+  private crowd: CrowdMood = { t: { value: 0 }, ex: { value: 0 } };
   excitement = 0;
 
   /** Стройка по частям (см. Stage.building). */
@@ -147,7 +196,7 @@ export class ArenaStage implements Stage {
     this.hair = crowd.hair;
     this.arms = crowd.arms;
     s.add(this.body, this.heads, this.hair, this.arms);
-    this.updateCrowd();
+    this.placeCrowd();
   }
 
   // ------------------------------------------------------------------ пол
@@ -757,11 +806,11 @@ export class ArenaStage implements Stage {
     // Обе руки одной геометрией; плечо в начале координат — руки поднимаются поворотом вокруг x
     const arm = (sd: number) => new THREE.CapsuleGeometry(0.06, 0.34, 2, 4).translate(sd * 0.25, -0.2, 0);
     const armsGeo = mergeTwo(arm(-1), arm(1));
-    const mat = (rough: number) => toon(0xffffff, { rough });
+    const mat = (rough: number, arms = false) => crowdMat(rough, arms, this.crowd);
     const body = new THREE.InstancedMesh(bodyGeo, mat(0.9), n);
     const heads = new THREE.InstancedMesh(headGeo, mat(0.6), n);
     const hair = new THREE.InstancedMesh(hairGeo, mat(0.85), n);
-    const arms = new THREE.InstancedMesh(armsGeo, mat(0.9), n);
+    const arms = new THREE.InstancedMesh(armsGeo, mat(0.9, true), n);
     const shirts = [0x8a3a30, 0x3a5070, 0x4a6a3a, 0xa08a4a, 0x5a4a6a, 0x9a6a3a, 0xc8c0b0, 0x5a3a22, 0xb4583a, 0x2a6a6a, 0x7a2a4a, 0xd8c8a0];
     const skins = [0xf0c8a0, 0xdfa983, 0xc89470, 0x9a6a48, 0x6a4830];
     const hairs = [0x2a1a10, 0x4a2a18, 0x8a5a2a, 0xd8b060, 0x1a1414, 0xa8a8a8, 0x8a2a22, 0xe8dcc0, 0x3a5070];
@@ -781,52 +830,30 @@ export class ArenaStage implements Stage {
     return { body, heads, hair, arms };
   }
 
-  private updateCrowd() {
-    const t = this.t;
-    const ex = Math.min(1.5, this.excitement);
+  /** Места зрителей — один раз; прыжки, покачивание и руки считает видеокарта (crowdMat). */
+  private placeCrowd() {
     const m = new THREE.Matrix4();
-    const ma = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const qa = new THREE.Quaternion();
-    const v = new THREE.Vector3();
-    const sc = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
-    const xAxis = new THREE.Vector3(1, 0, 0);
-    const shoulder = new THREE.Vector3();
+    const n = this.fans.length;
+    const place = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16);
+    const mood = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
     this.fans.forEach((f, i) => {
-      // Восторг: вскакивают (сильнее — самые горячие), машут руками; в покое покачиваются и изредка машут
-      const hot = Math.min(1, ex * (0.5 + f.zeal));
-      const beat = Math.sin(t * (5.5 + f.zeal * 3) + f.ph);
-      const jump = Math.max(0, beat) * (0.04 + hot * 0.32);
-      const sway = Math.sin(t * 1.3 + f.ph) * 0.05;
-      v.set(f.x, f.y + jump, f.z);
-      q.setFromAxisAngle(up, f.rot + sway);
-      sc.setScalar(f.scale);
-      m.compose(v, q, sc);
-      this.body.setMatrixAt(i, m);
-      this.heads.setMatrixAt(i, m);
-      this.hair.setMatrixAt(i, m);
-      // Руки: вниз → вперёд-вверх при восторге; в покое каждый ~4-й изредка машет
-      const idleWave = f.zeal > 0.75 ? Math.max(0, Math.sin(t * 0.7 + f.ph * 3)) : 0;
-      const lift = Math.max(hot, idleWave * 0.8);
-      const ang = -lift * (2.2 + Math.sin(t * 9 + f.ph) * 0.35);
-      shoulder.set(0, 0.55, 0).multiplyScalar(f.scale).applyQuaternion(q).add(v);
-      qa.setFromAxisAngle(xAxis, ang);
-      ma.compose(shoulder, q.clone().multiply(qa), sc);
-      this.arms.setMatrixAt(i, ma);
+      m.compose(new THREE.Vector3(f.x, f.y, f.z), q.setFromAxisAngle(up, f.rot), new THREE.Vector3().setScalar(f.scale));
+      m.toArray(place.array, i * 16);
+      mood.setXY(i, f.ph, f.zeal);
     });
-    for (const mesh of [this.body, this.heads, this.hair, this.arms]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.body, this.heads, this.hair, this.arms]) {
+      mesh.instanceMatrix = place;
+      mesh.geometry.setAttribute('mood', mood);
+    }
   }
 
   update(dt: number, fx: Particles) {
     this.t += dt;
     this.excitement = Math.max(0, this.excitement - dt * 0.5);
-    // Толпа — 30 раз в секунду хватает (тысяча зрителей), огонь — каждый кадр
-    this.crowdT += dt;
-    if (this.crowdT >= 1 / 30) {
-      this.crowdT = 0;
-      this.updateCrowd();
-    }
+    this.crowd.t.value = this.t;
+    this.crowd.ex.value = Math.min(1.5, this.excitement);
     this.fire.update();
     this.emitT -= dt;
     if (this.emitT <= 0) {

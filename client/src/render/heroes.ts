@@ -345,6 +345,9 @@ export class HeroModel {
   /** Шаг на бегу: −1/+1 — какая ступня ударила о землю (движок поднимает пыль), 0 — нет. */
   step = 0;
   private lastFall = 0;
+  /** Манекен лавки: без кистей рук. */
+  private bare = false;
+  private neck: THREE.Mesh | null = null;
   private cheerT = 99;
   private whirlA = 0;
   private equipKey = '';
@@ -485,7 +488,8 @@ export class HeroModel {
     // Шея с кадыком и трапециями
     const neckCol = cls === 'werewolf' ? FUR : cls === 'warrior' ? 0x7d8894 : skin;
     const nk = cls === 'werewolf' ? 1.6 : cls === 'dwarf' ? 1.35 : 1;
-    this.torsoG.add(part(G.cyl(0.075 * nk, 0.1 * nk, 0.2, 12), neckCol, { pos: [0, 0.8, 0.0] }));
+    this.neck = part(G.cyl(0.075 * nk, 0.1 * nk, 0.2, 12), neckCol, { pos: [0, 0.8, 0.0] });
+    this.torsoG.add(this.neck);
     const trap = part(G.sphere(0.16 * nk, 12, 8), neckCol, { pos: [0, 0.72, -0.02], scale: [1.5, 0.45, 0.9] });
     this.torsoG.add(trap);
     this.trap = trap;
@@ -2027,6 +2031,46 @@ export class HeroModel {
     }
   }
 
+  /**
+   * Манекен для иконки лавки: остаётся только место вещи — торс с рукавами или голени со ступнями. Вызывать до
+   * setEquip: спрятанное в склейку не попадает, а поза склейки и есть поза снимка.
+   */
+  mannequin(slot: 'armor' | 'boots', tpl: string, rarity: Rarity) {
+    // Подкладка: тёмное нутро ворота и голенища вместо шеи и ноги
+    const lining = toon(0x1c1614, { rough: 0.95 });
+    unbake(this.body);
+    this.root.children[0].visible = false;
+    this.hips.visible = false;
+    if (this.spiritOrbs) this.spiritOrbs.visible = false;
+    if (slot === 'armor') {
+      for (const o of [this.head, this.handL, this.handR, this.quiver, this.foldWings, this.shield, this.freeHandL]) if (o) o.visible = false;
+      this.bare = true;
+      if (this.neck) {
+        this.neck.material = lining;
+        this.neck.position.y = 0.74;
+      }
+      for (const [arm, elbow, s] of [[this.armL, this.elbowL, -1], [this.armR, this.elbowR, 1]] as const) {
+        arm.rotation.set(0.06, 0, s * 0.3);
+        elbow.rotation.set(-0.3, 0, -s * 0.1);
+      }
+      return;
+    }
+    // Обувь: пара голеней сама по себе, без мантий и юбок
+    this.torsoG.visible = false;
+    for (const [knee, s] of [[this.kneeL, -1], [this.kneeR, 1]] as const) {
+      this.body.add(knee);
+      knee.position.set(s * 0.15 * this.B.limb, this.B.shin + ANKLE_H, s * 0.05);
+      knee.rotation.set(0, s * 0.18, 0);
+      const shin = knee.children[0] as THREE.Mesh;
+      const k = tpl === 'greaves' ? (rarity === 'common' ? 0.8 : 0.98) : tpl === 'furboots' ? 0.68 : 0.74;
+      shin.material = lining;
+      // Икра шире голенища — иначе подкладка вылезала бы наружу
+      const w = tpl === 'greaves' || (tpl !== 'spurs' && rarity === 'common') ? 1 : 0.8;
+      shin.scale.set(w, k, w);
+      shin.position.y = -this.B.shin * (1 - k);
+    }
+  }
+
   /** Надеть снаряжение; true — модель пришлось пересобрать (это самая долгая работа с героем). */
   setEquip(eq: Equip | null): boolean {
     const key = eq ? Object.values(eq).map((i) => (i ? i.id : '-')).join('|') : 'none';
@@ -2279,6 +2323,7 @@ export class HeroModel {
       this.openHand[k]?.scale.setScalar(fists[k] || tpl === 'gauntlets' ? 0.001 : 1);
       const pk = fists[k] || (this.cls === 'dwarf' && fine());
       this.palm[k]?.scale.set(pk ? (k === 'R' ? 1 : -1) : 0.001, pk ? 1 : 0.001, pk ? 1 : 0.001);
+      if (this.bare) for (const o of [this.openHand[k], this.palm[k]]) o?.scale.setScalar(0.001);
     }
     this.bob = [];
     for (const w of [this.weapon, this.weapon2]) {

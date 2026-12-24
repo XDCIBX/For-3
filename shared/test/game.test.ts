@@ -8,7 +8,7 @@ import { HERO_CLASSES, type HeroClass } from '../src/types';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { PATHS, PATH_IDS, PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
 import { DUEL_POWER, WAVE_POWER, duelEven, duelPower } from '../src/data/balance';
-import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
+import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, PLAZA, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import type { Snapshot } from '../src/protocol';
@@ -776,6 +776,38 @@ test('после дракона: открытый мир с лагерями, п
   assert.equal(g.result?.win, true);
   assert.equal(g.result?.sieges?.length, 3);
   assert.ok(g.result!.sieges!.every((s) => s.win !== null));
+});
+
+test('осада: бот входит в пролом, стоит на площади и захватывает город, а не рушит башни', () => {
+  const g = new Game(17);
+  const ps = [0, 1, 2].map(() => g.addBot() as Player);
+  ps.forEach((p, i) => (p.cls = (['warrior', 'mage', 'archer'] as const)[i]));
+  g.worldTime = 1;
+  g.startRound = 25;
+  g.startGame();
+  g['enterWorld']();
+  Object.assign(ps[0].town, { spearmen: 5, knights: 3 });
+  Object.assign(ps[1].town, { walls: 1, towers: 3 });
+  run(g, 5, () => g.phase === 'siege_prep');
+  g.handle(ps[0].id, { t: 'target', id: ps[1].id });
+  run(g, 90, () => g.phase === 'siege');
+  const s = g.sieges[g.siegeIdx];
+  assert.equal(s.a, ps[0].id);
+  assert.equal(s.d, ps[1].id);
+  // Защитник-герой не мешает: смотрим только на решения штурмующих
+  ps[1].alive = false;
+  ps[1].respawn = 999;
+  const gate = [...g.minions.values()].find((n) => n.u?.kind === 'gate')!;
+  g.damageMinion(gate, 1e9, false);
+  let on = 0;
+  let t = 0;
+  run(g, 60, () => {
+    t++;
+    if (Math.hypot(ps[0].x - PLAZA.x, ps[0].z - PLAZA.z) < PLAZA.r) on++;
+    return g.phase !== 'siege';
+  });
+  assert.equal(s.win, true, 'город взят меньше чем за минуту');
+  assert.ok(on / t > 0.3, `бот на площади ${Math.round((on / t) * 100)} % времени`);
 });
 
 test('проверка эндгейма: поселение, затем открытый мир; в свой город входят через ворота и улучшают его на площади', () => {

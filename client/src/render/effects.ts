@@ -53,6 +53,11 @@ export class Effects {
     this.list.push({ obj, t: 0, dur, tick });
   }
 
+  /** Живые эффекты (для сборщика одинаковых деталей, fxbatch.ts). */
+  *roots(): Generator<THREE.Object3D> {
+    for (const f of this.list) yield f.obj;
+  }
+
   clear() {
     for (const f of this.list) {
       f.obj.removeFromParent();

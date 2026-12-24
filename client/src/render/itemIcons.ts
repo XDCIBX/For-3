@@ -8,7 +8,7 @@ import { HeroModel } from './heroes';
 import { CompanionModel } from './companions';
 import { headShape } from './anatomy';
 import { makeEnvironment } from './env';
-import { part } from './toon';
+import { G, part } from './toon';
 
 /**
  * Иконки предметов для лавки: рендер настоящих 3D-моделей оружия и доспехов
@@ -51,7 +51,7 @@ function setup(): boolean {
 }
 
 /** Модель предмета для иконки и как на неё смотреть. */
-function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object3D; focus?: (o: THREE.Object3D) => THREE.Box3; dispose?: () => void } {
+function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object3D; focus?: (o: THREE.Object3D) => THREE.Box3; tight?: boolean; dispose?: () => void } {
   const slot = TEMPLATE_BY_ID[tpl]?.slot ?? 'weapon';
   const built: Built = { parts: [], glow: [], spin: [] };
   if (slot === 'weapon') {
@@ -83,21 +83,28 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
   }
   if (slot === 'helmet') {
     const g = new THREE.Group();
-    g.add(part(headShape('human'), 0x6a5a50, { outline: false, rough: 0.7 }));
+    // Болванка — тёмная, матовая, на стойке: видно, что вещь — сам убор
+    const form = part(headShape('human'), 0x2c2a36, { outline: false, rough: 0.95 });
+    form.scale.multiplyScalar(0.97);
+    g.add(form, part(G.cyl(0.13, 0.19, 0.26, 20), 0x2c2a36, { pos: [0, -0.47, -0.02], outline: false, rough: 0.95 }));
     buildHelmet(g, tpl, rarity, built);
-    g.rotation.set(0.15, 0.55, 0);
+    // Венец тонкий — без болванки: иначе в кадре одна голова
+    if (tpl === 'circlet') g.children.slice(0, 2).forEach((o) => (o.visible = false));
+    g.rotation.set(tpl === 'circlet' ? 0.42 : 0.15, 0.55, 0);
     return { obj: g };
   }
   if (slot === 'amulet') {
     const g = new THREE.Group();
     buildAmulet(g, tpl, rarity, built, 'icon', (_a, y) => 0.281 - Math.max(0, y - 0.5) * 0.36, 0);
-    g.rotation.y = 0.35;
+    // Гривна — жёсткий обруч: сверху, чтобы читался круг
+    g.rotation.set(tpl === 'torc' ? 0.75 : 0, 0.35, 0);
     return { obj: g };
   }
   if (slot === 'ring') {
     const g = new THREE.Group();
     buildRing(g, rarity, built, tpl);
-    g.rotation.set(0.9, 0.5, 0);
+    // Камнем вверх, к зрителю
+    g.rotation.set(-0.95, 0.5, 0, 'YXZ');
     return { obj: g };
   }
   if (slot === 'companion') {
@@ -115,38 +122,24 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
     const { c, r } = m.icon;
     return { obj: g, focus: () => new THREE.Box3(new THREE.Vector3(c[0] - r / 0.6 / 2, c[1] - r / 0.6 / 2, c[2]), new THREE.Vector3(c[0] + r / 0.6 / 2, c[1] + r / 0.6 / 2, c[2])), dispose: () => m.dispose() };
   }
-  // Доспех и обувь — на самом герое: кадрируем торс или ноги
+  // Доспех и обувь — на манекене со сложением героя: без лица, бороды и чужой одежды видно саму вещь
   const h = new HeroModel(cls);
+  h.mannequin(slot as 'armor' | 'boots', tpl, rarity);
   const eq = emptyEquip();
   eq[slot] = makeItem(TEMPLATE_BY_ID[tpl], rarity, 1);
   h.setEquip(eq);
-  for (let i = 0; i < 3; i++) h.update(0.05, { speed: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false });
-  h.root.rotation.y = 0.45;
-  h.root.children[0].visible = false;
-  // Оружие и щит не загораживают доспех
-  // (после склейки кости — часть одного SkinnedMesh, visible = false их не прячет; сжимаем кости в точку)
-  const hands = h as unknown as { handL: THREE.Object3D; handR: THREE.Object3D };
-  if (slot === 'armor') for (const hd of [hands.handL, hands.handR]) hd.scale.setScalar(0.0001);
+  // Круги и сияния под ногами — не часть вещи
+  for (const o of h.root.children) if (o !== h.body) o.visible = false;
+  h.root.rotation.y = slot === 'boots' ? 0.6 : 0.45;
   h.root.updateMatrixWorld(true);
   const focus = () => {
     const b = visibleBox(h.root);
-    const hgt = b.max.y - b.min.y;
-    if (slot === 'boots') b.max.y = b.min.y + hgt * 0.3;
-    else {
-      b.min.y = b.min.y + hgt * 0.4;
-      b.max.y = b.min.y + hgt * 0.38;
-    }
-    // По ширине — только корпус, без оружия и щита
-    const half = slot === 'boots' ? 0.32 : 0.42;
-    for (const k of ['x', 'z'] as const) {
-      const c = h.root.position[k];
-      b.min[k] = c - half;
-      b.max[k] = c + half;
-    }
+    // Длинная мантия и плащ — не до земли: важнее грудь и плечи
+    if (slot === 'armor') b.min.y = Math.max(b.min.y, b.max.y - 0.95);
     return b;
   };
   // Модель нужна на один кадр: без освобождения каждая иконка доспеха оставляла в видеопамяти целого героя
-  return { obj: h.root, focus, dispose: () => h.dispose() };
+  return { obj: h.root, focus, tight: true, dispose: () => h.dispose() };
 }
 
 /** Габариты только видимых мешей (без скрытых эффектов: льда, щита, ореолов). */
@@ -169,13 +162,14 @@ function visibleBox(root: THREE.Object3D): THREE.Box3 {
 
 function render(tpl: string, rarity: Rarity, cls: HeroClass): string | null {
   if (!setup() || !renderer || !scene) return null;
-  const { obj, focus, dispose } = build(tpl, rarity, cls);
+  const slot = TEMPLATE_BY_ID[tpl]?.slot;
+  const { obj, focus, tight, dispose } = build(tpl, rarity, cls);
   scene.add(obj);
   obj.updateMatrixWorld(true);
   const box = focus ? focus(obj) : visibleBox(obj);
   const c = box.getCenter(new THREE.Vector3());
   const sz = box.getSize(new THREE.Vector3());
-  const r = Math.max(sz.x, sz.y, sz.z * 0.6) * 0.6;
+  const r = Math.max(sz.x, sz.y, sz.z * 0.6) * (tpl === 'circlet' ? 0.46 : tpl === 'tome' ? 0.78 : slot === 'companion' ? 0.66 : tight ? 0.53 : 0.6);
   const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 100);
   const d = r / Math.tan((28 * Math.PI) / 360);
   cam.position.copy(c).add(new THREE.Vector3(0, r * 0.15, d));

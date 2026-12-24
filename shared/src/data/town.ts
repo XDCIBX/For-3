@@ -186,8 +186,8 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   bowman: { hp: 650, armor: 12, speed: 3.4, radius: 0.45, dmg: 55, range: 10, cd: 1.4 },
   knight: { hp: 2400, armor: 55, speed: 4.2, radius: 0.6, dmg: 130, range: 1.7, cd: 1.2 },
   catapult: { hp: 1600, armor: 30, speed: 1.7, radius: 1.0, dmg: 260, range: 17, minRange: 5, cd: 4.5, aoe: 2.6, vsBuild: 2.5 },
-  tower: { hp: 3000, armor: 70, speed: 0, radius: 1.3, dmg: 50, range: 13, cd: 1.0 },
-  gate: { hp: 7000, armor: 90, speed: 0, radius: 2.4, dmg: 0, range: 0, cd: 99 },
+  tower: { hp: 3000, armor: 70, speed: 0, radius: 1.3, dmg: 70, range: 13, cd: 1.0 },
+  gate: { hp: 12000, armor: 90, speed: 0, radius: 2.4, dmg: 0, range: 0, cd: 99 },
   treb: { hp: 2600, armor: 45, speed: 0, radius: 1.2, dmg: 210, range: 26, minRange: 7, cd: 5.5, aoe: 3 },
 };
 export const STRUCTURES: readonly UnitKind[] = ['tower', 'gate', 'treb'];

@@ -1169,22 +1169,32 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
       }
       case 'dwarf': {
         // Фартук кузнеца по животу: нагрудник на лямках, карман с молотком и клещами, прожжённый край
+        // Кожа фартука — своя, тёплая и плотная; кант и заклёпки — в отделку доспеха: иначе это пустой светлый лист
+        const ap0 = [0x8a5226, 0x7c4420, 0x5e2e18, 0x96561e, 0x4a1410][rank];
+        const ap1 = mul(ap0, 0.55);
+        const edge = rank >= 1 ? tr : ap1;
+        const EM: Mat = rank >= 1 ? GT : { map: lt };
         const half = (y: number) => (y > 0.2 ? 0.62 + (0.6 - y) * 0.9 : 1.0);
-        A(part(B.skin('apron', { a0: (v) => -half(0.6 - v * 0.55), a1: (v) => half(0.6 - v * 0.55), top: 0.6, low: 0.05, off: 0.052, nu: 26, nv: 12, rep: [2, 2] }), lt2, { ...BOTH, map: gr, rough: 0.7 }));
+        A(part(B.skin('apron', { a0: (v) => -half(0.6 - v * 0.55), a1: (v) => half(0.6 - v * 0.55), top: 0.6, low: 0.05, off: 0.052, nu: 26, nv: 12, rep: [2, 2] }), ap0, { ...BOTH, map: gr, rough: 0.7 }));
         for (const s of [-1, 1]) {
-          A(part(B.pipe(`apre${s}`, Array.from({ length: 9 }, (_, i): AY => { const y = 0.6 - (i / 8) * 0.55; return [s * half(y), y]; }), 0.009, 0.05, 24), dk, FRONT));
+          A(part(B.pipe(`apre${s}`, Array.from({ length: 9 }, (_, i): AY => { const y = 0.6 - (i / 8) * 0.55; return [s * half(y), y]; }), 0.012, 0.051, 24), edge, { ...FRONT, ...EM }));
+          A(part(B.pipe(`aprs2${s}`, Array.from({ length: 9 }, (_, i): AY => { const y = 0.585 - (i / 8) * 0.53; return [s * (half(y) - 0.13), y]; }), 0.0055, 0.053, 24), ap1, FRONT));
+          A(part(B.studs(`aprn${s}`, Array.from({ length: 7 }, (_, i): AY => { const y = 0.55 - i * 0.075; return [s * (half(y) - 0.065), y]; }), 0.011, 0.056), tr, { ...FRONT, ...GT }));
           A(part(B.strap(`aprs${s}`, [[s * 0.56, 0.58], [s * 0.7, 0.72], [s * 1.6, 0.755], [s * 2.6, 0.7], [Math.PI * s, 0.5]], 0.05, 0.042, 24, [0.5, 3]), LEATHER, { ...FRONT, map: lt }));
           A(part(B.studs(`aprr${s}`, [[s * 0.54, 0.57]], 0.02, 0.056), tr, { ...FRONT, ...GT }));
         }
-        A(part(B.pipe('aprt', [[-0.62, 0.6], [0, 0.6], [0.62, 0.6]], 0.009, 0.05, 16), dk, FRONT));
+        A(part(B.pipe('aprt', [[-0.62, 0.6], [0, 0.6], [0.62, 0.6]], 0.012, 0.051, 16), edge, { ...FRONT, ...EM }));
+        // Накладка на животе: полоса толстой кожи на заклёпках, над ней — шов
+        A(part(B.skin('aprband', { a0: -0.86, a1: 0.86, top: 0.185, low: 0.07, off: 0.06, nu: 22, nv: 4, rep: [1.6, 0.4] }), ap1, { ...BOTH, map: gr, rough: 0.6 }));
+        A(part(B.pipe('aprbt', [[-0.86, 0.185], [-0.4, 0.185], [0, 0.185], [0.4, 0.185], [0.86, 0.185]], 0.006, 0.062, 20), edge, { ...FRONT, ...EM }));
         const g = new THREE.Group();
         const ap = { a0: -1.0, a1: 1.0, y0: 0.06, y1: (a: number) => -0.32 + 0.05 * Math.abs(a), flare: 0.09, off: 0.078, folds: 5, amp: 0.008, nu: 24 };
-        g.add(part(B.tail('aprl', { ...ap, rep: [2, 1.4] }), lt2, { ...BOTH, map: gr, rough: 0.7 }));
-        g.add(part(B.tail('aprlh', { ...ap, off: 0.081, v0: 0.95, v1: 1.01 }), dk, { ...BOTH, map: lt }));
+        g.add(part(B.tail('aprl', { ...ap, rep: [2, 1.4] }), ap0, { ...BOTH, map: gr, rough: 0.7 }));
+        g.add(part(B.tail('aprlh', { ...ap, off: 0.081, v0: 0.9, v1: 1.01 }), edge, { ...BOTH, ...EM }));
         g.userData.hang = 'front';
         A(g);
         // Карман с инструментом
-        A(part(B.skin('pocket', { a0: 0.12, a1: 0.7, top: 0.33, low: 0.2, off: (_a, _y, v) => 0.062 + 0.014 * Math.sin(v * Math.PI * 0.8), nu: 10, nv: 5, rep: [1, 0.6] }), lc, { ...FRONT, map: gr }));
+        A(part(B.skin('pocket', { a0: 0.12, a1: 0.7, top: 0.33, low: 0.2, off: (_a, _y, v) => 0.062 + 0.014 * Math.sin(v * Math.PI * 0.8), nu: 10, nv: 5, rep: [1, 0.6] }), mul(ap0, 0.72), { ...FRONT, map: gr }));
         A(part(B.pipe('pockr', [[0.12, 0.2], [0.12, 0.33], [0.4, 0.33], [0.7, 0.33], [0.7, 0.2], [0.4, 0.195], [0.12, 0.2]], 0.006, 0.062, 36), dk, FRONT));
         const hm = new THREE.Group();
         hm.add(part(G.cyl(0.011, 0.012, 0.16, 8), 0x8a5a2b, FRONT));
