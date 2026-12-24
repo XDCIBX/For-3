@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FireField } from './fire';
 import { ARENA_OBSTACLES, ARENA_RADIUS } from '@game/shared';
 import { G, part, toon } from './toon';
 import { ashlarTex, boardTex, clothTex, cobbleTex, plasterTex, repeated, sandTex, stoneTex, woodTex } from './textures';
@@ -73,57 +74,6 @@ function flutedShaft(r: number, h: number, flutes: number): THREE.BufferGeometry
   return g;
 }
 
-/** Огонь всей арены: три инстансных меша (внешний, средний, ядро) — 3 отрисовки на все жаровни и факелы. */
-class FireField {
-  readonly meshes: THREE.InstancedMesh[] = [];
-  private spots: { x: number; y: number; z: number; s: number; ph: number }[] = [];
-  private t = 0;
-  constructor(spots: { x: number; y: number; z: number; s: number }[]) {
-    this.spots = spots.map((s) => ({ ...s, ph: Math.random() * 10 }));
-    const layers: [number, number, number, number][] = [
-      [0xff4a10, 0.3, 0.95, 0.75],
-      [0xff9a1a, 0.21, 0.7, 0.85],
-      [0xffe680, 0.12, 0.42, 0.95],
-    ];
-    for (const [c, r, h, op] of layers) {
-      const geo = new THREE.ConeGeometry(r, h, 7).translate(0, h / 2, 0);
-      const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }), this.spots.length * 2);
-      m.frustumCulled = false;
-      this.meshes.push(m);
-    }
-    this.update(0);
-  }
-  update(dt: number) {
-    this.t += dt;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const v = new THREE.Vector3();
-    const sc = new THREE.Vector3();
-    this.meshes.forEach((mesh, li) => {
-      this.spots.forEach((s, i) => {
-        // Два языка пламени на огонь: основной и боковой, каждый со своим мерцанием
-        for (let j = 0; j < 2; j++) {
-          const tt = this.t * (8 + li * 2.3 + j * 1.7) + s.ph + j * 2.1;
-          const f = 1 + Math.sin(tt) * 0.16 + Math.sin(tt * 2.7 + 1) * 0.08;
-          const k = s.s * (j ? 0.7 : 1) * (1 - li * 0.05);
-          const off = j ? 0.09 * s.s : 0;
-          v.set(s.x + Math.cos(tt * 0.3 + i) * off, s.y, s.z + Math.sin(tt * 0.3 + i) * off);
-          e.set(Math.sin(tt * 0.7) * 0.12, tt * 0.2, Math.cos(tt * 0.6) * 0.12);
-          q.setFromEuler(e);
-          sc.set(k * (1.05 - (f - 1) * 0.5), k * f, k * (1.05 - (f - 1) * 0.5));
-          m.compose(v, q, sc);
-          mesh.setMatrixAt(i * 2 + j, m);
-        }
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    });
-  }
-  pick(): { x: number; y: number; z: number; s: number } | undefined {
-    return this.spots[(Math.random() * this.spots.length) | 0];
-  }
-}
-
 /** Толпа: туловище, голова, волосы или шапка, руки — четыре инстансных меша. */
 interface Fan {
   x: number;
@@ -189,7 +139,7 @@ export class ArenaStage implements Stage {
 
     yield* bakeStaticSteps(st, 9, true);
     this.fire = new FireField(fires);
-    for (const m of this.fire.meshes) s.add(m);
+    s.add(this.fire.mesh);
 
     const crowd = this.buildCrowd();
     this.body = crowd.body;
@@ -204,9 +154,10 @@ export class ArenaStage implements Stage {
 
   /** Песок одной сеткой: светлый разровненный центр, утоптанные края и дорожки, тёмные пятна. */
   private buildFloor(s: THREE.Scene) {
-    const rings = DETAIL.level >= 2 ? 30 : 18;
+    const rings = DETAIL.level >= 2 ? 36 : 21;
     const segs = DETAIL.level >= 2 ? 120 : 72;
-    const rad = R + 0.5;
+    // С запасом за стену: песок заходит и под арки ворот
+    const rad = R + 3.6;
     const pos: number[] = [];
     const col: number[] = [];
     const uv: number[] = [];
@@ -297,7 +248,7 @@ export class ArenaStage implements Stage {
     floor.userData.dynamic = true;
     s.add(floor);
     // Земля за стенами (видна в щели ворот)
-    const outer = new THREE.Mesh(new THREE.RingGeometry(rad - 0.1, OUT + 8, 48).rotateX(-Math.PI / 2), toon(0x8a7458));
+    const outer = new THREE.Mesh(new THREE.RingGeometry(rad - 0.1, OUT + 8, 48).rotateX(-Math.PI / 2), toon(0xa08664, { map: repeated(sandTex(), 9, 9) }));
     outer.position.y = -0.02;
     outer.userData.dynamic = true;
     s.add(outer);
@@ -876,7 +827,7 @@ export class ArenaStage implements Stage {
       this.crowdT = 0;
       this.updateCrowd();
     }
-    this.fire.update(dt);
+    this.fire.update();
     this.emitT -= dt;
     if (this.emitT <= 0) {
       this.emitT = 0.06;

@@ -5,7 +5,7 @@ const [W, H] = (process.argv[3] ?? '1920x1080').split('x').map(Number);
 const LANG = process.env.LANG_UI ?? 'en';
 // Тайм-аут кадра: «ультра» на программной графике снимается долго — TMO=600000
 const TMO = Number(process.env.TMO) || 180000;
-const ROUND = { island: 9, troll: 4, tavern: 18, duel: 5, lair: 22, dragon: 25, dragon2: 25, lobby: 1, menu: 1 }[scene];
+const ROUND = { island: 9, troll: 19, tavern: 18, duel: 5, lair: 22, dragon: 25, dragon2: 25, lobby: 1, menu: 1 }[scene];
 const CLS = {
   island: ['mage', 'warrior', 'archer'],
   troll: ['werewolf', 'dwarf', 'summoner'],
@@ -185,7 +185,11 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
   } else if (scene === 'tavern') {
     await wait(1500);
     await clearMobs();
-    await until(async () => (await phase()) === 'tavern', 40000);
+    // Между волной и таверной — выбор усиления: торопим его
+    await until(async () => {
+      await p.evaluate(() => { const g = window.__app.conn.room.game; if (g.phase === 'perk') g.timer = Math.min(g.timer, 0.1); });
+      return (await phase()) === 'tavern';
+    }, 90000);
     await p.evaluate(() => {
       const A = window.__app;
       const S = window.__shared;

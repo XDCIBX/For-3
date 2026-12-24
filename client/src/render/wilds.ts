@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { G, part } from './toon';
-import { furTex, hairTex, hideTex } from './textures';
+import { lathe } from './forge';
+import { furTex, hairTex } from './textures';
 import { furRing } from './garments';
 import { fine } from './details';
 import { smooth01, type Creature, type CreatureInput } from './dragons';
@@ -39,12 +40,12 @@ function leg(parent: THREE.Group, x: number, y: number, z: number, o: LegOpt): L
   hip.userData.anim = true;
   // Мышца бедра/плеча — нога не «палка», а сужается от туловища к лапе
   hip.add(part(G.sphere(r * 1.3, 10, 8), col, { pos: [0, -upper * 0.2, front ? 0.02 : -r * 0.35], scale: [0.8, 1.45, 1.1], map, outline: 0.02 }));
-  hip.add(part(G.cyl(r * 0.8, r * 1.25, upper, 8), col, { pos: [0, -upper / 2, 0], scale: [1, 1, 1.2], map, outline: 0.02 }));
+  hip.add(part(G.cyl(r * 1.2, r * 0.78, upper, 12), col, { pos: [0, -upper / 2, 0], scale: [1, 1, 1.2], map, outline: 0.02 }));
   const knee = new THREE.Group();
   knee.position.y = -upper;
   knee.userData.anim = true;
   knee.add(part(G.sphere(r * 0.8, 8, 6), col, { outline: false, map }));
-  knee.add(part(G.cyl(r * 0.5, r * 0.75, lower, 8), col, { pos: [0, -lower / 2, 0], map, outline: 0.02 }));
+  knee.add(part(G.cyl(r * 0.76, r * 0.52, lower, 12), col, { pos: [0, -lower / 2, 0], map, outline: 0.02 }));
   // Стопа держится горизонтально: компенсируем наклон бедра и голени
   const ft = new THREE.Group();
   ft.position.y = -lower;
@@ -137,10 +138,13 @@ class DireWolf implements Creature {
     B.add(H);
     // Хвост
     this.tail.position.set(0, 0.1, -0.62);
-    this.tail.add(part(G.cone(0.13, 0.62, 7), fur, { pos: [0, -0.06, -0.28], rot: [-2.3, 0, 0], map, outline: 0.02 }));
+    this.tail.add(part(G.sphere(0.09, 12, 10), fur, { pos: [0, -0.16, -0.2], rot: [0.84, 0, 0], scale: [1, 3.3, 1], map, outline: false }));
     if (fine())
-      for (let i = 0; i < 3; i++)
-        this.tail.add(part(furRing(`dwTail${i}`, 0.11 - i * 0.025, 9, 0.24 - i * 0.03, 0.07, { flare: 0.4, jitter: 0.4, seed: 11 + i, offset: i % 2 ? 0.5 : 0 }), i % 2 ? dark : fur, { pos: [0, -0.02 - i * 0.12, -0.05 - i * 0.15], rot: [-2.3, 0, 0], map, outline: false }));
+      // Пряди стекают вдоль хвоста к кончику, кольцо за кольцом
+      for (let i = 0; i < 5; i++) {
+        const k = i / 4;
+        this.tail.add(part(furRing(`dwTail${i}`, [0.05, 0.075, 0.08, 0.06, 0.025][i], 9, 0.2 - Math.abs(k - 0.5) * 0.06, 0.07, { flare: 0.3, jitter: 0.4, seed: 11 + i, offset: i % 2 ? 0.5 : 0 }), i % 2 ? dark : fur, { pos: [0, 0.02 - k * 0.28, 0.0 - k * 0.312], rot: [0.84, 0, 0], map, outline: false }));
+      }
     B.add(this.tail);
     for (const [x, z, f] of [[-0.18, 0.42, true], [0.18, 0.42, true], [-0.17, -0.42, false], [0.17, -0.42, false]] as const) {
       this.legs.push(leg(B, x, -0.1, z, { upper: f ? 0.42 : 0.45, lower: f ? 0.38 : 0.42, r: 0.085, col: f ? fur : dark, foot: 0x3a3430, front: f, paw: true, map }));
@@ -221,20 +225,32 @@ class Boar implements Creature {
   constructor() {
     const hide = 0x5a4232;
     const dark = 0x3a2a20;
-    const map = fine() ? hideTex() : hairTex();
+    const map = fine() ? furTex() : hairTex();
     const g = this.group;
     g.add(this.body);
     this.body.position.y = 0.82;
     for (const o of [this.body, this.head, this.tail]) o.userData.anim = true;
     const B = this.body;
-    B.add(part(G.sphere(0.55, 18, 12), hide, { scale: [0.82, 0.78, 1.2], map, outline: 0.03 }));
-    B.add(part(G.sphere(0.48, 14, 10), hide, { pos: [0, 0.08, 0.34], scale: [0.88, 0.92, 0.85], map, outline: false }));
-    // Щетинистый гребень
-    for (let i = 0; i < 11; i++) {
-      const z = 0.6 - i * 0.12;
-      B.add(part(G.cone(0.07, 0.24 - Math.abs(i - 3) * 0.012, 4), dark, { pos: [0, 0.43 - Math.abs(i - 3) * 0.015, z], rot: [-0.5, 0, 0], map, outline: false }));
-    }
-    if (fine()) for (let i = 0; i < 10; i++) B.add(part(G.cone(0.05, 0.16, 4), dark, { pos: [Math.cos(i) * 0.4, 0.15 + Math.sin(i * 2.3) * 0.15, 0.3 - (i % 5) * 0.15], rot: [-0.4, 0, -Math.cos(i) * 1.6], outline: false }));
+    // Туша одной лепкой: круглый зад, бочка, мощная холка, сужение к шее
+    const trunk: [number, number][] = [[0, -0.685], [0.09, -0.675], [0.17, -0.65], [0.29, -0.55], [0.375, -0.38], [0.42, -0.14], [0.44, 0.1], [0.45, 0.32], [0.41, 0.52], [0.32, 0.7], [0.22, 0.82], [0, 0.88]];
+    B.add(part(lathe('boarTrunk', trunk, 24), hide, { rot: [Math.PI / 2, 0, 0], scale: [0.86, 1, 0.94], map, outline: 0.03 }));
+    B.add(part(G.sphere(0.36, 14, 10), hide, { pos: [0, 0.16, 0.3], scale: [0.8, 0.9, 1.15], map, outline: false }));
+    if (fine()) {
+      // Щетина: косматая грива от холки к крупу и редкие пряди по бокам — всё стекает к хвосту
+      const ring = (key: string, r: number, n: number, len: number, w: number, z: number, y: number, col: number, arc: number, flare: number, seed: number) =>
+        B.add(part(furRing(key, r, n, len, w, { flare, curl: 0.05, jitter: 0.45, seed, arc0: Math.PI * (1 - arc), arcLen: Math.PI * 2 * arc }), col, { pos: [0, y, z], rot: [Math.PI / 2, 0, 0], scale: [0.88, 1, 1], map, outline: false }));
+      for (let i = 0; i < 9; i++) {
+        const k = i / 8;
+        const z = 0.62 - k * 1.08;
+        const r = [0.36, 0.41, 0.45, 0.46, 0.44, 0.42, 0.38, 0.32, 0.25][i];
+        ring(`boMane${i}`, r, 7, 0.24 - Math.abs(k - 0.3) * 0.08, 0.07, z, 0.03 + Math.max(0, 0.06 - Math.abs(k - 0.3) * 0.15), i % 2 ? dark : 0x4a362a, 0.13, 0.75, 31 + i);
+        if (i % 2 === 0 && i < 8) ring(`boSide${i}`, r * 0.96, 15, 0.22, 0.09, z - 0.04, 0, hide, 0.36, 0.1, 51 + i);
+      }
+    } else
+      for (let i = 0; i < 11; i++) {
+        const z = 0.6 - i * 0.12;
+        B.add(part(G.cone(0.07, 0.24 - Math.abs(i - 3) * 0.012, 4), dark, { pos: [0, 0.43 - Math.abs(i - 3) * 0.015, z], rot: [-0.5, 0, 0], map, outline: false }));
+      }
     // Голова клином, рыло-пятачок, клыки, маленькие злые глаза
     this.head.position.set(0, 0.0, 0.8);
     const H = this.head;
@@ -242,7 +258,10 @@ class Boar implements Creature {
     H.add(part(G.cyl(0.13, 0.14, 0.08, 12), 0xc08a7a, { pos: [0, -0.1, 0.45], rot: [Math.PI / 2 + 0.25, 0, 0], outline: 0.015 }));
     for (const sd of [-1, 1]) {
       H.add(part(G.sphere(0.028, 6, 4), 0x3a1a14, { pos: [sd * 0.045, -0.095, 0.495], outline: false }));
-      H.add(part(G.sphere(0.035, 8, 6), 0xff4a2a, { pos: [sd * 0.16, 0.12, 0.12], emissive: 0xaa1a0a, emissiveIntensity: 0.6, outline: false }));
+      H.add(part(G.sphere(0.034, 10, 8), 0xff5a2a, { pos: [sd * 0.155, 0.11, 0.13], emissive: 0xaa1a0a, emissiveIntensity: 0.6, outline: false }));
+      H.add(part(G.sphere(0.016, 8, 6), 0x140a06, { pos: [sd * 0.175, 0.112, 0.153], outline: false }));
+      // Тяжёлое веко-бровь: злой взгляд исподлобья
+      H.add(part(G.capsule(0.022, 0.08), dark, { pos: [sd * 0.155, 0.146, 0.135], rot: [Math.PI / 2 + 0.35, 0, sd * 0.35], map, outline: false }));
       H.add(part(G.cone(0.09, 0.2, 4), hide, { pos: [sd * 0.2, 0.25, -0.12], rot: [-0.5, 0, -sd * 0.6], map, outline: 0.015 }));
       // Клык: загибается вверх и назад
       H.add(part(G.cone(0.045, 0.32, 6), 0xf4ecd8, { pos: [sd * 0.14, -0.1, 0.32], rot: [-0.5, 0, -sd * 0.55], outline: 0.012 }));
@@ -250,7 +269,7 @@ class Boar implements Creature {
     this.mouth.position.set(0, -0.1, 0.5);
     H.add(this.mouth);
     B.add(H);
-    this.tail.position.set(0, 0.2, -0.66);
+    this.tail.position.set(0, 0.2, -0.65);
     this.tail.add(part(G.torus(0.06, 0.02, Math.PI * 1.5, 4, 8), dark, { rot: [0, Math.PI / 2, 0], outline: false }));
     B.add(this.tail);
     for (const [x, z, f] of [[-0.24, 0.42, true], [0.24, 0.42, true], [-0.24, -0.42, false], [0.24, -0.42, false]] as const) {

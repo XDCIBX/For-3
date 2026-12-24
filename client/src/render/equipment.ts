@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Rarity } from '@game/shared';
 import { G, RARITY_HEX, addOutline, faceted, part, toon } from './toon';
-import { torsoFrontZ } from './anatomy';
+import { smoothNormals, torsoFrontZ } from './anatomy';
 import { leatherTex, metalTex, softTex, woodTex } from './textures';
 import { lathe, plate, tube, wrap } from './forge';
 import { fine } from './details';
@@ -153,7 +153,7 @@ export function robeSkirt(): THREE.BufferGeometry {
       const k = 1 + Math.sin(a * 9) * 0.05 * Math.min(1, -y / 0.6);
       p.setXYZ(i, x * k, y, z * k * 0.88);
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
   }
   return g;
 }

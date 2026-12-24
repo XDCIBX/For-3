@@ -1231,9 +1231,13 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
             fall.children[0].rotation.x += dt * 5;
           }
           if (fall.visible) rate(dt, 50, () => {
-            const p = { x: o.position.x + fall!.position.x, y: fall!.position.y + 0.5, z: o.position.z + fall!.position.z };
+            // След — вдоль всего пути за кадр: иначе при редких кадрах дым собирается в один белый шар
+            const back = (R() * dt) / T;
+            const P = fall!.position;
+            const uz = Math.max(0.05, u);
+            const p = { x: o.position.x + P.x * (1 + back / uz) + (R() - 0.5) * 0.3, y: P.y + 0.6 + back * 13, z: o.position.z + P.z * (1 + back / uz) + (R() - 0.5) * 0.3 };
             fx.glow({ ...p, vx: R() - 0.5, vy: 1, vz: R() - 0.5, life: 0.4, size: 0.45, grow: -0.6, color: pick([0xff7020, 0xffd040]) });
-            if (R() < 0.4) fx.puff({ ...p, vy: 0.4, life: 0.9, size: 0.4, grow: 0.8, color: 0xe4ded4, alpha: 0.4 });
+            if (R() < 0.35) fx.puff({ ...p, y: p.y + 0.7, vy: 0.4, life: 0.8, size: 0.32, grow: 0.8, color: 0x8a7c70, alpha: 0.24 });
           });
         },
       };

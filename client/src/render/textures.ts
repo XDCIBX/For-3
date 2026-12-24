@@ -363,13 +363,13 @@ export function stoneTex() {
     const rows = 6;
     const h = s / rows;
     for (let row = 0; row < rows; row++) {
-      let x = row % 2 ? -h * 0.7 : 0;
-      while (x < s) {
-        const w = h * r.range(1.1, 1.9);
+      course(s, r, h * 1.1, h * 1.9, row % 2 ? h * 0.7 : 0, (x, w) => {
         const v = r.range(0.82, 1.0);
+        const cut = r.chance(0.35) ? [r.range(0, 1), ...Array.from({ length: 4 }, () => r.range(-8, 8))] : null;
+        wrapped(g, s, x, w, () => {
         const x0 = x + 3;
         const y0 = row * h + 3;
-        const ww = Math.min(w, s - x) - 6;
+        const ww = w - 6;
         g.fillStyle = grey(v);
         g.beginPath();
         g.roundRect(x0, y0, Math.max(4, ww), h - 6, 8);
@@ -380,22 +380,22 @@ export function stoneTex() {
         g.fillStyle = grey(0.55, 0.35);
         g.fillRect(x0 + 4, y0 + h - 12, Math.max(0, ww - 8), 4);
         // трещинка
-        if (r.chance(0.35)) {
+        if (cut) {
           g.strokeStyle = grey(0.55, 0.7);
           g.lineWidth = 1.5;
           g.beginPath();
-          let cx = x0 + r.range(10, Math.max(12, ww - 10));
+          let cx = x0 + 10 + cut[0] * Math.max(2, ww - 20);
           let cy = y0 + 6;
           g.moveTo(cx, cy);
           for (let k = 0; k < 4; k++) {
-            cx += r.range(-8, 8);
+            cx += cut[k + 1];
             cy += (h - 12) / 4;
             g.lineTo(cx, cy);
           }
           g.stroke();
         }
-        x += w;
-      }
+        });
+      });
     }
     blotches(g, s, r, 25, 0.7, 1, [0.05, 0.15]);
   });
@@ -587,6 +587,32 @@ export function ringTex() {
     },
     false,
   );
+}
+
+/** Ряд камней без шва: ширины подогнаны так, чтобы ряд укладывался в плитку целиком; камень у края рисуется дважды. */
+function course(s: number, r: Rng, w0: number, w1: number, shift: number, draw: (x: number, w: number) => void) {
+  const ws: number[] = [];
+  let sum = 0;
+  while (sum < s - w0 * 0.5) {
+    ws.push(r.range(w0, w1));
+    sum += ws[ws.length - 1];
+  }
+  let x = -shift;
+  for (const w of ws) {
+    const q = (w / sum) * s;
+    draw(x, q);
+    x += q;
+  }
+}
+/** Нарисовать и копию за краем плитки — чтобы камень на стыке не обрывался. */
+function wrapped(g: CanvasRenderingContext2D, s: number, x: number, w: number, draw: () => void) {
+  draw();
+  const dx = x < 0 ? s : x + w > s ? -s : 0;
+  if (!dx) return;
+  g.save();
+  g.translate(dx, 0);
+  draw();
+  g.restore();
 }
 
 /** Серп удара: яркий передний край, мягкий хвост. */
@@ -1032,12 +1058,14 @@ export function scaleTex() {
     g.fillStyle = grey(0.86);
     g.fillRect(0, 0, s, s);
     const step = s / 12;
-    for (let row = -1; row < 13; row++) {
+    // 16 рядов через s/16 — рисунок заполняет плитку целиком и сходится на краях (яркость у краёв общая)
+    const tone = Array.from({ length: 16 * 12 }, () => r.range(0.85, 1));
+    for (let row = -1; row < 17; row++) {
       for (let col = -1; col < 13; col++) {
-        const x = col * step + (row % 2 ? step / 2 : 0);
+        const x = col * step + (row & 1 ? step / 2 : 0);
         const y = row * step * 0.75;
         const gr = g.createRadialGradient(x, y + step * 0.1, step * 0.05, x, y, step * 0.62);
-        const v = r.range(0.85, 1);
+        const v = tone[((row + 16) % 16) * 12 + ((col + 12) % 12)];
         gr.addColorStop(0, grey(v));
         gr.addColorStop(0.75, grey(v * 0.82));
         gr.addColorStop(1, grey(0.5));
@@ -1606,10 +1634,14 @@ export function shingleTex() {
       const cols = 8;
       const w = s / cols;
       const off = row % 2 ? w / 2 : 0;
+      const jx = Array.from({ length: cols }, () => r.range(-2, 2));
+      const tone = Array.from({ length: cols }, () => r.range(0.78, 1));
       for (let c = -1; c <= cols; c++) {
-        const x = c * w + off + r.range(-2, 2);
+        // Дранка у края плитки продолжается с другой стороны: сдвиг и тон общие
+        const q = (c + cols) % cols;
+        const x = c * w + off + jx[q];
         const y = row * h;
-        const v = r.range(0.78, 1);
+        const v = tone[q];
         const gr = g.createLinearGradient(0, y, 0, y + h);
         gr.addColorStop(0, grey(v * 0.62));
         gr.addColorStop(0.25, grey(v * 0.9));
@@ -1702,20 +1734,19 @@ export function cobbleTex() {
     const rows = 10;
     const h = s / rows;
     for (let row = 0; row < rows; row++) {
-      let x = row % 2 ? -h * 0.5 : 0;
-      while (x < s) {
-        const w = h * r.range(0.8, 1.3);
+      course(s, r, h * 0.8, h * 1.3, row % 2 ? h * 0.5 : 0, (x, w) => {
         const v = r.range(0.72, 0.98);
         const gr = g.createRadialGradient(x + w * 0.45, row * h + h * 0.4, 1, x + w / 2, row * h + h / 2, w * 0.6);
         gr.addColorStop(0, grey(v + 0.05));
         gr.addColorStop(0.8, grey(v));
         gr.addColorStop(1, grey(v * 0.75));
         g.fillStyle = gr;
-        g.beginPath();
-        g.roundRect(x + 2.5, row * h + 2.5, w - 5, h - 5, h * 0.35);
-        g.fill();
-        x += w;
-      }
+        wrapped(g, s, x, w, () => {
+          g.beginPath();
+          g.roundRect(x + 2.5, row * h + 2.5, w - 5, h - 5, h * 0.35);
+          g.fill();
+        });
+      });
     }
     blotches(g, s, r, 20, 0.75, 1, [0.06, 0.18]);
   });
@@ -1729,36 +1760,36 @@ export function ashlarTex() {
     const rows = 8;
     const h = s / rows;
     for (let row = 0; row < rows; row++) {
-      let x = row % 2 ? -h : 0;
-      while (x < s) {
-        const w = h * r.range(1.4, 2.4);
+      course(s, r, h * 1.4, h * 2.4, row % 2 ? h : 0, (x, w) => {
         const v = r.range(0.8, 1.0);
+        const chips = Array.from({ length: 30 }, () => [r.range(0, 1), r.range(0, 1), r.range(0.05, 0.15)]);
+        const cut = r.chance(0.2) ? [r.range(0, 1), r.range(0, 1)] : null;
+        wrapped(g, s, x, w, () => {
         const x0 = x + 2;
         const y0 = row * h + 2;
         const ww = w - 4;
         g.fillStyle = grey(v);
         g.fillRect(x0, y0, ww, h - 4);
-        if (x0 + ww > s) g.fillRect(x0 - s, y0, ww, h - 4);
         // фаска: свет сверху и слева, тень снизу
         g.fillStyle = grey(1, 0.3);
         g.fillRect(x0, y0, ww, 3);
         g.fillStyle = grey(0.5, 0.3);
         g.fillRect(x0, y0 + h - 8, ww, 3);
         // фактура скалывания
-        for (let k = 0; k < 30; k++) {
-          g.fillStyle = grey(v - r.range(0.05, 0.15), 0.35);
-          g.fillRect(x0 + r.range(0, ww), y0 + r.range(0, h - 6), 2, 2);
+        for (const [cx, cy, dk] of chips) {
+          g.fillStyle = grey(v - dk, 0.35);
+          g.fillRect(x0 + cx * (ww - 2), y0 + cy * (h - 6), 2, 2);
         }
-        if (r.chance(0.2)) {
+        if (cut) {
           g.strokeStyle = grey(0.5, 0.6);
           g.lineWidth = 1.2;
           g.beginPath();
-          g.moveTo(x0 + r.range(5, ww - 5), y0 + 3);
-          g.lineTo(x0 + r.range(5, ww - 5), y0 + h - 8);
+          g.moveTo(x0 + 5 + cut[0] * (ww - 10), y0 + 3);
+          g.lineTo(x0 + 5 + cut[1] * (ww - 10), y0 + h - 8);
           g.stroke();
         }
-        x += w;
-      }
+        });
+      });
     }
     blotches(g, s, r, 26, 0.72, 1, [0.05, 0.2]);
     // мох и потёки снизу

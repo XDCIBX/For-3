@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { Rng, type Obstacle, type WorldData } from '@game/shared';
 import { G, TIME, faceted, part, toon } from './toon';
-import { normalFor, rockTex } from './textures';
+import { normalFor, rockTex, woodTex } from './textures';
 import { bakeStaticSteps } from './bake';
 import { boulderGeo } from './rocks';
+import { sheet } from './bodywork';
+import { tube } from './forge';
 import { DETAIL, count } from './detail';
 import { finishStage, makeSun, motes, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
@@ -14,6 +16,57 @@ import type { Particles } from './particles';
  * сталагмиты, кости, груда сокровищ в гнезде и пещерные ходы, откуда
  * вылетают стражи логова.
  */
+
+/** Череп дракона: длинная морда, надбровья, глазницы, ноздри, зубы и загнутые назад рога. Морда в +z, челюсть на y ≈ −0.45. */
+export function dragonSkull(): THREE.Group {
+  const g = new THREE.Group();
+  const bone = 0xcfc2a2;
+  const dark = 0x140c08;
+  const map = rockTex();
+  // Профиль вдоль морды: [z, полуширина, верх, низ]
+  const K: [number, number, number, number][] = [
+    [-1.15, 0.02, 0.3, 0.2], [-1.08, 0.42, 0.62, -0.1], [-0.7, 0.8, 0.86, -0.3], [-0.2, 0.92, 0.9, -0.36], [0.35, 0.82, 0.72, -0.34], [0.8, 0.56, 0.42, -0.3],
+    [1.4, 0.46, 0.28, -0.28], [1.95, 0.47, 0.3, -0.26], [2.25, 0.36, 0.2, -0.22], [2.42, 0.02, 0, -0.06],
+  ];
+  const at = (t: number) => {
+    const f = t * (K.length - 1);
+    const i = Math.min(K.length - 2, Math.floor(f));
+    const u = f - i, w = u * u * (3 - 2 * u);
+    return K[i].map((v, q) => v + (K[i + 1][q] - v) * (q === 0 ? u : w));
+  };
+  const skull = sheet('dragonskull', 28, 30, (u, v) => {
+    const [z, w, top, bot] = at(v);
+    const a = -u * Math.PI * 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    const mid = (top + bot) / 2, h = (top - bot) / 2;
+    const k = 1 + 0.025 * Math.sin(z * 9 + a * 3) + 0.02 * Math.sin(a * 7 + z * 4);
+    // Книзу скулы уже, по темени — неглубокая борозда
+    const nar = s < 0 ? 1 + s * 0.22 : 1;
+    return [c * w * nar * k, mid + s * h * k - Math.max(0, s - 0.92) * 0.6 * h, z];
+  }, [2, 3], true);
+  g.add(part(skull, bone, { map, rough: 0.85, side: THREE.DoubleSide, outline: false }));
+  g.add(part(G.sphere(0.12, 10, 8), bone, { pos: [0, -0.4, 2.2], scale: [1.1, 0.75, 0.9], map, outline: false }));
+  for (const s of [-1, 1]) {
+    // Глазница с костяным ободом, надбровье, ноздря
+    g.add(part(G.sphere(0.27, 12, 9), dark, { pos: [s * 0.61, 0.26, 0.42], scale: [0.62, 0.72, 1.05], rot: [0, s * 0.5, s * 0.25], outline: false }));
+    g.add(part(G.torus(0.27, 0.065, Math.PI * 2, 6, 20), bone, { pos: [s * 0.69, 0.27, 0.46], scale: [1, 0.76, 0.8], rot: [0, s * 1.05, s * 0.2], map, outline: false }));
+    g.add(part(tube(`dsbrow${s}`, [[s * 0.8, 0.3, -0.3], [s * 0.74, 0.48, 0.15], [s * 0.6, 0.45, 0.6], [s * 0.4, 0.26, 1.0], [s * 0.26, 0.18, 1.3]], 0.15, 0.05, 7, 14), bone, { map, outline: false }));
+    g.add(part(G.sphere(0.09, 8, 6), dark, { pos: [s * 0.25, 0.2, 2.13], scale: [0.7, 0.8, 1.3], rot: [0.3, s * 0.5, 0], outline: false }));
+    // Рога растут из затылка
+    g.add(part(tube(`dshorn${s}`, [[s * 0.42, 0.42, -0.45], [s * 0.82, 0.85, -1.1], [s * 1.12, 0.95, -1.75], [s * 1.2, 0.75, -2.35], [s * 1.08, 0.5, -2.75]], 0.24, 0.02, 9, 26), 0x8a7a62, { map, outline: false }));
+    g.add(part(tube(`dscheek${s}`, [[s * 0.75, -0.1, -0.5], [s * 1.0, -0.12, -0.95], [s * 1.12, -0.05, -1.35]], 0.13, 0.015, 7, 12), 0x9a8a70, { map, outline: false }));
+    // Нижняя челюсть
+    g.add(part(tube(`dsjaw${s}`, [[s * 0.7, -0.22, -0.55], [s * 0.62, -0.46, 0.1], [s * 0.42, -0.5, 1.1], [s * 0.26, -0.44, 1.95], [s * 0.04, -0.4, 2.2]], 0.13, 0.075, 7, 20), bone, { map, outline: false }));
+    // Зубы: клыки спереди, мельче к глотке
+    for (let i = 0; i < 7; i++) {
+      const z = 2.12 - i * 0.24;
+      const L = i === 1 ? 0.34 : 0.22 - i * 0.012;
+      const [, w] = at((8.2 - i * 0.62) / 9);
+      g.add(part(G.cone(0.05, L, 6), 0xf0e6cc, { pos: [s * (w * 0.74 - 0.02), -0.22 - L * 0.42, z], rot: [Math.PI, 0, s * 0.12], outline: false }));
+    }
+  }
+  return g;
+}
 
 function noise(x: number, z: number): number {
   return (Math.sin(x * 0.31 + z * 0.17) + Math.sin(x * 0.13 - z * 0.29 + 1.7) + Math.sin((x + z) * 0.53 + 0.3) * 0.5) / 2.5;
@@ -416,14 +469,16 @@ export class LairStage implements Stage {
     const s = this.scene;
     const g = new THREE.Group();
     const gold = 0xd8a830;
+    const heapCol = 0x9a6e1c;
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const d = i === 0 ? 0 : o.r * 0.7;
-      g.add(part(G.sphere(o.r * (i === 0 ? 0.85 : 0.55), 16, 10), gold, { pos: [Math.cos(a) * d, -o.r * 0.25, Math.sin(a) * d], scale: [1, 0.45, 1], metal: 0.9, rough: 0.35 }));
+      g.add(part(G.sphere(o.r * (i === 0 ? 0.85 : 0.55), 16, 10), heapCol, { pos: [Math.cos(a) * d, -o.r * 0.25, Math.sin(a) * d], scale: [1, 0.45, 1], metal: 0.9, rough: 0.35 }));
     }
     // Монеты россыпью
+    const heap = count(260);
     const coin = new THREE.CylinderGeometry(0.11, 0.11, 0.025, 10);
-    const coins = new THREE.InstancedMesh(coin, toon(0xf0c040, { metal: 0.95, rough: 0.3 }), 160);
+    const coins = new THREE.InstancedMesh(coin, toon(0xf0c040, { metal: 0.95, rough: 0.3 }), 160 + heap);
     const dm = new THREE.Object3D();
     for (let i = 0; i < 160; i++) {
       const a = rng.range(0, Math.PI * 2);
@@ -434,6 +489,23 @@ export class LairStage implements Stage {
       dm.updateMatrix();
       coins.setMatrixAt(i, dm.matrix);
     }
+    // Верх груды сложен из монет: лежат по склону каждой горки
+    const nv = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < heap; i++) {
+      const k = i % 6;
+      const a = (k / 6) * Math.PI * 2;
+      const d = k === 0 ? 0 : o.r * 0.7;
+      const R = o.r * (k === 0 ? 0.85 : 0.55);
+      const th = rng.range(0, Math.PI * 2);
+      const ph = Math.sqrt(rng.next()) * 1.15;
+      nv.set(Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th));
+      dm.position.set(o.x + Math.cos(a) * d + nv.x * R, -o.r * 0.25 + nv.y * R * 0.45 + 0.012, o.z + Math.sin(a) * d + nv.z * R);
+      nv.set(nv.x * 0.45 + rng.range(-0.25, 0.25), nv.y, nv.z * 0.45 + rng.range(-0.25, 0.25)).normalize();
+      dm.quaternion.setFromUnitVectors(up, nv);
+      dm.updateMatrix();
+      coins.setMatrixAt(160 + i, dm.matrix);
+    }
     s.add(coins);
     // Сундуки и кубки
     for (const [a, d] of [
@@ -441,8 +513,8 @@ export class LairStage implements Stage {
       [2.6, o.r + 1.1],
     ] as const) {
       const ch = new THREE.Group();
-      ch.add(part(G.box(0.9, 0.55, 0.6), 0x5a3418, { pos: [0, 0.28, 0], rough: 0.8 }));
-      ch.add(part(G.cyl(0.3, 0.3, 0.9, 12, ), 0x5a3418, { pos: [0, 0.55, 0], rot: [0, 0, Math.PI / 2], scale: [1, 1, 1] }));
+      ch.add(part(G.box(0.9, 0.55, 0.6), 0x7a4a24, { pos: [0, 0.28, 0], rough: 0.8, map: woodTex() }));
+      ch.add(part(G.cyl(0.3, 0.3, 0.9, 12, ), 0x7a4a24, { pos: [0, 0.55, 0], rot: [0, 0, Math.PI / 2], map: woodTex() }));
       for (const x of [-0.35, 0.35]) ch.add(part(G.box(0.06, 0.62, 0.64), 0xc8a040, { pos: [x, 0.33, 0], metal: 0.9, rough: 0.35 }));
       ch.add(part(G.box(0.14, 0.16, 0.05), 0xd8b040, { pos: [0, 0.42, 0.31], metal: 0.9, rough: 0.3 }));
       ch.position.set(o.x + Math.cos(a) * d, 0, o.z + Math.sin(a) * d);
@@ -512,15 +584,8 @@ export class LairStage implements Stage {
     const bone = 0xcfc2a2;
     // Огромный череп дракона-предка у гнезда
     {
-      const g = new THREE.Group();
-      g.add(part(jagged(new THREE.SphereGeometry(1.1, 14, 10), 0.06, 1), bone, { scale: [1, 0.8, 1.3], rough: 0.8 }));
-      g.add(part(G.box(1.2, 0.55, 1.8), bone, { pos: [0, -0.25, 1.4], rough: 0.8 }));
-      for (const x of [-0.45, 0.45]) {
-        g.add(part(G.sphere(0.32, 8, 6), 0x0a0605, { pos: [x, 0.25, 0.95] }));
-        g.add(part(G.cone(0.22, 1.6, 7), 0xa89a80, { pos: [x * 1.8, 0.6, -0.8], rot: [-1.1, 0, x * 0.8] }));
-      }
-      for (let i = 0; i < 6; i++) g.add(part(G.cone(0.07, 0.3, 5), 0xe8dcc0, { pos: [-0.45 + i * 0.18, -0.55, 2.1], rot: [Math.PI, 0, 0] }));
-      g.position.set(this.world.ruins.x + 5.5, 0.6, this.world.ruins.z + 1.5);
+      const g = dragonSkull();
+      g.position.set(this.world.ruins.x + 5.5, 0.42, this.world.ruins.z + 1.5);
       g.rotation.set(0.15, -0.7, 0.1);
       s.add(g);
     }
@@ -537,8 +602,11 @@ export class LairStage implements Stage {
         g.add(part(G.cyl(0.07, 0.07, 2.2, 6), bone, { rot: [0, 0, Math.PI / 2], pos: [0, 0.08, 0] }));
         for (let i = 0; i < 5; i++) g.add(part(G.torus(0.55 - Math.abs(i - 2) * 0.06, 0.045, Math.PI * 0.9, 4, 10), bone, { pos: [-0.8 + i * 0.4, 0.05, 0], rot: [0, Math.PI / 2, Math.PI * 0.05] }));
       } else {
-        g.add(part(G.sphere(0.32, 10, 8), bone, { pos: [0, 0.25, 0], scale: [1, 0.85, 1.2] }));
-        for (const x of [-0.12, 0.12]) g.add(part(G.sphere(0.08, 6, 4), 0x0a0605, { pos: [x, 0.3, 0.3] }));
+        const sk = dragonSkull();
+        sk.scale.setScalar(0.32);
+        sk.position.y = 0.13;
+        sk.rotation.set(0.1, 0, 0.12);
+        g.add(sk);
       }
       g.position.set(x, 0, z);
       g.rotation.y = rng.range(0, 6);

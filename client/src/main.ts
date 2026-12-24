@@ -130,11 +130,25 @@ class App {
       this.updateMenuShift();
     });
     this.startPing();
+    // E — улучшения на площади, G — лавка торговца. Перехватываем раньше управления: E — ещё и клавиша умения,
+    // без этого вместе с окном срабатывало бы умение
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.screen !== 'game' || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+        if (this.st.phase !== 'world') return;
+        const act = e.code === 'KeyE' ? 'plaza' : e.code === 'KeyG' ? 'shop' : null;
+        const btn = act && this.actBox?.querySelector<HTMLElement>(`[data-act="${act}"]:not([hidden])`);
+        if (!btn) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) btn.click();
+      },
+      { capture: true },
+    );
     // Esc или P — пауза (хост) / меню (остальные)
     window.addEventListener('keydown', (e) => {
       if (this.screen !== 'game' || e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
-      // E — открыть то, у чего стоит герой (улучшения на площади или лавку торговца); Esc закрывает окно
-      if (e.code === 'KeyE') return this.actBox?.querySelector<HTMLElement>('button:not([hidden])')?.click();
       if (e.code === 'Escape' && (this.shopUi || (this.townUi && this.st.phase === 'world'))) return this.closeWorldUi();
       if (e.code !== 'Escape' && e.code !== 'KeyP') return;
       if (e.code === 'Escape' && this.ui.querySelector('.modal')) this.ui.querySelector('.modal')?.remove();
@@ -814,7 +828,7 @@ class App {
       if (!plazaOn && !shopOn) return;
       this.actBox = el(`<div class="act-box">
         <button class="btn act" data-act="plaza" hidden>🏰 ${t('town.openUpgrades')}<kbd>E</kbd></button>
-        <button class="btn act" data-act="shop" hidden>💰 ${t('merchant.open')}<kbd>E</kbd></button>
+        <button class="btn act" data-act="shop" hidden>💰 ${t('merchant.open')}<kbd>G</kbd></button>
       </div>`);
       onTap(this.actBox.querySelector<HTMLElement>('[data-act="plaza"]')!, () => {
         if (this.townUi) return;

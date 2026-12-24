@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Equip, HeroClass, Item, PathId, Rarity } from '@game/shared';
-import { G, RARITY_HEX, blobShadow, glow, part, toon } from './toon';
+import { G, RARITY_HEX, blobShadow, glow, part, toon, haloGlow } from './toon';
 import { chainTex, ringTex, clothTex, furTex, hairTex, leatherTex, membraneTex, metalTex, scaleTex, texturize, woodTex } from './textures';
 import { bake, own, releaseBaked, unbake } from './bake';
 import { CompanionModel } from './companions';
@@ -551,7 +551,7 @@ export class HeroModel {
     this.buffRing.visible = false;
     this.root.add(this.buffRing);
 
-    this.shieldBubble = new THREE.Mesh(G.sphere(1.05, 20, 14), glow(0x9b7bff, 0.16));
+    this.shieldBubble = new THREE.Mesh(G.sphere(1.05, 20, 14), haloGlow(0x9b7bff, 0.3, true));
     this.shieldBubble.position.y = 1.0;
     this.shieldBubble.visible = false;
     this.root.add(this.shieldBubble);
@@ -575,6 +575,10 @@ export class HeroModel {
   private braidsUp: THREE.Object3D[] = [];
   private braidsLow: THREE.Object3D[] = [];
   private beardY = 0;
+  /** Свои волосы на затылке: под шлемом с бармицей не видны (иначе прорастают сквозь неё). */
+  private napeHair: THREE.Object3D[] = [];
+  /** Своё на шее (ворот из перьев, пелерина): уступает место шлему или пелерине капюшона из лавки. */
+  private neckwear: THREE.Object3D[] = [];
   private mustache(...o: THREE.Object3D[]) {
     this.head.add(...o);
     this.mous.push(...o);
@@ -938,18 +942,24 @@ export class HeroModel {
     // Звёзды по мантии: крупные и мелкие, разбросаны по кругу и высоте
     const rng = (i: number) => ((Math.sin(i * 127.1 + 3.7) * 43758.5453) % 1 + 1) % 1;
     const nStars = fine() ? 30 : 12;
+    const placed: THREE.Vector3[] = [];
     for (let i = 0; i < nStars; i++) {
       const a = (i / nStars) * Math.PI * 2 + rng(i) * 0.5;
       if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.3) continue; // распах спереди
       const y = bot + 0.16 + rng(i + 50) * (h - 0.26);
-      const r = R(y) + off + 0.004;
+      // Звезда лежит на самой складке (та же волна, что в foldedSkirt), соседние не накладываются
+      const v = (top - y) / h;
+      const r = R(y) + (Math.sin(a * 9) * 0.7 + Math.sin(a * 9 * 2.3 + 1.3) * 0.3) * amp * v * v + 0.014;
       const sz = 0.55 + rng(i + 99) * 0.9;
+      const at = new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r);
+      if (placed.some((q) => q.distanceTo(at) < 0.13)) continue;
+      placed.push(at);
       const m = part(star(sz), GOLDC, { pos: [Math.sin(a) * r, y, Math.cos(a) * r], rot: [-Math.atan((rB - rT) / h), a, rng(i + 7) * 1.2], outline: false, ...GM });
       m.rotation.order = 'YXZ';
       base(m);
     }
     // Звёзды на спине и на плечах
-    for (const [x, y] of [[-0.12, 0.5], [0.14, 0.38], [0.02, 0.24], [-0.16, 0.2], [0.1, 0.6]] as const) {
+    for (const [x, y] of [[-0.12, 0.5], [0.14, 0.38], [0.04, 0.27], [-0.15, 0.31], [0.1, 0.6]] as const) {
       const m = part(star(0.7), GOLDC, { pos: [x, y, -torsoFrontZ(x, y, 1, 1.12, st) * 0.9 - 0.01], rot: [0, Math.PI, 0], outline: false, ...GM });
       base(m);
     }
@@ -980,7 +990,8 @@ export class HeroModel {
     // Пышные усы, свисающие по бокам
     for (const s of [-1, 1]) this.mustache(part(tube(`mageMous${s}`, [[s * 0.012, -0.175, 0.425], [s * 0.1, -0.2, 0.43], [s * 0.19, -0.27, 0.39], [s * 0.25, -0.42, 0.34]], 0.046, 0.014, 8, 14), WHITE, { outline: 0.012, map: hairTex() }));
     // Седые волосы до плеч из-под шляпы
-    this.mustache(part(lathe('mageHair2', [[0.36, 0.2], [0.39, 0.06], [0.4, -0.1], [0.38, -0.3], [0.33, -0.5], [0.28, -0.58]], 18, Math.PI * 0.28, Math.PI * 1.44), 0xe8e4dc, { pos: [0, 0.02, -0.04], scale: [1.06, 1, 1.15], map: hairTex(), outline: 0.012 }));
+    this.napeHair.push(part(lathe('mageHair2', [[0.36, 0.2], [0.39, 0.06], [0.4, -0.1], [0.38, -0.3], [0.33, -0.5], [0.28, -0.58]], 18, Math.PI * 0.28, Math.PI * 1.44), 0xe8e4dc, { pos: [0, 0.02, -0.04], scale: [1.06, 1, 1.15], map: hairTex(), outline: 0.012 }));
+    H.add(...this.napeHair);
     // Кустистые белые брови
     this.browPair();
   }
@@ -1041,9 +1052,10 @@ export class HeroModel {
     if (fine()) {
       const man = part(foldedSkirt(0.21, 0.48, 0.3, 10, 0.012), 0x4f7a3a, { pos: [0, 0.76, -0.04], scale: [1, 1, 0.95], outline: 0.014, map: clothTex(), side: THREE.DoubleSide, rough: 0.9 });
       keep(man);
+      this.neckwear.push(man);
       for (let i = 0; i < 14; i++) {
         const a = (i / 14) * Math.PI * 2;
-        keep(part(G.cone(0.05, 0.08, 4), 0x4f7a3a, { pos: [Math.sin(a) * 0.48, 0.58, Math.cos(a) * 0.48 * 0.95 - 0.04], rot: [Math.PI, a, 0], scale: [1, 1, 0.35], outline: 0.008, map: clothTex() }));
+        this.neckwear.push(keep(part(G.cone(0.05, 0.08, 4), 0x4f7a3a, { pos: [Math.sin(a) * 0.48, 0.58, Math.cos(a) * 0.48 * 0.95 - 0.04], rot: [Math.PI, a, 0], scale: [1, 1, 0.35], outline: 0.008, map: clothTex() })));
       }
     }
     // Колчан: кожаный тубус с зигзагом по устью и стрелами с оранжево-зелёным оперением
@@ -1343,7 +1355,9 @@ export class HeroModel {
       base(part(G.torus(0.03, 0.006, Math.PI * 2, 4, 12), 0xc8b48a, { pos: [gx, gy - 0.035, gz + 0.01], scale: [1, 1.25, 1], outline: false, metal: 0.6 }));
     }
     // Накидка из перьев: стоячий ворот сзади, два яруса на плечах
+    const neckAt = this.baseParts.length;
     ring(fine() ? 9 : 6, 0.2, 0.78, 0.55, 0.3, 0.06, Math.PI * 0.55, Math.PI * 1.45);
+    this.neckwear = this.baseParts.slice(neckAt);
     ring(fine() ? 18 : 10, 0.27, 0.78, Math.PI - 1.05, 0.34, 0.07, 0, Math.PI * 2, 0.35);
     ring(fine() ? 20 : 12, 0.33, 0.66, Math.PI - 0.55, 0.32, 0.07, 0, Math.PI * 2, 0.3);
     // Перьевые полы поверх рясы: спереди по бокам от распаха и сзади
@@ -1369,7 +1383,8 @@ export class HeroModel {
     for (const s of [-1, 1]) H.add(part(tube(`sumMous${s}`, [[0, -0.12, 0.39], [s * 0.1, -0.14, 0.39], [s * 0.17, -0.2, 0.35]], 0.04, 0.015, 8, 10), GREY, { outline: 0.008, map: hairTex() }));
     this.browPair(0x5a5660, 0.038, 0.02, 0.22, 0.16);
     // Короткие седые волосы (видны без капюшона)
-    H.add(part(G.sphere(0.41, 18, 12), 0x5a5660, { pos: [0, 0.07, -0.06], scale: [1.03, 0.95, 1], outline: 0.025, map: hairTex() }));
+    this.napeHair.push(part(G.sphere(0.41, 18, 12), 0x5a5660, { pos: [0, 0.07, -0.06], scale: [1.03, 0.95, 1], outline: 0.025, map: hairTex() }));
+    H.add(...this.napeHair);
     // Огоньки-духи, кружащие вокруг призывателя
     const orbs = new THREE.Group();
     orbs.userData.anim = true;
@@ -1377,7 +1392,7 @@ export class HeroModel {
       const a = (i / 3) * Math.PI * 2;
       const o = new THREE.Mesh(G.sphere(0.07, 10, 8), toon(SPIRIT, { emissive: SPIRIT, emissiveIntensity: 1 }));
       o.position.set(Math.cos(a) * 0.75, 0, Math.sin(a) * 0.75);
-      const h = new THREE.Mesh(G.sphere(0.15, 10, 8), glow(SPIRIT, 0.3));
+      const h = new THREE.Mesh(G.sphere(0.18, 14, 10), haloGlow(SPIRIT, 0.45));
       o.add(h);
       orbs.add(o);
     }
@@ -1546,7 +1561,7 @@ export class HeroModel {
       const e = new THREE.Mesh(G.sphere(0.07, 8, 6), toon(0xff3a1a, { emissive: 0xff2a10, emissiveIntensity: 1 }));
       e.position.set(s * 0.14, 0.04, 0.35);
       this.beastHead.add(e);
-      this.beastHead.add(new THREE.Mesh(G.sphere(0.15, 8, 6), glow(0xff4a1a, 0.35)).translateX(s * 0.14).translateY(0.04).translateZ(0.36));
+      this.beastHead.add(new THREE.Mesh(G.sphere(0.17, 12, 9), haloGlow(0xff4a1a, 0.5)).translateX(s * 0.14).translateY(0.04).translateZ(0.36));
     }
     for (const g of [this.beastTorso, this.beastHead]) {
       g.userData.anim = true;
@@ -1733,7 +1748,8 @@ export class HeroModel {
       (p.y > -0.33 ? this.braidsUp : this.braidsLow).push(m);
     }
     // Волосы на затылке и две косы за ушами вниз на плечи
-    this.mustache(part(lathe('dwHair', [[0.4, 0.14], [0.42, 0.0], [0.4, -0.16], [0.35, -0.3], [0.28, -0.36]], 18, Math.PI * 0.3, Math.PI * 1.4), HAIR, { pos: [0, 0.0, -0.03], scale: [1.05, 1, 1.12], map: hairTex(), outline: 0.012 }));
+    this.napeHair.push(part(lathe('dwHair', [[0.4, 0.14], [0.42, 0.0], [0.4, -0.16], [0.35, -0.3], [0.28, -0.36]], 18, Math.PI * 0.3, Math.PI * 1.4), HAIR, { pos: [0, 0.0, -0.03], scale: [1.05, 1, 1.12], map: hairTex(), outline: 0.012 }));
+    H.add(...this.napeHair);
     for (const sd of [-1, 1]) {
       const b = fine()
         ? part(braid(0.42, 0.06, 7), HAIR, { pos: [sd * 0.34, -0.2, -0.1], rot: [0.25, 0, sd * 0.15], outline: false })
@@ -1790,6 +1806,7 @@ export class HeroModel {
       fin.position.set(x - sd * 0.1, 0.7, 0);
       fin.rotation.set(0, Math.PI / 2, sd * -0.35);
       base(fin);
+      this.neckwear.push(fin);
       base(part(tube(`dwPldSwirl${sd}`, [[x + sd * 0.02, 0.73, 0.12], [x + sd * 0.12, 0.72, 0.1], [x + sd * 0.16, 0.66, 0.06], [x + sd * 0.12, 0.62, 0.1], [x + sd * 0.08, 0.65, 0.12]], 0.016, 0.01, 6, 18), STL, { outline: false, ...M }));
     }
     // Оранжевая рваная юбка из-под нагрудника
@@ -2127,6 +2144,19 @@ export class HeroModel {
     else if (helm === 'hornhelm' || (helm === 'helm' && (RANK[eq!.helmet!.rarity] >= 3 || RANK[eq!.helmet!.rarity] === 0))) buildHair(this.cls, this.headgear, true);
     // Глухой шлем закрывает усы, чёлку прячет ещё и череп; борода мага выходит из-под края
     for (const m of this.mous) m.visible = helm !== 'greathelm';
+    const hr = eq?.helmet ? RANK[eq.helmet.rarity] : 0;
+    for (const m of this.napeHair) m.visible = !(helm === 'greathelm' || helm === 'hood' || (helm === 'helm' && (hr === 1 || hr === 2)) || (helm === 'skullhelm' && this.cls === 'dwarf'));
+    // Когти сложенных крыльев охотника не протыкают пелерину капюшона
+    if (this.foldWings) this.foldWings.position.y = (this.foldWings.userData.y0 ??= this.foldWings.position.y) - (helm === 'hood' ? 0.16 : helm === 'greathelm' ? 0.1 : 0);
+    // Стоячий ворот под глухим шлемом и капюшоном (у воина, лучника и призывателя — и под своим) ниже и уже
+    const tuck = helm ? helm !== 'circlet' : this.cls === 'warrior' || this.cls === 'archer' || this.cls === 'summoner';
+    this.torsoG.traverse((o) => {
+      if (!o.userData.collar) return;
+      const k = tuck ? 0.55 : 1;
+      o.scale.y = k;
+      o.position.y = 0.71 * (1 - k);
+    });
+    if (this.cls === 'archer' ? helm === 'hood' : this.cls === 'dwarf' ? helm === 'hood' || helm === 'greathelm' : helm && helm !== 'circlet') for (const m of this.neckwear) m.visible = false;
     if (this.fringe) this.fringe.visible = helm !== 'greathelm' && helm !== 'skullhelm' && helm !== 'hornhelm' && helm !== 'helm';
     if (this.beardG) this.beardG.position.y = this.beardY - (helm === 'greathelm' ? 0.27 : 0);
     for (const m of this.braidsUp) m.visible = helm !== 'greathelm' && helm !== 'hood';

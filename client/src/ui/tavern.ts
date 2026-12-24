@@ -3,7 +3,7 @@ import { className, formatStatL as formatStat, itemName, playerName, rarityName,
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
 import { perkChips, wireChips } from './perks';
-import { CLASS_BG, el, esc, onTap } from './dom';
+import { $, CLASS_BG, el, esc, fitText, onTap } from './dom';
 import { COIN, MUG, classIcon, itemIcon } from './icons';
 import { itemIcon3d } from '../render/itemIcons';
 
@@ -52,7 +52,7 @@ export class TavernUi {
         <div class="side">
           <div class="panel equip">
             <div class="row" style="justify-content:space-between;margin-bottom:6px">
-              <div class="label">${t('tavern.myHero')}</div>
+              <div class="label fit">${t('tavern.myHero')}</div>
               <div class="gold-box" style="font-size:18px"><span class="coin">${COIN}</span><b>0</b></div>
             </div>
             <div class="equip-grid"></div>
@@ -63,6 +63,9 @@ export class TavernUi {
           <button class="btn green" id="tready">${t('tavern.ready')}</button>
         </div>
       </div>`);
+    fitText($(this.el, '.shop-title'));
+    fitText($(this.el, '#tready'));
+    fitText($(this.el, '.label.fit'));
     onTap(this.el.querySelector<HTMLElement>('#tready')!, () => {
       const me = this.st?.me;
       if (!me) return;

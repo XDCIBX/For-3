@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothNormals } from './anatomy';
 import { DETAIL, seg } from './detail';
 
 /**
@@ -126,7 +127,7 @@ export function lathe(key: string, prof: Pt[], n = 16, phiStart = 0, phiLen = Ma
       phiStart,
       phiLen,
     );
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }

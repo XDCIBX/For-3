@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { BUILDINGS, GATE_ARC, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
-import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, leafTex, repeated, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
-import { IRON, arcWallGeo, archRing, gableRoof, roundTower, wbox, wcyl } from './architecture';
+import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, leafTex, repeated, rockTex, stoneTex, thatchTex, trackTex, woodTex } from './textures';
+import { IRON, arcWallGeo, gableRoof, roundTower, wbox, wcyl } from './architecture';
+import { plate } from './forge';
 import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
 import { bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
-import { Flame, finishStage, makeSun, skyTexture, type Stage } from './env';
+import { dirtPatch, ribbon, trackMat } from './tracks';
+import { finishStage, makeSun, skyTexture, type Stage } from './env';
+import { Flame } from './fire';
 import type { Particles } from './particles';
 import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 import { CityGate, type GateEvent } from './gate';
@@ -136,7 +139,7 @@ function lampPost(x: number, z: number): THREE.Group {
 function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generator<void, THREE.DirectionalLight> {
   s.background = skyTexture('#5a9ad8', '#cfe6f2', '#f6e2b8');
   s.fog = new THREE.Fog(0xcfe0e8, 60, 120);
-  s.add(new THREE.HemisphereLight(0xdcecff, 0x5a6a3a, 0.55));
+  s.add(new THREE.HemisphereLight(0xe6ecf2, 0x5a6a3a, 0.58));
   const sun = makeSun(2.3, 0xfff0d0, [14, 24, 12], openFront ? 36 : 22, 2048);
   s.add(sun, sun.target);
   const grass = new THREE.Mesh(new THREE.CircleGeometry(70, 64).rotateX(-Math.PI / 2), toon(0x7aa84a, { map: repeated(grassTex(), 16, 16) }));
@@ -278,8 +281,7 @@ export class CityModel {
 
   private buildGround() {
     const s = this.base;
-    // Мощёная площадь с бордюром и дорожки к домам
-    const dirt = toon(0xb89a6a, { map: repeated(sandTex(), 3, 3) });
+    // Мощёная площадь с бордюром
     const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA.r + 0.15, 48).rotateX(-Math.PI / 2), toon(0xb4aa9c, { map: repeated(cobbleTex(), 4, 4) }));
     plaza.position.set(PLAZA.x, 0.03, PLAZA.z);
     plaza.receiveShadow = true;
@@ -294,7 +296,7 @@ export class CityModel {
       const a = (i / 36) * Math.PI * 2;
       s.add(part(wbox(0.62, 0.14, 0.26, 1), i % 2 ? 0x9a9088 : 0x8a8078, { pos: [PLAZA.x + Math.cos(a) * 3.85, 0.07, PLAZA.z + Math.sin(a) * 3.85], rot: [0, -a + Math.PI / 2, 0], outline: false, map: ash }));
     }
-    const path = (x0: number, z0: number, x1: number, z1: number, w: number, mat = dirt) => {
+    const path = (x0: number, z0: number, x1: number, z1: number, w: number, mat: THREE.Material) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), mat);
       m.position.set((x0 + x1) / 2, 0.025, (z0 + z1) / 2);
@@ -302,7 +304,17 @@ export class CityModel {
       m.receiveShadow = true;
       s.add(m);
     };
-    for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) path(PLAZA.x, PLAZA.z, SPOTS[b].x * 0.82, SPOTS[b].z * 0.82, 1.3);
+    // Тропинки к домам — утоптанная земля с рваным мягким краем и лёгким изгибом
+    const trail = trackMat(trackTex('trail'));
+    for (const [i, b] of (['forge', 'armory', 'temple', 'shrine', 'bank'] as const).entries()) {
+      const ex = SPOTS[b].x * 0.84, ez = SPOTS[b].z * 0.84;
+      const dx = ex - PLAZA.x, dz = ez - PLAZA.z;
+      const l = Math.hypot(dx, dz);
+      const bend = (i % 2 ? 1 : -1) * 0.28;
+      const at = (k: number, side: number) => new THREE.Vector3(PLAZA.x + dx * k - (dz / l) * side, 0, PLAZA.z + dz * k + (dx / l) * side);
+      const rib = ribbon(new THREE.CatmullRomCurve3([at(0, 0), at(0.4, bend * 0.5), at(0.7, bend), at(1, 0)]), 0.6, 0.32, trail, { vLen: 4, from: PLAZA.r - 0.2, y: 0.022, jitter: 0.8 });
+      if (rib) s.add(rib);
+    }
     // Мощёная дорога от ворот наружу
     const roadEnd = this.opts.outerRoad === false ? 11 : 30;
     path(0, 4.6, 0, roadEnd, 2.4, toon(0xa89e90, { map: repeated(cobbleTex(), 1.5, Math.round((roadEnd - 4.6) / 1.6)) }));
@@ -610,9 +622,17 @@ export class CityModel {
       for (const s of [-1, 1]) g.add(part(wbox(gx - hw + 0.02, T, 1.1, 2), sc, { pos: [s * (hw + (gx - hw) / 2), T / 2, gz], map: ash }));
       // Арка-обрамление и замковый камень
       for (const zf of [0.56, -0.56]) {
-        const ar = part(archRing(hw + 0.05, 0.12), 0xb8afa2, { pos: [0, leafH + 0.05, gz + zf], scale: [1, 0.35, 1], outline: false });
-        g.add(ar);
-        g.add(part(wbox(0.3, 0.42, 0.14, 1), 0xc8bfb2, { pos: [0, leafH + 0.05 + (hw + 0.05) * 0.35, gz + zf], map: ash, outline: false }));
+        // Клинчатые камни пологой арки лежат на стене, а не висят перед ней
+        const nk = 9;
+        const rise = 0.5;
+        for (let k = 0; k < nk; k++) {
+          const u = ((k + 0.5) / nk) * 2 - 1;
+          const key = k === (nk - 1) / 2;
+          const slope = Math.atan((-2 * u * rise) / (hw + 0.12));
+          g.add(part(wbox(((hw + 0.12) * 2) / nk - 0.02, key ? 0.52 : 0.36, 0.12, 1), key ? 0xc8bfb2 : k % 2 ? 0xaaa196 : 0xb8afa2, {
+            pos: [u * (hw + 0.12), leafH + 0.22 + rise * (1 - u * u) - rise * 0.5, gz + zf], rot: [0, 0, slope], map: ash, outline: false,
+          }));
+        }
       }
       // Зубцы поверху портала
       const mn = Math.round(L / 0.85);
@@ -620,8 +640,11 @@ export class CityModel {
       // Решётка — подвижная, у ворот (CityGate); при осаде — поднятая: зубья видны над проёмом
       if (lvl >= 4 && !this.opts.structures) for (let i = 0; i < 9; i++) g.add(part(G.cone(0.045, 0.22, 4), IRON, { pos: [-hw + 0.15 + (i * (hw * 2 - 0.3)) / 8, leafH - 0.06, gz + 0.42], rot: [Math.PI, 0, 0], metal: 0.7, outline: false }));
       if (lvl >= 5) {
-        g.add(part(G.box(1.1, 1.3, 0.05), this.classColor, { pos: [0, T - 0.75, gz + 0.58], map: clothTex(), outline: false }));
-        g.add(part(G.cyl(0.24, 0.24, 0.04, 14), GOLD, { pos: [0, T - 0.65, gz + 0.62], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
+        // Герб — щит над замковым камнем
+        const y = (T + leafH + 0.75) / 2;
+        g.add(part(plate('gateArms', [[-0.36, 0.32], [0.36, 0.32], [0.36, -0.05], [0, -0.38], [-0.36, -0.05]], 0.05, 0.012), GOLD, { pos: [0, y, gz + 0.6], metal: 0.85, outline: false }));
+        g.add(part(plate('gateArms2', [[-0.3, 0.26], [0.3, 0.26], [0.3, -0.03], [0, -0.31], [-0.3, -0.03]], 0.05, 0.01), this.classColor, { pos: [0, y, gz + 0.625], map: clothTex(), outline: false }));
+        g.add(part(G.cyl(0.12, 0.12, 0.04, 14), GOLD, { pos: [0, y + 0.02, gz + 0.66], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
       }
       if (lvl >= 4) {
         for (const s of [-1, 1]) {
@@ -826,14 +849,13 @@ export class SiegeStage implements Stage {
   private *build(): Generator<void> {
     this.sun = yield* countryside(this.scene, true, 11);
     yield;
-    this.city = new CityModel({ structures: false, army: false }, true);
+    this.city = new CityModel({ structures: false, army: false, outerRoad: false }, true);
     this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
     this.scene.add(this.city.root, this.camp);
     // Вытоптанное поле боя перед воротами
-    const mud = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), toon(0x9a8a5a, { map: repeated(sandTex(), 6, 4) }));
-    mud.scale.set(13, 1, 11);
-    mud.position.set(0, 0.012, 19);
-    mud.receiveShadow = true;
+    const mud = dirtPatch(13.5, 0.012, 0xd8cca8);
+    mud.scale.set(1, 1, 0.85);
+    mud.position.set(0, 0, 19);
     this.scene.add(mud);
   }
 

@@ -181,6 +181,35 @@ export function glow(color: THREE.ColorRepresentation, opacity = 1, additive = t
   return m;
 }
 
+const haloCache = new Map<string, THREE.MeshBasicMaterial>();
+/**
+ * Мягкое сияние на шаре: к краю сходит на нет (rim — наоборот, светится кромка, как у пузыря). Обычный glow() на
+ * шаре виден плоским кругом с резкой границей.
+ */
+export function haloGlow(color: THREE.ColorRepresentation, opacity = 1, rim = false): THREE.MeshBasicMaterial {
+  const key = `${new THREE.Color(color).getHexString()}|${opacity}|${rim}`;
+  let m = haloCache.get(key);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHaloN;\nvarying vec3 vHaloP;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvHaloN = normalMatrix * normal;\nvHaloP = mvPosition.xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHaloN;\nvarying vec3 vHaloP;')
+        .replace(
+          '#include <opaque_fragment>',
+          `float hf = clamp(dot(normalize(vHaloN), normalize(-vHaloP)), 0.0, 1.0);
+          diffuseColor.a *= ${rim ? '(0.25 + 1.6 * pow(1.0 - hf, 2.2)) * smoothstep(0.0, 0.12, hf)' : 'hf * hf * hf * 2.0'};
+          #include <opaque_fragment>`,
+        );
+    };
+    m.customProgramCacheKey = () => `halo${rim ? 1 : 0}`;
+    haloCache.set(key, m);
+  }
+  return m;
+}
+
 /** Общее время для шейдеров (ветер, вода, порталы). */
 export const TIME = { value: 0 };
 /** Точка фокуса (герой игрока): кроны между камерой и героем становятся полупрозрачными. */

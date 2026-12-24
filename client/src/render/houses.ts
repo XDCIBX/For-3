@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { BuildingId } from '@game/shared';
-import { G, glow, part, toon } from './toon';
+import { G, glow, part, toon, haloGlow } from './toon';
 import { ashlarTex, boardTex, clothTex, leatherTex, metalTex, plasterTex, shingleTex, thatchTex, woodTex } from './textures';
 import { fine } from './details';
-import { Flame } from './env';
+import { Flame } from './fire';
 import { IRON, LIGHT_STONE, TIMBER, chimney, doorPart, gableGeo, gableRoof, halfTimber, quoins, shadeHex, wbox, wcyl, windowPart, coneRoofGeo, archRing } from './architecture';
 import { DARK_WOOD, GOLD, type Anim } from './soldiers';
 
@@ -32,8 +32,11 @@ function logWalls(g: THREE.Group, w: number, h: number, d: number, y0: number) {
     const odd = i % 2;
     const col = i % 3 === 0 ? 0x9a6a3a : LOG;
     for (const s of [-1, 1]) {
-      g.add(part(G.cyl(r, r * 1.05, w + 0.34, 8), col, { pos: [0, y + (odd ? r * 0.9 : 0), s * (d / 2 - 0.02)], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
-      g.add(part(G.cyl(r, r * 1.05, d + 0.34, 8), col, { pos: [s * (w / 2 - 0.02), y + (odd ? 0 : r * 0.9), 0], rot: [Math.PI / 2, 0, 0], map: wood, outline: false }));
+      // Верхние брёвна — только если помещаются под скат, иначе торчат сквозь кровлю
+      const ya = y + (odd ? r * 0.9 : 0), yb = y + (odd ? 0 : r * 0.9);
+      if (ya < y0 + h - 0.24) g.add(part(G.cyl(r, r * 1.05, w + 0.34, 8), col, { pos: [0, ya, s * (d / 2 - 0.02)], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+      else g.add(part(G.cyl(r, r * 1.05, w - 0.1, 8), col, { pos: [0, ya, s * (d / 2 - 0.02)], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+      if (yb < y0 + h - 0.16) g.add(part(G.cyl(r, r * 1.05, d + 0.34, 8), col, { pos: [s * (w / 2 - 0.02), yb, 0], rot: [Math.PI / 2, 0, 0], map: wood, outline: false }));
     }
   }
 }
@@ -126,8 +129,8 @@ export function buildHouse(g: THREE.Group, b: BuildingId, lvl: number, a: Anim, 
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) quoins(g, sx * (w / 2 + 0.02), sz * (d / 2 + 0.02), y1, h1, sx, sz, 0xb8afa2);
   } else if (timbered) timberedBox(g, w, h1, d, y1, [[-door.w / 2 - 0.1, door.w / 2 + 0.1]]);
   else logWalls(g, w, h1, d, y1);
-  // Пояс карниза у каменных
-  if (stoneHouse) g.add(part(wbox(w + 0.16, 0.14, d + 0.16, 2), shadeHex(stoneCol, 0.92), { pos: [0, y1 + h1 + 0.05, 0], map: ash, outline: false }));
+  // Пояс карниза у каменных — под скатом, не сквозь кровлю
+  if (stoneHouse) g.add(part(wbox(w + 0.16, 0.14, d + 0.16, 2), shadeHex(stoneCol, 0.92), { pos: [0, y1 + h1 - 0.14, 0], map: ash, outline: false }));
 
   // Второй этаж с выносом
   let top = y1 + h1;
@@ -537,7 +540,7 @@ export function buildShrine(g: THREE.Group, lvl: number, a: Anim) {
     sm.rotation.set(Math.sin(i * 2.1) * 0.5, 0, -Math.cos(i * 2.1) * 0.5);
     crystal.add(sm);
   }
-  crystal.add(new THREE.Mesh(G.sphere(cr * 2.2, 12, 10), glow(0xa070ff, 0.14)).translateY(cr * 0.4));
+  crystal.add(new THREE.Mesh(G.sphere(cr * 2.5, 20, 14), haloGlow(0xa070ff, 0.18)).translateY(cr * 0.4));
   crystal.position.y = 1.6 + lvl * 0.12;
   g.add(crystal);
   a.bob.push(crystal);

@@ -55,3 +55,37 @@ export function onTap(node: HTMLElement, fn: () => void) {
     fn();
   });
 }
+
+/**
+ * Надпись по ширине места: если не помещается (длинный перевод, маленький телефон), шрифт уменьшается, а не
+ * обрезается. Ширина места не должна зависеть от самой надписи (flex: 1 1 0 или колонка).
+ */
+export function fitText(node: HTMLElement, min = 0.6) {
+  let w = -1;
+  let text = '';
+  const range = document.createRange();
+  // Ширина самой надписи, а не scrollWidth: у надписи по центру он видит только правую половину излишка
+  const over = () => {
+    const cs = getComputedStyle(node);
+    range.selectNodeContents(node);
+    return range.getBoundingClientRect().width - (node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) > 0.5;
+  };
+  const fit = () => {
+    if (!node.isConnected || !node.clientWidth || (node.clientWidth === w && node.textContent === text)) return;
+    w = node.clientWidth;
+    text = node.textContent ?? '';
+    node.style.fontSize = node.style.whiteSpace = node.style.lineHeight = '';
+    const base = parseFloat(getComputedStyle(node).fontSize);
+    node.style.whiteSpace = 'nowrap';
+    let k = 1;
+    while (k > min && over()) node.style.fontSize = `${(base * (k -= 0.05)).toFixed(1)}px`;
+    // Совсем длинное — в две строки
+    if (over()) {
+      node.style.fontSize = `${(base * 0.68).toFixed(1)}px`;
+      node.style.whiteSpace = 'normal';
+      node.style.lineHeight = '1.05';
+    }
+  };
+  new ResizeObserver(fit).observe(node);
+  new MutationObserver(fit).observe(node, { childList: true, characterData: true, subtree: true });
+}

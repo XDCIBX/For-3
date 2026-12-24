@@ -18,6 +18,42 @@ function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeom
 }
 
 /** Разворачивает обход граней (вывернутая внутрь форма → лицом наружу) и пересчитывает нормали. */
+/**
+ * Нормали без шва: у тел вращения и шаров первая и последняя колонки вершин — разные вершины в одних и тех же точках,
+ * и computeVertexNormals оставляет между ними резкую вертикальную границу света (спереди, вдоль +z). Нормали
+ * совпадающих вершин усредняются, если это не острое ребро (больше ~60°).
+ */
+export function smoothNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.computeVertexNormals();
+  if (!g.index) return g;
+  const p = g.attributes.position;
+  const n = g.attributes.normal;
+  const at = new Map<string, number[]>();
+  for (let i = 0; i < p.count; i++) {
+    const k = `${Math.round(p.getX(i) * 5000)},${Math.round(p.getY(i) * 5000)},${Math.round(p.getZ(i) * 5000)}`;
+    const a = at.get(k);
+    if (a) a.push(i);
+    else at.set(k, [i]);
+  }
+  const src = (n.array as Float32Array).slice();
+  for (const a of at.values()) {
+    if (a.length < 2) continue;
+    for (const i of a) {
+      let x = 0, y = 0, z = 0;
+      for (const j of a) {
+        const d = src[i * 3] * src[j * 3] + src[i * 3 + 1] * src[j * 3 + 1] + src[i * 3 + 2] * src[j * 3 + 2];
+        if (j !== i && d < 0.5) continue;
+        x += src[j * 3];
+        y += src[j * 3 + 1];
+        z += src[j * 3 + 2];
+      }
+      const l = Math.hypot(x, y, z) || 1;
+      n.setXYZ(i, x / l, y / l, z / l);
+    }
+  }
+  return g;
+}
+
 export function faceOut(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const idx = g.index!.array as Uint16Array | Uint32Array;
   for (let i = 0; i < idx.length; i += 3) {
@@ -25,7 +61,7 @@ export function faceOut(g: THREE.BufferGeometry): THREE.BufferGeometry {
     idx[i + 1] = idx[i + 2];
     idx[i + 2] = t;
   }
-  g.computeVertexNormals();
+  smoothNormals(g);
   return g;
 }
 
@@ -162,7 +198,7 @@ export function torsoShape(w = 1, d = 1, stout = 0, cloth = 0): THREE.BufferGeom
       }
       p.setXYZ(i, x * w, y, z * d);
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -204,7 +240,7 @@ export function headShape(kind: 'human' | 'brute' | 'skull' = 'human'): THREE.Bu
       x -= Math.sign(x) * 0.015 * Math.exp(-(((y - 0.12) / 0.08) ** 2)) * Math.exp(-((z / 0.15) ** 2));
       p.setXYZ(i, x, y, z);
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -224,7 +260,7 @@ export function noseShape(size = 1): THREE.BufferGeometry {
     const bridge = new THREE.CylinderGeometry(0.025 * size, 0.05 * size, 0.17 * size, 6).rotateX(-0.25).translate(0, 0.0, 0);
     const tip = new THREE.SphereGeometry(0.045 * size, 8, 6).translate(0, -0.08 * size, 0.03 * size);
     const g = mergeGeometries([bridge.toNonIndexed(), tip.toNonIndexed()])!;
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -265,7 +301,7 @@ export function sculptNose(kind: NoseKind, size = 1): THREE.BufferGeometry {
       const nz = z > 0 ? z * d * 1.55 : z * 0.012 * size;
       p.setXYZ(i, nx, ny, nz);
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -291,8 +327,8 @@ export function gripShape(ro = 0.03, size = 1, claws = false): THREE.BufferGeome
       if (claws) parts.push(new THREE.ConeGeometry(r * 0.95, 0.045 * s, 5).rotateX(Math.PI / 2).rotateY(-e).translate(Math.cos(e) * R - Math.sin(e) * 0.022 * s, y, Math.sin(e) * R + Math.cos(e) * 0.022 * s));
     }
     parts.push(new THREE.CapsuleGeometry(0.012 * s, 0.035 * s, 2, 6).rotateZ(Math.PI / 2).rotateY(0.5).translate(-0.004 * s, 0.05 * s, ro * 0.7 + 0.004 * s));
-    const g = mergeGeometries(parts.map((x) => x.toNonIndexed()))!;
-    g.computeVertexNormals();
+    const g = mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x)))!;
+    smoothNormals(g);
     return g;
   });
 }
@@ -301,7 +337,7 @@ export function gripShape(ro = 0.03, size = 1, claws = false): THREE.BufferGeome
 export function palmStub(size = 1): THREE.BufferGeometry {
   return cached(`palm${size}`, () => {
     const g = new THREE.SphereGeometry(1, 12, 9).scale(0.036 * size, 0.056 * size, 0.043 * size).translate(0.012 * size, -0.036 * size, 0.004);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -329,7 +365,7 @@ export function handShape(size = 1, claws = false, curl = 1): THREE.BufferGeomet
         const k = 1 + Math.max(0, -y / (0.05 * s)) * 0.12;
         pp.setXYZ(i, pp.getX(i) * k, y * 1.12, pp.getZ(i) * 0.46);
       }
-      palm.computeVertexNormals();
+      smoothNormals(palm);
       parts.push(palm.translate(0, -0.066 * s, 0));
       // Пальцы: две фаланги, каждая сгибается к ладони (−z); средние длиннее, мизинец короче и тоньше
       const LEN = [0.034, 0.042, 0.04, 0.03];
@@ -359,7 +395,7 @@ export function handShape(size = 1, claws = false, curl = 1): THREE.BufferGeomet
       for (const n of Object.keys(x.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv') x.deleteAttribute(n);
       return x;
     }))!;
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -378,8 +414,8 @@ export function pawShape(size = 1): THREE.BufferGeometry {
       const z = (0.2 - Math.abs(x) * 0.7) * s;
       parts.push(new THREE.SphereGeometry(0.034 * s, 10, 8).scale(0.95, 0.78, 1.3).translate(x * s, -0.078 * s, z));
     }
-    const g = mergeGeometries(parts.map((x) => x.toNonIndexed()))!;
-    g.computeVertexNormals();
+    const g = mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x)))!;
+    smoothNormals(g);
     return g;
   });
 }
@@ -397,7 +433,7 @@ export function footShape(size = 1, boot = true): THREE.BufferGeometry {
     // Подошва повторяет очертание стопы (прямоугольная доска торчала из-под носка и пятки, как ласта)
     parts.push(new THREE.CapsuleGeometry(0.069 * s, 0.17 * s, 3, 10).rotateX(Math.PI / 2).scale(1, 0.19, 1).translate(0, -0.1 * s, 0.05 * s).toNonIndexed());
     const g = mergeGeometries(parts)!;
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }

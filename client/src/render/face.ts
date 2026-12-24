@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothNormals } from './anatomy';
 import type { HeroClass } from '@game/shared';
 import { DETAIL } from './detail';
 import { surfRibbon } from './garments';
@@ -240,7 +241,7 @@ export function headGeo(cls: keyof typeof FACE): THREE.BufferGeometry {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     // Шов на затылке: нормали краёв — общие
     const nr = g.attributes.normal;
     for (let j = 0; j <= nv; j++) {
@@ -402,7 +403,7 @@ export function lipGeo(cls: keyof typeof FACE): THREE.BufferGeometry {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -475,7 +476,7 @@ export function browPiece(cls: keyof typeof FACE, side: number): { geo: THREE.Bu
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
   return { geo, at };
@@ -540,7 +541,7 @@ export function earGeo(cls: keyof typeof FACE, point = 0): THREE.BufferGeometry 
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -580,7 +581,7 @@ function shellPatch(n: number, m: number, at: (u: number, v: number) => { p: [nu
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
   g.setIndex(idx);
-  g.computeVertexNormals();
+  smoothNormals(g);
   return g;
 }
 
@@ -728,7 +729,7 @@ export function facePatch(cls: keyof typeof FACE, key: string, x0: number, x1: n
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -773,7 +774,7 @@ export function hoodPoint(o: HoodSpec, a: number, k: number, out: THREE.Vector3)
   const w = 1 + f * Math.sin(a * 9 + k * 5) * Math.sin(Math.min(1, k * 1.4) * Math.PI) * (1.2 + Math.sin(a * 4));
   out.x *= w;
   out.y *= 1 + (w - 1) * 0.6;
-  out.z -= (o.back ?? 0) * Math.exp(-(((k - 1) / 0.35) ** 2)) * (0.6 + 0.4 * ca);
+  out.z -= (o.back ?? 0) * Math.exp(-(((k - 1) / 0.35) ** 2)) * (0.6 + 0.4 * ca * Math.min(1, (1 - k) * 3)); // у самого затылка — одинаково со всех сторон, иначе складка сходится клювом
   return out;
 }
 export function hoodGeo(key: string, o: HoodSpec): THREE.BufferGeometry {
@@ -801,7 +802,7 @@ export function hoodGeo(key: string, o: HoodSpec): THREE.BufferGeometry {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -877,7 +878,7 @@ export function wolfHeadGeo(dark: number, mid: number, light: number): THREE.Buf
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }

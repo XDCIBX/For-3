@@ -185,7 +185,7 @@ function lock(r: number, len: number): THREE.BufferGeometry {
     p.setXYZ(i, x * r * 1.3 * Math.max(0.08, k), -t * len, z * r * 0.8 * Math.max(0.08, k));
   }
   g.computeVertexNormals();
-  return g.toNonIndexed();
+  return g.index ? g.toNonIndexed() : g;
 }
 
 /** Коса: цепочка сплюснутых сфер, сужается к концу. */

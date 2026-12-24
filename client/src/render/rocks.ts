@@ -36,17 +36,32 @@ export function boulderGeo(seed: number, mossy: boolean): THREE.BufferGeometry {
   }
   g.computeVertexNormals();
   const nrm = g.attributes.normal;
+  // Мох ложится по сглаженному наклону: грани камня острые, а край мха — мягкий и рваный
+  const soft = new Map<string, THREE.Vector3>();
+  const at = (i: number) => `${Math.round(p.getX(i) * 500)},${Math.round(p.getY(i) * 500)},${Math.round(p.getZ(i) * 500)}`;
+  if (mossy) {
+    for (let i = 0; i < p.count; i++) {
+      const k = at(i);
+      let q = soft.get(k);
+      if (!q) soft.set(k, (q = new THREE.Vector3()));
+      q.add(v.fromBufferAttribute(nrm, i));
+    }
+    for (const q of soft.values()) q.normalize();
+  }
   const col = new Float32Array(p.count * 3);
-  const rock = new THREE.Color(), moss = new THREE.Color(0x4f7a34), lichen = new THREE.Color(0xb8b48a), c = new THREE.Color();
+  const rock = new THREE.Color(), moss = new THREE.Color().setRGB(0.5, 0.92, 0.2), moss2 = new THREE.Color().setRGB(0.82, 1.05, 0.3), mc = new THREE.Color(), lichen = new THREE.Color(0xb8b48a), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), ny = nrm.getY(i);
+    const y = p.getY(i);
     const x = p.getX(i), z = p.getZ(i);
     const tone = 0.86 + 0.14 * Math.sin(x * 4.1 + z * 3.3 + y * 2.7);
     rock.setRGB(tone, tone * 0.985, tone * 0.96);
     c.copy(rock).multiplyScalar(0.62 + 0.38 * THREE.MathUtils.smoothstep(y, -0.4, 0.5));
     if (mossy) {
-      const m = THREE.MathUtils.smoothstep(ny + 0.18 * Math.sin(x * 5.3 + z * 4.1), 0.45, 0.8);
-      c.lerp(moss, m * 0.92);
+      const up = soft.get(at(i))!.y;
+      const patch = 0.24 * Math.sin(x * 5.3 + z * 4.1 + ph[0]) + 0.17 * Math.sin(z * 9.7 - x * 7.1 + ph[1]);
+      const m = THREE.MathUtils.smoothstep(up + patch, 0.55, 1.0);
+      mc.copy(moss).lerp(moss2, 0.5 + 0.5 * Math.sin(x * 11.3 + z * 8.7 + ph[2]));
+      c.lerp(mc, m * 0.85);
     }
     const l = Math.max(0, Math.sin(x * 9.1 + 1.3) * Math.sin(z * 8.3 + y * 6.1) - 0.72) * 3;
     c.lerp(lichen, Math.min(0.5, l));

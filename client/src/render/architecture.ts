@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothNormals } from './anatomy';
 import { DETAIL } from './detail';
 import { fine } from './details';
 import { G, part, toon } from './toon';
@@ -141,7 +142,7 @@ export function coneRoofGeo(r: number, h: number, flare = 0.25, tile = 1.4): THR
     const uv = g.attributes.uv;
     const slant = Math.hypot(r, h);
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * Math.PI * 2 * r * 0.6) / tile, (uv.getY(i) * slant) / tile);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }

@@ -3,7 +3,7 @@ import { playerName, t, type UiKey } from '../i18n';
 import { HERO_COLORS } from '../render/heroes';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
-import { el, onTap } from './dom';
+import { $, el, fitText, onTap } from './dom';
 import { COIN } from './icons';
 
 const ICON: Record<BuildingId, string> = { forge: '⚒️', armory: '🛡️', temple: '⛪', shrine: '🔮', bank: '💰', walls: '🧱', towers: '🏹', trebuchet: '🪨', spearmen: '🔱', bowmen: '🎯', knights: '🐎', catapults: '☄️' };
@@ -98,6 +98,8 @@ export class TownUi {
           <button class="btn ${this.plaza ? 'ghost' : 'green'}" id="townready">${this.plaza ? t('town.close') : t('town.ready')}</button>
         </div>
       </div>`);
+    fitText($(this.el, '.shop-title'));
+    fitText($(this.el, '#townready'));
     for (const b of BUILDINGS) {
       const card = this.el.querySelector<HTMLElement>(`[data-b="${b}"]`)!;
       this.cards.set(b, card);

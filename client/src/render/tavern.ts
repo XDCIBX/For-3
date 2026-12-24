@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { G, glow, part, toon } from './toon';
+import { G, part, toon, haloGlow } from './toon';
 import { repeated, rockTex, rugTex, sandTex, stoneTex, texturize, woodTex } from './textures';
 import { fine } from './details';
 import { bakeStaticSteps } from './bake';
-import { Flame, canvasLabel, finishStage, makeSun, type Stage } from './env';
+import { KeeperModel } from './soldiers';
+import { canvasLabel, finishStage, makeSun, type Stage } from './env';
+import { Flame } from './fire';
 import type { Particles } from './particles';
 import { t } from '../i18n';
 
@@ -26,8 +28,7 @@ export class TavernStage implements Stage {
   shadowsDirty = true;
   private flames: Flame[] = [];
   private lights: THREE.PointLight[] = [];
-  private keeper = new THREE.Group();
-  private keeperArm = new THREE.Group();
+  private keeper = new KeeperModel();
   private cat = new THREE.Group();
   private t = 0;
   private emitT = 0;
@@ -97,7 +98,7 @@ export class TavernStage implements Stage {
       s.add(st);
     }
     // Балки
-    for (const x of [-7.6, -3, 3, 7.6]) s.add(part(G.box(0.4, 7, 0.4), 0x5a3a22, { pos: [x, 3.5, -5.7], outline: 0.03 }));
+    for (const x of [-7.6, -2.3, 4.7, 7.6]) s.add(part(G.box(0.4, 7, 0.4), 0x5a3a22, { pos: [x, 3.5, -5.7], outline: 0.03 }));
     s.add(part(G.box(16.4, 0.4, 0.45), 0x5a3a22, { pos: [0, 5.4, -5.7], outline: 0.03 }));
     for (const z of [-3, 1, 5]) s.add(part(G.box(0.45, 0.4, 0.45), 0x5a3a22, { pos: [-7.7, 5.4, z], outline: 0.03 }));
     for (const z of [-4, 0, 4]) {
@@ -134,7 +135,7 @@ export class TavernStage implements Stage {
     const signG = new THREE.Group();
     signG.add(board, sign);
     sign.position.z = 0.01;
-    signG.position.set(1.5, 4.9, -5.6);
+    signG.position.set(1.2, 4.72, -5.5);
     s.add(signG);
     // Голова дракона-трофей
     const dragon = new THREE.Group();
@@ -234,36 +235,9 @@ export class TavernStage implements Stage {
     ch.position.set(0, 4.8, 0.5);
     s.add(ch);
 
-    // Хозяин таверны — бородатый дварф
-    const k = this.keeper;
-    const apron = part(G.capsule(0.45, 0.4), 0xe8e0d0, { pos: [0, 0.95, 0.05], outline: 0.035 });
-    const shirt = part(G.capsule(0.48, 0.35), 0x3a6ab0, { pos: [0, 1.0, -0.05], outline: 0.035 });
-    // Голова отдельной группой — уменьшена до реалистичных пропорций
-    const hg = new THREE.Group();
-    hg.position.set(0, 1.62, 0.02);
-    hg.scale.setScalar(0.68);
-    const head = part(G.sphere(0.42, 16, 12), 0xdfa983, {});
-    const beard = part(G.cone(0.42, 0.9, 14), 0xb8622a, { pos: [0, -0.47, 0.22], rot: [Math.PI + 0.2, 0, 0] });
-    const nose = part(G.sphere(0.12, 10, 8), 0xd08a6a, { pos: [0, -0.03, 0.42] });
-    const hat = part(G.cyl(0.3, 0.42, 0.25, 14), 0x5a3a22, { pos: [0, 0.35, 0] });
-    hg.add(head, beard, nose, hat);
-    k.add(shirt, apron, hg);
-    for (const x of [-0.15, 0.15]) {
-      const e = new THREE.Mesh(G.sphere(0.045, 8, 6), toon(0x1a1210, { rough: 0.2 }));
-      e.position.set(x, 0.1, 0.38);
-      e.scale.set(1, 0.7, 0.6);
-      hg.add(e);
-      hg.add(part(G.box(0.16, 0.05, 0.05), 0xb8622a, { pos: [x, 0.2, 0.38], rot: [0, 0, -x * 2] }));
-    }
-    const armL = part(G.capsule(0.13, 0.4), 0x3a6ab0, { pos: [-0.55, 1.1, 0.1], rot: [0.3, 0, 0.3], outline: 0.025 });
-    k.add(armL);
-    this.keeperArm.position.set(0.55, 1.4, 0);
-    this.keeperArm.add(part(G.capsule(0.13, 0.4), 0x3a6ab0, { pos: [0, -0.3, 0], outline: 0.025 }));
-    const rag = part(G.box(0.3, 0.06, 0.25), 0xf2efe6, { pos: [0, -0.62, 0.1], outline: 0.015 });
-    this.keeperArm.add(rag);
-    k.add(this.keeperArm);
-    k.position.set(1.2, 0, -3.8);
-    s.add(k);
+    // Хозяин за стойкой
+    this.keeper.root.position.set(1.2, 0, -3.75);
+    s.add(this.keeper.root);
 
     // Кот на бочке
     const c = this.cat;
@@ -295,7 +269,7 @@ export class TavernStage implements Stage {
       },
       (hex, map) => toon(hex, { map }),
     );
-    this.keeper.userData.dynamic = true;
+    this.keeper.root.userData.dynamic = true;
     this.cat.userData.dynamic = true;
     yield;
     yield* bakeStaticSteps(s, 6);
@@ -333,7 +307,7 @@ export class TavernStage implements Stage {
     f.position.y = 0.3;
     f.name = 'flame';
     g.add(f);
-    const halo = new THREE.Mesh(G.sphere(0.16, 8, 6), glow(0xffa040, 0.3));
+    const halo = new THREE.Mesh(G.sphere(0.22, 14, 10), haloGlow(0xffa040, 0.55));
     halo.position.y = 0.3;
     halo.name = 'flame';
     g.add(halo);
@@ -347,9 +321,7 @@ export class TavernStage implements Stage {
     for (const f of this.flames) f.update(dt);
     this.lights[0].intensity = 14 + Math.sin(this.t * 11) * 2 + Math.sin(this.t * 27) * 1;
     this.lights[1].intensity = 12 + Math.sin(this.t * 7) * 0.6;
-    this.keeperArm.rotation.x = -1.1 + Math.sin(this.t * 3) * 0.25;
-    this.keeperArm.rotation.z = Math.sin(this.t * 6) * 0.4;
-    this.keeper.rotation.y = Math.sin(this.t * 0.4) * 0.2;
+    this.keeper.update(dt);
     this.cat.scale.y = 1 + Math.sin(this.t * 1.8) * 0.04;
     this.emitT -= dt;
     if (this.emitT <= 0) {

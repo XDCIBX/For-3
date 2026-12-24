@@ -113,37 +113,6 @@ export function portalMaterial(c1: number, c2: number): THREE.ShaderMaterial {
   });
 }
 
-/** Огонь из нескольких «языков» пламени. */
-export class Flame {
-  readonly group = new THREE.Group();
-  private tongues: THREE.Mesh[] = [];
-  private t = Math.random() * 10;
-  constructor(scale = 1) {
-    const colors = [0xff5a1a, 0xff9a1a, 0xffe14a];
-    colors.forEach((c, i) => {
-      for (let j = 0; j < (i === 0 ? 3 : 2); j++) {
-        const m = new THREE.Mesh(
-          new THREE.ConeGeometry(0.28 - i * 0.07, 0.9 - i * 0.2, 8),
-          new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
-        );
-        const a = (j / 3) * Math.PI * 2 + i;
-        m.position.set(Math.cos(a) * 0.08 * (2 - i), 0.4 - i * 0.05, Math.sin(a) * 0.08 * (2 - i));
-        this.tongues.push(m);
-        this.group.add(m);
-      }
-    });
-    this.group.scale.setScalar(scale);
-  }
-  update(dt: number) {
-    this.t += dt;
-    this.tongues.forEach((m, i) => {
-      const f = 1 + Math.sin(this.t * (9 + i * 1.7) + i) * 0.18 + Math.sin(this.t * 23 + i * 3) * 0.06;
-      m.scale.set(1 - (f - 1) * 0.5, f, 1 - (f - 1) * 0.5);
-      m.rotation.y = this.t * (1 + i * 0.2);
-    });
-  }
-}
-
 export function canvasLabel(text: string, opts: { font?: string; color?: string; bg?: string; w?: number; h?: number; stroke?: string } = {}): THREE.CanvasTexture {
   const w = opts.w ?? 512;
   const h = opts.h ?? 128;
@@ -155,7 +124,16 @@ export function canvasLabel(text: string, opts: { font?: string; color?: string;
     g.fillStyle = opts.bg;
     g.fillRect(0, 0, w, h);
   }
-  g.font = opts.font ?? `900 ${Math.round(h * 0.55)}px Rubik, sans-serif`;
+  let px = Math.round(h * 0.55);
+  const font = () => opts.font ?? `900 ${px}px Rubik, sans-serif`;
+  g.font = font();
+  // Длинный перевод или имя — мельче, а не за край
+  const room = w - h * 0.16;
+  const tw = g.measureText(text).width;
+  if (!opts.font && tw > room) {
+    px = Math.max(12, Math.floor((px * room) / tw));
+    g.font = font();
+  }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   if (opts.stroke) {

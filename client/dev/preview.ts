@@ -347,7 +347,7 @@ type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: nu
     if (c.walk) step(c.walk, { moving: true });
     if (c.wind) step(c.wind, { windup: true });
     // Умение босса act, кадр at секунд от начала; down — столько секунд на колене, up — затем встаёт
-    if (c.act) step(c.at ?? 0, { act: c.act } as object);
+    if (c.act) step(c.at ?? 0, (c.k as string) === 'dragon' ? { skill: c.act } : ({ act: c.act } as object));
     if (c.down) step(c.down, { down: true } as object);
     if (c.up) step(c.up, {});
     if (c.atk !== undefined) {
@@ -376,3 +376,33 @@ type MobCell = { k: 'goblin'; walk?: number; v?: number; wind?: number; atk?: nu
   });
   pool.forEach((o) => o.root.removeFromParent());
 };
+
+// Лист любых моделей: __sheet(ячейка, столбцов, [{ o, rot, el, d, h, x, z }]) — для осмотра домов, войск, ворот (tools/browser/sheet.cjs)
+interface SheetCell {
+  o: THREE.Object3D;
+  rot?: number;
+  el?: number;
+  d?: number;
+  h?: number;
+  x?: number;
+  z?: number;
+}
+(window as unknown as { __sheet: (S: number, cols: number, cells: SheetCell[]) => void }).__sheet = (S, cols, cells) => {
+  heroes.forEach((o) => (o.root.visible = false));
+  const rows = Math.ceil(cells.length / cols);
+  renderer.setSize(cols * S, rows * S);
+  renderer.setScissorTest(true);
+  const c2 = new THREE.PerspectiveCamera(28, 1, 0.05, 300);
+  cells.forEach((k, i) => {
+    scene.add(k.o);
+    const a = k.rot ?? 0.5, el = k.el ?? 0.25, d = k.d ?? 5, h = k.h ?? 0.9, x = k.x ?? 0, z = k.z ?? 0;
+    c2.position.set(x + Math.sin(a) * Math.cos(el) * d, h + Math.sin(el) * d, z + Math.cos(a) * Math.cos(el) * d);
+    c2.lookAt(x, h, z);
+    const vx = (i % cols) * S, vy = (rows - 1 - Math.floor(i / cols)) * S;
+    renderer.setViewport(vx, vy, S, S);
+    renderer.setScissor(vx, vy, S, S);
+    renderer.render(scene, c2);
+    scene.remove(k.o);
+  });
+};
+(window as unknown as { __three: typeof THREE }).__three = THREE;

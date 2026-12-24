@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { faceOut } from './anatomy';
+import { faceOut, smoothNormals } from './anatomy';
 import { DETAIL, seg } from './detail';
 
 /**
@@ -153,7 +153,7 @@ export function vampBand(s: number, z0: number, z1: number, o0: number, o1: numb
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -185,10 +185,11 @@ export function bootGeo(size = 1, o: { toe?: number; heel?: boolean; pointy?: nu
     parts.push(up.toNonIndexed());
     // Голенище-манжета у щиколотки
     parts.push(new THREE.CylinderGeometry(0.07 * s, 0.078 * s, 0.1 * s, seg(14), 1).translate(0, 0.0, -0.005 * s).toNonIndexed());
-    parts.push(soleGeo(s, { toe, pointy }).toNonIndexed());
+    const sole = soleGeo(s, { toe, pointy });
+    parts.push(sole.index ? sole.toNonIndexed() : sole);
     if (heel) parts.push(new THREE.BoxGeometry(0.1 * s, 0.032 * s, 0.075 * s).translate(0, -0.097 * s, -0.045 * s).toNonIndexed());
     const g = mergeGeometries(parts.map((x) => { x.deleteAttribute('uv'); return x; }))!;
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -228,7 +229,7 @@ export function browGeo(len = 0.15, thick = 0.028, arch = 0.025, angle = 0.15, s
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -258,7 +259,7 @@ export function bootShaft(r: number, h: number, fold = 0.25, wrinkle = 1): THREE
       pts.push(new THREE.Vector2(rt * 1.1, top - h * fold * 0.72));
     }
     const g = new THREE.LatheGeometry(pts, seg(16));
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -289,7 +290,7 @@ export function lipsGeo(w = 0.11, full = 1, smile = 0): THREE.BufferGeometry {
       parts.push(tb.toNonIndexed());
     }
     const g = mergeGeometries(parts)!;
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -326,7 +327,7 @@ export function featherGeo(len: number, w: number, curl = 0.15, split = 5): THRE
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     const back = g.clone();
     const bi = back.index!.array as Uint16Array | Uint32Array;
     for (let i = 0; i < bi.length; i += 3) {
@@ -404,7 +405,7 @@ export function lockBundle(key: string, specs: LockSpec[]): THREE.BufferGeometry
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -483,7 +484,7 @@ export function muzzleGeo(len = 0.48, r0 = 0.2, r1 = 0.085, z0 = 0.18): THREE.Bu
       y += 0.05 * (1 - t) ** 2 - 0.02 * t;
       p.setXYZ(i, x * (1 - 0.1 * t), y, z + z0);
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -574,7 +575,7 @@ export function shellDome(r: number, thick = 0.018, flare = 0.06): THREE.BufferG
       pts.push(new THREE.Vector2(Math.max(1e-4, Math.sin(a) * ri * k - thick * 0.0), Math.cos(a) * ri));
     }
     const g = new THREE.LatheGeometry(pts, seg(18));
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -651,7 +652,7 @@ export function surfRibbon(key: string, pts: [number, number][], w: number, zf: 
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }
@@ -675,7 +676,7 @@ export function headBand(key: string, prof: [number, number][], back = 1.13, wri
       if (z < 0) z *= back;
       p.setXYZ(i, x, y, z);
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
     return g;
   });
 }

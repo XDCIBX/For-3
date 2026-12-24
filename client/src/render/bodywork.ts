@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothNormals } from './anatomy';
 import type { HeroClass } from '@game/shared';
 import { DETAIL } from './detail';
 import { fine } from './details';
@@ -87,7 +88,7 @@ export function sheet(key: string, nu: number, nv: number, f: (u: number, v: num
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    smoothNormals(g);
     if (closed) {
       // Шов: нормали крайних столбцов усредняются — иначе по спине видна грань
       const n = g.attributes.normal;
@@ -238,13 +239,13 @@ export function bodyOf(rig: Rig, cls: HeroClass, raise = 0): Body {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g.setIndex(idx);
-        g.computeVertexNormals();
+        smoothNormals(g);
         // Лицом наружу: вершина на внешней стороне должна смотреть от оси кольца
         const nx = g.attributes.normal;
         if (new THREE.Vector3().fromBufferAttribute(nx, 0).dot(U[0]) < 0) {
           for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
           g.setIndex(idx);
-          g.computeVertexNormals();
+          smoothNormals(g);
         }
         return g;
       });
@@ -279,7 +280,7 @@ export function bodyOf(rig: Rig, cls: HeroClass, raise = 0): Body {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g.setIndex(idx);
-        g.computeVertexNormals();
+        smoothNormals(g);
         return g;
       });
     },

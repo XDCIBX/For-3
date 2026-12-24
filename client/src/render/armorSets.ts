@@ -7,7 +7,7 @@ import { fine } from './details';
 import { furRing } from './garments';
 import { FACE } from './face';
 import { add, gem, LEATHER, RANK, shell, type ArmorLook, type Built, type Rig } from './equipment';
-import { buckle, buildCape, emblem, pauldron, seat, skirt, strapLoop, STYLE } from './classArmor';
+import { buckle, buildCape, emblem, highCollar, pauldron, seat, skirt, strapLoop, STYLE } from './classArmor';
 import { armhole, bodyOf, bump, cached, mix, mul, ringLine, sheet, type AY, type V3 } from './bodywork';
 
 /**
@@ -260,9 +260,9 @@ export function buildCoat(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amule
   }
   // Высокий стоячий ворот с кантом
   const cg = 0.62;
-  A(part(lathe('coatcollar', [[0.2, 0.7], [0.202, 0.78], [0.224, 0.85], [0.23, 0.856]], 26, cg, Math.PI * 2 - cg * 2), col, { ...BOTH, scale: [1.08, 1, 1], map: rich }));
-  A(part(lathe('coatcollarin', [[0.19, 0.72], [0.196, 0.78], [0.218, 0.848]], 26, cg, Math.PI * 2 - cg * 2), facing, { ...BOTH, scale: [1.08, 1, 1], map: cloth }));
-  A(part(lathe('coatcollarr', [[0.221, 0.848], [0.231, 0.856], [0.227, 0.866], [0.217, 0.858]], 26, cg, Math.PI * 2 - cg * 2), trim, { ...BOTH, scale: [1.08, 1, 1], ...TM }));
+  A(highCollar(part(lathe('coatcollar', [[0.2, 0.7], [0.202, 0.78], [0.224, 0.85], [0.23, 0.856]], 26, cg, Math.PI * 2 - cg * 2), col, { ...BOTH, scale: [1.08, 1, 1], map: rich })));
+  A(highCollar(part(lathe('coatcollarin', [[0.19, 0.72], [0.196, 0.78], [0.218, 0.848]], 26, cg, Math.PI * 2 - cg * 2), facing, { ...BOTH, scale: [1.08, 1, 1], map: cloth })));
+  A(highCollar(part(lathe('coatcollarr', [[0.221, 0.848], [0.231, 0.856], [0.227, 0.866], [0.217, 0.858]], 26, cg, Math.PI * 2 - cg * 2), trim, { ...BOTH, scale: [1.08, 1, 1], ...TM })));
   // Жабо: три волны кружева и булавка с камнем
   if (!wolf && cls !== 'dwarf' && cls !== 'mage') {
     for (let i = 0; i < 3; i++)
@@ -358,7 +358,7 @@ export function buildCoat(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amule
   }
   if (rank >= 3 && !wolf && cls !== 'dwarf') {
     // Накидка на одно плечо с цепочкой через грудь
-    const o = { a0: Math.PI + 0.02, a1: Math.PI + 1.3, y0: 0.74, y1: -0.36, flare: 0.17, folds: 9, amp: 0.022, nu: 26, nv: 14 };
+    const o = { a0: Math.PI + 0.02, a1: Math.PI + 1.3, y0: 0.74, y1: mage ? -0.3 : -0.36, flare: mage ? 0.33 : 0.17, folds: 9, amp: 0.022, nu: 26, nv: 14 };
     const m = part(B.tail('halfcape', { ...o, off: 0.055, rep: [2, 3] }), rank >= 4 ? 0x3a060c : facing, { ...BOTH, map: rich, rough: 0.8 });
     const h = part(B.tail('halfcapeh', { ...o, off: 0.06, v0: 0.94, v1: 1.004, nv: 2, rep: [9, 1] }), trim, { ...BOTH, ...braid });
     m.userData.cape = h.userData.cape = true;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MinionKind } from '@game/shared';
-import { G, blobShadow, faceted, glow, part, toon } from './toon';
+import { G, blobShadow, faceted, glow, part, toon, haloGlow } from './toon';
 import { bake, own, releaseBaked } from './bake';
 
 const SPIRIT = 0x6ff0ff;
@@ -101,7 +101,7 @@ export class MinionModel {
     B.add(tail);
     this.tail = tail;
     // Призрачное сияние
-    const halo = new THREE.Mesh(G.sphere(0.6, 12, 8), glow(SPIRIT, 0.07));
+    const halo = new THREE.Mesh(G.sphere(0.7, 16, 12), haloGlow(SPIRIT, 0.16));
     halo.position.y = 0.8;
     halo.scale.set(0.9, 0.8, 1.4);
     this.root.add(halo);
@@ -176,7 +176,7 @@ export class MinionModel {
     top.userData.anim = true;
     const orb = new THREE.Mesh(G.sphere(0.18, 14, 10), toon(SPIRIT, { emissive: SPIRIT, emissiveIntensity: 1 }));
     top.add(orb);
-    top.add(new THREE.Mesh(G.sphere(0.4, 12, 8), glow(SPIRIT, 0.25)));
+    top.add(new THREE.Mesh(G.sphere(0.5, 16, 12), haloGlow(SPIRIT, 0.5)));
     top.position.y = 1.95;
     B.add(top);
     this.top = top;

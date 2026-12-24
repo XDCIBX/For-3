@@ -2,7 +2,7 @@ import { CLASSES, HERO_CLASSES, MAX_PLAYERS, type HeroClass , DIFFICULTIES, type
 import { LANGS, classDesc, className, classShort, classTitle, passiveDesc, passiveName, playerName, skillDesc, skillName, t, type Lang } from '../i18n';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
-import { CLASS_BG, el, esc } from './dom';
+import { CLASS_BG, el, esc, fitText } from './dom';
 import { classIcon, skillIcon } from './icons';
 import type { Settings } from '../settings';
 import { autoFullscreen, fullscreenButton } from './fullscreen';
@@ -41,6 +41,7 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
       </div>
       <div class="version">v1.1 · 25 waves</div>
     </div>`);
+  for (const id of ['#create', '#solo', '#test-endgame']) fitText(root.querySelector<HTMLElement>(id)!);
   const name = root.querySelector<HTMLInputElement>('#name')!;
   const code = root.querySelector<HTMLInputElement>('#code')!;
   const err = root.querySelector<HTMLElement>('#err')!;

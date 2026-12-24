@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { G, blobShadow, part } from './toon';
 import { boardTex, clothTex, thatchTex, woodTex } from './textures';
 import { bake, releaseBaked } from './bake';
-import { INF_K, infantry, type Rig } from './soldiers';
+import { INF_K, apron, fistOn, infantry, type Rig } from './soldiers';
 import { fine } from './details';
 
 /**
@@ -15,6 +15,14 @@ const smooth = (x: number) => x * x * (3 - 2 * x);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 /** Чем занят крестьянин: мотыжит грядки, носит воду от колодца к огороду или колет дрова. */
+/** Где на древке вторая рука (от первой, вдоль древка). */
+const GRIP2 = -0.2;
+const P = new THREE.Vector3();
+const Q = new THREE.Vector3();
+const E = new THREE.Vector3();
+const N = new THREE.Vector3();
+const R = new THREE.Quaternion();
+
 export type PeasantJob = 'hoe' | 'water' | 'chop';
 
 const TUNICS = [0xb8a47a, 0x8a6a48, 0x6a7a8a, 0x9a5a3a, 0x7a8a5a];
@@ -40,11 +48,11 @@ export class PeasantModel {
     const B = this.body;
     const tunic = TUNICS[Math.floor(v * 37) % TUNICS.length];
     const bend: [number, number] = job === 'water' ? [-0.15, -0.2] : [-0.6, -0.6];
-    const r = infantry(B, { tunic, sleeve: 0xd8ccb0, legs: 0x5a4a38, boots: 0x4a3422, bend, v, skirt: tunic });
+    const r = infantry(B, { tunic, sleeve: 0xd8ccb0, legs: 0x5a4a38, boots: 0x4a3422, bend, v, hold: job === 'water' ? [0, 0.014] : [0.03, 0.03], skirt: tunic });
     this.rig = r;
     const cloth = clothTex();
     // Фартук и закатанные рукава
-    r.torso.add(part(G.box(0.36, 0.5, 0.03), 0xd8c8a0, { pos: [0, 0.05, 0.25], rot: [-0.05, 0, 0], map: cloth, outline: false }));
+    r.torso.add(part(apron('farm', 0.2, 0.3, -0.24), 0xd8c8a0, { map: cloth, side: THREE.DoubleSide, outline: false }));
     // Голова: соломенная шляпа или платок
     if (v < 0.55) {
       const hat = new THREE.Group();
@@ -81,6 +89,8 @@ export class PeasantModel {
       T.add(part(G.cyl(0.135, 0.135, 0.01, 12), 0x4a7a9a, { pos: [0, -0.15, 0.02], outline: false }));
       T.userData.anim = true;
     }
+    if (fine()) T.add(fistOn(job === 'water' ? 0.014 : 0.03, r.skin, false, [Math.PI / 2, 0, 0], job === 'water' ? [0, 0.02, 0.02] : [0, 0, 0]));
+    if (fine() && job !== 'water') T.add(fistOn(0.03, r.skin, true, [Math.PI / 2, 0, 0], [0, 0, GRIP2]));
     r.handR.add(T);
     if (path) {
       this.path = { ax: path[0], az: path[1], bx: path[2], bz: path[3] };
@@ -139,13 +149,30 @@ export class PeasantModel {
     r.head.rotation.x = -lean * 0.4;
     // Руки — дети корпуса: наклон вперёд уводит их назад, поэтому угол к вертикали задаём с поправкой на наклон
     r.armR.rotation.x = -(th + lean);
-    r.armL.rotation.x = -(th * 0.96 + lean);
-    r.armR.rotation.z = -0.32;
-    r.armL.rotation.z = 0.32;
+    r.armR.rotation.z = -0.42;
+    this.leftToShaft();
     // Ноги чуть расставлены, вес на них
     r.legs[0].rotation.x = -0.18;
     r.legs[1].rotation.x = 0.12;
     this.body.position.y = -Math.max(0, lean) * 0.05;
+  }
+
+  /** Левая рука держит древко ближе к концу: локоть и плечо подбираются под точку хвата. */
+  private leftToShaft() {
+    const r = this.rig;
+    for (const o of [r.armR, r.elbowR, r.handR, this.tool]) o.updateMatrix();
+    P.set(0, 0, GRIP2).applyMatrix4(this.tool.matrix).applyMatrix4(r.handR.matrix).applyMatrix4(r.elbowR.matrix).applyMatrix4(r.armR.matrix).sub(r.armL.position);
+    const up = 0.32, fore = 0.38;
+    const d = Math.min(up + fore - 0.005, Math.max(0.12, P.length()));
+    const b = Math.acos(Math.min(1, Math.max(-1, (d * d - up * up - fore * fore) / (2 * up * fore))));
+    r.elbowL.rotation.set(-b, 0, 0);
+    Q.set(0, -up - fore * Math.cos(b), fore * Math.sin(b)).normalize();
+    r.armL.quaternion.setFromUnitVectors(Q, P.normalize());
+    // Локоть — наружу и вниз, а не сквозь грудь
+    Q.set(0, -1, 0).applyQuaternion(r.armL.quaternion).addScaledVector(P, -Q.dot(P)).normalize();
+    E.set(-1, -0.7, -0.2).addScaledVector(P, -E.dot(P)).normalize();
+    const turn = Math.atan2(N.crossVectors(Q, E).dot(P), Q.dot(E));
+    r.armL.quaternion.premultiply(R.setFromAxisAngle(P, turn));
   }
 
   /** Вёдра: идёт к огороду, поливает, возвращается к колодцу, набирает воду. */

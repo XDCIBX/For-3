@@ -354,7 +354,14 @@ class Hound implements Companion {
     });
     B.add(painted(cape, { side: THREE.DoubleSide, rough: 0.85 }));
     const cross = plate('dogCross', [[-0.006, 0.007], [-0.018, 0.04], [0.018, 0.04], [0.006, 0.007], [0.04, 0.018], [0.04, -0.018], [0.006, -0.007], [0.018, -0.04], [-0.018, -0.04], [-0.006, -0.007], [-0.04, -0.018], [-0.04, 0.018]], 0.006, 0.0015);
-    for (const s of [-1, 1]) B.add(part(cross, 0xf4efe2, { pos: [s * 0.153, -0.022, 0.0], rot: [0, (s * Math.PI) / 2, 0], scale: 1.15, outline: false }));
+    // Ткань книзу расходится — крест наклонён вместе с ней, иначе верх висит, а низ тонет
+    for (const s of [-1, 1]) {
+      const c = new THREE.Group();
+      c.position.set(s * 0.151, 0.012, 0);
+      c.rotation.z = s * 0.3;
+      c.add(part(cross, 0xf4efe2, { rot: [0, (s * Math.PI) / 2, 0], scale: 1.05, outline: false }));
+      B.add(c);
+    }
     // Подпруга
     B.add(part(G.torus(0.112, 0.009, Math.PI * 2, 6, 20), 0x5a3420, { pos: [0, -0.01, 0.05], scale: [1.09, 1.08, 1], outline: false }));
     const C = new THREE.Group();

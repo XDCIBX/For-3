@@ -564,6 +564,12 @@ export function buildCape(B: Body, T: THREE.Group, out: Built, col: number, tr: 
   }
 }
 
+/** Стоячий ворот: под шлемом и капюшоном он ниже и уже (`HeroModel.setEquip`), иначе проходит сквозь них. */
+export function highCollar<T extends THREE.Object3D>(o: T): T {
+  o.userData.collar = true;
+  return o;
+}
+
 /** Меховой ворот: два яруса прядей вокруг шеи. */
 export function furCollar(T: THREE.Group, out: Built, col: number, k = 1) {
   const n = fine() ? 24 : 12;
@@ -908,7 +914,7 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
       }
     }
     // Подкладка ворота закрывает шею
-    if (!wolf) A(part(lathe('neckline', [[0.21, 0.735], [0.185, 0.765], [0.15, 0.8], [0.13, 0.81]], 24), long ? mul(col, 0.7) : inner, { scale: [1.1, 1, 1.02], ...BOTH, map: clothTex(), rough: 0.9 }));
+    if (!wolf) A(part(lathe('neckline', [[0.21, 0.735], [0.185, 0.765], [0.15, 0.8], [0.13, 0.81]], 24), long || cls === 'warrior' ? mul(col, 0.7) : inner, { scale: [1.1, 1, 1.02], ...BOTH, map: clothTex(), rough: 0.9 }));
     // Ворот и плечи
     if (cls === 'mage' || cls === 'warrior') {
       const low = (a: number) => 0.5 - 0.045 * bump(a, 0.4) - 0.07 * bump(Math.abs(a) - Math.PI, 0.6);
@@ -925,8 +931,8 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
       A(part(tube('hoodroll', [[0.1, 0.72, 0.17], [0.21, 0.76, 0.06], [0.2, 0.775, -0.12], [0, 0.76, -0.25], [-0.2, 0.775, -0.12], [-0.21, 0.76, 0.06], [-0.1, 0.72, 0.17]], 0.062, 0.062, 10, 36), mul(col, 0.86), { ...FRONT, map: cloth, rough: 0.9 }));
     }
     if (cls === 'hunter') {
-      A(part(lathe('hcollar2', [[0.2, 0.71], [0.205, 0.8], [0.235, 0.9], [0.285, 0.985]], 24, 0.75, Math.PI * 2 - 1.5), col, { ...BOTH, ...CM }));
-      A(part(lathe('hcollar2h', [[0.277, 0.968], [0.288, 0.985], [0.283, 0.992]], 24, 0.75, Math.PI * 2 - 1.5), trimC, { ...BOTH, ...GT }));
+      A(highCollar(part(lathe('hcollar2', [[0.2, 0.71], [0.205, 0.8], [0.235, 0.9], [0.285, 0.985]], 24, 0.75, Math.PI * 2 - 1.5), col, { ...BOTH, ...CM })));
+      A(highCollar(part(lathe('hcollar2h', [[0.277, 0.968], [0.288, 0.985], [0.283, 0.992]], 24, 0.75, Math.PI * 2 - 1.5), trimC, { ...BOTH, ...GT })));
     }
     if (cls === 'summoner') {
       // Широкое оплечье: золото, эмаль и перья
@@ -1011,8 +1017,10 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
         e.rotation.z = x * 3.2;
         g.add(e);
       }
-      g.position.set(...B.P(long ? 0 : 0.32, 0.12, 0.07));
-      g.rotation.set(long ? -0.34 : -0.26, long ? 0 : 0.3, 0);
+      g.position.set(...B.P(long ? 0 : 0.32, 0.12, long ? 0.085 : 0.07));
+      // Подол мага — широкий конус со складками: концы кушака ложатся поверх него, а не внутрь
+      if (cls === 'mage') g.position.z = Math.max(g.position.z, 0.335);
+      g.rotation.set(cls === 'mage' ? -0.4 : long ? -0.34 : -0.26, long ? 0 : 0.3, 0);
       g.userData.hang = 'front';
       A(g);
     } else belt(B, T, out, 0.12, 0.085, 0.03, LEATHER, tr, GT);
@@ -1020,14 +1028,15 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
     if (!wolf && !(cls === 'mage' && amulet)) emblem(S.emblem, B, T, out, cls === 'mage' || cls === 'warrior' ? (amulet ? 0.27 : 0.4) : amulet ? 0.28 : cls === 'summoner' ? 0.44 : 0.47, embK * (0.85 + rank * 0.07), rank >= 1 ? tr : trimC, cl, S.glow, rank >= 1 ? GT : {}, rank, 0.04);
     if (rank >= 3) {
       // Гребень-венец за плечами
-      if (cls !== 'archer' && cls !== 'dwarf' && !wolf) for (let i = 0; i < 5; i++) {
+      if (cls !== 'archer' && cls !== 'dwarf' && cls !== 'hunter' && !wolf) for (let i = 0; i < 5; i++) {
         const a = Math.PI + (i - 2) * 0.34;
         const L = 0.25 - Math.abs(i - 2) * 0.035;
         const sp = part(plate(`halo${Math.abs(i - 2)}`, [[-0.022, 0], [0.022, 0], [0.026, L * 0.55], [0, L], [-0.026, L * 0.55]], 0.012, 0.005), tr, { ...FRONT, ...GT, map: engraveTex() });
         const h = new THREE.Group();
         h.add(sp);
-        sp.rotation.x = 0.4;
-        h.position.set(...B.P(a, 0.73, 0.03));
+        // Лучи отведены назад: выше они проходили бы сквозь шлем и волосы
+        sp.rotation.x = 1.02;
+        h.position.set(...B.P(a, 0.725, 0.05));
         h.rotation.y = a;
         A(h);
       }
@@ -1113,8 +1122,8 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
         break;
       }
       case 'hunter':
-        A(part(lathe('hcollar2', [[0.2, 0.71], [0.205, 0.8], [0.235, 0.9], [0.285, 0.985]], 24, 0.75, Math.PI * 2 - 1.5), lc, { ...BOTH, map: gr }));
-        A(part(lathe('hcollar2h', [[0.277, 0.968], [0.288, 0.985], [0.283, 0.992]], 24, 0.75, Math.PI * 2 - 1.5), tr, { ...BOTH, ...GT }));
+        A(highCollar(part(lathe('hcollar2', [[0.2, 0.71], [0.205, 0.8], [0.235, 0.9], [0.285, 0.985]], 24, 0.75, Math.PI * 2 - 1.5), lc, { ...BOTH, map: gr })));
+        A(highCollar(part(lathe('hcollar2h', [[0.277, 0.968], [0.288, 0.985], [0.283, 0.992]], 24, 0.75, Math.PI * 2 - 1.5), tr, { ...BOTH, ...GT })));
         strapLoop(B, T, out, 'hx1', [[-0.95, 0.7], [-0.45, 0.55], [0.1, 0.4], [0.75, 0.24], [1.5, 0.18], [2.4, 0.32], [3.14, 0.47], [4.0, 0.62], [5.2, 0.7]], 0.055, 0.038, 0x1c1a20, tr, GT);
         strapLoop(B, T, out, 'hx2', [[0.95, 0.7], [0.45, 0.55], [-0.1, 0.4], [-0.75, 0.24], [-1.5, 0.18], [-2.4, 0.32], [-3.14, 0.47], [-4.0, 0.62], [-5.2, 0.7]], 0.055, 0.042, 0x1c1a20, tr, GT);
         // Склянки с зельями на ремне
