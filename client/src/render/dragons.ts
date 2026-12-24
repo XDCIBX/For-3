@@ -21,7 +21,7 @@ export interface CreatureInput {
   frozen: boolean;
   /** Время с последней атаки (с). */
   atk: number;
-  /** Умение дракона: B — дыхание, L — шары, S — удар, R — рёв. */
+  /** Умение дракона: B — дыхание, L — шары, S — удар, R — рёв, F — полёт (экран загрузки). */
   skill: string;
   /** Скорость по земле, м/с. */
   v?: number;
@@ -978,6 +978,25 @@ class Dragon implements Creature {
         wingY = 0.78 - 0.68 * w;
         flap = Math.sin(t * 25) * 0.08 * w;
         throat = 0.5 * w;
+        break;
+      }
+      case 'F': {
+        // Полёт (экран загрузки): лапы поджаты, шея вытянута вперёд, мощные взмахи с паузами планирования
+        const beat = t * 3.4;
+        const power = 0.35 + 0.65 * smooth01(0.5 + Math.sin(t * 0.55) * 0.9);
+        flap = -Math.sin(beat) * 0.62 * power;
+        wingY = 0.1 + Math.max(0, -Math.cos(beat)) * 0.22 * power;
+        wingZ = -0.12;
+        bodyY += Math.sin(beat - 0.7) * 0.28 * power;
+        pitch = 0.06 + Math.cos(beat) * 0.04 * power;
+        neck = 0.95;
+        headX = 0.3;
+        jaw = 0.1;
+        neckYaw = Math.sin(t * 0.4) * 0.16;
+        for (const L of this.legs) {
+          L.hip.rotation.x = L.front ? 0.75 : 1.15;
+          L.knee.rotation.x = L.front ? -1.5 : 0.5;
+        }
         break;
       }
     }

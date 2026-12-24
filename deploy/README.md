@@ -56,7 +56,7 @@
 3. На сервере:
    ```bash
    curl -fsSL https://get.docker.com | sh
-   git clone https://github.com/XDCIBX/For-3.git 25waves && cd 25waves
+   git clone https://github.com/XDCIBX/For-3.git triom && cd triom
    git checkout claude/2-5d-multiplayer-game-9pdxlb
    cp deploy/vps/.env.example deploy/vps/.env
    nano deploy/vps/.env          # GAME_DOMAIN=game.ваш-домен, ACME_EMAIL=ваша почта
@@ -73,6 +73,18 @@ Caddy сам получает и продлевает сертификат Let's
 1. Кнопка **Deploy to Render** в корневом README (или New → Blueprint → этот репозиторий).
 2. `render.yaml` уже задаёт регион Frankfurt, тариф Starter, один экземпляр и `TRUST_PROXY=1`.
 3. Проверка: `https://<имя>.onrender.com/health`. Адрес для сборок — `wss://<имя>.onrender.com`.
+
+**Если сервер на бесплатном тарифе** (засыпает через 15 минут и просыпается около минуты). Пока он спит, Render показывает по его адресу
+свою страницу ожидания — игру ещё некому отдать. Чтобы игроки видели экран загрузки Triom с облётом мира, клиент должен лежать отдельно от сервера:
+в приложениях это уже так, а для веба заведите в Render бесплатный **Static Site** из этого же репозитория:
+
+| Поле | Значение |
+|---|---|
+| Build Command | `npm ci --include=dev && npm run build --workspace client` |
+| Publish Directory | `client/dist` |
+| Environment Variables | `VITE_SERVER_URL` = `wss://<имя сервера>.onrender.com` |
+
+Игрокам давайте адрес этого сайта: он не засыпает, открывается сразу и сам будит сервер.
 
 ### B2. Render с Runtime = Docker (только сервер, без веб-версии)
 

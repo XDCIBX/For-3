@@ -1,0 +1,45 @@
+<!--
+  Экран загрузки: рисованная карта мира, над которой скользит камера. Виден сразу, до скриптов и шрифтов, поэтому стили —
+  здесь же, а движутся только transform и opacity: анимация не замирает, пока игра собирает сцену. Этот же экран
+  показывает пробуждение сервера (src/ui/voyage.ts). Карта и логотип подставляются при сборке (vite.config.ts).
+-->
+<style>
+#boot { position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #1b1330; transition: opacity 0.7s, visibility 0s 0.7s; --bt-w: max(150vw, 190vh); }
+#boot.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+#boot.hide .bt-cam { transform: scale(1.5); }
+.bt-cam { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; background: #8d6a3c; perspective: 110vh; transition: transform 0.9s cubic-bezier(0.5, 0, 0.8, 0.5); }
+.bt-tilt { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; transform: rotateX(38deg); }
+.bt-map { position: absolute; left: 0; top: 0; width: var(--bt-w); aspect-ratio: 1600 / 1100; transform-origin: 0 0; animation: bt-fly 46s linear infinite; }
+.bt-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* Камера идёт от зелёного замка к костру, мимо красного и сиреневого — к логову дракона, над морем и обратно */
+@keyframes bt-fly {
+  0% { transform: scale(1.5) translate(-50%, -66%); animation-timing-function: ease-in-out; }
+  16% { transform: scale(1.62) translate(-49%, -47%); animation-timing-function: ease-in-out; }
+  32% { transform: scale(1.7) translate(-37%, -40%); animation-timing-function: ease-in-out; }
+  48% { transform: scale(1.5) translate(-60%, -37%); animation-timing-function: ease-in-out; }
+  64% { transform: scale(1.7) translate(-85%, -17%); animation-timing-function: ease-in-out; }
+  80% { transform: scale(1.35) translate(-76%, -72%); animation-timing-function: ease-in-out; }
+  100% { transform: scale(1.5) translate(-50%, -66%); }
+}
+.bt-clouds { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transition: opacity 0.8s; }
+.bt-clouds i { position: absolute; width: 70vmax; height: 26vmax; opacity: 0.55; background: radial-gradient(closest-side at 30% 58%, #fffdf4 0 18%, rgba(255, 250, 235, 0.55) 52%, transparent 100%) 0 0 / 62% 100% no-repeat, radial-gradient(closest-side at 55% 45%, #fff 0 14%, rgba(255, 250, 238, 0.5) 55%, transparent 100%) 55% 0 / 58% 92% no-repeat, radial-gradient(closest-side at 60% 60%, #fff9ea 0 12%, rgba(255, 248, 230, 0.45) 55%, transparent 100%) 100% 100% / 56% 80% no-repeat; animation: bt-cloud 34s linear infinite; }
+.bt-clouds i:nth-child(1) { top: -13vmax; animation-duration: 38s; animation-delay: -9s; }
+.bt-clouds i:nth-child(2) { bottom: -15vmax; animation-duration: 27s; animation-delay: -19s; opacity: 0.62; }
+.bt-clouds i:nth-child(3) { top: 22%; width: 38vmax; height: 13vmax; animation-duration: 52s; animation-delay: -40s; opacity: 0.35; }
+@keyframes bt-cloud { from { transform: translateX(-75vmax); } to { transform: translateX(105vmax); } }
+.bt-shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(38, 18, 10, 0.55) 100%), linear-gradient(0deg, rgba(27, 14, 10, 0.75), transparent 34%), linear-gradient(180deg, rgba(27, 14, 10, 0.5), transparent 40%); transition: opacity 0.8s; }
+.bt-logo { position: absolute; left: 50%; top: calc(9vh + env(safe-area-inset-top, 0px)); width: min(74vw, 78vh, 620px); transform: translateX(-50%) rotate(-3deg); animation: bt-logo 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35)); }
+.bt-logo svg { display: block; width: 100%; height: auto; }
+@keyframes bt-logo { from { transform: translateX(-50%) rotate(-3deg) scale(0.7); opacity: 0; } }
+.bt-bar { position: absolute; left: 50%; bottom: calc(9vh + env(safe-area-inset-bottom, 0px)); width: min(320px, 52vw); height: 14px; margin-left: calc(min(320px, 52vw) / -2); border-radius: 9px; border: 3px solid #2a1b14; background: rgba(27, 14, 10, 0.75); overflow: hidden; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
+.bt-bar i { display: block; height: 100%; width: 34%; border-radius: 5px; background: linear-gradient(90deg, transparent, #ffb321 40%, #fff0a0); animation: bt-bar 1.3s ease-in-out infinite; }
+@keyframes bt-bar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .bt-map { animation-play-state: paused; } .bt-clouds i { animation-play-state: paused; } }
+</style>
+<div id="boot">
+  <div class="bt-cam"><div class="bt-tilt"><div class="bt-map"><!--map--></div></div></div>
+  <div class="bt-clouds"><i></i><i></i><i></i></div>
+  <div class="bt-shade"></div>
+  <div class="bt-logo"><!--logo--></div>
+  <div class="bt-bar"><i></i></div>
+</div>

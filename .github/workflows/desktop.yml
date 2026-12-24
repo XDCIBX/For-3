@@ -61,11 +61,11 @@ jobs:
         run: npm run dist:${{ matrix.target }}
       - name: Архив сборки
         shell: bash
-        run: tar -czf 25-waves-${{ matrix.target }}.tar.gz -C desktop/release "${{ matrix.dir }}"
+        run: tar -czf triom-${{ matrix.target }}.tar.gz -C desktop/release "${{ matrix.dir }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: 25-waves-${{ matrix.target }}
-          path: 25-waves-${{ matrix.target }}.tar.gz
+          name: triom-${{ matrix.target }}
+          path: triom-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
   steam:
@@ -103,7 +103,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.check.outputs.ready == 'true'
         with:
-          pattern: 25-waves-*
+          pattern: triom-*
           merge-multiple: true
           path: artifacts
 
@@ -118,7 +118,7 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         env:
           BRANCH: ${{ inputs.branch }}
-          DESC: 25 Waves ${{ github.ref_name }} (${{ github.sha }})
+          DESC: Triom ${{ github.ref_name }} (${{ github.sha }})
         run: node steam/steampipe/make-vdf.mjs --content desktop/release --desc "$DESC" --setlive "$BRANCH"
 
       - name: Установка steamcmd

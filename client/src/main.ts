@@ -5,6 +5,7 @@ import '@fontsource/rubik/800.css';
 import '@fontsource/rubik/900.css';
 import './styles.css';
 import './perks.css';
+import './voyage.css';
 import { BODY, PUSH } from './render/impact';
 import {
   ARENA_OBSTACLES,
@@ -43,6 +44,8 @@ import { App as CapApp } from '@capacitor/app';
 import { Engine } from './render/engine';
 import { ClientState } from './net/state';
 import { LocalConnection, WsConnection, type Connection } from './net/connection';
+import { nudge, openServer } from './net/wake';
+import { Voyage } from './ui/voyage';
 import { Controls } from './input/controls';
 import { Hud } from './ui/hud';
 import { LobbyScreen, menuScreen, settingsModal } from './ui/menu';
@@ -105,6 +108,10 @@ class App {
   private cdLeft = [0, 0, 0, 0, 0];
   private faceT = 0;
   private reconnecting = false;
+  /** Экран «сервер просыпается»; сообщения сервера ждут, пока он закроется. */
+  private voyage: Voyage | null = null;
+  private held: S2C[] = [];
+  private joining: AbortController | null = null;
 
   constructor() {
     setLang(this.settings.lang);
@@ -172,7 +179,15 @@ class App {
         document.body.classList.add('shots');
       }
     }
-    setTimeout(() => document.getElementById('boot')?.classList.add('hide'), 300);
+    // Карту загрузки показываем хотя бы полторы секунды — иначе на быстром компьютере она только мелькнёт. Потом камера
+    // спускается с высоты прямо к героям у костра
+    setTimeout(() => {
+      if (this.voyage) return;
+      document.getElementById('boot')?.classList.add('hide');
+      this.engine.swoop();
+    }, Math.max(300, 1900 - performance.now()));
+    // Сервер мог уснуть без игроков — будим заранее, пока игрок в меню
+    if (!import.meta.env.VITE_DEMO) nudge(this.settings.server);
     void this.initSteam();
     // Попытка вернуться в игру после перезагрузки страницы
     const sess = loadSession();
@@ -494,15 +509,40 @@ class App {
   // ------------------------------------------------------------------ сеть
 
   private async connect(msg: { t: 'create'; name: string } | { t: 'join'; code: string; name: string }) {
-    const err = this.ui.querySelector('#err');
-    if (err) err.textContent = t('net.connecting');
+    if (this.joining) return;
+    const ctl = (this.joining = new AbortController());
+    const say = (text: string) => {
+      const err = this.ui.querySelector('#err');
+      if (err) err.textContent = text;
+    };
+    say(t('net.connecting'));
+    // Сервер ответил сразу — экран ожидания не нужен
+    const timer = setTimeout(() => (this.voyage = new Voyage(this.engine, () => ctl.abort())), 450);
     try {
-      const c = await WsConnection.open(this.settings.server);
+      const c = await openServer(this.settings.server, ctl.signal);
+      clearTimeout(timer);
+      await this.voyage?.awake();
+      if (ctl.signal.aborted) {
+        c.close();
+        throw new Error('aborted');
+      }
       this.attach(c);
       c.send(msg);
     } catch (e) {
-      if (err) err.textContent = t('net.checkServer', { err: (e as Error).message });
+      clearTimeout(timer);
+      say(ctl.signal.aborted ? '' : t('net.checkServer', { err: (e as Error).message }));
+      this.endVoyage();
     }
+    this.joining = null;
+  }
+
+  /** Закрыть экран ожидания; задержанные сообщения сервера обрабатываются под облаками. */
+  private endVoyage() {
+    this.voyage?.close(() => {
+      this.voyage = null;
+      this.engine.swoop();
+      for (const m of this.held.splice(0)) this.onMessage(m);
+    });
   }
 
   private async rejoin(code: string, token: string, silent = false) {
@@ -541,10 +581,16 @@ class App {
   private attach(c: Connection) {
     this.conn?.close();
     this.conn = c;
-    c.onMessage = (m) => this.onMessage(m);
+    c.onMessage = (m) => {
+      if (!this.voyage) return this.onMessage(m);
+      this.held.push(m);
+      this.endVoyage();
+    };
     c.onClose = (reason) => {
       if (this.conn !== c) return;
       this.conn = null;
+      this.held = [];
+      this.endVoyage();
       const s = loadSession();
       if (this.screen === 'game' && s && this.st.phase !== 'gameover') {
         this.hud?.toast(reason, 'bad');
@@ -1251,10 +1297,16 @@ class App {
   private frame(t: number) {
     // При съёмке на медленном рендере кадр длинный — эффекты должны успевать за симуляцией
     const realDt = Math.min(this.engine.lockRes ? 0.5 : 0.05, (t - this.last) / 1000);
+    const sinceLast = Math.min(1, (t - this.last) / 1000);
     this.last = t;
     // На паузе замирает всё: анимации, эффекты, предсказание движения, перезарядки
     const paused = this.isPaused();
     const dt = paused ? 0 : realDt;
+    if (this.voyage) {
+      this.voyage.update(sinceLast);
+      // Под картой сцену не рисуем: всё время кадра — на сборку мира
+      if (this.voyage?.covers) return;
+    }
     if (this.screen === 'game') {
       this.updatePauseOverlay();
       this.controls?.update();

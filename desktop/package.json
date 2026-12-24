@@ -1,10 +1,10 @@
 {
-  "name": "twenty-five-waves",
-  "productName": "25 Waves",
+  "name": "triom",
+  "productName": "Triom",
   "private": true,
   "version": "1.0.0",
-  "description": "25 Waves — co-op 2.5D action: three heroes, 25 waves of monsters and the Red Dragon",
-  "author": "25 Waves",
+  "description": "Triom — co-op 2.5D action: three heroes, 25 waves of monsters and the Red Dragon",
+  "author": "Triom",
   "main": "main.cjs",
   "scripts": {
     "web": "node scripts/copy-web.mjs",
@@ -20,8 +20,8 @@
   },
   "build": {
     "appId": "com.for3.twentyfivewaves",
-    "productName": "25 Waves",
-    "copyright": "© 2026 25 Waves",
+    "productName": "Triom",
+    "copyright": "© 2026 Triom",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -47,7 +47,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "executableName": "25Waves"
+      "executableName": "Triom"
     },
     "linux": {
       "target": [
@@ -59,7 +59,7 @@
         }
       ],
       "icon": "build/icon.png",
-      "executableName": "25waves",
+      "executableName": "triom",
       "category": "Game"
     },
     "mac": {

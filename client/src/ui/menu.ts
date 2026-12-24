@@ -3,9 +3,13 @@ import { LANGS, classDesc, className, classShort, classTitle, passiveDesc, passi
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
 import { CLASS_BG, el, esc, fitText } from './dom';
+import logoSvg from './logo.svg?raw';
 import { classIcon, skillIcon } from './icons';
 import type { Settings } from '../settings';
 import { autoFullscreen, fullscreenButton } from './fullscreen';
+
+// Свои имена градиентов: такой же логотип есть и на экране загрузки
+const LOGO = logoSvg.replace(/\btm-/g, 'tmm-');
 
 export interface MenuActions {
   create(): void;
@@ -21,7 +25,7 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
   const root = el(`
     <div class="screen menu">
       <div class="menu-box">
-        <div class="logo stroke">25 WAVES<small>${t('menu.tagline')}</small></div>
+        <div class="logo">${LOGO}<small>${t('menu.tagline')}</small></div>
         <div class="panel" style="padding:12px;display:flex;flex-direction:column;gap:9px">
           <div class="label">${t('menu.heroName')}</div>
           <input class="field" id="name" maxlength="14" placeholder="${t('menu.namePh')}" value="${esc(settings.name)}" />
@@ -39,7 +43,7 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
         <button class="btn ghost small" id="help">${t('menu.help')}</button>
         <button class="btn ghost small" id="settings">${t('menu.settings')}</button>
       </div>
-      <div class="version">v1.1 · 25 waves</div>
+      <div class="version">v1.1 · Triom</div>
     </div>`);
   for (const id of ['#create', '#solo', '#test-endgame']) fitText(root.querySelector<HTMLElement>(id)!);
   const name = root.querySelector<HTMLInputElement>('#name')!;

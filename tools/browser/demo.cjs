@@ -1,8 +1,8 @@
-// Проверка собранного демо (один файл): node demo.cjs [путь к three-heroes.html] → demo_battle.png, ошибки страницы
+// Проверка собранного демо (один файл): node demo.cjs [путь к triom.html] → demo_battle.png, ошибки страницы
 const { chromium } = require('playwright');
 const path = require('path');
 (async () => {
-  const file = path.resolve(process.argv[2] ?? path.join(__dirname, '../../client/dist-demo/three-heroes.html'));
+  const file = path.resolve(process.argv[2] ?? path.join(__dirname, '../../client/dist-demo/triom.html'));
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'] });
   const p = await b.newPage({ viewport: { width: 1000, height: 560 } });
   const errs = [];

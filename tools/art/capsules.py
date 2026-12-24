@@ -11,13 +11,13 @@ def crop_to(img, aspect, cx=0.5, cy=0.5):
         nw = int(h * aspect); x = int((w - nw) * cx); return img.crop((x, 0, x + nw, h))
     nh = int(w / aspect); y = int((h - nh) * cy); return img.crop((0, y, w, y + nh))
 
-def shade(img, box, strength=150):
+def shade(img, box, strength=70):
     """Мягкое затемнение под логотипом: эллипс с размытым краем."""
     w, h = img.size
     m = Image.new('L', (w, h), 0)
     ImageDraw.Draw(m).ellipse(box, fill=strength)
     m = m.filter(ImageFilter.GaussianBlur(max(w, h) * 0.05))
-    dark = Image.new('RGB', (w, h), (12, 6, 10))
+    dark = Image.new('RGB', (w, h), (18, 30, 62))
     return Image.composite(dark, img, m)
 
 def place_logo(img, width_frac, cx, cy):
@@ -39,13 +39,13 @@ def make(name, base, size, aspect_cx, aspect_cy, logo_w, lcx, lcy, logo_on=True)
     print(name, img.size)
 
 # Магазин
-make('header_capsule_920x430.png', wide, (920, 430), 0.5, 0.5, 0.30, 0.2, 0.3)
-make('small_capsule_462x174.png', wide, (462, 174), 0.45, 0.45, 0.40, 0.24, 0.5)
-make('main_capsule_1232x706.png', wide, (1232, 706), 0.55, 0.5, 0.30, 0.2, 0.28)
-make('vertical_capsule_748x896.png', tall, (748, 896), 0.5, 0.2, 0.62, 0.5, 0.17)
+make('header_capsule_920x430.png', wide, (920, 430), 0.5, 0.5, 0.47, 0.265, 0.2)
+make('small_capsule_462x174.png', wide, (462, 174), 0.5, 0.2, 0.5, 0.265, 0.36)
+make('main_capsule_1232x706.png', wide, (1232, 706), 0.8, 0.5, 0.48, 0.27, 0.17)
+make('vertical_capsule_748x896.png', tall, (748, 896), 0.5, 1.0, 0.86, 0.5, 0.125)
 # Библиотека
-make('library_capsule_600x900.png', tall, (600, 900), 0.5, 0.2, 0.7, 0.5, 0.16)
-make('library_header_920x430.png', wide, (920, 430), 0.5, 0.5, 0.30, 0.2, 0.3)
+make('library_capsule_600x900.png', tall, (600, 900), 0.5, 0.5, 0.92, 0.5, 0.11)
+make('library_header_920x430.png', wide, (920, 430), 0.5, 0.5, 0.47, 0.265, 0.2)
 # Hero — без текста и логотипа; снят сразу в 3840×1240 (ka_hero.png), иначе — из широкого кадра
 _hero = Image.open('ka_hero.png').convert('RGB') if __import__('os').path.exists('ka_hero.png') else wide
 make('library_hero_3840x1240.png', _hero, (3840, 1240), 0.5, 0.55, 0, 0, 0, logo_on=False)

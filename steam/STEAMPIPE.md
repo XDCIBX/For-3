@@ -25,9 +25,9 @@
 
    | ОС | Executable | Arguments |
    |---|---|---|
-   | Windows | `25Waves.exe` | — |
-   | macOS | `25 Waves.app` | — |
-   | Linux + SteamOS | `25waves` | `--no-sandbox` |
+   | Windows | `Triom.exe` | — |
+   | macOS | `Triom.app` | — |
+   | Linux + SteamOS | `triom` | `--no-sandbox` |
 
 4. **Publish** (кнопка вверху страницы Steamworks) — изменения вступают в силу только после публикации.
 
@@ -45,10 +45,10 @@
 - Windows: steamcmd из Steamworks SDK (`tools/ContentBuilder/builder/steamcmd.exe`)
 
 1. Получите сборки: **Actions → «Сборка для Steam» → Run workflow** (галочку «Загрузить» не ставьте),
-   скачайте три артефакта `25-waves-win/mac/linux` и распакуйте в `desktop/release/`:
+   скачайте три артефакта `triom-win/mac/linux` и распакуйте в `desktop/release/`:
    ```bash
    mkdir -p desktop/release
-   for f in 25-waves-*.tar.gz; do tar -xzf "$f" -C desktop/release; done
+   for f in triom-*.tar.gz; do tar -xzf "$f" -C desktop/release; done
    ```
    Получатся `desktop/release/win-unpacked`, `mac-universal`, `linux-unpacked`. Можно собрать и самому:
    `cd desktop && npm ci && npm run dist:linux` (Windows-сборку — на Windows, macOS — на Mac).
@@ -89,7 +89,7 @@
 ### `STEAM_USERNAME`
 
 **Имя аккаунта**, которое вводится при входе в Steam, — не ник в профиле и не почта. Посмотреть: клиент
-Steam → правый верхний угол → *Об аккаунте* → строка «Аккаунт …». Пример значения: `w25builder`
+Steam → правый верхний угол → *Об аккаунте* → строка «Аккаунт …». Пример значения: `triombuilder`
 (без кавычек и пробелов).
 
 ### `STEAM_CONFIG_VDF` (вариант 1)
@@ -98,7 +98,7 @@ Steam → правый верхний угол → *Об аккаунте* → �
 
 1. Один раз войдите через steamcmd на своём компьютере (см. шаг 3) и выйдите:
    ```
-   steamcmd +login w25builder +quit
+   steamcmd +login triombuilder +quit
    ```
    steamcmd спросит пароль и код Steam Guard (из письма или приложения Steam) — введите их.
 2. Найдите файл `config.vdf`:
@@ -149,7 +149,7 @@ Name `SERVER_URL`, Value `wss://game.ваш-домен` (см. `deploy/README.md
 Steam не позволяет выставить ветку `default` автоматически — только вручную:
 
 1. Steamworks → **App Admin → SteamPipe → Builds**.
-2. Найдите сборку (описание — `25 Waves v1.0.0 (…)`), в колонке **Set build live on branch** выберите
+2. Найдите сборку (описание — `Triom v1.0.0 (…)`), в колонке **Set build live on branch** выберите
    `default` → **Preview Change** → **Set Build Live Now**.
 3. До выхода игры ветку `default` видят только владельцы ключей и сотрудники; после — все покупатели.
 

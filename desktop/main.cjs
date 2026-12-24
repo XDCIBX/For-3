@@ -1,4 +1,4 @@
-// Десктопная оболочка «25 Waves» для Steam (Windows / macOS / Linux / Steam Deck).
+// Десктопная оболочка «Triom» для Steam (Windows / macOS / Linux / Steam Deck).
 // Игра — та же веб-сборка клиента (client/dist), скопированная в ./app.
 const { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } = require('electron');
 const path = require('node:path');
@@ -7,6 +7,16 @@ const { pathToFileURL } = require('node:url');
 const { Steam } = require('./steam.cjs');
 
 const ROOT = path.join(__dirname, 'app');
+// Раньше игра называлась «25 Waves»: настройки из старой папки переезжают в новую
+try {
+  const old = path.join(app.getPath('appData'), '25 Waves');
+  const now = app.getPath('userData');
+  // Новую папку Electron к этому моменту уже создал — смотрим, есть ли в ней настройки, и переносим по одной
+  if (fs.existsSync(old) && !fs.existsSync(path.join(now, 'Local Storage')))
+    for (const f of ['Local Storage', 'window.json']) if (fs.existsSync(path.join(old, f))) fs.renameSync(path.join(old, f), path.join(now, f));
+} catch {
+  /* не вышло — игра начнёт с настроек по умолчанию */
+}
 const STATE_FILE = () => path.join(app.getPath('userData'), 'window.json');
 
 // Свой защищённый протокол app://: модули, localStorage и Gamepad API работают как на сайте
@@ -58,7 +68,7 @@ function saveState(win) {
 function createWindow() {
   const st = loadState();
   const win = new BrowserWindow({
-    title: '25 Waves',
+    title: 'Triom',
     width: st.width ?? 1280,
     height: st.height ?? 720,
     x: st.x,

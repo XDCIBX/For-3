@@ -53,7 +53,7 @@ function pathPoints(s: Vec2): Vec2[] {
  * Дорога открытого мира: от перекрёстка в центре к воротам города (ворота смотрят на центр), слегка петляя —
  * в коридоре, который генератор мира держит свободным от деревьев и камней (±3,2 от прямой).
  */
-function roadPoints(c: Vec2): Vec2[] {
+export function roadPoints(c: Vec2): Vec2[] {
   const gate = cityToWorld(c, cityRot(c), GATE_POS.x, GATE_POS.z);
   const len = Math.hypot(gate.x, gate.z) || 1;
   const px = -gate.z / len;

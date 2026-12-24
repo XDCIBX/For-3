@@ -1,0 +1,183 @@
+/* Экран пробуждения сервера (ui/voyage.ts) — поверх экрана загрузки (boot.html) */
+body.voyage #ui,
+body.voyage .rotate-hint {
+  visibility: hidden;
+}
+body.voyage #boot .bt-bar {
+  display: none;
+}
+#boot.flying {
+  background: none;
+}
+#boot.flying .bt-cam {
+  border: 4px solid #4b2d17;
+  border-radius: 18px;
+  box-shadow: 0 0 0 2px #d9a441, 0 8px 26px rgba(0, 0, 0, 0.5);
+  background: #e3c88f;
+}
+#boot.flying .bt-tilt {
+  transform: none;
+}
+#boot.flying .bt-clouds {
+  opacity: 0;
+}
+#boot.flying .bt-shade {
+  background: linear-gradient(0deg, rgba(20, 12, 24, 0.82), rgba(20, 12, 24, 0.35) 24%, transparent 42%), radial-gradient(ellipse at 50% 42%, transparent 60%, rgba(24, 12, 36, 0.38) 100%);
+}
+#boot .bt-logo {
+  transition: left 1.2s, top 1.2s, width 1.2s;
+}
+#boot.flying .bt-logo {
+  left: calc(16px + var(--sal) + min(17vw, 19vh, 150px));
+  top: calc(14px + var(--sat));
+  width: min(34vw, 38vh, 300px);
+}
+
+.vy-panel {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(12px, 3.4vh) + var(--sab));
+  width: min(820px, 100vw - 28px - var(--sal) - var(--sar));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
+  animation: vy-in 0.5s 0.15s both;
+}
+@keyframes vy-in {
+  from { opacity: 0; transform: translate(-50%, 18px); }
+}
+.vy-title {
+  font-weight: 900;
+  font-size: clamp(15px, 3vh, 22px);
+  line-height: 1.15;
+  color: #fff3d0;
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+}
+.vy-bar {
+  --k: 0;
+  position: relative;
+  width: min(440px, 88%);
+  height: 18px;
+  border-radius: 11px;
+  border: 3px solid var(--ink);
+  background: rgba(27, 14, 10, 0.8);
+  box-shadow: 0 0 0 2px rgba(217, 164, 65, 0.85), 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.vy-bar i {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  /* Заполнение — сдвигом полосы, без пересчёта вёрстки */
+  background: linear-gradient(180deg, #fff0a0, #ffb321 45%, #f07a1c);
+  clip-path: inset(0 calc((1 - var(--k)) * 100%) 0 0 round 8px);
+  transition: clip-path 0.4s;
+}
+.vy-bar i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 40%, rgba(255, 255, 255, 0.65) 50%, transparent 60%);
+  animation: vy-shine 2.2s linear infinite;
+}
+@keyframes vy-shine {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+/* Огонёк на краю полосы */
+.vy-bar b {
+  position: absolute;
+  left: calc(var(--k) * 100%);
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 14%, #ffe07a 30%, rgba(255, 150, 40, 0.6) 48%, transparent 70%);
+  transition: left 0.4s;
+  animation: vy-glow 0.9s ease-in-out infinite alternate;
+}
+@keyframes vy-glow {
+  from { transform: scale(0.85); }
+  to { transform: scale(1.15); }
+}
+.vy-tip {
+  max-width: 560px;
+  min-height: 2.5em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-wrap: balance;
+  font-weight: 700;
+  font-size: clamp(12.5px, 2.3vh, 16px);
+  line-height: 1.25;
+  color: #f4e7cf;
+  text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.7);
+  animation: vy-tip 0.6s both;
+}
+@keyframes vy-tip {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.vy-cancel {
+  background: rgba(27, 14, 10, 0.72);
+}
+.vy-panel.done .vy-tip,
+.vy-panel.done .vy-cancel {
+  visibility: hidden;
+}
+
+.vy-route,
+.vy-route svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.vy-route {
+  will-change: transform;
+  animation: vy-tip 0.8s 0.9s both;
+}
+.vy-plan,
+.vy-trail {
+  fill: none;
+  stroke-linejoin: round;
+}
+.vy-plan {
+  stroke: #7a2a1c;
+  stroke-width: 7;
+  stroke-dasharray: 16 15;
+  opacity: 0.6;
+}
+.vy-trail {
+  stroke: #d8321f;
+  stroke-width: 13;
+  stroke-dasharray: 0 1;
+}
+.vy-pin circle {
+  fill: #d8321f;
+  stroke: #fff6dc;
+  stroke-width: 10;
+}
+.vy-pin path {
+  fill: #fff6dc;
+}
+.vy-pin .vy-cone {
+  fill: rgba(255, 240, 180, 0.6);
+}
+
+/* Облака закрывают смену сцены */
+.vy-wipe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 45%, #fffdf4, #f3e6c8 70%, #e2cfa4);
+  transition: opacity 0.42s;
+}
+.vy-wipe.on {
+  opacity: 1;
+}

@@ -1,18 +1,15 @@
-// Генератор иконки и заставки приложения (dev/icon.html) — рендерит красного дракона из игры.
-import '@fontsource/rubik/900.css';
+// Генератор иконки приложения (dev/icon.html; заставки — tools/art/brand.cjs) — рендерит красного дракона из игры.
 import * as THREE from 'three';
 import { MobModel } from '../src/render/mobs';
 
 const q = new URLSearchParams(location.search);
 const fg = q.has('fg');
 const bgOnly = q.has('bg');
-const splash = q.has('splash');
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: fg, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 const scene = new THREE.Scene();
-if (splash) scene.background = new THREE.Color(0x140606);
-else if (!fg) {
+if (!fg) {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
@@ -57,30 +54,16 @@ const pose = { moving: false, windup: false, stun: false, frozen: false, burn: f
 for (let i = 0; i < 40; i++) dragon.update(0.03, pose);
 dragon.root.updateMatrixWorld(true);
 const mouth = dragon.mouthWorld(new THREE.Vector3())!;
-let cam: THREE.PerspectiveCamera;
-if (splash) {
-  dragon.root.rotation.y = 0.12;
-  cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 200);
-  cam.position.set(0.5, 4.2, 15);
-  cam.lookAt(0.5, 3.6, 0);
-} else {
-  // Голова крупным планом в три четверти: камера спереди-сбоку от морды
-  dragon.root.rotation.y = -0.4;
-  dragon.root.updateMatrixWorld(true);
-  const head = (dragon as unknown as { creature: { head: THREE.Object3D } }).creature.head;
-  const hp = head.getWorldPosition(new THREE.Vector3());
-  const fwd = head.getWorldDirection(new THREE.Vector3());
-  const side = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-  const look = hp.clone().addScaledVector(fwd, 0.55);
-  cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
-  cam.position.copy(look).addScaledVector(fwd, 5.2).addScaledVector(side, 3.0).add(new THREE.Vector3(0, -0.6, 0));
-  cam.lookAt(look.x, look.y - (fg ? 0.05 : 0.15), look.z);
-}
+// Голова крупным планом в три четверти: камера спереди-сбоку от морды
+dragon.root.rotation.y = -0.4;
+dragon.root.updateMatrixWorld(true);
+const head = (dragon as unknown as { creature: { head: THREE.Object3D } }).creature.head;
+const hp = head.getWorldPosition(new THREE.Vector3());
+const fwd = head.getWorldDirection(new THREE.Vector3());
+const side = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+const look = hp.clone().addScaledVector(fwd, 0.55);
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+cam.position.copy(look).addScaledVector(fwd, 5.2).addScaledVector(side, 3.0).add(new THREE.Vector3(0, -0.6, 0));
+cam.lookAt(look.x, look.y - (fg ? 0.05 : 0.15), look.z);
 void mouth;
 renderer.render(scene, cam);
-if (splash) {
-  const t = document.createElement('div');
-  t.className = 't';
-  t.textContent = '25 WAVES';
-  document.body.appendChild(t);
-}

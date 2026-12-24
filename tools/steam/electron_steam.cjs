@@ -13,7 +13,7 @@ function room() {
   const r1 = await room(), r2 = await room();
   console.log('rooms', r1.code, r2.code);
   const app = await _electron.launch({
-    executablePath: '/home/user/For-3/desktop/release/linux-unpacked/25waves',
+    executablePath: '/home/user/For-3/desktop/release/linux-unpacked/triom',
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--w25-join=${r1.code}`, '--w25-server=ws://127.0.0.1:2599'],
     env: { ...process.env, MOCK_JOIN: r2.code, LANG: 'ru_RU.UTF-8', LANGUAGE: 'ru' },
   });

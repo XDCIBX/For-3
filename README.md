@@ -1,4 +1,4 @@
-# 🐉 25 Waves
+# 🐉 Triom
 
 Кооперативный 2.5D-экшен на троих: **25 волн** чудовищ, общая лавка в таверне, ПвП-дуэли между союзниками
 и финальная битва с **красным драконом**. Играется в браузере, на **iOS** и **Android**, на ПК — **Windows,
@@ -102,7 +102,7 @@ npm run dev         # клиент на http://localhost:5173
 ```bash
 npm test
 npm run typecheck
-cd client && npm run build:demo   # → client/dist-demo/three-heroes.html
+cd client && npm run build:demo   # → client/dist-demo/triom.html
 ```
 
 Подсказка: в одиночной игре можно начать с любой волны — `?round=5` (дуэли), `?round=4` (тролль-вождь),
@@ -130,8 +130,8 @@ npm start           # http://0.0.0.0:2567 — сервер и веб-верси�
 Или в Docker:
 
 ```bash
-docker build -t 25waves .
-docker run -p 2567:2567 25waves
+docker build -t triom .
+docker run -p 2567:2567 triom
 ```
 
 Сервер раздаёт и веб-клиент, поэтому играть можно прямо из браузера по адресу `http://<сервер>:2567`.

@@ -1,4 +1,4 @@
-# 25 Waves — страница в магазине Steam
+# Triom — страница в магазине Steam
 
 Тексты готовы к вставке в Steamworks: **Store Page Admin → Description** (по языкам — переключатель
 языка вверху страницы). Краткое описание — не длиннее 300 символов (проверено). В полном описании
@@ -8,7 +8,7 @@ Steam понимает разметку `[h2]`, `[b]`, `[list][*]…[/list]`, `[
 
 | Поле | Значение |
 |---|---|
-| Название | 25 Waves |
+| Название | Triom |
 | Разработчик / издатель | (ваше имя или студия) |
 | Жанры | Action, Indie, RPG |
 | Языки (интерфейс и субтитры) | English, Русский, Español, Deutsch, Français, Italiano, Ελληνικά — без озвучки |
@@ -87,7 +87,7 @@ the strongest party reaches the dragon’s lair.
 
 ```
 [h2]Three heroes. Twenty-five waves. One dragon.[/h2]
-25 Waves is a fast co-op action game for three players. Defend the island from ever-growing hordes of slimes, goblins, skeleton archers and orc brutes, take down the Troll Chieftain — then descend into the burning lair of the Red Dragon for the final battle.
+Triom is a fast co-op action game for three players. Defend the island from ever-growing hordes of slimes, goblins, skeleton archers and orc brutes, take down the Troll Chieftain — then descend into the burning lair of the Red Dragon for the final battle.
 
 [h2]Seven heroes, four skills each[/h2]
 [list]
@@ -132,7 +132,7 @@ From wave 21 you fight in the dragon’s lair against drakes, fire spitters and 
 
 ```
 [h2]Три героя. Двадцать пять волн. Один дракон.[/h2]
-25 Waves — динамичный кооперативный экшен для трёх игроков. Защитите остров от растущих орд слизней, гоблинов, скелетов-лучников и орков-громил, одолейте тролля-вождя — а затем спуститесь в пылающее логово красного дракона на финальную битву.
+Triom — динамичный кооперативный экшен для трёх игроков. Защитите остров от растущих орд слизней, гоблинов, скелетов-лучников и орков-громил, одолейте тролля-вождя — а затем спуститесь в пылающее логово красного дракона на финальную битву.
 
 [h2]Семь героев, по четыре умения у каждого[/h2]
 [list]
@@ -177,7 +177,7 @@ solo el grupo más fuerte llegará a la guarida del dragón.
 
 ```
 [h2]Tres héroes. Veinticinco oleadas. Un dragón.[/h2]
-25 Waves es un juego de acción cooperativo y frenético para tres jugadores. Defiende la isla de hordas cada vez mayores de limos, goblins, esqueletos arqueros y orcos brutos, derrota al Caudillo Trol y desciende a la guarida en llamas del Dragón Rojo para la batalla final.
+Triom es un juego de acción cooperativo y frenético para tres jugadores. Defiende la isla de hordas cada vez mayores de limos, goblins, esqueletos arqueros y orcos brutos, derrota al Caudillo Trol y desciende a la guarida en llamas del Dragón Rojo para la batalla final.
 
 [h2]Siete héroes, cuatro habilidades cada uno[/h2]
 [list]
@@ -222,7 +222,7 @@ PvP-Duelle – nur die stärkste Gruppe erreicht den Drachenhort.
 
 ```
 [h2]Drei Helden. Fünfundzwanzig Wellen. Ein Drache.[/h2]
-25 Waves ist ein schnelles Koop-Actionspiel für drei Spieler. Verteidigt die Insel gegen immer größere Horden aus Schleimen, Goblins, Skelettschützen und Ork-Schlägern, besiegt den Trollhäuptling – und steigt dann zum finalen Kampf in den brennenden Hort des Roten Drachen hinab.
+Triom ist ein schnelles Koop-Actionspiel für drei Spieler. Verteidigt die Insel gegen immer größere Horden aus Schleimen, Goblins, Skelettschützen und Ork-Schlägern, besiegt den Trollhäuptling – und steigt dann zum finalen Kampf in den brennenden Hort des Roten Drachen hinab.
 
 [h2]Sieben Helden mit je vier Fähigkeiten[/h2]
 [list]
@@ -267,7 +267,7 @@ et survivez aux duels JcJ : seule l’équipe la plus forte atteindra l’antre 
 
 ```
 [h2]Trois héros. Vingt-cinq vagues. Un dragon.[/h2]
-25 Waves est un jeu d’action coopératif nerveux pour trois joueurs. Défendez l’île contre des hordes toujours plus nombreuses de gelées, de gobelins, de squelettes archers et de brutes orques, terrassez le Chef troll, puis descendez dans l’antre ardent du Dragon rouge pour la bataille finale.
+Triom est un jeu d’action coopératif nerveux pour trois joueurs. Défendez l’île contre des hordes toujours plus nombreuses de gelées, de gobelins, de squelettes archers et de brutes orques, terrassez le Chef troll, puis descendez dans l’antre ardent du Dragon rouge pour la bataille finale.
 
 [h2]Sept héros, quatre compétences chacun[/h2]
 [list]
@@ -312,7 +312,7 @@ ai duelli PvP: solo la squadra più forte arriverà alla tana del drago.
 
 ```
 [h2]Tre eroi. Venticinque ondate. Un drago.[/h2]
-25 Waves è un action cooperativo frenetico per tre giocatori. Difendi l’isola da orde sempre più grandi di melme, goblin, scheletri arcieri e orchi bruti, sconfiggi il Capo Troll e poi scendi nella tana infuocata del Drago Rosso per la battaglia finale.
+Triom è un action cooperativo frenetico per tre giocatori. Difendi l’isola da orde sempre più grandi di melme, goblin, scheletri arcieri e orchi bruti, sconfiggi il Capo Troll e poi scendi nella tana infuocata del Drago Rosso per la battaglia finale.
 
 [h2]Sette eroi, quattro abilità ciascuno[/h2]
 [list]
@@ -357,7 +357,7 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 
 ```
 [h2]Τρεις ήρωες. Είκοσι πέντε κύματα. Ένας δράκος.[/h2]
-Το 25 Waves είναι ένα γρήγορο συνεργατικό παιχνίδι δράσης για τρεις παίκτες. Υπερασπιστείτε το νησί από ολοένα μεγαλύτερες ορδές από γλίτσες, γκόμπλιν, σκελετούς τοξότες και ορκ θηρία, νικήστε τον Αρχηγό των Τρολ και μετά κατεβείτε στη φλεγόμενη φωλιά του Κόκκινου Δράκου για την τελική μάχη.
+Το Triom είναι ένα γρήγορο συνεργατικό παιχνίδι δράσης για τρεις παίκτες. Υπερασπιστείτε το νησί από ολοένα μεγαλύτερες ορδές από γλίτσες, γκόμπλιν, σκελετούς τοξότες και ορκ θηρία, νικήστε τον Αρχηγό των Τρολ και μετά κατεβείτε στη φλεγόμενη φωλιά του Κόκκινου Δράκου για την τελική μάχη.
 
 [h2]Επτά ήρωες, τέσσερις ικανότητες ο καθένας[/h2]
 [list]

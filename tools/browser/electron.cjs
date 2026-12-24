@@ -1,7 +1,7 @@
 const { _electron } = require('playwright');
 (async () => {
   const app = await _electron.launch({
-    executablePath: require('path').join(__dirname, '../../desktop/release/linux-unpacked/25waves'),
+    executablePath: require('path').join(__dirname, '../../desktop/release/linux-unpacked/triom'),
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ozone-platform=headless'],
     timeout: 120000,
   });

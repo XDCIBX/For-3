@@ -64,15 +64,24 @@ export class WsConnection implements Connection {
     this.send({ t: 'ping', c: performance.now() });
   }
 
-  static open(url: string, timeoutMs = 8000): Promise<WsConnection> {
+  static open(url: string, timeoutMs = 8000, signal?: AbortSignal): Promise<WsConnection> {
     return new Promise((resolve, reject) => {
       let ws: WebSocket;
+      if (signal?.aborted) return reject(new Error('aborted'));
       try {
         ws = new WebSocket(url);
       } catch {
-        reject(new Error(t('net.badAddress')));
+        // Такого адреса быть не может — повторять незачем
+        reject(Object.assign(new Error(t('net.badAddress')), { fatal: true }));
         return;
       }
+      signal?.addEventListener('abort', () => {
+        if (ws.readyState === WebSocket.OPEN) return;
+        clearTimeout(timer);
+        ws.onopen = ws.onerror = null;
+        ws.close();
+        reject(new Error('aborted'));
+      });
       const timer = setTimeout(() => {
         if (ws.readyState === WebSocket.OPEN) return;
         ws.close();

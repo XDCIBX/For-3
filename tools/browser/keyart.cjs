@@ -1,136 +1,109 @@
-// Ключевой арт без интерфейса: [Q=ultra] [T=мс] [NEAR=м] node keyart.cjs <имя> <WxH> <камера: x,y,z> <взгляд: x,y,z> [fov]
-// Координаты камеры — относительно гнезда дракона (герои стоят на +z от дракона)
+// Ключевой арт (капсулы Steam): [Q=ultra] node keyart.cjs <имя> <WxH> [wide|tall|hero] — dev-сервер на 5173.
+// Воин, маг и лучник в боевых позах на дороге, за ними замок, над замком — дракон. Сцена — облёт (render/flight.ts).
+// CITY — чей замок (0 красный, 1 сиреневый, 2 зелёный), CAM='назад,вбок,вверх;взгляд вбок,вверх;fov', BACK — далеко ли герои от костра, DR='за героями,вбок,вверх,поворот,фаза взмаха',
+// POSE='умение:время;…' — поза каждого из троих.
 const { chromium } = require('playwright');
-const [name, size, camS, lookS, fovS] = process.argv.slice(2);
+const fs = require('node:fs');
+const [name, size, kind = 'wide'] = process.argv.slice(2);
 const [W, H] = size.split('x').map(Number);
-const cam = camS.split(',').map(Number);
-const look = lookS.split(',').map(Number);
-const fov = Number(fovS ?? 42);
-// Q=ultra — качество графики (по умолчанию high); TMO — тайм-аут кадра в мс (ультра на программной графике — долго)
-const QUAL = process.env.Q ?? 'high';
+const PRESET = {
+  wide: { cam: '5.2,-1.2,1;-1.35,1.75;44', dr: '12.5,4.4,4.05,-0.75' },
+  tall: { cam: '6,0,1.05;-0.1,2.95;61', dr: '10.5,0.9,4.9,-0.45' },
+  hero: { cam: '6.6,-0.4,1;-0.4,1.6;34', dr: '13,6.5,3.5,-0.75' },
+}[kind];
+const cam = (process.env.CAM ?? PRESET.cam).split(';').map((s) => s.split(',').map(Number));
+const dr = (process.env.DR ?? PRESET.dr).split(',').map(Number);
+const POSE = (process.env.POSE ?? '1:0.16;3:0.3;0:0.05').split(';').map((s) => s.split(':').map(Number));
+const CITY = Number(process.env.CITY ?? 1);
 const TMO = Number(process.env.TMO) || 240000;
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, locale: 'en' });
-  await ctx.addInitScript((q) => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: 'Lyra', lang: 'en', quality: q, sound: false, music: false })), QUAL);
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const ctx = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  await ctx.addInitScript((q) => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: 'Lyra', lang: 'en', quality: q, sound: false, music: false })), process.env.Q ?? 'high');
   const p = await ctx.newPage();
   p.setDefaultTimeout(TMO);
-  p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-  await p.goto('http://localhost:5173/?shots=1&round=25', { waitUntil: 'domcontentloaded', timeout: TMO });
-  await p.waitForSelector('#solo', { timeout: TMO });
-  await p.click('#solo');
-  await p.waitForTimeout(1500);
-  await p.evaluate(() => {
-    const A = window.__app;
-    const g = A.conn.room.game;
-    A.conn.send({ t: 'pick', cls: 'dwarf' });
-    const bots = [...g.players.values()].filter((q) => q.bot);
-    A.conn.send({ t: 'botcls', id: bots[0].id, cls: 'mage' });
-    A.conn.send({ t: 'botcls', id: bots[1].id, cls: 'archer' });
-    A.conn.send({ t: 'pick', cls: 'warrior' });
-  });
-  await p.waitForTimeout(500);
-  await p.click('#ready');
-  await p.waitForTimeout(300);
-  await p.click('#start');
-  await p.waitForFunction(() => [...window.__app.conn.room.game.mobs.values()].some((m) => m.kind === 'dragon' && m.spawnT <= 0), null, { timeout: TMO });
-  // Снаряжение, неподвижные герои лицом к дракону
-  await p.evaluate(() => {
-    const A = window.__app;
-    const S = window.__shared;
-    const g = A.conn.room.game;
-    const gear = {
-      warrior: ['sword', 'plate', 'helm', 'greaves', 'amulet', 'ring'],
-      mage: ['staff', 'robe', 'hood', 'boots', 'amulet', 'ring'],
-      archer: ['bow', 'leather', 'hood', 'boots', 'talisman', 'band'],
-    };
-    const rar = { warrior: 'relic', mage: 'legendary', archer: 'legendary' };
-    const d = [...g.mobs.values()].find((m) => m.kind === 'dragon');
-    window.__nest = { x: d.x, z: d.z };
-    const slots = { warrior: [0, 0], mage: [-2.6, 0.9], archer: [2.6, 0.9] };
-    for (const q of g.players.values()) {
-      for (const t of gear[q.cls]) {
-        const it = S.makeItem(S.TEMPLATE_BY_ID[t], rar[q.cls], 25);
-        q.equip[it.slot] = it;
-      }
-      q.stats = S.computeStats(q.cls, q.equip);
-      q.hp = q.stats.maxHp;
-      q.bot = false;
-      q.connected = true;
-      q.input = { mx: 0, mz: 0 };
-      const [ox, oz] = slots[q.cls];
-      q.x = d.x + ox;
-      q.z = d.z + 7.5 + oz;
-      q.rot = Math.atan2(d.x - q.x, d.z - q.z);
-      q.faceT = 99;
-    }
-    g.dirty = true;
-    d.dcd = { breath: 99, lob: 99, sweep: 99, roar: 99, step: 9 };
-    d.skill = null;
-    d.windup = -1;
-    d.hp = d.maxHp;
-    window.__hold = setInterval(() => {
-      for (const q of g.players.values()) q.hp = q.stats.maxHp;
-      d.x = window.__nest.x;
-      d.z = window.__nest.z;
-    }, 30);
-  });
-  await p.addStyleTag({ content: '#ui { display: none !important; }' });
-  await p.waitForTimeout(2500);
-  // Скрываем подписи и полоски здоровья над головами, ставим камеру
-  await p.evaluate(([cam, look, fov]) => {
-    const A = window.__app;
-    const e = A.engine;
-    const n = window.__nest;
-    e.cleanShot = true;
-    e.camOverride = { pos: [n.x + cam[0], cam[1], n.z + cam[2]], look: [n.x + look[0], look[1], n.z + look[2]], fov };
-    const hide = () => {
-      for (const v of e.heroes.values()) {
-        if (v.label) v.label.visible = false;
-        v.bar.group.visible = false;
-        // Кольца под ногами (метки и баффы) в постановочном кадре не нужны
-        v.model.root.traverse((o) => {
-          if (o.geometry && (o.geometry.type === 'RingGeometry' || o.geometry.parameters?.innerRadius !== undefined)) o.visible = false;
-        });
-      }
-      for (const v of e.mobs.values()) if (v.bar) v.bar.group.visible = false;
-      for (const z of e.zones.values()) z.obj.visible = false;
-      if (e.selfRing) e.selfRing.visible = false;
-    };
-    hide();
-    window.__hide = setInterval(hide, 30);
-    // Дракон выдыхает огонь в сторону героев
-    const g = A.conn.room.game;
-    const d = [...g.mobs.values()].find((m) => m.kind === 'dragon');
-    d.rot = Math.atan2(cam[0] * 0.35, cam[2]);
-    d.dcd.breath = 0;
-    // Держим дракона лицом к героям: иначе ИИ может отвернуть его к другой цели до кадра
-    const face = d.rot;
-    window.__face = setInterval(() => (d.rot = face), 16);
-  }, [cam, look, fov]);
-  console.log('камера', await p.evaluate(() => JSON.stringify(window.__app.engine.camOverride)), 'фаза', await p.evaluate(() => window.__app.conn.room.game.phase));
-  // NEAR=метры: гасим светящиеся частицы ближе этого расстояния к камере — в «ультра» свечение (bloom)
-  // превращает их в крупные размытые пятна по краям кадра
-  const NEAR = Number(process.env.NEAR ?? 0);
-  if (NEAR > 0)
-    await p.evaluate((near) => {
+  p.on('pageerror', (e) => console.log('ОШИБКА СТРАНИЦЫ', e.message));
+  await p.goto('http://localhost:5173/?shots=1', { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('#create', { state: 'attached' });
+  const url = await p.evaluate(
+    ([cam, dr, CITY, POSE, BACK]) => {
+      const S = window.__shared;
       const e = window.__app.engine;
-      const cull = () => {
-        const c = e.camera.position;
-        for (const pool of [e.fx.add, e.fx.norm]) {
-          for (let i = 0; i < pool.life.length; i++) {
-            if (pool.life[i] <= 0) continue;
-            const dx = pool.pos[i * 3] - c.x, dy = pool.pos[i * 3 + 1] - c.y, dz = pool.pos[i * 3 + 2] - c.z;
-            if (dx * dx + dy * dy + dz * dz < near * near) pool.life[i] = 0.0001;
-          }
+      window.__app.frame = () => {};
+      e.startFlight();
+      while (!e.buildFlight(500));
+      const f = e.flight;
+      // Направление от костра к замку; герои стоят на дороге лицом к камере
+      const c = f.stage.world.cities[CITY];
+      const len = Math.hypot(c.x, c.z);
+      const u = { x: c.x / len, z: c.z / len };
+      const at = (fwd, side, y) => [u.x * (BACK + fwd) - u.z * side, y, u.z * (BACK + fwd) + u.x * side];
+      const face = Math.atan2(-u.x, -u.z);
+      const gear = { warrior: ['sword'], mage: ['staff'], archer: ['bow'] };
+      const st = { speed: 0, v: 0, dir: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false };
+      const place = [[0, 0, 0], [0.9, 1.75, -0.3], [0.9, -1.75, 0.3]];
+      f.trio.forEach((h, i) => {
+        const cls = ['warrior', 'mage', 'archer'][i];
+        const eq = {};
+        for (const t of gear[cls]) {
+          const it = S.makeItem(S.TEMPLATE_BY_ID[t], 'legendary', 20);
+          eq[it.slot] = it;
         }
+        h.setEquip(eq);
+        h.root.visible = true;
+        h.root.position.set(...at(place[i][0], place[i][1], 0));
+        h.root.rotation.y = face + place[i][2];
+        h.aura.visible = false;
+        for (let k = 0; k < 40; k++) h.update(0.033, st);
+        h.playCast(POSE[i][0]);
+        for (let k = 0; k < POSE[i][1] - 1e-6; k += 1 / 120) h.update(1 / 120, st);
+        h.aura.visible = false;
+      });
+      // Кусты, трава и цветы, которые закрыли бы героев, прячем под землю
+      const eye = at(-cam[0][0], cam[0][1], 0);
+      const M = f.trio[0].root.matrix.clone();
+      const gone = [];
+      for (const pass of [0, 1])
+        f.stage.scene.traverse((o) => {
+          if (!o.isInstancedMesh) return;
+          o.geometry.computeBoundingSphere();
+          const big = o.geometry.boundingSphere.radius > 0.5;
+          for (let i = 0; i < o.count; i++) {
+            o.getMatrixAt(i, M);
+            const x = M.elements[12], z = M.elements[14];
+            const d = (x - eye[0]) * u.x + (z - eye[2]) * u.z;
+            const near = d > -2 && d < cam[0][0] + 1.6 && Math.abs((x - eye[0]) * -u.z + (z - eye[2]) * u.x) < 7;
+            // Второй проход — ягоды и карточки листвы убранных кустов
+            if (pass ? gone.some((q) => Math.hypot(q[0] - x, q[1] - z) < 1.5) : near && (big || d < 3.4)) {
+              if (!pass && big) gone.push([x, z]);
+              M.elements[13] = -50;
+              o.setMatrixAt(i, M);
+            }
+          }
+          o.instanceMatrix.needsUpdate = true;
+        });
+      const g = f.dragon;
+      g.root.position.set(...at(dr[0], dr[1], dr[2]));
+      g.root.rotation.set(0, face + dr[3], 0);
+      const wing = dr[4] ?? 26;
+      for (let k = 0; k < wing; k++) g.update(0.033, { moving: false, windup: false, stun: false, frozen: false, burn: false, slow: false, spawning: false, skill: 'F' });
+      f.update = () => {
+        f.sky.position.set(e.camera.position.x, 0, e.camera.position.z);
+        if (!f.sky.parent) f.stage.scene.add(f.sky);
       };
-      window.__cull = setInterval(cull, 16);
-    }, NEAR);
-  await p.waitForTimeout(Number(process.env.T ?? 1500));
-  await p.evaluate(() => (window.__app.conn.room.game.paused = true));
-  await p.waitForTimeout(2500);
-  await p.screenshot({ path: `${name}.png`, timeout: TMO });
+      e.fly();
+      e.camera.fov = cam[2][0];
+      e.camera.updateProjectionMatrix();
+      e.camOverride = { pos: at(-cam[0][0], cam[0][1], cam[0][2]), look: at(0, cam[1][0], cam[1][1]), fov: cam[2][0] };
+      e.stage.shadowsDirty = true;
+      document.querySelector('#boot').style.display = 'none';
+      document.querySelector('#ui').style.display = 'none';
+      for (let k = 0; k < 3; k++) e.frame(0.03);
+      return document.querySelector('#game').toDataURL('image/png');
+    },
+    [cam, dr, CITY, POSE, Number(process.env.BACK ?? 13.2)],
+  );
+  fs.writeFileSync(`${name}.png`, Buffer.from(url.split(',')[1], 'base64'));
   console.log('снято', name);
-  await browser.close();
+  await b.close();
 })();

@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.for3.threeheroes',
-  appName: '25 waves',
+  appName: 'Triom',
   webDir: 'dist',
   backgroundColor: '#1b1330',
   server: {

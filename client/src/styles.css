@@ -66,51 +66,6 @@ body {
   pointer-events: auto;
 }
 
-/* ---------- Загрузка ---------- */
-#boot {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  background: radial-gradient(circle at 50% 40%, #4a2f86, #1b1330 70%);
-  z-index: 100;
-  transition: opacity 0.6s;
-}
-#boot.hide {
-  opacity: 0;
-  pointer-events: none;
-}
-.boot-logo {
-  font-weight: 900;
-  font-size: 48px;
-  color: var(--gold);
-  -webkit-text-stroke: 3px var(--ink);
-  paint-order: stroke fill;
-  letter-spacing: 2px;
-}
-.boot-bar {
-  width: 220px;
-  height: 14px;
-  border-radius: 8px;
-  border: 3px solid var(--ink);
-  background: #1b1330;
-  overflow: hidden;
-}
-.boot-bar i {
-  display: block;
-  height: 100%;
-  width: 30%;
-  background: linear-gradient(90deg, var(--gold), #fff0a0);
-  animation: boot 1.2s ease-in-out infinite;
-}
-@keyframes boot {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(350%); }
-}
-
 /* ---------- Общие элементы ---------- */
 .stroke {
   -webkit-text-stroke: 2px var(--ink);
@@ -248,23 +203,26 @@ input.field:focus {
   padding: 4px;
 }
 .logo {
-  font-weight: 900;
-  font-size: clamp(38px, 8vh, 64px);
-  line-height: 0.95;
-  color: var(--gold);
-  -webkit-text-stroke: 4px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+  width: min(330px, 54vh, 82vw);
   transform: rotate(-3deg);
-  margin-bottom: 4px;
+  margin: 6px 0 6px 2px;
+}
+.logo svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .logo small {
   display: block;
-  font-size: 0.36em;
+  font-weight: 900;
+  font-size: clamp(14px, 2.9vh, 21px);
+  line-height: 1;
   color: #fff;
   -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
   letter-spacing: 1px;
-  margin-top: 6px;
+  margin: 5px 0 0 4px;
+  white-space: nowrap;
 }
 .row {
   display: flex;
@@ -1577,7 +1535,7 @@ input.field:focus {
   .item .in { font-size: 11px; }
   .item .st { font-size: 10px; }
   .shop-title { font-size: 18px; }
-  .logo { font-size: 40px; }
+  .logo { width: min(240px, 50vh, 82vw); margin-top: 2px; }
   .cls-info .desc { display: none; }
   .code { font-size: 24px; letter-spacing: 4px; }
   .code-box { padding: 6px 12px; }

@@ -57,6 +57,9 @@ export function own<T extends THREE.BufferGeometry>(g: T): T {
   return g;
 }
 
+/** Склейкой ещё кто-то пользуется (геометрия со счётчиком ссылок). */
+export const inUse = (g: THREE.BufferGeometry): boolean => refs.has(g);
+
 /** Освободить склейки внутри объекта (модель героя снята, сцена больше не нужна). */
 export function releaseBaked(root: THREE.Object3D) {
   releaseFlow(root);

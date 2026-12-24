@@ -114,7 +114,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse) {
   if (url.pathname === '/health') {
     let players = 0;
     for (const r of rooms.values()) players += r.clients.size;
-    res.writeHead(shuttingDown ? 503 : 200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    // Читать может любая страница: приложение на другом адресе так узнаёт, что сервер проснулся
+    res.writeHead(shuttingDown ? 503 : 200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
     res.end(
       JSON.stringify({
         ok: !shuttingDown,
@@ -462,7 +463,7 @@ async function warmStatic() {
 }
 
 http.listen(PORT, HOST, () => {
-  console.log(`Сервер «25 waves» ${VERSION} запущен: http://${HOST}:${PORT}  (WebSocket на том же порту)`);
+  console.log(`Сервер «Triom» ${VERSION} запущен: http://${HOST}:${PORT}  (WebSocket на том же порту)`);
   if (TRUST_PROXY) console.log('За прокси: адрес игрока берётся из X-Forwarded-For');
   if (ALLOWED_ORIGINS.length) console.log('Разрешённые источники:', ALLOWED_ORIGINS.join(', '));
   const t0 = Date.now();

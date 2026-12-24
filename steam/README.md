@@ -1,4 +1,4 @@
-# Выпуск «25 Waves» в Steam
+# Выпуск «Triom» в Steam
 
 Всё, что нужно для страницы магазина и загрузки сборок, лежит в этой папке:
 
@@ -22,9 +22,9 @@
 
    | ОС | Исполняемый файл | Аргументы |
    |---|---|---|
-   | Windows | `25Waves.exe` | — |
-   | macOS | `25 Waves.app` | — |
-   | Linux / SteamOS | `25waves` | `--no-sandbox` (песочница Chromium не работает внутри Steam Runtime) |
+   | Windows | `Triom.exe` | — |
+   | macOS | `Triom.app` | — |
+   | Linux / SteamOS | `triom` | `--no-sandbox` (песочница Chromium не работает внутри Steam Runtime) |
 
 ### Steamworks в игре (`desktop/steam.config.json`)
 
@@ -75,7 +75,7 @@ Steamworks SDK 1.65 уже подключён (`desktop/steam.cjs`): оверл�
 
 **Через GitHub Actions (рекомендуется):** в настройках репозитория добавьте секрет `SERVER_URL`
 (адрес сервера), затем **Actions → «Сборка для Steam» → Run workflow** (или запушьте тег `v1.0.0`).
-Когда сборка закончится, в артефактах появятся `25-waves-win`, `25-waves-mac`, `25-waves-linux`.
+Когда сборка закончится, в артефактах появятся `triom-win`, `triom-mac`, `triom-linux`.
 
 **Вручную** (на своём компьютере, Node.js 22):
 

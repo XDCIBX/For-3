@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Собирает готовые .vdf для SteamPipe из шаблонов и ids.json → steam/steampipe/build/.
 //
-//   node steam/steampipe/make-vdf.mjs [--content desktop/release] [--desc "25 Waves 1.0.0"]
+//   node steam/steampipe/make-vdf.mjs [--content desktop/release] [--desc "Triom 1.0.0"]
 //                                     [--setlive beta] [--preview] [--only windows,linux]
 //
 // Затем: steamcmd +login <логин> +run_app_build "$(pwd)/steam/steampipe/build/app_build.vdf" +quit
@@ -21,7 +21,7 @@ const flag = (name) => args.includes(`--${name}`);
 const ids = JSON.parse(readFileSync(join(here, 'ids.json'), 'utf8'));
 const version = JSON.parse(readFileSync(join(root, 'desktop/package.json'), 'utf8')).version;
 const content = resolve(root, opt('content', 'desktop/release'));
-const desc = opt('desc', `25 Waves ${version}`);
+const desc = opt('desc', `Triom ${version}`);
 const setLive = opt('setlive', '');
 const only = opt('only', 'windows,macos,linux').split(',').map((s) => s.trim()).filter(Boolean);
 const DIRS = { windows: 'win-unpacked', macos: 'mac-universal', linux: 'linux-unpacked' };

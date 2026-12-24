@@ -63,9 +63,9 @@
 cd client && npx vite --port 5173 &                       # dev-сервер
 cd /tmp/shots
 Q=ultra LANG_UI=en TMO=1200000 node /путь/к/tools/browser/steamshots.cjs dragon 1920x1080   # и другие сцены
-Q=ultra T=2300 node /путь/к/tools/browser/keyart.cjs ka_wide 2560x1200 6,3.2,14 -0.5,2.9,2.5 36
-Q=ultra T=2300 node /путь/к/tools/browser/keyart.cjs ka_tall 1200x1500 5,3.4,14.5 -0.4,3.4,2.5 50
-Q=ultra T=2300 node /путь/к/tools/browser/keyart.cjs ka_hero 3840x1240 6,3.2,14 -0.5,2.9,2.5 30
-cp /путь/к/steam/art/library_logo_1280x720.png logo_1280x720.png
+node /путь/к/tools/browser/keyart.cjs ka_wide 2560x1200 wide
+node /путь/к/tools/browser/keyart.cjs ka_tall 1200x1500 tall
+node /путь/к/tools/browser/keyart.cjs ka_hero 3840x1240 hero
+node /путь/к/tools/art/brand.cjs .                       # logo_1280x720.png и заставки приложений
 python3 /путь/к/tools/art/capsules.py                    # пишет steam/art/ и проверяет размеры
 ```

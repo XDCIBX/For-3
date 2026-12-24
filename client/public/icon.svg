@@ -25,5 +25,4 @@
     <path d="M66 44 C74 38 84 40 90 44" fill="none" stroke-width="4"/>
     <circle cx="108" cy="53" r="2" fill="#2a0604" stroke="none"/>
   </g>
-  <text x="64" y="123" font-family="Arial Black,Arial" font-size="15" font-weight="900" text-anchor="middle" fill="#ffd040" stroke="#2a0604" stroke-width="3" paint-order="stroke">25</text>
 </svg>

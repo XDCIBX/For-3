@@ -36,6 +36,9 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     await p.screenshot({ path: `steam_${name}_${W}x${H}${LANG === 'en' ? '' : '_' + LANG}.png`, timeout: TMO });
     console.log('снято', name);
   };
+  // Экран загрузки ушёл; временной кнопки теста на витрине не нужно
+  await p.waitForSelector('#boot.hide', { state: 'attached', timeout: TMO });
+  await p.addStyleTag({ content: '#test-endgame { display: none !important; } #boot { display: none; }' });
   if (scene === 'menu') {
     await wait(4000);
     await shot('menu');

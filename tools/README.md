@@ -31,7 +31,8 @@
 | Файл | Что делает |
 |---|---|
 | `steamshots.cjs <сцена> [WxH]` | Постановочные скриншоты: `island troll tavern duel lair dragon dragon2 lobby menu`; `Q=ultra`, `LANG_UI=ru`, `TMO=` тайм-аут |
-| `keyart.cjs <имя> <WxH> <камера> <взгляд> [fov]` | Ключевой арт без интерфейса (дракон и герои): `T=` — момент дыхания, `Q=ultra`, `NEAR=` — убрать частицы у камеры, `TMO=` |
+| `keyart.cjs <имя> <WxH> [wide\|tall\|hero]` | Ключевой арт без интерфейса: рыцарь, маг и лучник на дороге, замок и дракон (`CITY=`, `CAM=`, `DR=`, `POSE=`, `Q=`) |
+| `wake.cjs <sleep\|fast\|cancel\|room\|near> <порт> [WxH] [язык] [качество]` | Экран пробуждения сервера: спящий, быстрый, отмена, нет комнаты, нет никого в домашней сети (`OUT=` — папка снимков) |
 | `seq.cjs <имя> <query> <умение> <времена>` | Покадровая съёмка удара в `client/dev/preview.html?freeze=1` |
 | `poses.cjs` | Снимки превью героев/мобов/оружия |
 | `fullrun.cjs <класс> [с волны]` | Прогон всех 25 волн и осад в браузере: ошибки страницы, геометрии, текстуры, heap, FPS |
@@ -75,8 +76,10 @@
 
 ## Арт для Steam (`tools/art`)
 
-`logo.html` + `logo.cjs` — логотип «25 WAVES» с прозрачным фоном; `capsules.py` — капсулы магазина и
-библиотеки из `ka_wide.png`, `ka_tall.png` (результаты `keyart.cjs`) и логотипа → `steam/art/`.
+- `logo.py` — логотип `client/src/ui/logo.svg` (нужен fontTools);
+- `worldmap.ts` — рисованная карта `client/src/ui/worldmap.svg` по настоящему открытому миру: из `shared/` — `npx tsx ../tools/art/worldmap.ts`;
+- `brand.cjs [папка]` — `logo_1280x720.png` и заставки iOS/Android (sharp в `NODE_PATH` сжимает их в 7 раз);
+- `capsules.py` — капсулы магазина и библиотеки из `ka_wide.png`, `ka_tall.png`, `ka_hero.png` (`keyart.cjs`) и логотипа → `steam/art/`.
 
 ## Steam (`tools/steam`)
 

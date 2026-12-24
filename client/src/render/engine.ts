@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BODY, hitKind } from './impact';
 import { installGrade } from './grade';
-import { freezeScene, releaseBaked, sleep } from './bake';
+import { inUse, freezeScene, releaseBaked, sleep } from './bake';
 import { DETAIL, setDetail } from './detail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -24,6 +24,7 @@ import { ReviveView } from './revive';
 import { SnapClock, Track } from './motion';
 import { MOTE_PX, finishStage, makeEnvironment, type Stage } from './env';
 import { HERO_COLORS, HeroModel } from './heroes';
+import { WorldFlight } from './flight';
 import { IslandStage } from './island';
 import { LairStage } from './lair';
 import { MinionModel } from './minions';
@@ -138,6 +139,8 @@ export interface AimState {
 }
 
 const MENU_SEED = 20251;
+/** Сколько секунд камера спускается к костру. */
+const INTRO_T = 2.8;
 
 /** Рендер-движок: сцены, сущности, камера, интерполяция. */
 export type Quality = 'low' | 'high' | 'ultra';
@@ -345,9 +348,13 @@ export class Engine {
     releaseBaked(st.scene);
     st.scene.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.geometry && !m.userData.baked) m.geometry.dispose();
+      // Метка baked бывает и у лент дорог (чтобы их не склеили) — смотрим на счётчик ссылок, а не на неё
+      if (m.geometry && !inUse(m.geometry)) m.geometry.dispose();
     });
     st.scene.environment = null;
+    // Карта теней и фон у каждой сцены свои
+    st.scene.traverse((o) => (o as THREE.DirectionalLight).isDirectionalLight && (o as THREE.DirectionalLight).dispose());
+    if (st.scene.background instanceof THREE.Texture) st.scene.background.dispose();
   }
 
   /** Сцена достроена: небо для отражений, неподвижные матрицы (один раз). */
@@ -454,6 +461,92 @@ export class Engine {
       this.stage.scene.add(model.root);
       return { model, label, key: `${l.cls}|${l.name}|${l.me}` };
     });
+  }
+
+  // ----------------------------------------------------------------- облёт мира (экран загрузки)
+
+  private flight: WorldFlight | null = null;
+  private flightPrep: StagePrep | null = null;
+  /** Камера спускается с высоты к костру: сколько секунд уже летит (больше INTRO_T — на месте). */
+  private introT = 99;
+
+  /** Начать собирать мир для облёта; строит его buildFlight, порциями. */
+  startFlight() {
+    if (this.flight) return;
+    const f = (this.flight = new WorldFlight());
+    this.flightPrep = new StagePrep();
+    this.flightPrep.start('flight', this.flightSteps(f));
+  }
+
+  private *flightSteps(f: WorldFlight): Generator<void> {
+    yield* f.steps();
+    this.dressStage(f.stage);
+    yield;
+    yield* warmScene(f.stage.scene, {
+      renderer: this.renderer,
+      target: () => this.drawTarget(),
+      lend: (scene) => {
+        const back = this.stage.scene;
+        this.effects.attachLights(scene);
+        scene.add(this.fx.group, this.aimGroup);
+        return () => {
+          this.effects.attachLights(back);
+          back.add(this.fx.group, this.aimGroup);
+        };
+      },
+      at: new THREE.Vector3(0, 0, 40),
+      radius: 62,
+    });
+  }
+
+  /** Порция сборки, не дольше budget мс; true — мир готов, можно лететь. */
+  buildFlight(budget: number): boolean {
+    this.flightPrep?.run(budget);
+    return !!this.flight && !this.flightPrep?.key;
+  }
+
+  /** Камера полетела над миром. */
+  fly() {
+    const f = this.flight;
+    if (!f) return;
+    this.mode = 'menu';
+    this.setStage(f.stage);
+    this.casterT = 0;
+    this.camera.clearViewOffset();
+    this.camera.fov = 48;
+    this.camera.far = f.far;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Где сейчас камера облёта — для отметки на карте. */
+  get flightSpot(): { x: number; z: number; rot: number; k: number } | null {
+    return this.flight && this.stage === this.flight.stage ? this.flight.spot() : null;
+  }
+
+  /** Весь путь облёта — линия на карте. */
+  flightLine(): { x: number; z: number }[] {
+    return this.flight?.curve.getSpacedPoints(120) ?? [];
+  }
+
+  /** Ещё раз спуститься с высоты к героям у костра (после загрузки и облёта). */
+  swoop() {
+    if (!this.lockRes) this.introT = 0;
+  }
+
+  stopFlight() {
+    const f = this.flight;
+    if (!f) return;
+    this.flightPrep?.cancel();
+    this.flightPrep = null;
+    this.flight = null;
+    if (this.stage === f.stage) {
+      this.camera.fov = 38;
+      this.camera.far = 400;
+      this.camera.updateProjectionMatrix();
+      this.setStage(this.island(MENU_SEED));
+    }
+    f.dispose();
+    this.disposeStage(f.stage);
   }
 
   private clearMenu() {
@@ -1722,7 +1815,7 @@ export class Engine {
     // Контраст света и тени: рассеянный свет неба слабее, солнце чуть ярче — тени читаются
     sun.intensity = home.intensity * 1.15;
     this.stage.scene.environmentIntensity = 0.62;
-    const extent = this.mode === 'menu' ? Math.min(home.extent, 18) : Math.min(home.extent, 24);
+    const extent = this.flight && this.stage === this.flight.stage ? 40 : this.mode === 'menu' ? Math.min(home.extent, 18) : Math.min(home.extent, 24);
     const size = 4096;
     const cam = sun.shadow.camera;
     if (cam.right !== extent || sun.shadow.mapSize.x !== size) {
@@ -1800,6 +1893,7 @@ export class Engine {
     for (const v of this.heroes.values()) mark(v.model.root);
     for (const v of this.mobs.values()) mark(v.model.root);
     for (const m of this.menuHeroes) mark(m.model.root);
+    if (this.flight) for (const o of this.flight.actors) mark(o);
     for (const v of this.minions.values()) mark(v.model.root);
   }
 
@@ -1855,6 +1949,13 @@ export class Engine {
       FADE_R.value = 0;
       return;
     }
+    if (this.flight && this.stage === this.flight.stage) {
+      this.flight.update(dt, this.camera);
+      this.camLook.copy(this.flight.look);
+      FOCUS.value.set(this.camLook.x, 1.2, this.camLook.z);
+      FADE_R.value = 0;
+      return;
+    }
     const cam = this.camera;
     const aspect = cam.aspect;
     const zoom = Math.min(1.9, Math.max(1, Math.pow(1.75 / aspect, 0.7)));
@@ -1875,6 +1976,16 @@ export class Engine {
         const sway = Math.sin(this.menuT * 0.15) * 1.6;
         cam.position.set(sway, 3.4 * zoom, 2.6 + 7.6 * zoom);
         cam.lookAt(sway * 0.3, 1.25, 1.6);
+      }
+      if (this.introT < INTRO_T) {
+        // Спуск с высоты птичьего полёта: по дуге вокруг острова прямо к костру
+        this.introT += dt;
+        const e = Math.pow(1 - Math.min(1, this.introT / INTRO_T), 3);
+        const a = e * 1.5;
+        const { x, y, z } = cam.position;
+        const r = z + e * 26;
+        cam.position.set(x + Math.sin(a) * r, y + e * 24, Math.cos(a) * r);
+        cam.lookAt(0, 1.1 * (1 - e), 1.75 * (1 - e));
       }
       if (this.menuShift > 0) {
         const w = this.viewW;
