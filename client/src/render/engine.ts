@@ -12,7 +12,7 @@ import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { GATE_POS, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type PathId, type Phase } from '@game/shared';
+import { GATE_POS, type BuildingId, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type PathId, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
@@ -30,7 +30,8 @@ import { LairStage } from './lair';
 import { FxBatch, batchSamples } from './fxbatch';
 import { MinionModel } from './minions';
 import { rehearse } from './rehearse';
-import { MobModel } from './mobs';
+import { BladeTrail } from './trail';
+import { MobModel, forgeMob } from './mobs';
 import { Particles } from './particles';
 import { TavernStage } from './tavern';
 import type { GateEvent } from './gate';
@@ -308,8 +309,11 @@ export class Engine {
     this.stale = true;
     const w = this.viewW;
     const h = this.viewH;
-    const base = this.quality === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio, 2);
-    const dpr = Math.max(0.6, base * this.resScale);
+    // Таверна и поселение — почти неподвижная картинка, которую разглядывают: она всегда рисуется чётко (своё
+    // разрешение), даже если в бою его пришлось снизить ради плавности
+    const show = (this.wasShow = this.showcase);
+    const cap = this.quality === 'low' ? (show ? 1.75 : 1.25) : show && this.quality === 'high' ? 2.5 : 2;
+    const dpr = Math.max(0.6, Math.min(window.devicePixelRatio, cap) * (show ? this.showScale : this.resScale));
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
@@ -693,6 +697,8 @@ export class Engine {
     let at: THREE.Vector3 | undefined;
     if (s === this.openStage) {
       yield* this.openStage.citySteps(this.cityList(st));
+      // Хозяин логова в открытом мире
+      yield* forgeMob('ogre');
       // Игра начнётся в своём городе — в видеопамять загружаем его окрестности
       const mine = this.openStage.cities[[...st.players.keys()].indexOf(st.myId)];
       at = mine?.root.position.clone();
@@ -737,7 +743,7 @@ export class Engine {
     if (!this.extraGroup) {
       this.extraGroup = new THREE.Group();
       const mob = new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
-      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), ...batchSamples());
+      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples());
     }
     return this.extraGroup;
   }
@@ -803,6 +809,7 @@ export class Engine {
     for (const [k, n] of need) {
       let pool = this.mobPool.get(k);
       if (!pool) this.mobPool.set(k, (pool = []));
+      if (pool.length < Math.min(n, 8)) yield* forgeMob(k);
       while (pool.length < Math.min(n, 8)) {
         const v = new MobView({ id: 0, k, x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
         pool.push(v);
@@ -868,11 +875,19 @@ export class Engine {
     if (stage !== this.stage && this.prep.key === this.stageKey(stage)) this.prep.cancel();
     this.setStage(stage);
     const townish = st.phase === 'town' || st.phase === 'siege_prep';
-    if (townish && prevStage !== this.stage) this.townT = 0;
+    if (townish && prevStage !== this.stage) {
+      this.townT = this.pickK = 0;
+      this.pick = null;
+    }
     // Поселение — своё у каждого игрока: уровни домов и цвет знамён своего героя
     const meInfo = st.players.get(this.myId);
     if (townish && this.townStage && meInfo) {
       this.townStage.setTown(meInfo.town ?? undefined, meInfo.c, HERO_COLORS[meInfo.c]);
+      // Улучшили — показываем, как дом растёт
+      const up = this.townStage.city.takeRaised();
+      if (up) {
+        this.pick = { b: up, from: 0, until: performance.now() + 3000 };
+      }
       if (prevStage !== this.stage) {
         this.townStage.onGate = this.gateEvent;
         this.townStage.welcome();
@@ -1160,9 +1175,18 @@ export class Engine {
   }
 
   /** Подсветить дом поселения (карточка под курсором). */
-  highlightBuilding(b: import('@game/shared').BuildingId | null) {
+  highlightBuilding(b: BuildingId | null) {
     this.townStage?.highlight(b);
+    const now = performance.now();
+    // Подъезжаем ненадолго: курсор обычно так и лежит на какой-то карточке, а город хочется видеть целиком
+    if (b && this.pick?.b !== b) this.pick = { b, from: now + 260, until: now + 3000 };
+    else if (!b && this.pick) this.pick.until = Math.min(this.pick.until, now + 900);
   }
+
+  /** Поселение: к какому дому подъехала камера (карточка под курсором или только что улучшенный дом). */
+  private pick: { b: BuildingId; from: number; until: number } | null = null;
+  private pickK = 0;
+  private pickAt = new THREE.Vector3();
 
   /** Звук ворот — его играет клиент (громкость по расстоянию до своего героя). */
   onGateSound: ((e: GateEvent, x: number, z: number, big: boolean) => void) | null = null;
@@ -1545,12 +1569,27 @@ export class Engine {
     return p.every === 1 || !p.last || now - p.last >= (p.every - 0.5) * p.refresh;
   }
 
+  /** Сцена-витрина: таверна или поселение. */
+  private get showcase(): boolean {
+    return this.mode === 'game' && (this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep');
+  }
+  private wasShow = false;
+  /** Разрешение витрины: снижается только при настоящих тормозах (меньше ~28 кадров в секунду) и не ниже ×0,7. */
+  private showScale = 1;
+  private showSlow = 0;
+
   adaptResolution(now: number) {
+    const p = this.perf;
+    if (this.showcase !== this.wasShow) {
+      // Вошли или вышли: у боя и витрины разрешение своё, прежние замеры не годятся
+      p.ema = 16;
+      p.t = p.good = p.tryT = this.showSlow = 0;
+      this.resize();
+    }
     if (this.lockRes) {
-      this.perf.last = now;
+      p.last = now;
       return;
     }
-    const p = this.perf;
     const real = p.last ? now - p.last : 16;
     p.last = now;
     if (real > 250) return; // вкладка была в фоне
@@ -1558,6 +1597,16 @@ export class Engine {
     p.t += real;
     if (p.t < 1000) return;
     p.t = 0;
+    if (this.wasShow) {
+      // Пока сцена входит в кадр, кадры длинные из-за сборки — ждём три медленные секунды подряд
+      this.showSlow = p.ema > 36 ? this.showSlow + 1 : 0;
+      if (this.showSlow >= 3 && this.showScale > 0.7) {
+        this.showSlow = 0;
+        this.showScale = Math.max(0.7, this.showScale - 0.15);
+        this.resize();
+      }
+      return;
+    }
     const target = p.refresh * p.every;
     const prev = this.resScale;
     // Подняли разрешение и сразу перестали успевать — значит, прежнее и было верным: следующую попытку откладываем, каждый раз
@@ -1873,8 +1922,11 @@ export class Engine {
     this.renderPass!.camera = this.camera;
     this.ao!.scene = this.stage.scene;
     this.ao!.camera = this.camera;
-    // В меню камера близко к героям — размытие краёв слабее
-    for (const t of this.tilt) t.uniforms.amount.value = this.mode === 'menu' ? 0.5 : 1.1;
+    // В меню камера близко к героям — размытие краёв слабее; таверну и поселение разглядывают — там его нет
+    for (const t of this.tilt) {
+      t.uniforms.amount.value = this.mode === 'menu' ? 0.5 : 1.1;
+      t.enabled = !this.showcase;
+    }
     this.composer!.render();
   }
 
@@ -2073,20 +2125,32 @@ export class Engine {
       return;
     }
     if ((this.phase === 'town' || this.phase === 'siege_prep') && this.townStage) {
-      // Поселение целиком сверху-спереди; при входе — пролёт с высоты (переход из таверны)
+      // Поселение сверху-спереди: дома и задняя стена крупно; при входе — пролёт с высоты (переход из таверны)
       const tan = Math.tan((cam.fov * Math.PI) / 360);
-      const visible = Math.max(0.3, 1 - this.tavernLeft - this.tavernRight);
-      // Должны поместиться кольцо стен по ширине и от ворот до задней стены по высоте
-      const dist = Math.max(15 / tan, 15.5 / (tan * aspect * visible)) * 0.78;
-      const fin = new THREE.Vector3(0, dist * 0.78, -3.5 + dist * 0.66);
-      const look = new THREE.Vector3(0, 0, -4.8);
+      const side = tan * aspect * Math.max(0.3, 1 - this.tavernLeft - this.tavernRight);
+      const dist = Math.max(9.2 / tan, 12.8 / side);
+      const pos = new THREE.Vector3(Math.sin(this.townT * 0.12) * 1.1, dist * 0.68, -4.6 + dist * 0.733);
+      const look = new THREE.Vector3(0, 0, -4.6);
+      // К выбранному или улучшенному дому камера плавно подъезжает и опускается ниже
+      const now = performance.now();
+      const on = this.pick && now > this.pick.from && now < this.pick.until && this.townT > 2.4;
+      this.pickK += ((on ? 1 : 0) - this.pickK) * (1 - Math.exp(-dt * (on ? 2.8 : 2.2)));
+      if (this.pickK > 0.002 && this.pick) {
+        const sp = this.townStage.spot(this.pick.b);
+        const wide = this.pick.b === 'walls' ? 10 : this.pick.b === 'trebuchet' ? 9 : this.pick.b === 'towers' ? 5.6 : 4.3;
+        if (this.pickK < 0.02) this.pickAt.copy(sp);
+        else this.pickAt.lerp(sp, 1 - Math.exp(-dt * 4));
+        const d = Math.max(wide / tan, (wide * 1.05) / side);
+        const k = this.pickK * this.pickK * (3 - 2 * this.pickK);
+        pos.lerp(this.tmpV.set(this.pickAt.x * 0.86, 1.4 + d * 0.56, this.pickAt.z + d * 0.83), k);
+        look.lerp(this.tmpV.set(this.pickAt.x, 1.5, this.pickAt.z), k);
+      }
       const e = Math.min(1, this.townT / 2.4);
       const k = e < 0.5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
-      const from = new THREE.Vector3(-10, dist * 1.35, -3 + dist * 0.25);
-      cam.position.lerpVectors(from, fin, k);
-      // Лёгкое покачивание, чтобы диорама «жила»
-      cam.position.x += Math.sin(this.townT * 0.12) * 1.2 * k;
+      const from = new THREE.Vector3(-10, dist * 1.6, -3 + dist * 0.3);
+      cam.position.lerpVectors(from, pos, k);
       cam.lookAt(look);
+      FOCUS.value.set(look.x, 1.2, look.z);
       if (this.tavernLeft > 0 || this.tavernRight > 0) {
         const w = this.viewW;
         const h = this.viewH;

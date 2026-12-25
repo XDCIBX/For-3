@@ -35,8 +35,9 @@ function blank(n: number): { map: THREE.DataArrayTexture; norm: THREE.DataArrayT
   const nn = norm.image.data as Uint8Array;
   m.fill(255, 0, BYTES);
   for (let i = 0; i < BYTES; i += 4) {
-    nn[i] = nn[i + 1] = 128;
-    nn[i + 2] = nn[i + 3] = 255;
+    // Синий канал — не глубина нормали (она восстанавливается), а светлота рисунка: от неё зависит блеск
+    nn[i] = nn[i + 1] = nn[i + 2] = 128;
+    nn[i + 3] = 255;
   }
   // Слой 0 нужен и тогда, когда фактур ещё нет: без загрузки детали были бы чёрными
   map.needsUpdate = norm.needsUpdate = true;
@@ -95,7 +96,16 @@ export function charLayer(tex: THREE.Texture | null | undefined): number {
   layerOf.set(key, i);
   (a.map.image.data as Uint8Array).set(pixels(tex.image), i * BYTES);
   const n = normalFor(tex);
-  if (n) (a.norm.image.data as Uint8Array).set(pixels(n.image as HTMLCanvasElement), i * BYTES);
+  if (n) {
+    const at = i * BYTES;
+    const N = a.norm.image.data as Uint8Array;
+    const C = a.map.image.data as Uint8Array;
+    N.set(pixels(n.image as HTMLCanvasElement), at);
+    let mean = 0;
+    for (let q = at; q < at + BYTES; q += 4) mean += C[q] * 0.3 + C[q + 1] * 0.59 + C[q + 2] * 0.11;
+    mean /= SIZE * SIZE;
+    for (let q = at; q < at + BYTES; q += 4) N[q + 2] = Math.max(0, Math.min(255, 128 + (C[q] * 0.3 + C[q + 1] * 0.59 + C[q + 2] * 0.11 - mean) * 1.6));
+  }
   else (a.norm.image.data as Uint8Array).copyWithin(i * BYTES, 0, BYTES);
   for (const t of [a.map, a.norm]) {
     // Массив уже в видеопамяти — догружаем только новый слой, а не все 16 МБ заново
@@ -130,10 +140,12 @@ export function patchCharShader(sh: { uniforms: Record<string, unknown>; vertexS
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayer = layer;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vLayer;\nuniform mediump sampler2DArray charMap;\nuniform mediump sampler2DArray charNorm;')
-    .replace('#include <map_fragment>', 'diffuseColor *= texture(charMap, vec3(vMapUv, floor(vLayer + 0.5)));')
+    .replace('#include <map_fragment>', 'diffuseColor *= texture(charMap, vec3(vMapUv, floor(vLayer + 0.5)));\nvec3 charN = texture(charNorm, vec3(vNormalMapUv, floor(vLayer + 0.5))).xyz * 2.0 - 1.0;')
+    // Углубления рисунка матовые, выступы натёрты до блеска — ткань, кожа и сталь перестают быть одинаково гладкими
+    .replace('float metalnessFactor = vPbr.y;', 'float metalnessFactor = vPbr.y;\nroughnessFactor = clamp(roughnessFactor * (1.0 - 0.45 * charN.z), 0.12, 1.0);')
     .replace(
       '#include <normal_fragment_maps>',
-      `vec3 mapN = texture(charNorm, vec3(vNormalMapUv, floor(vLayer + 0.5))).xyz * 2.0 - 1.0;
+      `vec3 mapN = vec3(charN.xy, sqrt(max(0.05, 1.0 - dot(charN.xy, charN.xy))));
       mapN.xy *= normalScale;
       normal = normalize(tbn * mapN);`,
     );

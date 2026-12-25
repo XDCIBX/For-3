@@ -410,20 +410,28 @@ export function rockTex() {
       g.fillStyle = grey(r.range(0.6, 1), 0.5);
       g.fillRect(r.range(0, s), r.range(0, s), 2, 2);
     }
-    g.strokeStyle = grey(0.55, 0.7);
-    g.lineWidth = 1.8;
-    for (let i = 0; i < 7; i++) {
-      let x = r.range(0, s);
-      let y = r.range(0, s);
-      g.beginPath();
-      g.moveTo(x, y);
-      for (let k = 0; k < 6; k++) {
-        x += r.range(-18, 18);
-        y += r.range(-18, 18);
-        g.lineTo(x, y);
+    // Трещины: идут в одну сторону, сужаются и ветвятся; снизу — светлый скол. Беспорядочные ломаные читались бы как значки
+    const crack = (x: number, y: number, a: number, n: number, w: number) => {
+      for (let k = 0; k < n; k++) {
+        const len = r.range(5, 10);
+        const x1 = x + Math.cos(a) * len;
+        const y1 = y + Math.sin(a) * len;
+        const lw = w * (1 - (k / n) * 0.8);
+        for (const [dx, dy] of [[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]]) for (const [o, tone, al] of [[lw * 0.8, 1, 0.3], [0, 0.55, 0.42]]) {
+          g.strokeStyle = grey(tone, al);
+          g.lineWidth = lw;
+          g.beginPath();
+          g.moveTo(x + dx, y + dy + o);
+          g.lineTo(x1 + dx, y1 + dy + o);
+          g.stroke();
+        }
+        if (w > 1 && k > 2 && r.chance(0.16)) crack(x1, y1, a + (r.chance(0.5) ? 1 : -1) * r.range(0.5, 0.9), 5, lw * 0.6);
+        x = x1;
+        y = y1;
+        a += r.range(-0.42, 0.42);
       }
-      g.stroke();
-    }
+    };
+    for (let i = 0; i < 4; i++) crack(r.range(0, s), r.range(0, s), r.range(0, 6.28), 12, 1.5);
   });
 }
 
@@ -1538,6 +1546,105 @@ export function hideTex() {
       g.fillStyle = gr;
       g.fillRect(x - 4, y - 4, 8, 8);
     }
+  });
+}
+
+/** Рисунок по точкам: f(u, v) → яркость, u и v — в долях текстуры. */
+function pixels(g: CanvasRenderingContext2D, s: number, f: (u: number, v: number) => number) {
+  const img = g.createImageData(s, s);
+  for (let y = 0; y < s; y++)
+    for (let x = 0; x < s; x++) {
+      const v = Math.round(Math.max(0, Math.min(1, f(x / s, y / s))) * 255);
+      const o = (y * s + x) * 4;
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = v;
+      img.data[o + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+}
+/** Ячейки Вороного n×m на плитке: расстояние до ближайшей границы (F2 − F1), центр (F1) и номер ячейки. */
+function cells(r: Rng, n: number, m = n, jitter = 0.8) {
+  const P = Array.from({ length: n * m }, () => [0.5 + (r.next() - 0.5) * jitter, 0.5 + (r.next() - 0.5) * jitter, r.next()]);
+  const o = { edge: 0, f1: 0, id: 0 };
+  return (u: number, v: number) => {
+    const x = u * n, y = v * m, xi = Math.floor(x), yi = Math.floor(y);
+    let a = 81, b = 81, id = 0;
+    for (let j = -1; j <= 1; j++)
+      for (let i = -1; i <= 1; i++) {
+        const p = P[(((yi + j) % m) + m) % m * n + (((xi + i) % n) + n) % n];
+        const ex = xi + i + p[0] - x, ey = yi + j + p[1] - y;
+        const d = ex * ex + ey * ey;
+        if (d < a) {
+          b = a;
+          a = d;
+          id = p[2];
+        } else if (d < b) b = d;
+      }
+    a = Math.sqrt(a);
+    o.edge = Math.sqrt(b) - a;
+    o.f1 = a;
+    o.id = id;
+    return o;
+  };
+}
+
+/** Толстая морщинистая кожа великанов: сетка складок, как у слона, мелкие поры, пятна пигмента. */
+export function thickHideTex() {
+  return make('thickhide', 256, (g, s, r) => {
+    const big = cells(r, 11, 15), mid = cells(r, 25, 32), small = cells(r, 54, 60), spot = cells(r, 6), where = cells(r, 4);
+    const w = Array.from({ length: 6 }, () => r.range(0, 6.28));
+    pixels(g, s, (u, v) => {
+      const T = Math.PI * 2;
+      const wx = 0.014 * Math.sin(T * 3 * v + w[0]) + 0.007 * Math.sin(T * 7 * v + w[1]), wy = 0.014 * Math.sin(T * 2 * u + w[2]) + 0.007 * Math.sin(T * 9 * u + w[3]);
+      const a = big(u + wx, v + wy).edge;
+      const m = mid(u + wx * 0.7, v + wy * 0.7);
+      const b = m.edge, tone = m.id;
+      const c = small(u, v).edge;
+      const sp = spot(u + wx * 3, v + wy * 3).f1;
+      // Складки глубже местами, а не ровной сеткой
+      const k = 0.35 + 0.65 * Math.min(1, where(u + wx * 4, v + wy * 4).f1 * 1.3);
+      return 0.97 - 0.17 * k * Math.exp(-a * 9) - 0.13 * k * Math.exp(-b * 6) - 0.09 * Math.exp(-c * 4) + (tone - 0.5) * 0.07 - 0.2 * Math.max(0, 0.42 - sp);
+    });
+  });
+}
+
+/**
+ * Чешуя ящера: щитки разного размера вперемешку (взвешенные ячейки Вороного), крупные выпуклые с килем и кольцами роста, между ними
+ * мелкие; бороздки мягкие, тон щитков чуть гуляет.
+ */
+export function dragonHideTex() {
+  return make('dragonhide', 256, (g, s, r) => {
+    const n = 15, m = 17;
+    // У каждого щитка: место, вес (крупный или мелкий), тон, направление киля
+    const P = Array.from({ length: n * m }, () => {
+      const k = r.next();
+      return [0.5 + (r.next() - 0.5) * 0.8, 0.5 + (r.next() - 0.5) * 0.8, k * k * 0.55, r.next(), r.range(0, Math.PI)];
+    });
+    const pore = cells(r, 46, 50), zone = cells(r, 3);
+    pixels(g, s, (u, v) => {
+      const x = u * n, y = v * m, xi = Math.floor(x), yi = Math.floor(y);
+      let a = 9, b = 9, dx = 0, dy = 0, q = P[0];
+      for (let j = -2; j <= 2; j++)
+        for (let i = -2; i <= 2; i++) {
+          const p = P[(((yi + j) % m) + m) % m * n + (((xi + i) % n) + n) % n];
+          const ex = xi + i + p[0] - x, ey = yi + j + p[1] - y;
+          const d = Math.hypot(ex, ey) - p[2];
+          if (d < a) {
+            b = a;
+            a = d;
+            q = p;
+            dx = ex;
+            dy = ey;
+          } else if (d < b) b = d;
+        }
+      const edge = b - a;
+      const lift = Math.min(1, edge * 2.6);
+      const round = lift * lift * (3 - 2 * lift);
+      const across = Math.abs(dx * Math.sin(q[4]) - dy * Math.cos(q[4]));
+      const keel = Math.max(0, 1 - across * 7) * 0.09 * lift;
+      const f = pore(u, v);
+      const grain = Math.min(1, f.edge * 3) * 0.05 + (f.id - 0.5) * 0.04;
+      return 0.5 + 0.3 * round + keel + (q[3] - 0.5) * 0.16 * lift + 0.018 * Math.sin(edge * 42) * lift + grain - 0.07 * zone(u, v).f1;
+    });
   });
 }
 

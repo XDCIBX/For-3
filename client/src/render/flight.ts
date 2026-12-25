@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng, type MobKind, type Town } from '@game/shared';
 import { DETAIL } from './detail';
-import { MobModel } from './mobs';
+import { MobModel, forgeMob } from './mobs';
 import { HERO_COLORS, HeroModel } from './heroes';
 import { IslandStage, roadPoints } from './island';
 import { sleep } from './bake';
@@ -146,6 +146,7 @@ export class WorldFlight {
       { town: town(3), color: HERO_COLORS.archer },
     ]);
     yield* this.findTufts();
+    yield* forgeMob('dragon');
     this.dragon = new MobModel('dragon');
     // Пятно тени под ногами в небе ни к чему
     this.dragon.root.traverse((o) => {
@@ -171,6 +172,7 @@ export class WorldFlight {
       if (road.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 5.5)) continue;
       const pack = c.boss || DETAIL.level < 2 ? c.pack.slice(0, 1) : c.pack;
       for (const [i, k] of pack.entries()) {
+        yield* forgeMob(k as MobKind);
         const m = new MobModel(k as MobKind);
         const a = (i / pack.length) * Math.PI * 2 + c.x;
         const r = c.boss ? 0 : 2.1;

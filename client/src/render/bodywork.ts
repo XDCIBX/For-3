@@ -37,20 +37,44 @@ export function torsoSurf(geo: THREE.BufferGeometry): Surf {
   let t = geo.userData.surf as Float32Array | undefined;
   if (!t) {
     t = new Float32Array(NA * (NY + 1));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-    const rc = new THREE.Raycaster();
-    const o = new THREE.Vector3();
-    const d = new THREE.Vector3();
-    for (let j = 0; j <= NY; j++)
-      for (let i = 0; i < NA; i++) {
-        const a = (i / NA) * Math.PI * 2;
-        d.set(Math.sin(a), 0, Math.cos(a));
-        o.set(d.x * 2, Y0 + ((Y1 - Y0) * j) / NY, d.z * 2);
-        rc.set(o, d.clone().negate());
-        const h = rc.intersectObject(mesh, false)[0];
-        t[j * NA + i] = h ? 2 - h.distance : j ? t[(j - 1) * NA + i] : 0.28;
+    // Каждый треугольник режем горизонтальными плоскостями и смотрим, какие лучи из оси его пересекают (лучи по всем треугольникам — секунды)
+    const p = geo.attributes.position, idx = geo.index;
+    const n = idx ? idx.count : p.count;
+    const step = (Math.PI * 2) / NA, dy = (Y1 - Y0) / NY;
+    const vx = [0, 0, 0], vy = [0, 0, 0], vz = [0, 0, 0];
+    for (let k = 0; k < n; k += 3) {
+      for (let e = 0; e < 3; e++) {
+        const v = idx ? idx.getX(k + e) : k + e;
+        vx[e] = p.getX(v);
+        vy[e] = p.getY(v);
+        vz[e] = p.getZ(v);
       }
-    (mesh.material as THREE.Material).dispose();
+      const j0 = Math.max(0, Math.ceil((Math.min(vy[0], vy[1], vy[2]) - Y0) / dy)), j1 = Math.min(NY, Math.floor((Math.max(vy[0], vy[1], vy[2]) - Y0) / dy));
+      for (let j = j0; j <= j1; j++) {
+        const y = Y0 + j * dy;
+        let m = 0, ax = 0, az = 0, bx = 0, bz = 0;
+        for (let e = 0; e < 3 && m < 2; e++) {
+          const f = (e + 1) % 3;
+          if (vy[e] > y === vy[f] > y) continue;
+          const q = (y - vy[e]) / (vy[f] - vy[e]);
+          const x = vx[e] + (vx[f] - vx[e]) * q, z = vz[e] + (vz[f] - vz[e]) * q;
+          if (m++) (bx = x), (bz = z);
+          else (ax = x), (az = z);
+        }
+        if (m < 2) continue;
+        let a0 = Math.atan2(ax, az), a1 = Math.atan2(bx, bz);
+        if (a0 > a1) [a0, a1] = [a1, a0];
+        if (a1 - a0 > Math.PI) [a0, a1] = [a1, a0 + Math.PI * 2];
+        for (let i = Math.ceil(a0 / step - 1e-6); i <= a1 / step + 1e-6; i++) {
+          const sn = Math.sin(i * step), cs = Math.cos(i * step), ex = bx - ax, ez = bz - az;
+          const den = sn * ez - cs * ex;
+          const r = Math.abs(den) < 1e-9 ? Math.max(Math.hypot(ax, az), Math.hypot(bx, bz)) : (ax * ez - az * ex) / den;
+          const c = j * NA + (((i % NA) + NA) % NA);
+          if (r > t[c]) t[c] = r;
+        }
+      }
+    }
+    for (let c = 0; c < t.length; c++) if (!t[c]) t[c] = c >= NA ? t[c - NA] : 0.28;
     geo.userData.surf = t;
   }
   const T = t;

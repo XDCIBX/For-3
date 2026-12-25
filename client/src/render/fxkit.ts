@@ -112,7 +112,7 @@ export function laneTex(): THREE.CanvasTexture {
 
 /** Гранёные формы для эффектов: заготовки высотой 1, размер — масштабом меша (своих форм на удар не заводим). */
 const facets = new Map<string, THREE.BufferGeometry>();
-function facet(key: string, rows: [number, number][], n: number, jag: number, seed: number, paint: (y: number, r: number) => number): THREE.BufferGeometry {
+export function facet(key: string, rows: [number, number][], n: number, jag: number, seed: number, paint: (y: number, r: number) => number): THREE.BufferGeometry {
   let g = facets.get(key);
   if (g) return g;
   let s = seed * 7919 + 13;

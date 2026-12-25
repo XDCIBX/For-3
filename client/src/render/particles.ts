@@ -318,6 +318,7 @@ class ParticlePool {
         uniform float scale;
         varying vec4 vC;
         varying vec4 vL;
+        varying vec3 vG;
         void main() {
           vC = pcolor;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -330,12 +331,22 @@ class ParticlePool {
           vL = vec4(mod(look.x, 4.0), floor(look.x * 0.25), cos(a), sin(a));
           gl_PointSize = size * scale / -mv.z;
           gl_Position = projectionMatrix * mv;
+          // Клубы и языки — объёмные: их плоская картинка не должна обрезаться землёй по прямой. Глубину берём у передней стороны
+          // клуба, а что всё же ниже земли — тает
+          float k = look.x;
+          float puff = float(k < 0.5 || (k > 1.5 && k < 3.5) || (k > 9.5 && k < 11.5));
+          float up = viewMatrix[1][1], down = abs(viewMatrix[1][2]), y = (modelMatrix * vec4(position, 1.0)).y;
+          float push = puff * size * 0.5 * min(1.0, up / max(down, 0.2));
+          vec4 fr = projectionMatrix * (mv + vec4(0.0, 0.0, push, 0.0));
+          if (fr.w > 0.1) gl_Position.z = fr.z / fr.w * gl_Position.w;
+          vG = vec3(y - min(0.0, y - 0.02) + push * down, size * up, puff);
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D atlas;
         uniform float uCore;
         varying vec4 vC;
         varying vec4 vL;
+        varying vec3 vG;
         void main() {
           if (vC.a < 0.01) discard;
           vec2 c = gl_PointCoord - 0.5;
@@ -343,6 +354,7 @@ class ParticlePool {
           if (abs(c.x) > 0.49 || abs(c.y) > 0.49) discard;
           vec4 t = texture2D(atlas, (vL.xy + 0.5 + c) * 0.25);
           float a = t.a * vC.a;
+          if (vG.z > 0.5) a *= smoothstep(0.0, max(0.05, vG.y * 0.2), vG.x - (gl_PointCoord.y - 0.5) * vG.y);
           if (a < 0.01) discard;
           vec2 q = min(vec2(1.0), t.rg / t.a);
           vec3 col = mix(vC.rgb * q.r, vec3(1.0), q.g * uCore);

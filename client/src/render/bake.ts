@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { releaseFlow } from './flow';
 import { addOutline, charMat, toon } from './toon';
 import { charLayer } from './charAtlas';
+import { openness, weather } from './shade';
 
 /**
  * «Запекание» моделей: детали внутри каждой анимируемой группы (рука, нога,
@@ -89,6 +90,8 @@ interface Part {
    * их опор — деталь гнётся волной, а не поворачивается доской. Задаётся userData.chain = [кость, …] у меша.
    */
   chain?: { bones: number[]; p: [number, number, number][] };
+  /** Живое тело одной лепкой: веса костей лежат в самой геометрии, здесь — какой номер кости чему соответствует. */
+  rig?: number[];
 }
 
 function canBake(m: THREE.Mesh): boolean {
@@ -272,7 +275,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
   const key = parts
     .map((p) => {
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
-      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
+      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
     .join('|') + (withUv ? 'uv' : '') + (char ? 'char' : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
   let g = geoCache.get(key);
@@ -363,7 +366,8 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     const all = n * twice;
     // Слой массива текстур персонажей (0 — деталь без текстуры)
     if (layer) layer.fill(charLayer(pmap), v0, v0 + all);
-    const vc = mt.vertexColors ? (src.attributes.color as THREE.BufferAttribute | undefined) : undefined;
+    // Лепные детали несут затенение складок в цвете вершин, даже если их перекрасили обычным материалом
+    const vc = mt.vertexColors || src.userData.tinted ? (src.attributes.color as THREE.BufferAttribute | undefined) : undefined;
     for (let i = 0; i < all; i++) {
       const o = v0 + i;
       // Запечённое затенение: поверхности, смотрящие вниз (под подбородком, подмышки, низ одежды), темнее —
@@ -387,6 +391,16 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     }
     if (si && sw) {
       if (p.chain) chainWeights(p.chain, pos, si, sw, v0, all);
+      else if (p.rig) {
+        const I0 = src.attributes.skinIndex.array, W0 = src.attributes.skinWeight.array;
+        for (let i = 0; i < all; i++) {
+          const j = (i % n) * 4;
+          for (let c = 0; c < 4; c++) {
+            si[(v0 + i) * 4 + c] = p.rig[I0[j + c]];
+            sw[(v0 + i) * 4 + c] = W0[j + c];
+          }
+        }
+      }
       else
         // Жёсткая привязка к одной кости: деталь движется вместе со своей группой (рука, голова…)
         for (let i = v0; i < v0 + all; i++) {
@@ -397,6 +411,17 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     v0 += all;
     i0 += ni * twice;
   });
+  if (char && skin) {
+    // Лицо под шлемом и капюшоном темнеет лишь слегка — его должно быть видно
+    const face: [number, number][] = [];
+    let from = 0;
+    parts.forEach((p, i) => {
+      const n = sizes[i].v * sizes[i].twice;
+      if (p.mesh.userData.face) face.push([from, from + n]);
+      from += n;
+    });
+    shadeAll(pos, nrm, col, pbr, index, face);
+  }
   g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
@@ -413,6 +438,22 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
   geoCache.set(key, g);
   keyOf.set(g, key);
   return acquire(g);
+}
+
+/** Затенение тесных мест, пыль у земли и живая неровность цвета у собранного персонажа. */
+function shadeAll(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: Float32Array, index: ArrayLike<number>, face: [number, number][]) {
+  const open = openness(pos, nrm, index);
+  for (const [a, b] of face) for (let i = a; i < b; i++) open[i] = 1 - (1 - open[i]) * 0.32;
+  for (let i = 0; i < open.length; i++) {
+    const o = i * 3;
+    const a = open[i];
+    const w = weather(pos[o], pos[o + 1], pos[o + 2]);
+    // В щелях темнее и чуть теплее; металл там же тусклее — в складках доспеха копится копоть
+    col[o] *= w * (0.3 + 0.7 * a);
+    col[o + 1] *= w * (0.26 + 0.74 * a);
+    col[o + 2] *= w * (0.25 + 0.75 * a);
+    if (pbr[i * 2 + 1] > 0.3) pbr[i * 2] = Math.min(0.9, pbr[i * 2] + (1 - a) * 0.35 + (w - 1) * -1.2);
+  }
 }
 
 function bakeGroup(group: THREE.Object3D) {
@@ -483,6 +524,8 @@ export function bake(root: THREE.Object3D) {
   // Гибкие детали: номера костей цепочки и места их опор (в координатах склейки)
   const pv = new THREE.Vector3();
   for (const p of parts) {
+    const rig = p.mesh.userData.bones as THREE.Object3D[] | undefined;
+    if (rig && p.mesh.geometry.attributes.skinIndex) p.rig = rig.map((b) => Math.max(0, bones.indexOf(b)));
     const chain = p.mesh.userData.chain as THREE.Object3D[] | undefined;
     if (!chain) continue;
     const idx = chain.map((b) => bones.indexOf(b));

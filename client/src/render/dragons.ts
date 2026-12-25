@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { own } from './bake';
-import { G, glow, part, toon, haloGlow } from './toon';
-import { membraneTex, scaleTex } from './textures';
-import { fine, strands } from './details';
-import { limb } from './anatomy';
-import { lathe } from './forge';
+import { G, part, toon, haloGlow } from './toon';
+import { Flame } from './fire';
+import { magmaMaterial } from './magma';
+import { dragonHideTex, membraneTex } from './textures';
+import { fine } from './details';
+import { Sculpture, boneWeights, both, chips, fbm3, horn, sculpt, type BoneLine, type Clay, type V3 } from './sculpt';
+import { Spine, blade, crest, fang, hornPair, onBone, spike, talon, wyrmHead, wyrmSkin, wyrmWing, type Coat } from './wyrm';
 import { sheet } from './bodywork';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -57,384 +58,181 @@ export interface Creature {
 /** Плавная ступень 0..1. */
 export const smooth01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
-/**
- * Перепонка крыла: веер полотнищ между костями. Каждое полотнище — сетка от вершины (запястья) к кромке;
- * кромка между кончиками пальцев — вогнутый фестон, а сама перепонка провисает между костями (sag), поэтому
- * на ней ложатся свет и тень, как на натянутой коже. Плоскость крыла — XZ, провисание — вниз по y.
- */
-function membraneGeo(sag: number): THREE.BufferGeometry {
-  const fineM = fine();
-  const rows = fineM ? 7 : 2;
-  const cols = fineM ? 12 : 4;
-  const W: [number, number] = [0.42, 0.2];
-  const S: [number, number] = [0, 0.06];
-  const tips: [number, number][] = [[1.0, -0.02], [0.86, -0.32], [0.5, -0.52], [0.16, -0.5]];
-  const B: [number, number] = [0.0, -0.16];
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  const bez = (a: [number, number], c: [number, number], b: [number, number], t: number): [number, number] => [
-    (1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0],
-    (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1],
-  ];
-  // Полотнище: вершина apex, кромка — кривая от a к b с контрольной точкой c; провисание к середине
-  const panel = (apex: [number, number], a: [number, number], c: [number, number], b: [number, number], sg: number) => {
-    const base = pos.length / 3;
-    for (let r = 0; r <= rows; r++) {
-      const t = r / rows;
-      for (let q = 0; q <= cols; q++) {
-        const u = q / cols;
-        const e = bez(a, c, b, u);
-        const x = apex[0] + (e[0] - apex[0]) * t;
-        const z = apex[1] + (e[1] - apex[1]) * t;
-        const len = Math.hypot(e[0] - apex[0], e[1] - apex[1]);
-        const y = -sg * Math.sin(Math.PI * u) * Math.sin(Math.PI * 0.5 * t) * len;
-        pos.push(x, y, z);
-        uv.push(x * 1.6, z * 1.6);
-      }
-    }
-    for (let r = 0; r < rows; r++)
-      for (let q = 0; q < cols; q++) {
-        const i0 = base + r * (cols + 1) + q;
-        const i1 = i0 + cols + 1;
-        idx.push(i0, i1, i0 + 1, i0 + 1, i1, i1 + 1);
-      }
-  };
-  const inward = (a: [number, number], b: [number, number], k: number): [number, number] => {
-    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-    return [mx + (W[0] - mx) * k, mz + (W[1] - mz) * k];
-  };
-  // Передний клин: запястье — кромка — кончик первого пальца
-  panel(W, [0.72, 0.17], [0.88, 0.1], tips[0], sag * 0.3);
-  for (let i = 0; i < 3; i++) panel(W, tips[i], inward(tips[i], tips[i + 1], 0.42), tips[i + 1], sag);
-  panel(W, tips[3], inward(tips[3], B, 0.3), B, sag * 0.8);
-  // Плечевое полотнище: плечо — запястье — тело
-  panel(S, W, [0.25, -0.02], B, sag * 0.5);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return own(g);
-}
-
-/** Перепончатое крыло: плечо в начале координат, размах вдоль +x, задняя кромка — к −z. */
-function wing(span: number, membrane: number, bone: number, side = 1): THREE.Group {
-  const g = new THREE.Group();
-  const geo = membraneGeo(0.09);
-  if (side < 0) {
-    // Левое крыло — зеркальная геометрия, а не отрицательный масштаб группы: иначе склейка выворачивает
-    // кости наизнанку (видны задние грани, кости светлеют)
-    geo.scale(-1, 1, 1);
-    const ix = geo.index!;
-    for (let i = 0; i < ix.count; i += 3) {
-      const a = ix.getX(i + 1);
-      ix.setX(i + 1, ix.getX(i + 2));
-      ix.setX(i + 2, a);
-    }
-  }
-  // На высоком и ультра — перепонка с прожилками, слегка просвечивает (подсвечена изнутри)
-  const memb = new THREE.Mesh(geo, toon(membrane, fine() ? { side: THREE.DoubleSide, rough: 0.62, map: membraneTex(), emissive: 0x3a0804, emissiveIntensity: 0.6 } : { side: THREE.DoubleSide, rough: 0.7 }));
-  memb.userData.noBake = true;
-  memb.castShadow = true;
-  const inner = new THREE.Group();
-  inner.add(memb);
-  // Кости крыла: плечевая, предплечье и пальцы-спицы; толще у основания, к кончикам тоньше
-  const boneTo = (x0: number, z0: number, x1: number, z1: number, r0: number, r1: number) => {
-    const len = Math.hypot(x1 - x0, z1 - z0);
-    const b = part(G.cyl(r1, r0, len, 7), bone, { rough: 0.88 });
-    b.position.set((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
-    // Цилиндр вдоль y → кладём вдоль отрезка в плоскости крыла
-    b.rotation.order = 'YXZ';
-    b.rotation.set(Math.PI / 2, Math.atan2(x1 - x0, z1 - z0), 0);
-    inner.add(b);
-  };
-  boneTo(0, 0.06, 0.42, 0.2, 0.05, 0.034);
-  boneTo(0.42, 0.2, 1.0, -0.02, 0.028, 0.008);
-  boneTo(0.42, 0.2, 0.86, -0.32, 0.022, 0.007);
-  boneTo(0.42, 0.2, 0.5, -0.52, 0.02, 0.006);
-  boneTo(0.42, 0.2, 0.16, -0.5, 0.018, 0.006);
-  // Плечевой сустав закрывает торец кости
-  inner.add(part(G.sphere(0.062, 12, 9), bone, { pos: [0, 0.008, 0.06], scale: [1.25, 1, 1.1], rough: 0.88 }));
-  // Сустав запястья и коготь «большого пальца» на передней кромке
-  inner.add(part(G.sphere(0.045, 10, 8), bone, { pos: [0.42, 0.012, 0.2], scale: [1.2, 0.9, 1], rough: 0.85 }));
-  inner.add(part(G.cone(0.03, 0.12, 6), 0xe8dcc0, { pos: [0.44, 0.03, 0.27], rot: [Math.PI / 2 - 0.3, 0, -0.3], rough: 0.4 }));
-  if (fine()) {
-    // Когти на кончиках пальцев
-    for (const [x, z] of [[1.0, -0.02], [0.86, -0.32], [0.5, -0.52], [0.16, -0.5]] as const) {
-      // Коготь продолжает палец: остриём наружу
-      const yaw = Math.atan2(x - 0.42, z - 0.2);
-      const c = part(G.cone(0.0095, 0.07, 6), 0x1a1210, { pos: [x + Math.sin(yaw) * 0.028, 0.012, z + Math.cos(yaw) * 0.028], rough: 0.3 });
-      c.rotation.order = 'YXZ';
-      c.rotation.set(Math.PI / 2, yaw, 0);
-      inner.add(c);
-    }
-  }
-  if (side < 0)
-    for (const c of inner.children) {
-      if (c === memb) continue;
-      // Отражение через плоскость YZ: x → −x, повороты вокруг y и z меняют знак (симметричные детали)
-      c.position.x *= -1;
-      c.rotation.y *= -1;
-      c.rotation.z *= -1;
-    }
-  inner.scale.setScalar(span);
-  g.add(inner);
-  return g;
-}
-
-/** Профиль туловища дракона вдоль z: полуширина, полувысота, сдвиг центра. Катмулл-Ром по ключам. */
-const TORSO_KEYS: [number, number, number, number][] = [
-  [-2.8, 0.22, 0.22, 0.05],
-  [-2.3, 0.66, 0.64, 0.05],
-  [-1.25, 1.0, 0.94, 0.12],
-  [-0.1, 0.88, 0.86, 0.0],
-  [1.05, 1.2, 1.14, 0.08],
-  [1.85, 1.0, 0.98, 0.3],
-  [2.45, 0.66, 0.64, 0.52],
-  [2.75, 0.2, 0.2, 0.55],
-];
-function torsoProfile(z: number): [number, number, number] {
-  const K = TORSO_KEYS;
-  let i = 0;
-  while (i < K.length - 2 && z > K[i + 1][0]) i++;
-  const t = THREE.MathUtils.clamp((z - K[i][0]) / (K[i + 1][0] - K[i][0]), 0, 1);
-  const out: [number, number, number] = [0, 0, 0];
-  for (let c = 1; c <= 3; c++) {
-    const p0 = K[Math.max(0, i - 1)][c], p1 = K[i][c], p2 = K[i + 1][c], p3 = K[Math.min(K.length - 1, i + 2)][c];
-    const t2 = t * t, t3 = t2 * t;
-    out[c - 1] = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-  }
-  return out;
-}
-/** Точка на поверхности туловища: z вдоль тела, v — угол вокруг (0 — правый бок, π/2 — хребет, 3π/2 — брюхо). */
-function torsoPoint(z: number, v: number): [number, number, number] {
-  const z0 = TORSO_KEYS[0][0], z1 = TORSO_KEYS[TORSO_KEYS.length - 1][0];
-  let [w, h, y0] = torsoProfile(z);
-  // Концы стягиваются в точку — их закрывают шея и хвост
-  const cap = Math.pow(Math.max(0, Math.sin((Math.PI * (z - z0)) / (z1 - z0))), 0.28);
-  w *= cap;
-  h *= cap;
-  const c = Math.cos(v), sn = Math.sin(v);
-  let x = w * c;
-  let y: number;
-  if (sn >= 0) {
-    // Спина: чуть «домиком» к хребту
-    y = h * Math.pow(sn, 0.85) + 0.07 * h * Math.exp(-c * c * 18);
-  } else {
-    // Брюхо плоское и широкое
-    y = -h * Math.pow(-sn, 0.62) * 0.94;
-    x *= 1 + 0.06 * -sn;
-  }
-  // Рёбра по бокам грудной клетки
-  if (fine() && z > -0.6 && z < 1.7) {
-    const side = Math.exp(-Math.pow((sn + 0.1) / 0.55, 2));
-    const rib = Math.max(0, Math.sin((z + 0.6) * 9.5)) * 0.035 * side * Math.sin(((z + 0.6) / 2.3) * Math.PI);
-    x += Math.sign(c) * rib * Math.abs(c);
-  }
-  return [x, y + y0, z];
-}
-/**
- * Туловище дракона одной лепкой: широкая грудная клетка, поджарая талия, мощный таз, плоское брюхо и
- * гребень хребта, рёбра проступают по бокам. Вместо капсулы и шара — форма читается сверху.
- */
-function dragonTorso(): THREE.BufferGeometry {
-  const nz = fine() ? 40 : 18;
-  const nv = fine() ? 32 : 14;
-  const z0 = TORSO_KEYS[0][0], z1 = TORSO_KEYS[TORSO_KEYS.length - 1][0];
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  for (let i = 0; i <= nz; i++) {
-    const z = z0 + ((z1 - z0) * i) / nz;
-    for (let j = 0; j <= nv; j++) {
-      pos.push(...torsoPoint(z, (j / nv) * Math.PI * 2));
-      uv.push(j / nv * 2, (z - z0) / 3.3);
-    }
-  }
-  for (let i = 0; i < nz; i++)
-    for (let j = 0; j < nv; j++) {
-      const a = i * (nv + 1) + j, b = a + nv + 1;
-      idx.push(a, a + 1, b, a + 1, b + 1, b);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  // Шов по окружности: нормали первой и последней колонки усредняем
-  const n = g.attributes.normal as THREE.BufferAttribute;
-  for (let i = 0; i <= nz; i++) {
-    const a = i * (nv + 1), b = a + nv;
-    const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b);
-    const l = Math.hypot(x, y, z) || 1;
-    n.setXYZ(a, x / l, y / l, z / l);
-    n.setXYZ(b, x / l, y / l, z / l);
-  }
-  return g;
-}
-
-/** Хвост из звеньев: каждое следующее тоньше; возвращает звенья для анимации. */
-function tail(n: number, r0: number, r1: number, segLen: number, col: number, spike: number, map?: THREE.Texture): THREE.Group[] {
-  const segs: THREE.Group[] = [];
-  let parent: THREE.Group | null = null;
-  for (let i = 0; i < n; i++) {
-    const g = new THREE.Group();
-    g.userData.anim = true;
-    const r = THREE.MathUtils.lerp(r0, r1, i / (n - 1));
-    const m = part(limb(r, r * 0.85, segLen, 0.04, 10), col, { rot: [Math.PI / 2, 0, 0], map });
-    g.add(m);
-    if (spike) g.add(part(G.cone(r * 0.45, r * 1.4 * spike, 5), 0x2a1410, { pos: [0, r * 0.95, -segLen * 0.4], rot: [-0.5, 0, 0] }));
-    if (parent) {
-      g.position.z = -segLen;
-      parent.add(g);
-    }
-    segs.push(g);
-    parent = g;
-  }
-  return segs;
-}
+const ss = THREE.MathUtils.smoothstep;
 
 // ================================================================== Огненный сгусток
 
-/**
- * Светящиеся детали одним мешем: положение каждой запекается в геометрию, цвет (ярче единицы — для свечения
- * в «ультра») — в вершины. Десяток языков пламени — одна отрисовка вместо десяти.
- */
-function fuse(items: { geo: THREE.BufferGeometry; color: number; k: number; at: THREE.Object3D }[]): THREE.Mesh {
-  const c = new THREE.Color();
-  const geos = items.map(({ geo, color, k, at }) => {
-    at.updateWorldMatrix(true, false);
-    const g = geo.clone().applyMatrix4(at.matrixWorld);
-    c.set(color).multiplyScalar(k);
-    const n = g.attributes.position.count;
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.deleteAttribute('uv');
-    return g.index ? g.toNonIndexed() : g;
-  });
-  const m = new THREE.Mesh(mergeGeometries(geos) ?? new THREE.BufferGeometry(), FUSE_MAT);
-  m.userData.noBake = true;
-  return m;
+/** Светящиеся глаза и глотка одним мешем: цвет ярче единицы — в «ультра» вокруг них ореол. */
+const LIT = new THREE.MeshBasicMaterial({ vertexColors: true });
+function litBlobs(key: string, items: { s: [number, number, number]; p: [number, number, number]; r?: [number, number, number]; c: number; k: number }[]): THREE.BufferGeometry {
+  let g = litCache.get(key);
+  if (g) return g;
+  const o = new THREE.Object3D(), c = new THREE.Color();
+  g = mergeGeometries(items.map((i) => {
+    o.position.set(...i.p);
+    o.rotation.set(...(i.r ?? [0, 0, 0]));
+    o.scale.set(...i.s);
+    o.updateMatrix();
+    const q = new THREE.SphereGeometry(1, 12, 9).applyMatrix4(o.matrix);
+    c.set(i.c).multiplyScalar(i.k);
+    q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).map((_, n) => [c.r, c.g, c.b][n % 3]), 3));
+    return q;
+  }))!;
+  litCache.set(key, g);
+  return g;
 }
-const FUSE_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
-/** Куда поставить деталь: положение, поворот, масштаб. */
-function at(pos: [number, number, number], rot: [number, number, number] = [0, 0, 0], scale: [number, number, number] = [1, 1, 1], parent?: THREE.Object3D): THREE.Object3D {
-  const o = new THREE.Object3D();
-  o.position.set(...pos);
-  o.rotation.set(...rot);
-  o.scale.set(...scale);
-  parent?.add(o);
-  return o;
-}
+const litCache = new Map<string, THREE.BufferGeometry>();
 
+/** Скол породы: рваные грани, сверху пепел. */
+const crag = {
+  col: 0xffffff,
+  uv: 1.6,
+  ao: 0.7,
+  reach: 0.09,
+  bump: (x: number, y: number, z: number) => {
+    // Плоские грани сколов разной величины, а не гладкие бугры
+    const face = ss(z, 0.1, 0.24) * (1 - ss(Math.abs(y + 0.04), 0.2, 0.32)) * (1 - ss(Math.abs(x), 0.2, 0.3));
+    return chips(x, y, z, 7) * 0.045 * (1 - 0.75 * face) + chips(x + 5, y, z, 17) * 0.014 * (1 - 0.4 * face);
+  },
+  paint: (c: THREE.Color, x: number, y: number, z: number, n: THREE.Vector3, open: number) => {
+    const m = fbm3(x * 9, y * 9, z * 9);
+    c.setRGB(0.066, 0.05, 0.046).multiplyScalar(1 + m * 0.7);
+    c.lerp(ASH, ss(n.y + m, 0.35, 1.0) * 0.55);
+    c.multiplyScalar(0.55 + 0.6 * open);
+  },
+};
+const ASH = new THREE.Color(0.2, 0.17, 0.155);
+
+/**
+ * Огненный сгусток: осколок лавы, в котором проснулся огонь. Рогатая глыба с провалами глаз и рваной пастью, в швах течёт жар, каменные
+ * лапы парят рядом, над теменем и из-под корпуса рвётся пламя.
+ */
 class Ember implements Creature {
   readonly group = new THREE.Group();
   readonly mouth = new THREE.Object3D();
-  private core: THREE.Mesh;
-  private aura: THREE.Mesh;
-  private crust = new THREE.Group();
-  private rings: THREE.Mesh[] = [];
+  private core = new THREE.Group();
+  private arms: THREE.Group[] = [];
+  private flames: { f: Flame; s: number }[] = [];
   private orbit = new THREE.Group();
-  private face = new THREE.Group();
+  private aura: THREE.Mesh;
+  private heat = { value: 1 };
   private t = Math.random() * 10;
+  private mv = 0;
+  private cr = 0;
   constructor() {
-    const g = this.group;
-    const rockCol = 0x2a1812;
-    for (const o of [this.crust, this.face, this.orbit]) o.userData.anim = true;
-    // Раскалённое ядро: видно в трещинах между плитами корки
-    this.core = new THREE.Mesh(G.ico(0.33, 2), toon(0xffc050, { emissive: 0xff7a10, emissiveIntensity: 2.4 }));
-    g.add(this.core);
-    // Корка остывшей лавы: тёмные гранёные плиты вокруг ядра, между ними светятся щели
-    const plates: [number, number, number][] = [
-      [0.0, -1.2, 0.3], [1.25, -0.75, 0.27], [2.5, -0.8, 0.28], [3.75, -0.7, 0.27], [5.0, -0.75, 0.27],
-      [1.35, 0.0, 0.25], [2.3, 0.1, 0.24], [3.14, -0.05, 0.27], [4.0, 0.1, 0.24], [4.93, 0.0, 0.25],
-      [2.2, 0.75, 0.2], [3.14, 0.8, 0.21], [4.1, 0.75, 0.2], [0.75, -0.55, 0.2], [5.53, -0.55, 0.2],
-    ];
-    for (const [a, el, sz] of plates) {
-      const rr = Math.cos(el);
-      const pl = part(G.dodeca(sz * 0.62), rockCol, { pos: [Math.sin(a) * rr * 0.33, Math.sin(el) * 0.33, Math.cos(a) * rr * 0.33], scale: [1, 1, 0.45], rough: 0.95, outline: false });
-      pl.lookAt(0, 0, 0);
-      this.crust.add(pl);
-    }
-    g.add(this.crust);
-    // Лицо: каменные надбровья, горящие раскосые глаза, зубастая пасть-трещина
-    const F = this.face;
-    const lit: Parameters<typeof fuse>[0] = [];
-    for (const sd of [-1, 1]) {
-      lit.push({ geo: G.sphere(0.085, 10, 8), color: 0xfff6c0, k: 2.8, at: at([sd * 0.13, 0.06, 0.315], [0, sd * 0.3, sd * 0.4], [1.2, 0.62, 0.5]) });
-      lit.push({ geo: G.sphere(0.03, 6, 5), color: 0x1a0600, k: 1, at: at([sd * 0.12, 0.055, 0.355], [0, 0, 0], [0.6, 1.25, 0.5]) });
-      F.add(part(G.box(0.2, 0.05, 0.09), rockCol, { pos: [sd * 0.13, 0.155, 0.31], rot: [0.35, sd * 0.3, sd * 0.42], rough: 0.95, outline: false }));
-    }
-    lit.push({ geo: G.sphere(0.13, 10, 8), color: 0xff8a18, k: 2.2, at: at([0, -0.12, 0.285], [0, 0, 0], [1.3, 0.55, 0.6]) });
-    F.add(fuse(lit));
-    for (let i = 0; i < 5; i++) {
-      const x = (i - 2) * 0.06;
-      F.add(part(G.cone(0.024, 0.075, 4), rockCol, { pos: [x, -0.075 - Math.abs(x) * 0.15, 0.36], rot: [Math.PI, 0, 0], rough: 0.9, outline: false }));
-      if (i % 2) F.add(part(G.cone(0.022, 0.065, 4), rockCol, { pos: [x, -0.17 + Math.abs(x) * 0.1, 0.35], rough: 0.9, outline: false }));
-    }
-    F.add(part(G.box(0.3, 0.05, 0.1), rockCol, { pos: [0, -0.22, 0.27], rot: [-0.35, 0, 0], rough: 0.95, outline: false }));
-    g.add(F);
-    this.mouth.position.set(0, -0.1, 0.36);
-    g.add(this.mouth);
-    // Корона пламени: языки растут вверх и наружу — снаружи красно-оранжевые, внутри жёлтые
-    const tongue = (r: number, h: number, color: number, k: number, x: number, y: number, z: number, lean: number, yaw: number) => {
-      const piv = at([x, y, z], [lean * Math.cos(yaw), 0, -lean * Math.sin(yaw)]);
-      return { geo: G.cone(r, h, 7), color, k, at: at([0, h / 2, 0], [0, 0, 0], [1, 1, 1], piv) };
+    const g = this.group, C = this.core;
+    g.add(C);
+    const rock = magmaMaterial(this.heat);
+    const solid = (geo: THREE.BufferGeometry, to: THREE.Object3D) => {
+      const m = new THREE.Mesh(geo, rock);
+      m.castShadow = true;
+      m.userData.noBake = true;
+      to.add(m);
+      return m;
     };
-    const outer = [];
+    const cell = 0.026;
+    solid(sculpt('ember|body', () => [
+      ...both([
+        { a: [0, 0.03, -0.03], s: [0.27, 0.27, 0.25] },
+        { a: [0, 0.06, 0.1], s: [0.2, 0.2, 0.18], k: 0.05 },
+        // Скулы, надбровья углом, переносица
+        { a: [0.17, -0.02, 0.15], s: [0.085, 0.09, 0.1], k: 0.03 },
+        { a: [0.23, 0.17, 0.13], b: [0.04, 0.085, 0.265], r: 0.055, r2: 0.05, k: 0.025 },
+        { a: [0, 0.0, 0.25], s: [0.045, 0.07, 0.06], k: 0.03 },
+        { a: [0.09, -0.075, 0.23], s: [0.08, 0.045, 0.06], k: 0.03 },
+        { a: [0.118, 0.035, 0.27], s: [0.08, 0.05, 0.09], rot: [0, 0.35, 0.42], k: 0.012, cut: true },
+        // Челюсть вперёд, рваная пасть
+        { a: [0.09, -0.255, 0.17], s: [0.12, 0.075, 0.13], k: 0.03 },
+        { a: [0.08, -0.15, 0.28], s: [0.125, 0.052, 0.15], rot: [0, 0, 0.24], k: 0.01, cut: true },
+        // Рога-осколки и гребень
+        { a: [0.17, 0.18, 0.0], b: [0.3, 0.36, -0.1], r: 0.085, r2: 0.055, k: 0.03 },
+        { a: [0.3, 0.36, -0.1], b: [0.28, 0.58, -0.17], r: 0.055, r2: 0.008, k: 0.015 },
+        { a: [0.09, 0.24, -0.06], b: [0.11, 0.42, -0.16], r: 0.05, r2: 0.008, k: 0.015 },
+        // Плечи-глыбы
+        { a: [0.3, -0.08, -0.06], s: [0.13, 0.12, 0.13], rot: [0, 0, -0.4], k: 0.03 },
+        { a: [0.37, 0.0, -0.1], b: [0.46, 0.13, -0.18], r: 0.05, r2: 0.008, k: 0.015 },
+        // Корпус сходит на клин
+        { a: [0, -0.22, -0.05], b: [0, -0.5, -0.12], r: 0.17, r2: 0.07, k: 0.05 },
+        { a: [0.08, -0.36, -0.08], b: [0.1, -0.56, -0.14], r: 0.06, r2: 0.012, k: 0.02 },
+        { a: [0, -0.48, -0.12], b: [0, -0.74, -0.2], r: 0.07, r2: 0.01, k: 0.02 },
+      ]),
+    ], { ...crag, cell }), C);
+    // Зубы — обломки по краю пасти
+    for (const s of [-1, 1]) for (const [x, y, z, h, up] of [[0.03, -0.1, 0.285, 0.075, 1], [0.09, -0.088, 0.262, 0.095, 1], [0.15, -0.065, 0.215, 0.06, 1], [0.06, -0.2, 0.275, 0.07, -1], [0.125, -0.185, 0.24, 0.085, -1]] as const)
+      C.add(part(fang(), 0x5c4a40, { pos: [s * x, y, z], rot: [up > 0 ? 0 : Math.PI, 0, s * 0.15], scale: [h * 1.4, h, h * 1.4], rough: 0.8, outline: false }));
+    // Жар за глазницами и в глотке
+    const lit = new THREE.Mesh(litBlobs('ember', [-1, 1].flatMap((s) => [
+      { p: [s * 0.116, 0.035, 0.205] as V3, s: [0.062, 0.034, 0.034] as V3, r: [0, s * 0.35, s * 0.5] as V3, c: 0xff7208, k: 1.35 },
+      { p: [s * 0.104, 0.034, 0.222] as V3, s: [0.016, 0.022, 0.024] as V3, c: 0xffd870, k: 2.2 },
+    ]).concat([{ p: [0, -0.14, 0.12], s: [0.17, 0.06, 0.07], r: [0, 0, 0], c: 0xf84a06, k: 1.2 }])), LIT);
+    lit.userData.noBake = true;
+    C.add(lit);
+    this.mouth.position.set(0, -0.15, 0.36);
+    C.add(this.mouth);
+    // Лапы: предплечье-глыба и три когтя, держатся на жаре, а не на суставах
+    for (const s of [-1, 1]) {
+      const a = new THREE.Group();
+      a.position.set(s * 0.46, -0.16, 0.04);
+      solid(sculpt(`ember|arm|${s}`, [
+        { a: [0, 0, 0], b: [s * 0.03, -0.13, 0.11], r: 0.065, r2: 0.09 },
+        { a: [s * 0.05, -0.04, -0.02], b: [s * 0.11, 0.05, -0.1], r: 0.04, r2: 0.008, k: 0.015 },
+        { a: [s * 0.02, -0.16, 0.16], s: [0.095, 0.07, 0.085], k: 0.03 },
+        ...[-0.065, 0.0, 0.065].flatMap((x, i): Clay[] => [
+          { a: [s * 0.02 + x, -0.18, 0.21], b: [s * 0.02 + x * 1.5, -0.21, 0.3 - Math.abs(i - 1) * 0.02], r: 0.036, r2: 0.03, k: 0.012 },
+          { a: [s * 0.02 + x * 1.5, -0.21, 0.3 - Math.abs(i - 1) * 0.02], b: [s * 0.02 + x * 1.4, -0.31, 0.36 - Math.abs(i - 1) * 0.02], r: 0.03, r2: 0.005, k: 0.01 },
+        ]),
+      ], { ...crag, cell: 0.021 }), a);
+      C.add(a);
+      this.arms.push(a);
+    }
+    // Осколки тянутся следом за клином корпуса
+    const bits: Clay[] = [];
     for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.3;
-      outer.push(tongue(0.12, 0.5 + (i % 3) * 0.12, 0xff4a08, 1.6, Math.sin(a) * 0.2, 0.16, Math.cos(a) * 0.2 - 0.05, 0.45, a));
+      const a = i * 2.4, r = 0.13 + (i % 3) * 0.05;
+      bits.push({ a: [Math.cos(a) * r, -0.52 - i * 0.055, Math.sin(a) * r - 0.12] as V3, s: [0.045 - i * 0.003, 0.034, 0.038 - i * 0.002] as V3, rot: [a, a * 1.7, 0] as V3, k: 0.001 });
     }
-    // Огненные «руки» по бокам
-    for (const sd of [-1, 1]) outer.push(tongue(0.085, 0.42, 0xff6a10, 1.8, sd * 0.3, -0.06, 0.02, 1.25, (sd * Math.PI) / 2));
-    const inner = [];
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.9;
-      inner.push(tongue(0.09, 0.62 + (i % 2) * 0.16, 0xffb030, 2.2, Math.sin(a) * 0.09, 0.22, Math.cos(a) * 0.09 - 0.05, 0.18, a));
+    solid(sculpt('ember|chips', bits, { ...crag, cell: 0.017 }), this.orbit);
+    C.add(this.orbit);
+    // Пламя: за теменем, на плечах и из-под корпуса
+    for (const [x, y, z, s, ph] of [[0, -0.08, -0.18, 1.4, 0], [0.26, -0.1, -0.14, 0.95, 1], [-0.26, -0.1, -0.14, 0.95, 2], [0, -0.6, -0.16, 0.66, 3]] as const) {
+      const f = new Flame(s, ph);
+      f.group.position.set(x, y, z);
+      C.add(f.group);
+      this.flames.push({ f, s });
     }
-    const tip = [tongue(0.07, 0.9, 0xffe890, 2.6, 0, 0.24, -0.05, 0, 0)];
-    for (const set of [outer, inner, tip]) {
-      const m = fuse(set);
-      this.rings.push(m);
-      g.add(m);
-    }
-    // Мягкое свечение вокруг — слабое, чтобы не размывать силуэт
-    this.aura = new THREE.Mesh(G.sphere(0.74, 20, 14), haloGlow(0xff5a10, 0.3));
-    g.add(this.aura);
-    if (fine()) {
-      // Обломки остывшей лавы кружат вокруг, с раскалённой стороной
-      const dots = [];
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const r0 = 0.06 + (i % 3) * 0.022;
-        const pos: [number, number, number] = [Math.cos(a) * 0.56, Math.sin(a * 2) * 0.16 - 0.1, Math.sin(a) * 0.56];
-        this.orbit.add(part(G.dodeca(r0), rockCol, { pos, rot: [a, a * 1.3, 0], rough: 0.9, outline: false }));
-        dots.push({ geo: G.sphere(r0 * 0.55, 6, 5), color: 0xff8a20, k: 2, at: at([pos[0] * 0.93, pos[1] * 0.93, pos[2] * 0.93]) });
-      }
-      this.orbit.add(fuse(dots));
-      g.add(this.orbit);
-    }
-    g.position.y = 0.9;
+    // Слабое зарево вокруг
+    this.aura = new THREE.Mesh(G.sphere(0.8, 20, 14), haloGlow(0xff5a10, 0.1));
+    this.aura.userData.noBake = true;
+    C.add(this.aura);
+    g.position.y = 0.95;
   }
   update(dt: number, s: CreatureInput) {
+    if (s.frozen) dt = 0;
     this.t += dt;
     const t = this.t;
-    const swell = s.windup ? 1.35 + Math.sin(t * 40) * 0.12 : 1;
-    this.group.position.y = 0.9 + Math.sin(t * 4) * 0.12;
-    this.core.scale.setScalar(swell * (1 + Math.sin(t * 13) * 0.05));
-    // Перед взрывом корка расходится — ядро просвечивает сильнее
-    this.crust.scale.setScalar(s.windup ? 1.12 + Math.sin(t * 40) * 0.04 : 1 + Math.sin(t * 5) * 0.015);
-    this.aura.scale.setScalar(swell * (1 + Math.sin(t * 9) * 0.1));
-    this.orbit.rotation.y += dt * 2.2;
-    this.face.position.z = s.windup ? 0.04 : 0;
-    this.rings.forEach((f, i) => {
-      f.scale.y = (0.9 + Math.sin(t * (11 + i * 3) + i * 1.7) * 0.22) * (s.windup ? 1.4 : 1);
-      f.scale.x = f.scale.z = 1 + Math.sin(t * 8 + i * 2.3) * 0.08;
-      f.rotation.y = Math.sin(t * (2.5 + i)) * 0.25;
-    });
+    this.mv += ((s.moving ? 1 : 0) - this.mv) * Math.min(1, dt * 6);
+    this.cr += ((s.windup ? 1 : 0) - this.cr) * Math.min(1, dt * 9);
+    const cr = this.cr, mv = this.mv;
+    // Перед взрывом раздувается, дрожит и белеет от жара
+    this.heat.value = 1 + Math.sin(t * 3.1) * 0.12 + cr * (1.35 + Math.sin(t * 32) * 0.35);
+    this.group.position.y = 0.95 + Math.sin(t * 3.2) * 0.07 + cr * 0.12;
+    const C = this.core;
+    C.scale.setScalar(1.14 + cr * (0.24 + Math.sin(t * 40) * 0.035));
+    C.rotation.set(mv * 0.22 - 0.22 - cr * 0.1 + Math.sin(t * 2.1) * 0.04, Math.sin(t * 1.3) * 0.08 * (1 - cr) + Math.sin(t * 43) * 0.05 * cr, Math.sin(t * 1.7) * 0.06);
+    for (const [i, a] of this.arms.entries()) {
+      const sd = i ? 1 : -1;
+      // На ходу загребает по очереди, перед взрывом распахивает лапы
+      const sw = Math.sin(t * (2.4 + mv * 4.5) + i * Math.PI);
+      a.position.set(sd * (0.46 + cr * 0.14), -0.16 + sw * 0.035 + cr * 0.16, 0.04 + sw * 0.09 * mv - cr * 0.05);
+      a.rotation.set(-0.15 - sw * 0.35 * mv - cr * 0.9 + Math.sin(t * 1.9 + i) * 0.1, sd * (0.1 - cr * 0.3), sd * (0.12 + cr * 0.75));
+    }
+    this.orbit.rotation.y += dt * (1.2 + cr * 6);
+    this.orbit.position.y = Math.sin(t * 2.6) * 0.03;
+    for (const [i, { f, s: k }] of this.flames.entries()) {
+      f.update(dt);
+      f.group.scale.setScalar(k * (1 + Math.sin(t * (7 + i) + i * 2) * 0.05 + cr * 0.45 + mv * 0.08));
+    }
+    this.aura.scale.setScalar(1 + Math.sin(t * 9) * 0.05 + cr * 0.5);
   }
 }
 
@@ -454,138 +252,147 @@ class Drake implements Creature {
   private spit: boolean;
   constructor(spit: boolean) {
     this.spit = spit;
-    // Яркие окрасы, чтобы стражей было видно на тёмном базальте
-    const col = spit ? 0x4f7a2e : 0xb8401e;
-    const belly = spit ? 0xf08a2a : 0xe8b468;
-    const horn = 0xe0d2b4;
-    const map = scaleTex();
+    const coat: Coat = spit
+      ? { back: 0x43602a, side: 0x5f7c38, low: 0x8a9048, belly: 0xd89a4a, tip: 0x181c10 }
+      : { back: 0x86300f, side: 0xb8501e, low: 0xd8803a, belly: 0xe8c48a, tip: 0x20100a };
+    const dk = spit ? 0x141a0e : 0x1e0c08, tp = spit ? 0x9ab05a : 0xb0703a;
     const g = this.group;
-    g.add(this.body);
-    this.body.position.y = 1.15;
-    for (const o of [this.body, this.head, this.jaw]) o.userData.anim = true;
-    const dark = spit ? 0x24341a : 0x3a140c;
     const B = this.body;
-    // Туловище: глубокая грудь, сужение к бёдрам (а не цилиндр); по бокам чуть сплюснуто
-    const trunk: [number, number][] = [[0.05, -0.62], [0.11, -0.52], [0.17, -0.34], [0.215, -0.12], [0.255, 0.12], [0.25, 0.3], [0.19, 0.45], [0.12, 0.54], [0.05, 0.58]];
-    B.add(part(lathe('drakeTrunk', trunk, 18), col, { rot: [Math.PI / 2, 0, 0], scale: [0.84, 1, 1.0], map, rough: 0.55 }));
-    // Плечи и бёдра — мышцы под крыльями и над задними лапами
-    for (const sd of [-1, 1]) {
-      B.add(part(G.sphere(0.1, 10, 8), col, { pos: [sd * 0.135, 0.11, 0.2], scale: [0.8, 0.95, 1.5], map, rough: 0.55, outline: false }));
-      B.add(part(G.sphere(0.1, 10, 8), col, { pos: [sd * 0.12, -0.04, -0.22], scale: [0.8, 1.1, 1.5], map, rough: 0.55, outline: false }));
-    }
-    // Брюхо: светлые пластины внахлёст от груди до хвоста
-    for (let i = 0; i < 7; i++) {
-      const k = i / 6;
-      const z = 0.36 - k * 0.74;
-      const w = 0.2 - Math.abs(k - 0.3) * 0.13;
-      B.add(part(G.sphere(w, 10, 6), belly, { pos: [0, -0.115 - Math.sin(k * Math.PI) * 0.075 + (k > 0.6 ? (k - 0.6) * 0.16 : 0), z], scale: [0.82, 0.5, 0.62], rot: [0.2 - k * 0.5, 0, 0], rough: 0.6, outline: false }));
-    }
-    // Гребень вдоль хребта: шипы растут к середине спины
-    for (let i = 0; i < 7; i++) {
-      const k = i / 6;
-      const h = 0.1 + Math.sin(k * Math.PI) * 0.1;
-      const z = 0.4 - k * 0.82;
-      const y = 0.16 + Math.sin((1 - k) * 2.2) * 0.09;
-      B.add(part(G.cone(0.04, h, 4), dark, { pos: [0, y + h * 0.3, z], rot: [-0.45, 0, 0], scale: [0.45, 1, 1], outline: false }));
-    }
-    // Шея из трёх звеньев: толстая у груди, тоньше к голове, изгиб буквой S
-    let parent: THREE.Object3D = B;
+    g.add(B);
+    B.position.y = 1.15;
+    for (const o of [B, this.head, this.jaw]) o.userData.anim = true;
+    const bone = (parent: THREE.Object3D, y: number, z: number, rx: number) => {
+      const o = new THREE.Group();
+      o.userData.anim = true;
+      o.position.set(0, y, z);
+      o.rotation.x = rx;
+      parent.add(o);
+      return o;
+    };
     const nl = 0.2;
-    for (let i = 0; i < 3; i++) {
-      const n = new THREE.Group();
-      n.userData.anim = true;
-      n.position.set(0, i === 0 ? 0.1 : 0, i === 0 ? 0.42 : nl * 0.9);
-      n.rotation.x = [-0.45, -0.16, 0.16][i];
-      const r0 = 0.15 - i * 0.022;
-      n.add(part(limb(r0, r0 - 0.022, nl, 0.06, 10), col, { rot: [-Math.PI / 2, 0, 0], map }));
-      n.add(part(limb(r0 * 0.8, r0 * 0.7, nl, 0, 8), belly, { pos: [0, -r0 * 0.3, 0.01], rot: [-Math.PI / 2, 0, 0], rough: 0.6, outline: false }));
-      n.add(part(G.cone(0.035, 0.13 - i * 0.02, 4), dark, { pos: [0, r0 + 0.02, 0.1], rot: [-0.5, 0, 0], scale: [0.45, 1, 1], outline: false }));
-      parent.add(n);
-      this.neck.push(n);
-      parent = n;
-    }
-    this.head.position.z = nl * 0.9;
-    this.head.rotation.x = 0.5;
-    parent.add(this.head);
+    let parent: THREE.Object3D = B;
+    for (let i = 0; i < 3; i++) this.neck.push((parent = bone(parent, i ? 0 : 0.1, i ? nl : 0.42, [-0.45, -0.16, 0.16][i])));
     const H = this.head;
-    // Череп, скулы и вытянутая сужающаяся морда
-    H.add(part(G.sphere(0.15, 14, 10), col, { scale: [1, 0.82, 1.1], map }));
-    H.add(part(limb(0.115, 0.065, 0.27, 0.02, 10), col, { pos: [0, 0.0, 0.05], rot: [-Math.PI / 2, 0, 0], scale: [1, 1, 0.72], map }));
-    for (const sd of [-1, 1]) {
-      H.add(part(G.sphere(0.07, 8, 6), col, { pos: [sd * 0.1, -0.02, 0.02], scale: [0.8, 0.9, 1.3], map, outline: false }));
-      // Рога: большие назад и малые по скулам
-      H.add(part(G.cone(0.04, 0.3, 6), horn, { pos: [sd * 0.085, 0.13, -0.14], rot: [-1.05, 0, sd * 0.28] }));
-      H.add(part(G.cone(0.024, 0.14, 5), horn, { pos: [sd * 0.135, 0.0, -0.06], rot: [-1.3, 0, sd * 0.9] }));
-      const e = new THREE.Mesh(G.sphere(0.04, 8, 6), toon(0xffe060, { emissive: 0xffb020, emissiveIntensity: 2.2 }));
-      e.position.set(sd * 0.082, 0.05, 0.1);
-      e.scale.set(0.7, 0.8, 1.1);
-      H.add(e);
-      const slit = new THREE.Mesh(G.sphere(0.014, 5, 4), new THREE.MeshBasicMaterial({ color: 0x120400 }));
-      slit.position.set(sd * 0.108, 0.05, 0.115);
-      slit.scale.set(0.6, 1.8, 1);
-      H.add(slit);
+    H.position.z = nl;
+    H.rotation.x = 0.5;
+    H.scale.setScalar(spit ? 0.265 : 0.25);
+    parent.add(H);
+    this.tail = [];
+    parent = B;
+    for (let i = 0; i < 6; i++) this.tail.push((parent = bone(parent, 0, i ? -0.2 : -0.48, 0.06)));
+    B.updateWorldMatrix(true, true);
+    const toB = B.matrixWorld.clone().invert();
+    const at0 = (o: THREE.Object3D, z = 0) => o.localToWorld(new THREE.Vector3(0, 0, z)).applyMatrix4(toB);
+    const upOf = (o: THREE.Object3D) => new THREE.Vector3(0, 1, 0).transformDirection(o.matrixWorld);
+    const v3 = (p: THREE.Vector3): V3 => [p.x, p.y, p.z];
+    const Y = new THREE.Vector3(0, 1, 0);
+    const tipP = at0(this.tail[5], -0.24);
+    const N = [...this.neck.map((n) => at0(n)), at0(H)];
+    const T = [new THREE.Vector3(0, 0.02, -0.3), ...this.tail.map((t) => at0(t)), tipP];
+    const sp = new Spine([tipP, ...this.tail.map((t) => at0(t)).reverse(), new THREE.Vector3(0, 0.01, -0.2), new THREE.Vector3(0, 0, 0.12), ...N], [upOf(this.tail[5]), ...this.tail.map(upOf).reverse(), Y, Y, ...this.neck.map(upOf), upOf(this.neck[2])]);
+    const nr = [0.135, 0.105, 0.088, 0.082], tr = [0.14, 0.108, 0.085, 0.066, 0.05, 0.037, 0.026, 0.012];
+    const trunk: Clay[] = both([
+      { a: [0, 0.005, 0.17], s: [0.155, 0.2, 0.3] },
+      { a: [0, 0.02, -0.13], s: [0.115, 0.14, 0.3], k: 0.06 },
+      { a: [0, 0.03, -0.34], s: [0.12, 0.125, 0.2], k: 0.06 },
+      { a: [0, -0.08, 0.3], s: [0.085, 0.12, 0.17], k: 0.06 },
+      { a: [0.085, -0.08, 0.27], s: [0.085, 0.1, 0.14], rot: [0.3, 0.2, 0], k: 0.025 },
+      { a: [0.1, 0.13, 0.18], s: [0.085, 0.065, 0.17], rot: [0, 0.15, -0.35], k: 0.03 },
+      { a: [0.115, -0.03, -0.24], s: [0.07, 0.13, 0.14], rot: [-0.3, 0, 0.1], k: 0.03 },
+      { a: [0, 0.08, 0.3], b: v3(N[0]), r: 0.16, r2: 0.15, k: 0.06 },
+      // Передние лапы поджаты к груди, задние отведены назад
+      { a: [0.13, -0.05, 0.27], b: [0.175, -0.17, 0.13], r: 0.062, r2: 0.042, k: 0.03 },
+      { a: [0.175, -0.17, 0.13], b: [0.185, -0.275, 0.25], r: 0.04, r2: 0.028, k: 0.015 },
+      { a: [0.185, -0.285, 0.275], s: [0.038, 0.026, 0.045], k: 0.015 },
+      { a: [0.115, -0.05, -0.23], b: [0.165, -0.21, -0.14], r: 0.09, r2: 0.052, k: 0.03 },
+      { a: [0.165, -0.21, -0.14], b: [0.17, -0.29, -0.35], r: 0.05, r2: 0.03, k: 0.015 },
+      { a: [0.17, -0.29, -0.35], b: [0.175, -0.41, -0.4], r: 0.029, r2: 0.034, k: 0.012 },
+    ]);
+    for (let i = 0; i < 3; i++) {
+      const u = upOf(this.neck[i]);
+      trunk.push({ a: v3(N[i]), b: v3(N[i + 1]), r: nr[i], r2: nr[i + 1], k: 0.04 });
+      trunk.push({ a: v3(N[i].clone().addScaledVector(u, nr[i] * -0.4)), b: v3(N[i + 1].clone().addScaledVector(u, nr[i + 1] * -0.35)), r: nr[i] * 0.72, r2: nr[i + 1] * 0.72, k: 0.03 });
     }
-    // Нижняя челюсть — клином
-    this.jaw.position.set(0, -0.055, 0.03);
-    this.jaw.add(part(limb(0.085, 0.05, 0.26, 0, 8), belly, { pos: [0, -0.02, 0.0], rot: [-Math.PI / 2, 0, 0], scale: [1, 1, 0.38] }));
-    for (let i = 0; i < 4; i++) for (const sd of [-1, 1]) this.jaw.add(part(G.cone(0.012, 0.045, 4), 0xf4ecd8, { pos: [sd * (0.062 - i * 0.008), 0.012, 0.11 + i * 0.045], outline: false }));
-    // Язык
-    this.jaw.add(part(G.box(0.05, 0.012, 0.16), 0xc8364a, { pos: [0, 0.0, 0.14], outline: false }));
-    if (fine()) {
-      // Надбровья, ноздри, верхние зубы и клыки, гребень шипов на затылке
-      for (const sd of [-1, 1]) {
-        H.add(part(G.box(0.06, 0.035, 0.13), dark, { pos: [sd * 0.08, 0.1, 0.075], rot: [0.2, sd * 0.25, -sd * 0.35], outline: false }));
-        H.add(part(G.sphere(0.02, 6, 5), col, { pos: [sd * 0.035, 0.035, 0.3], outline: false }));
-        H.add(part(G.sphere(0.011, 5, 4), 0x120604, { pos: [sd * 0.038, 0.038, 0.316], outline: false }));
-        for (let i = 0; i < 4; i++) H.add(part(G.cone(0.011, i === 3 ? 0.065 : 0.04, 4), 0xf4ecd8, { pos: [sd * (0.07 - i * 0.009), -0.055, 0.12 + i * 0.05], rot: [Math.PI, 0, 0], outline: false }));
-      }
-      for (let i = 0; i < 4; i++) H.add(part(G.cone(0.028 - i * 0.003, 0.12 - i * 0.015, 4), dark, { pos: [0, 0.11 - i * 0.02, -0.04 - i * 0.065], rot: [-1.1, 0, 0], scale: [0.45, 1, 1], outline: false }));
-      if (spit) {
-        // Огнеплюй: кожистый воротник за головой
-        for (let i = 0; i < 9; i++) {
-          const a = -1.4 + (i / 8) * 2.8;
-          H.add(part(G.cone(0.04, 0.24, 4), i % 2 ? 0x6a9a3a : 0x8ab84a, { pos: [Math.sin(a) * 0.15, Math.cos(a) * 0.07 - 0.02, -0.09], rot: [-1.35, 0, -a], scale: [1.2, 1, 0.25], outline: false }));
-        }
+    for (let i = 0; i < T.length - 1; i++) trunk.push({ a: v3(T[i]), b: v3(T[i + 1]), r: tr[i], r2: tr[i + 1], k: 0.035 });
+    const rig: { bone: THREE.Object3D; line: BoneLine }[] = [
+      { bone: B, line: { p: [[0, 0.02, -0.46], [0, -0.05, 0.3]], r: 0.24 } },
+      ...this.neck.map((n, i) => ({ bone: n as THREE.Object3D, line: { p: [v3(N[i]), v3(N[i + 1])], r: nr[i] } })),
+      ...this.tail.map((t, i) => ({ bone: t as THREE.Object3D, line: { p: [v3(T[i + 1]), v3(T[i + 2])], r: tr[i + 1] } })),
+    ];
+    const skin = wyrmSkin(sp, coat, { scute: 0.075, depth: 0.014, bellyFrom: 0.6, unit: 0.24, ribs: [-0.22, 0.36], belly: (x, y) => (1 - ss(Math.abs(x), 0.09, 0.14)) * (y > -0.24 ? 1 : 0), feet: (x, y) => ss(-y, 0.2, 0.4) * ss(Math.abs(x), 0.12, 0.15) });
+    const flesh = part(sculpt(`drake|${spit}`, trunk, { cell: 0.0195, col: 0xffffff, uv: 2.4, ao: 0.6, reach: 0.06, ...skin, weights: boneWeights(rig.map((r) => r.line), 6) }), 0xffffff, { map: fine() ? dragonHideTex() : undefined, rough: 0.46, outline: false });
+    flesh.userData.bones = rig.map((r) => r.bone);
+    B.add(flesh);
+    const hull = new Sculpture(trunk);
+    const L = sp.length;
+    crest(B, sp, hull, rig, { s0: 0.12, s1: L - 0.06, n: fine() ? 19 : 10, geo: blade(dk, tp), far: 0.4, lean: 0.4, h: (k) => 0.06 + 0.13 * Math.sin(Math.min(1, k * 1.15) * Math.PI) + (k > 0.8 ? 0.04 : 0) });
+    for (const s of [-1, 1]) {
+      for (const c of [-1, 0, 1]) {
+        B.add(part(talon(), 0xffffff, { pos: [s * 0.185 + c * 0.024, -0.29, 0.31], rot: [0.5, c * 0.3, 0], scale: 0.075, rough: 0.35, outline: false }));
+        B.add(part(talon(), 0xffffff, { pos: [s * 0.175 + c * 0.024, -0.43, -0.39], rot: [1.0, c * 0.3, 0], scale: 0.085, rough: 0.35, outline: false }));
       }
     }
+    // Кончик хвоста: костяной ромб
+    this.tail[5].add(part(blade(dk, tp), 0xffffff, { pos: [0, 0, -0.18], rot: [-1.4, 0, 0], scale: [0.5, 0.24, 0.3], rough: 0.4, outline: false }));
+    for (const s of [-1, 1]) this.tail[5].add(part(spike(dk, tp), 0xffffff, { pos: [s * 0.012, 0, -0.17], rot: [-0.9, 0, -s * 1.15], scale: 0.15, rough: 0.4, outline: false }));
+
+    this.jaw.position.set(0, -0.25, 0.05);
     H.add(this.jaw);
-    this.mouth.position.set(0, -0.04, 0.32);
+    if (spit) {
+      // Огнеплюй: тупая тяжёлая морда, веер шипов с перепонкой за челюстью
+      wyrmHead(H, this.jaw, this.neck[2], { key: 'spitter', coat, wide: 1.1, long: 0.84, cell: 0.05, uv: 1.0, iris: 0xff5a10, iris2: 0xffd050, glow: 1.6, teeth: 6, heavy: true });
+      hornPair(H, 'spHorn', [[0.2, 0.28, -0.12], [0.3, 0.42, -0.4], [0.42, 0.42, -0.72]], 0.09, 0.006, { rings: 7, seg: 12, round: 8, tip: 0xb8b07a });
+      for (const s of [-1, 1]) {
+        const rib = (i: number): V3 => {
+          const a = 0.5 - i * 0.42;
+          return [s * (0.3 + 0.62 * Math.cos(a * 0.8)), -0.02 + Math.sin(a) * 0.72, -0.42 - 0.12 * i];
+        };
+        const root: V3 = [s * 0.27, 0.0, -0.12];
+        for (let i = 0; i < 4; i++) {
+          const e = rib(i);
+          H.add(part(horn(`spRib|${s}|${i}`, [root, [(root[0] + e[0]) / 2, (root[1] + e[1]) / 2 + 0.03, (root[2] + e[2]) / 2 + 0.05], e], 0.035, 0.006, { base: 0x3a4a1c, tip: 0x9ab05a, seg: 7, round: 6 }), 0xffffff, { rough: 0.5, outline: false }));
+        }
+        H.add(part(sheet(`spFrill|${s}`, 9, 4, (u, v) => {
+          const q = u * 3, i = Math.min(2, Math.floor(q)), k = q - i;
+          const a = rib(i), b = rib(i + 1);
+          const dip = 1 - 0.24 * Math.sin(k * Math.PI);
+          return [0, 1, 2].map((c) => root[c] + ((a[c] * (1 - k) + b[c] * k) - root[c]) * v * dip + (c === 2 ? -0.05 * Math.sin(k * Math.PI) * v : 0)) as V3;
+        }, [2, 1]), 0xc8702a, { map: fine() ? membraneTex() : undefined, side: THREE.DoubleSide, rough: 0.6, outline: false }));
+      }
+    } else {
+      wyrmHead(H, this.jaw, this.neck[2], { key: 'drake', coat, wide: 0.86, long: 0.98, cell: 0.05, uv: 1.0, iris: 0xffa010, iris2: 0xffe880, glow: 1.6, teeth: 6 });
+      hornPair(H, 'dkHorn', [[0.18, 0.28, -0.1], [0.24, 0.46, -0.42], [0.32, 0.46, -0.86], [0.38, 0.58, -1.2]], 0.095, 0.006, { rings: 9, seg: 16, round: 8 });
+      hornPair(H, 'dkCheek', [[0.28, -0.14, -0.12], [0.4, -0.16, -0.36], [0.44, -0.1, -0.6]], 0.055, 0.004, { rings: 5, seg: 8, round: 7 });
+      for (let i = 0; i < 3; i++) H.add(part(blade(dk, tp), 0xffffff, { pos: [0, [0.33, 0.31, 0.2][i], [0.08, -0.12, -0.34][i]], rot: [-0.55 - i * 0.12, 0, 0], scale: 0.3 + i * 0.04, rough: 0.4, outline: false }));
+    }
+    this.mouth.position.set(0, -0.19, 1.25);
     H.add(this.mouth);
     if (spit) {
-      // Огнеплюй: светящийся зоб
-      this.throat = new THREE.Mesh(G.sphere(0.09, 10, 8), toon(0xff7a20, { emissive: 0xff5a10, emissiveIntensity: 1 }));
-      this.throat.position.set(0, -0.07, 0.46);
-      this.body.add(this.throat);
+      // Зоб с огнём просвечивает сквозь кожу горла
+      const hot = new THREE.Color(0xffa03a), rim = new THREE.Color(0x5a6a2c);
+      const sg = sculpt('spitSac', [{ a: [0, 0, 0], s: [0.08, 0.08, 0.08] }], {
+        cell: 0.012, col: 0xffffff, uv: 2.4, ao: 0,
+        paint: (c, _x, y, z, n) => {
+          c.copy(rim).lerp(hot, ss(-n.y + Math.abs(z) * -2, -0.25, 0.75));
+          if (y > 0.03) c.copy(rim);
+        },
+      });
+      this.throat = new THREE.Mesh(sg, toon(0xffffff, { vertexColors: true, map: fine() ? dragonHideTex() : undefined, rough: 0.35, emissive: 0xff4a08, emissiveIntensity: 0.32 }));
+      const sac = new THREE.Group();
+      sac.position.set(0, -0.075, 0.12);
+      sac.scale.set(1.12, 1.0, 1.7);
+      sac.add(this.throat);
+      this.neck[0].add(sac);
     }
-    // Крылья
-    for (const sd of [-1, 1]) {
-      const w = wing(1.45, spit ? 0x6a9a3a : 0xc8582a, spit ? 0x2a4018 : 0x5a1a0a, sd);
+    for (const s of [-1, 1]) {
+      const w = wyrmWing(spit
+        ? { key: 'spitter', span: 1.55, arm: 0x4a6a2c, bone: 0x2a3a18, edge: 0x28361a, mid: 0xb09a3a, root: 0x3e5a26, glow: 0x101a04 }
+        : { key: 'drake', span: 1.6, arm: 0xa0421a, bone: 0x4a1a0e, edge: 0x5a1c0e, mid: 0xe88a3a, root: 0x8a3214, glow: 0x3a1004 }, s);
       w.userData.anim = true;
-      w.position.set(sd * 0.17, 0.2, 0.2);
-      this.body.add(w);
+      w.position.set(s * 0.13, 0.17, 0.2);
+      B.add(w);
       this.wings.push(w);
     }
-    // Лапы: передние поджаты к груди, задние — с бедром и голенью, отведены назад; на каждой когти
-    const claws = (x: number, y: number, z: number, rx: number) => {
-      for (const c of [-1, 0, 1]) this.body.add(part(G.cone(0.014, 0.07, 4), 0x1a1210, { pos: [x + c * 0.024, y, z + Math.abs(c) * -0.008], rot: [rx, 0, c * 0.25], outline: false }));
-    };
-    for (const sd of [-1, 1]) {
-      // Передняя
-      this.body.add(part(limb(0.06, 0.045, 0.17, 0.12, 8), col, { pos: [sd * 0.17, -0.02, 0.24], rot: [0.5, 0, sd * 0.15], map }));
-      this.body.add(part(limb(0.042, 0.03, 0.15, 0.06, 8), col, { pos: [sd * 0.19, -0.16, 0.16], rot: [-1.0, 0, 0], map }));
-      this.body.add(part(G.sphere(0.036, 6, 5), col, { pos: [sd * 0.19, -0.245, 0.285], scale: [1, 0.7, 1.2], outline: false }));
-      claws(sd * 0.19, -0.275, 0.31, 2.3);
-      // Задняя
-      this.body.add(part(limb(0.085, 0.055, 0.22, 0.16, 8), col, { pos: [sd * 0.155, -0.08, -0.2], rot: [0.5, 0, sd * 0.12], map }));
-      this.body.add(part(limb(0.05, 0.034, 0.2, 0.06, 8), col, { pos: [sd * 0.18, -0.26, -0.31], rot: [0.95, 0, 0], map }));
-      this.body.add(part(G.sphere(0.042, 6, 5), col, { pos: [sd * 0.18, -0.385, -0.47], scale: [1, 0.7, 1.3], outline: false }));
-      claws(sd * 0.18, -0.42, -0.5, -2.3);
-    }
-    // Хвост: длинный, толстый у основания, с шипами и стреловидным концом
-    this.tail = tail(6, 0.12, 0.035, 0.2, col, 0.6, map);
-    this.tail[0].position.set(0, 0.0, -0.48);
-    this.body.add(this.tail[0]);
-    this.tail[5].add(part(G.cone(0.1, 0.2, 4), dark, { pos: [0, 0, -0.26], rot: [-Math.PI / 2, 0, 0], scale: [1, 1, 0.3] }));
   }
   readonly dieRoll = 0.45;
   readonly dieLand = 0.58;
@@ -629,7 +436,7 @@ class Drake implements Creature {
     this.neck[2].rotation.x = neckX * 0.2 + 0.25;
     this.head.rotation.x = headX;
     this.jaw.rotation.x = jaw;
-    if (this.throat) this.throat.scale.setScalar((1 + cr * 0.75) * (1 + Math.sin(t * 6) * 0.08));
+    if (this.throat) this.throat.scale.setScalar((1 + cr * 0.4) * (1 + Math.sin(t * 6) * 0.05));
   }
 
   die(_dt: number, d: number) {
@@ -669,190 +476,190 @@ class Dragon implements Creature {
   private skill = '';
   private skillT = 0;
   constructor() {
-    const red = 0x9a1c12;
-    const dark = 0x5a0e08;
-    const belly = 0xc88a4a;
-    const horn = 0xe8dcc0;
-    const claw = 0x1a1210;
-    const map = scaleTex();
     const g = this.group;
     const B = this.body;
     B.userData.anim = true;
     g.add(B);
     const hipY = 1.9;
     B.position.y = hipY;
-
-    // Туловище: мощная грудь, брюхо в пластинах, хребет в шипах
-    B.add(part(dragonTorso(), red, { map, rough: 0.5 }));
-    // Мышцы плеч и бёдер — под ними крепятся лапы
-    for (const sd of [-1, 1]) {
-      B.add(part(G.sphere(0.52, 16, 12), red, { pos: [sd * 0.84, -0.12, 1.26], scale: [0.5, 1.0, 0.9], rot: [0.3, 0, sd * 0.2], map, rough: 0.5 }));
-      B.add(part(G.sphere(0.62, 16, 12), red, { pos: [sd * 0.82, -0.12, -1.16], scale: [0.46, 1.05, 0.95], rot: [-0.25, 0, sd * 0.15], map, rough: 0.5 }));
-    }
-    // Брюшные пластины — поперёк брюха, по профилю туловища
-    for (let i = 0; i < 10; i++) {
-      const front = 2.42 - i * 0.46;
-      // Щиток лежит на брюхе: передний край уходит под соседний, задний чуть приподнят
-      const geo = sheet(`dragonBelly${i}`, 14, 5, (u, v) => {
-        const p = torsoPoint(front - v * 0.56, Math.PI * 1.5 + (u - 0.5) * 1.5);
-        const edge = Math.sin(Math.PI * u) ** 0.5;
-        const lift = -0.03 + (0.045 + v * 0.05) * edge * (v > 0.99 ? 0.2 : 1);
-        const [, , y0] = torsoProfile(p[2]);
-        const l = Math.hypot(p[0], p[1] - y0) || 1;
-        return [p[0] + (p[0] / l) * lift, p[1] + ((p[1] - y0) / l) * lift, p[2]];
-      }, [2, 0.5]);
-      B.add(part(geo, belly, { rough: 0.6, side: THREE.DoubleSide, outline: false }));
-    }
-    for (let i = 0; i < 10; i++) {
-      const z = 2.0 - i * 0.46;
-      const [, h, y0] = torsoProfile(z);
-      B.add(part(G.cone(0.17 - i * 0.008, 0.62 - i * 0.03, 6), 0x2a0a06, { pos: [0, y0 + h * 1.02, z], rot: [-0.45, 0, 0], rough: 0.4 }));
-    }
-    if (fine()) {
-      // Второй ряд мелких шипов вдоль хребта
-      for (let i = 0; i < 9; i++) {
-        const z = 1.8 - i * 0.46;
-        const [w, h, y0] = torsoProfile(z);
-        for (const sd of [-1, 1]) B.add(part(G.cone(0.06, 0.22, 5), 0x3a0c06, { pos: [sd * w * 0.34, y0 + h * 0.93, z], rot: [-0.5, 0, -sd * 0.5], rough: 0.4 }));
-      }
-    }
-
-    // Шея из пяти звеньев, изгибается вверх
-    let parent: THREE.Object3D = B;
+    const bone = (parent: THREE.Object3D, x: number, y: number, z: number, rx = 0) => {
+      const o = new THREE.Group();
+      o.userData.anim = true;
+      o.position.set(x, y, z);
+      o.rotation.x = rx;
+      parent.add(o);
+      return o;
+    };
+    // Скелет в спокойной стойке: по нему и лепится тело
     const nl = 0.62;
-    for (let i = 0; i < 5; i++) {
-      const n = new THREE.Group();
-      n.userData.anim = true;
-      const r = 0.68 - i * 0.07;
-      n.position.set(0, i === 0 ? 0.55 : 0, i === 0 ? 2.05 : nl);
-      n.rotation.x = i === 0 ? -0.75 : 0.12;
-      n.add(part(limb(r, r * 0.92, nl + 0.15, 0.04, 12), red, { rot: [-Math.PI / 2, 0, 0], map, rough: 0.5 }));
-      n.add(part(G.cyl(r * 0.62, r * 0.58, nl, 10), 0xa8683a, { pos: [0, -r * 0.42, nl * 0.5], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5], rough: 0.6 }));
-      if (fine()) {
-        // Бороздки между брюшными пластинами: полоса шеи разбита на щитки
-        for (let k = 0; k < 3; k++) n.add(part(G.torus(r * 0.6, 0.018, Math.PI * 2, 4, 14), 0x5a3418, { pos: [0, -r * 0.42, nl * (0.12 + k * 0.33)], scale: [1, 0.5, 1], rough: 0.7 }));
-      }
-      n.add(part(G.cone(0.1, 0.42, 5), 0x2a0a06, { pos: [0, r * 0.95, nl * 0.4], rot: [-0.6, 0, 0] }));
-      parent.add(n);
-      this.neck.push(n);
-      parent = n;
-    }
-
-    // Голова: череп, длинная морда, надбровья, рога, глаза, клыки
+    let parent: THREE.Object3D = B;
+    for (let i = 0; i < 5; i++) this.neck.push((parent = bone(parent, 0, i === 0 ? 0.55 : 0, i === 0 ? 2.05 : nl, i === 0 ? -0.75 : 0.12)));
     const H = this.head;
     H.userData.anim = true;
     H.position.z = nl;
     H.rotation.x = 0.85;
-    // Голова крупнее — к массивному туловищу (читается сверху)
     H.scale.setScalar(1.18);
     parent.add(H);
-    H.add(part(G.sphere(0.5, 18, 14), red, { scale: [1, 0.8, 1.15], map, rough: 0.5 }));
-    // Морда сужается к ноздрям
-    H.add(part(G.cyl(0.2, 0.34, 1.05, 12), red, { pos: [0, -0.06, 0.72], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.62], map, rough: 0.5 }));
-    H.add(part(G.sphere(0.21, 12, 8), red, { pos: [0, -0.02, 1.22], scale: [1.0, 0.62, 0.8], map }));
-    H.add(part(G.cone(0.08, 0.22, 6), 0x2a0a06, { pos: [0, 0.14, 1.12], rot: [-0.6, 0, 0] }));
-    for (const s of [-1, 1]) {
-      // Надбровная дуга и глаз
-      H.add(part(G.box(0.22, 0.1, 0.42), dark, { pos: [s * 0.24, 0.24, 0.32], rot: [0.25, s * 0.2, s * -0.15] }));
-      const eye = new THREE.Mesh(G.sphere(0.08, 10, 8), toon(0xffc020, { emissive: 0xff9a00, emissiveIntensity: 1.8 }));
-      eye.position.set(s * 0.27, 0.13, 0.42);
-      eye.scale.set(0.7, 0.8, 1);
-      H.add(eye);
-      const pupil = new THREE.Mesh(G.box(0.015, 0.11, 0.02), new THREE.MeshBasicMaterial({ color: 0x100500 }));
-      pupil.position.set(s * 0.318, 0.13, 0.465);
-      H.add(pupil);
-      // Большие рога назад, изогнутые
-      let hp: THREE.Object3D = H;
-      const hornG = new THREE.Group();
-      hornG.position.set(s * 0.26, 0.3, -0.15);
-      hornG.rotation.set(-1.0, 0, s * -0.35);
-      H.add(hornG);
-      hp = hornG;
-      for (let k = 0; k < 3; k++) {
-        const seg = new THREE.Group();
-        seg.position.y = k === 0 ? 0 : 0.42;
-        seg.rotation.x = k === 0 ? 0 : -0.35;
-        seg.add(part(G.cyl(0.07 - k * 0.022, 0.13 - k * 0.03, 0.46, 8), horn, { pos: [0, 0.21, 0], rough: 0.45 }));
-        hp.add(seg);
-        hp = seg;
-      }
-      hp.add(part(G.cone(0.05, 0.22, 7), horn, { pos: [0, 0.52, 0], rough: 0.4 }));
-      // Шипы на скулах и ноздри
-      for (let k = 0; k < 3; k++) H.add(part(G.cone(0.05, 0.28, 5), horn, { pos: [s * (0.36 + k * 0.03), -0.1 - k * 0.08, -0.05 - k * 0.12], rot: [-1.6, 0, s * (0.9 + k * 0.1)] }));
-      H.add(part(G.sphere(0.045, 6, 4), 0x1a0806, { pos: [s * 0.1, 0.06, 1.36] }));
-      // Верхние клыки
-      const nt = fine() ? 7 : 4;
-      for (let k = 0; k < nt; k++) H.add(part(G.cone(k % 3 === 0 ? 0.034 : 0.022, k % 3 === 0 ? 0.16 : 0.09, 5), 0xf4ecd8, { pos: [s * (0.27 - k * (0.1 / nt)), -0.22, 0.5 + k * (0.76 / nt)], rot: [Math.PI, 0, 0] }));
-      if (fine()) {
-        // Ряд шипов над глазом, к рогам, и костяные гребни на скулах
-        for (let k = 0; k < 4; k++) H.add(part(G.cone(0.035 - k * 0.004, 0.18 - k * 0.02, 5), 0x2a0a06, { pos: [s * (0.3 + k * 0.025), 0.32 + k * 0.02, 0.28 - k * 0.14], rot: [-1.2, 0, -s * 0.5] }));
-        H.add(part(G.box(0.05, 0.08, 0.5), dark, { pos: [s * 0.3, -0.08, 0.6], rot: [0.05, s * 0.12, s * 0.3] }));
-      }
+    this.tail = [];
+    parent = B;
+    for (let i = 0; i < 8; i++) this.tail.push((parent = bone(parent, 0, i === 0 ? 0.05 : 0, i === 0 ? -2.0 : -0.72, 0.05 - (i < 2 ? 0.08 : 0))));
+    B.updateWorldMatrix(true, true);
+    const toB = B.matrixWorld.clone().invert();
+    const at0 = (o: THREE.Object3D, z = 0) => o.localToWorld(new THREE.Vector3(0, 0, z)).applyMatrix4(toB);
+    const upOf = (o: THREE.Object3D) => new THREE.Vector3(0, 1, 0).transformDirection(o.matrixWorld);
+    const Y = new THREE.Vector3(0, 1, 0);
+    const tipP = at0(this.tail[7], -0.72);
+    const pts = [tipP, ...this.tail.map((t) => at0(t)).reverse(), new THREE.Vector3(0, 0.1, -1.2), new THREE.Vector3(0, 0, -0.1), new THREE.Vector3(0, 0.08, 0.95), ...this.neck.map((n) => at0(n)), at0(H)];
+    const ups = [upOf(this.tail[7]), ...this.tail.map(upOf).reverse(), Y, Y, Y, ...this.neck.map(upOf), upOf(this.neck[4])];
+    const sp = new Spine(pts, ups);
+    const v3 = (p: THREE.Vector3): V3 => [p.x, p.y, p.z];
+
+    // ------------------------------------------------ глина
+    const trunk: Clay[] = both([
+      { a: [0, 0.04, 0.95], s: [0.98, 1.08, 1.25] },
+      { a: [0, -0.02, -0.15], s: [0.8, 0.84, 1.35], k: 0.25 },
+      { a: [0, 0.1, -1.35], s: [0.84, 0.82, 1.05], k: 0.25 },
+      // Киль груди и грудные мышцы
+      { a: [0, -0.42, 1.55], s: [0.5, 0.62, 0.85], k: 0.25 },
+      { a: [0.42, -0.42, 1.5], s: [0.42, 0.5, 0.68], rot: [0.3, 0.2, 0], k: 0.1 },
+      // Лопатки под крылья, плечи, бёдра
+      { a: [0.56, 0.68, 1.02], s: [0.46, 0.36, 0.8], rot: [0, 0.15, -0.35], k: 0.12 },
+      { a: [0.8, 0.05, 1.28], s: [0.36, 0.72, 0.58], rot: [0.15, 0, 0.12], k: 0.1 },
+      { a: [0.78, -0.08, -1.12], s: [0.38, 0.8, 0.74], rot: [-0.25, 0, 0.12], k: 0.1 },
+      { a: [0.45, 0.52, -1.0], s: [0.36, 0.34, 0.9], k: 0.12 },
+      // Хребет: длинные мышцы вдоль спины и бороздка между ними
+      { a: [0.2, 0.84, 1.3], b: [0.2, 0.7, -1.9], r: 0.2, r2: 0.17, k: 0.12 },
+    ]);
+    const neckR = [0.7, 0.6, 0.52, 0.46, 0.42, 0.4];
+    const N = [...this.neck.map((n) => at0(n)), at0(H)];
+    trunk.push({ a: [0, 0.12, 1.3], b: v3(N[0]), r: 0.92, r2: 0.74, k: 0.3 });
+    for (let i = 0; i < 5; i++) {
+      const u = upOf(this.neck[i]);
+      trunk.push({ a: v3(N[i]), b: v3(N[i + 1]), r: neckR[i], r2: neckR[i + 1], k: 0.18 });
+      // Шея выше, чем шире: сверху — жила, снизу — горло
+      trunk.push({ a: v3(N[i].clone().addScaledVector(u, neckR[i] * 0.42)), b: v3(N[i + 1].clone().addScaledVector(u, neckR[i + 1] * 0.42)), r: neckR[i] * 0.66, r2: neckR[i + 1] * 0.66, k: 0.12 });
+      trunk.push({ a: v3(N[i].clone().addScaledVector(u, -neckR[i] * 0.4)), b: v3(N[i + 1].clone().addScaledVector(u, -neckR[i + 1] * 0.36)), r: neckR[i] * 0.7, r2: neckR[i + 1] * 0.7, k: 0.12 });
     }
-    // Нижняя челюсть с клыками и раскалённой пастью
+    const T = [new THREE.Vector3(0, 0.08, -1.4), ...this.tail.map((t) => at0(t)), tipP];
+    const tailR = [0.78, 0.62, 0.5, 0.42, 0.35, 0.28, 0.22, 0.165, 0.115, 0.05];
+    for (let i = 0; i < T.length - 1; i++) trunk.push({ a: v3(T[i]), b: v3(T[i + 1]), r: tailR[i], r2: tailR[i + 1], k: 0.16 });
+
+    // Лапы: суставы в стойке. Передняя — локоть назад, задняя — колено вперёд, скакательный сустав назад
+    const F = { hip: [0.94, -0.1, 1.25], mid: [1.02, -0.86, 0.92], low: [1.03, -1.5, 1.3], foot: [1.05, -1.72, 1.42] } as Record<string, V3>;
+    const R = { hip: [0.92, -0.1, -1.15], mid: [1.06, -0.8, -0.62], low: [1.05, -1.32, -1.38], foot: [1.05, -1.72, -1.2] } as Record<string, V3>;
+    const TOES = [-0.42, 0, 0.42];
+    const toe = (f: V3, a: number, L: number): [V3, V3, V3] => [[f[0] + Math.sin(a) * 0.12, f[1] - 0.01, f[2] + Math.cos(a) * 0.14], [f[0] + Math.sin(a) * (0.12 + L * 0.5), f[1] + 0.0, f[2] + Math.cos(a) * (0.14 + L * 0.5)], [f[0] + Math.sin(a) * (0.12 + L), f[1] - 0.09, f[2] + Math.cos(a) * (0.14 + L)]];
+    const limbs: Clay[] = [
+      { a: F.hip, b: F.mid, r: 0.36, r2: 0.235, k: 0.14 },
+      { a: [1.0, -0.42, 1.24], s: [0.2, 0.36, 0.2], rot: [0.35, 0, 0], k: 0.06 },
+      { a: [1.02, -0.5, 0.98], s: [0.19, 0.34, 0.2], rot: [0.3, 0, 0], k: 0.06 },
+      { a: F.mid, b: F.low, r: 0.235, r2: 0.15, k: 0.07 },
+      { a: [1.06, -1.04, 1.1], s: [0.18, 0.3, 0.2], rot: [-0.55, 0, 0], k: 0.06 },
+      { a: F.low, b: F.foot, r: 0.16, r2: 0.2, k: 0.07 },
+      { a: [1.05, -1.76, 1.5], s: [0.24, 0.12, 0.22], k: 0.07 },
+      { a: R.hip, b: R.mid, r: 0.52, r2: 0.28, k: 0.16 },
+      { a: [1.05, -0.5, -0.72], s: [0.24, 0.44, 0.26], rot: [-0.5, 0, 0], k: 0.07 },
+      { a: R.mid, b: R.low, r: 0.27, r2: 0.13, k: 0.07 },
+      { a: [1.06, -0.98, -0.98], s: [0.2, 0.3, 0.2], rot: [0.75, 0, 0], k: 0.07 },
+      { a: R.low, b: R.foot, r: 0.145, r2: 0.18, k: 0.06 },
+      { a: [1.05, -1.76, -1.12], s: [0.24, 0.12, 0.24], k: 0.07 },
+    ];
+    for (const f of [F.foot, R.foot]) {
+      for (const a of TOES) {
+        const [p, q, e] = toe(f, a, 0.4);
+        limbs.push({ a: p, b: q, r: 0.1, r2: 0.095, k: 0.04 }, { a: q, b: e, r: 0.095, r2: 0.08, k: 0.03 });
+      }
+      limbs.push({ a: [f[0] - 0.04, f[1], f[2] - 0.1], b: [f[0] - 0.08, f[1] - 0.09, f[2] - 0.32], r: 0.09, r2: 0.065, k: 0.05 });
+    }
+    // Кости лап ставим в те же суставы
+    for (const [x, d, front] of [[-1, F, true], [1, F, true], [-1, R, false], [1, R, false]] as const) {
+      const hip = bone(B, d.hip[0] * x, d.hip[1], d.hip[2], front ? -0.05 : 0.12);
+      hip.updateWorldMatrix(true, false);
+      const kp = hip.worldToLocal(new THREE.Vector3(d.mid[0] * x, d.mid[1], d.mid[2]).applyMatrix4(B.matrixWorld));
+      const knee = bone(hip, kp.x, kp.y, kp.z, front ? -0.1 : 0.25);
+      this.legs.push({ hip, knee, ph: x < 0 === front ? 0 : Math.PI, front });
+    }
+
+    // ------------------------------------------------ тело одной сеткой
+    const coat: Coat = { back: 0x74190e, side: 0xa02a16, low: 0xb0582c, belly: 0xd8b27c, tip: 0x1c0f0d };
+    const legLine = (d: Record<string, V3>, x: number, lower: boolean): BoneLine => ({ p: (lower ? [d.mid, d.low, d.foot, [d.foot[0], d.foot[1], d.foot[2] + 0.5] as V3] : [d.hip, d.mid]).map(([a, b, c]): V3 => [a * x, b, c]), r: lower ? 0.24 : 0.42 });
+    const rig: { bone: THREE.Object3D; line: BoneLine }[] = [
+      { bone: B, line: { p: [[0, 0.1, -1.9], [0, 0, 0], [0, 0.2, 1.6]], r: 0.95 } },
+      ...this.neck.map((n, i) => ({ bone: n as THREE.Object3D, line: { p: [v3(N[i]), v3(N[i + 1])], r: neckR[i] } })),
+      ...this.tail.map((t, i) => ({ bone: t as THREE.Object3D, line: { p: [v3(T[i + 1]), v3(T[i + 2])], r: tailR[i + 1] } })),
+      ...this.legs.map((l, i) => ({ bone: l.hip as THREE.Object3D, line: legLine(i < 2 ? F : R, i % 2 ? 1 : -1, false) })),
+      ...this.legs.map((l, i) => ({ bone: l.knee as THREE.Object3D, line: legLine(i < 2 ? F : R, i % 2 ? 1 : -1, true) })),
+    ];
+    const skin = wyrmSkin(sp, coat, {
+      scute: 0.4, depth: 0.11, bellyFrom: 0.52, unit: 1, ribs: [-0.7, 1.5],
+      belly: (x, y) => (1 - ss(Math.abs(x), 0.5, 0.68)) * (y > -1.25 ? 1 : 0),
+      feet: (x, y) => ss(-y, 1.0, 1.7) * ss(Math.abs(x), 0.4, 0.7),
+    });
+    const flesh = part(sculpt('dragon|body', () => [...trunk, ...both(limbs)], { cell: 0.06, col: 0xffffff, uv: 0.52, ao: 0.6, reach: 0.3, floor: -hipY, ...skin, weights: boneWeights(rig.map((r) => r.line), 6) }), 0xffffff, { map: fine() ? dragonHideTex() : undefined, rough: 0.46, outline: false });
+    flesh.userData.bones = rig.map((r) => r.bone);
+    B.add(flesh);
+
+    // Гребень: высокие пластины по хребту, ниже по бокам — шипы, к хвосту всё мельче
+    const hull = new Sculpture(trunk);
+    const L = sp.length;
+    crest(B, sp, hull, rig, { s0: 0.75, s1: L - 0.35, n: fine() ? 27 : 16, geo: blade(0x1a0a08, 0x7a3a22), far: 1.5, lean: 0.35, h: (k) => 0.24 + 0.62 * Math.sin(Math.min(1, k * 1.12) * Math.PI) ** 1.2 + (k > 0.8 ? 0.16 : 0) });
+    if (fine()) {
+      crest(B, sp, hull, rig, { s0: 2.2, s1: L - 0.6, n: 21, geo: spike(0x1a0a08, 0x8a5a3a), far: 1.5, lean: 0.6, side: 0.42, h: (k) => 0.14 + 0.24 * Math.sin(k * Math.PI) });
+      crest(B, sp, hull, rig, { s0: 5.4, s1: L - 1.5, n: 11, geo: spike(0x1a0a08, 0x8a5a3a), far: 1.7, lean: 0.8, side: 0.85, h: (k) => 0.12 + 0.18 * Math.sin(k * Math.PI) });
+    }
+    // Хвост кончается костяным клинком и парами шипов
+    const end = this.tail[7];
+    end.add(part(blade(0x1a0a08, 0x9a7a5a), 0xffffff, { pos: [0, 0, -0.6], rot: [-1.35, 0, 0], scale: [1.6, 0.95, 1.0], rough: 0.4, outline: false }));
+    for (const [z, h] of [[-0.35, 0.62], [-0.62, 0.48]] as const) for (const s of [-1, 1]) end.add(part(spike(0x1a0a08, 0x9a7a5a), 0xffffff, { pos: [s * 0.06, 0.02, z], rot: [-0.7, 0, -s * 1.2], scale: h, rough: 0.4, outline: false }));
+    // Когти и шпоры на локтях
+    for (const [i, l] of this.legs.entries()) {
+      const d = i < 2 ? F : R, x = i % 2 ? 1 : -1;
+      for (const a of TOES) {
+        const e = toe(d.foot, a, 0.4)[2];
+        const m = part(talon(), 0xffffff, { pos: [e[0] * x, e[1] + 0.02, e[2]], rot: [0.1, x * a, 0], scale: 0.36, rough: 0.3, outline: false });
+        onBone(B, l.knee, m);
+      }
+      onBone(B, l.knee, part(talon(), 0xffffff, { pos: [(d.foot[0] - 0.08) * x, d.foot[1] - 0.08, d.foot[2] - 0.32], rot: [0, Math.PI, 0], scale: 0.24, rough: 0.3, outline: false }));
+      if (fine()) for (const [o, h] of [[0, 0.42], [0.2, 0.26]] as const) onBone(B, l.knee, part(spike(0x1a0a08, 0x8a5a3a), 0xffffff, { pos: i < 2 ? [d.mid[0] * x, d.mid[1] - o + 0.02, d.mid[2] - 0.16 + o * 0.4] : [d.low[0] * x, d.low[1] + o * 0.8, d.low[2] - 0.08 + o * 0.6], rot: [-1.9, 0, 0], scale: h, rough: 0.4, outline: false }));
+    }
+
+    // ------------------------------------------------ голова
     this.jaw.userData.anim = true;
     this.jaw.position.set(0, -0.25, 0.05);
-    this.jaw.add(part(G.cyl(0.15, 0.27, 1.05, 10), red, { pos: [0, -0.06, 0.6], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.42], map }));
-    this.jaw.add(part(G.box(0.3, 0.04, 0.85), 0x5a1008, { pos: [0, 0.03, 0.6] }));
-    const jt = fine() ? 6 : 4;
-    for (const s of [-1, 1]) for (let k = 0; k < jt; k++) this.jaw.add(part(G.cone(k % 2 ? 0.02 : 0.028, k % 2 ? 0.08 : 0.12, 5), 0xf4ecd8, { pos: [s * (0.22 - k * (0.1 / jt)), 0.05, 0.45 + k * (0.76 / jt)] }));
-    if (fine()) {
-      // Язык и костяные отростки-«усы» под подбородком
-      this.jaw.add(part(G.capsule(0.07, 0.5), 0x7a1a14, { pos: [0, 0.06, 0.55], rot: [Math.PI / 2, 0, 0], scale: [1.4, 1, 0.5], rough: 0.3 }));
-      this.jaw.add(part(strands('dragonChin', 7, 0.42, 0.045, 0.24, { fan: 0.25, depth: 0.2, curl: -0.35 }), 0x2a0a06, { pos: [0, -0.08, 0.2], rot: [-0.5, 0, 0], rough: 0.4 }));
-    }
     H.add(this.jaw);
-    this.throat = new THREE.Mesh(G.sphere(0.2, 10, 8), glow(0xff6a10, 0.0));
-    this.throat.position.set(0, -0.2, 0.5);
+    wyrmHead(H, this.jaw, this.neck[4], { key: 'dragon', coat, wide: 1, long: 1, cell: 0.029, uv: 1.25, iris: 0xff7a08, iris2: 0xffd860, glow: 1.7, teeth: 10 });
+    hornPair(H, 'drHorn', [[0.19, 0.26, -0.1], [0.27, 0.5, -0.38], [0.36, 0.62, -0.86], [0.47, 0.52, -1.34], [0.5, 0.62, -1.72]], 0.12, 0.008, { rings: 18, seg: 34, round: 18 });
+    hornPair(H, 'drHorn2', [[0.3, 0.1, -0.2], [0.42, 0.16, -0.48], [0.52, 0.1, -0.82], [0.56, 0.14, -1.05]], 0.07, 0.006, { rings: 9, seg: 16, round: 9 });
+    hornPair(H, 'drCheek', [[0.32, -0.16, -0.12], [0.44, -0.2, -0.36], [0.5, -0.17, -0.62]], 0.055, 0.004, { rings: 6, seg: 10, round: 8 });
+    hornPair(H, 'drCheek2', [[0.29, -0.3, -0.02], [0.39, -0.38, -0.2], [0.42, -0.38, -0.4]], 0.045, 0.004, { rings: 5, seg: 8, round: 8 });
+    hornPair(H, 'drBrow', [[0.27, 0.35, 0.2], [0.33, 0.46, 0.1], [0.37, 0.52, -0.06]], 0.04, 0.003, { rings: 4, seg: 8, round: 7 });
+    for (const [z, h, y] of [[1.16, 0.2, 0.15], [1.0, 0.13, 0.19], [0.86, 0.1, 0.21]]) H.add(part(spike(0x1a0a08, 0x8a6a4a), 0xffffff, { pos: [0, y, z], rot: [-0.45, 0, 0], scale: h, rough: 0.4, outline: false }));
+    if (fine()) {
+      for (let i = 0; i < 4; i++) H.add(part(blade(0x1a0a08, 0x7a3a22), 0xffffff, { pos: [0, [0.33, 0.32, 0.27, 0.13][i], [0.12, -0.08, -0.26, -0.42][i]], rot: [-0.55 - i * 0.12, 0, 0], scale: 0.26 + i * 0.05, rough: 0.4, outline: false }));
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) this.jaw.add(part(spike(0x1a0a08, 0x8a6a4a), 0xffffff, { pos: [s * (0.17 - i * 0.045), -0.13, 0.3 + i * 0.27], rot: [-2.5, 0, s * 0.35], scale: 0.2 - i * 0.03, rough: 0.4, outline: false }));
+    }
+    // Жар в глотке: мягкое свечение без видимого края
+    this.throat = new THREE.Mesh(G.sphere(0.34, 20, 14), haloGlow(0xff7a18, 1));
+    this.throat.userData.noBake = true;
+    this.throat.visible = false;
+    this.throat.position.set(0, -0.2, 0.42);
     H.add(this.throat);
     this.mouth.position.set(0, -0.2, 1.3);
     H.add(this.mouth);
 
-    // Лапы: передние и задние, с когтями
-    for (const [x, z, front] of [
-      [-0.95, 1.25, true],
-      [0.95, 1.25, true],
-      [-1.0, -1.15, false],
-      [1.0, -1.15, false],
-    ] as const) {
-      const hip = new THREE.Group();
-      hip.userData.anim = true;
-      hip.position.set(x, -0.1, z);
-      const tl = front ? 0.95 : 1.0;
-      hip.add(part(limb(front ? 0.44 : 0.52, 0.27, tl, 0.2, 12), red, { map, rough: 0.5 }));
-      const knee = new THREE.Group();
-      knee.userData.anim = true;
-      knee.position.y = -tl;
-      hip.add(knee);
-      if (fine()) knee.add(part(G.cone(0.08, 0.36, 6), 0x2a0a06, { pos: [0, 0.05, front ? -0.26 : 0.26], rot: [front ? -2.3 : 2.3, 0, 0], rough: 0.4 }));
-      const sl = hipY - tl - 0.12;
-      knee.add(part(limb(0.29, 0.21, sl, 0.12, 10), red, { map, rough: 0.5 }));
-      const foot = new THREE.Group();
-      foot.position.y = -sl;
-      foot.add(part(G.sphere(0.3, 10, 8), red, { scale: [1.1, 0.45, 1.3], map }));
-      for (const c of [-1, 0, 1]) foot.add(part(G.cone(0.06, 0.3, 6), claw, { pos: [c * 0.17, -0.02, 0.38], rot: [Math.PI / 2 + 0.3, 0, 0], rough: 0.3 }));
-      knee.add(foot);
-      B.add(hip);
-      this.legs.push({ hip, knee, ph: (x < 0) === front ? 0 : Math.PI, front });
-    }
-
-    // Крылья: огромные, сложены полураскрыто
+    // Крылья
     for (const s of [-1, 1]) {
-      const w = wing(5.2, 0x5a120c, 0x3a0a06, s);
+      const w = wyrmWing({ key: 'dragon', span: 5.2, arm: 0x7a180e, bone: 0x3a1410, edge: 0x3a0e0a, mid: 0x9c3a1c, root: 0x5a120c, glow: 0x340904 }, s);
       w.userData.anim = true;
-      w.position.set(s * 0.7, 0.76, 1.0);
+      w.position.set(s * 0.72, 0.78, 1.0);
       B.add(w);
-      // Плечевая мышца крыла: бугор на лопатке, из которого выходит кость
-      B.add(part(G.sphere(0.5, 16, 12), red, { pos: [s * 0.7, 0.72, 1.22], scale: [0.95, 0.72, 1.25], rot: [0.1, s * 0.25, -s * 0.5], map, rough: 0.5 }));
       this.wings.push(w);
     }
+  }
 
-    // Хвост: восемь звеньев с шипами и пикой на конце
-    this.tail = tail(8, 0.62, 0.14, 0.72, red, 1, map);
-    this.tail[0].position.set(0, 0.05, -2.0);
-    B.add(this.tail[0]);
-    const end = this.tail[this.tail.length - 1];
-    end.add(part(G.cone(0.35, 0.7, 4), 0x2a0a06, { pos: [0, 0, -0.85], rot: [-Math.PI / 2, 0, Math.PI / 4], scale: [1, 1, 0.35] }));
+  private heatThroat(k: number) {
+    this.throat.visible = k > 0.02;
+    this.throat.scale.set(0.75 + k * 0.35, 0.5 + k * 0.4, 0.6 + k * 0.9);
   }
 
   readonly dieRoll = 0.14;
@@ -878,7 +685,7 @@ class Dragon implements Creature {
     this.neck.forEach((g, i) => g.rotation.set((i === 0 ? -0.75 : 0.12) - rear * 0.16 + nk * (i === 0 ? 0.62 : i < n - 1 ? 0.05 : -0.12), Math.sin(d * 7 - i * 0.4) * 0.06 * (1 - nk) + nk * 0.07, 0));
     this.head.rotation.set(0.85 - rear * 0.95 - nk * 0.55, 0, nk * 0.16);
     this.jaw.rotation.x = 0.62 * rear + 0.12 + nk * 0.08;
-    (this.throat.material as THREE.MeshBasicMaterial).opacity = rear * 0.7 * (1 - nk);
+    this.heatThroat(rear * 0.7 * (1 - nk));
     this.wings.forEach((w, i) => {
       const s1 = i === 0 ? -1 : 1;
       const tr = Math.sin(d * 28) * 0.06 * rear;
@@ -929,7 +736,7 @@ class Dragon implements Creature {
       } else {
         const e = Math.sin(a * Math.PI);
         neck = 0.45 * e;
-        headX = 0.85 + 0.3 * e;
+        headX = 0.85 - 0.12 * e;
         jaw = a < 0.4 ? 0.8 : 0.8 * (1 - (a - 0.4) / 0.6);
       }
     }
@@ -938,7 +745,7 @@ class Dragon implements Creature {
         // Дыхание: голова опущена вперёд, пасть раскрыта, в горле жар
         const w = Math.min(1, k / 0.9);
         neck = 0.25 * w - 0.15 * (1 - w);
-        headX = 0.85 + 0.35 * w;
+        headX = 0.85 - 0.1 * w;
         jaw = 0.9 * w;
         throat = k < 0.9 ? w * 0.6 : 0.9 + Math.sin(t * 30) * 0.1;
         wingZ = 0.28;
@@ -989,8 +796,8 @@ class Dragon implements Creature {
         wingZ = -0.12;
         bodyY += Math.sin(beat - 0.7) * 0.28 * power;
         pitch = 0.06 + Math.cos(beat) * 0.04 * power;
-        neck = 0.95;
-        headX = 0.3;
+        neck = 0.5;
+        headX = 0.12;
         jaw = 0.1;
         neckYaw = Math.sin(t * 0.4) * 0.16;
         for (const L of this.legs) {
@@ -1006,8 +813,7 @@ class Dragon implements Creature {
     for (let i = 1; i < this.neck.length; i++) this.neck[i].rotation.set(0.12 + neck * 0.18, neckYaw * 0.5, 0);
     this.head.rotation.x = headX;
     this.jaw.rotation.x = jaw * 0.55;
-    (this.throat.material as THREE.MeshBasicMaterial).opacity = Math.min(1, throat);
-    this.throat.scale.setScalar(1 + throat * 0.8);
+    this.heatThroat(throat);
     for (const [i, w] of this.wings.entries()) {
       const sgn = i === 0 ? -1 : 1;
       w.rotation.set(0, sgn * wingY, sgn * (wingZ + flap));

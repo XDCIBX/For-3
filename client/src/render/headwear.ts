@@ -4,7 +4,7 @@ import { add, gem, PTRIM, RANK, STEEL, type Built, type GearPal } from './equipm
 import { braid, fine, rivetRing } from './details';
 import { DETAIL } from './detail';
 import { block, lathe, plate, tube } from './forge';
-import { FACE, headGeo, hoodGeo, hoodPoint, hoodRim, wolfHeadGeo, type HoodSpec } from './face';
+import { FACE, headGeo, hoodGeo, hoodPoint, hoodRim, skinAt, wolfHeadGeo, type HoodSpec } from './face';
 import { clipTris, featherGeo, lockBundle, type LockSpec } from './garments';
 import { chainTex, clothTex, furTex, hairTex, leatherTex, metalTex } from './textures';
 import { G, RARITY_HEX, part, toon } from './toon';
@@ -51,7 +51,43 @@ function flow(a: number, k0: number, k1: number, lift: number, sweep: number, w:
     pts.push([v.x, v.y, v.z]);
     if (i === 2) mid = [n.x, n.y, n.z];
   }
-  return { pts, facing: mid, w, thick };
+  return { pts, facing: mid, w: w * 1.15, thick: thick * 0.55 };
+}
+
+/** Прядь на затылке: от макушки вниз по черепу, кончик у шеи. a — от середины затылка вбок, y1 — докуда. */
+function fall(a: number, y0: number, y1: number, lift: number, w: number, flip = 0): LockSpec {
+  const pts: V3[] = [];
+  for (let i = 0; i <= 4; i++) {
+    const t = i / 4;
+    const y = y0 + (y1 - y0) * t;
+    const e = Math.sqrt(Math.max(0.05, 1 - (Math.max(y, y * 0.45) / 0.488) ** 2));
+    const k = e + lift * t + (i === 4 ? flip : 0);
+    pts.push([Math.sin(a) * 0.4 * k, y, -Math.cos(a) * 0.472 * k * (y < 0 ? 1 + y * 0.22 : 1)]);
+  }
+  return { pts, facing: [Math.sin(a), 0.25, -Math.cos(a)], w, thick: 0.4 };
+}
+
+/** Высота линии роста волос на долготе phi (та же, что у шапки `scalp`). */
+const growth = (phi: number, low: number, front: number) => front + (low - front) * THREE.MathUtils.smoothstep(Math.abs(phi), 0.75, 1.5) - 0.1 * THREE.MathUtils.smoothstep(Math.abs(phi), 1.9, 2.8);
+/** Пушок по линии роста: короткие тонкие пряди лежат назад и закрывают край шапки — лоб и виски без резкой границы. */
+function hairline(cls: keyof typeof FACE, low: number, front: number, to = 1.62): LockSpec[] {
+  const n = fine() ? 44 : 20;
+  const out: LockSpec[] = [];
+  for (let row = 0; row < 2; row++)
+    for (let i = 0; i < n; i++) {
+      const phi = ((i + row * 0.5) / (n - 1) - 0.5) * 2 * to;
+      const j = hash(i + row * 57);
+      const y = growth(phi, low, front) - 0.02 + row * 0.022 + (j - 0.5) * 0.014;
+      const sd = THREE.MathUtils.smoothstep(Math.abs(phi), 0.35, 1.2);
+      const s = Math.sign(phi) || 1;
+      const at = (dp: number, dy: number, o: number): V3 => {
+        const { p, n: nr } = skinAt(cls, phi + s * dp, Math.min(0.44, y + dy));
+        return [p.x + nr.x * o, p.y + nr.y * o, p.z + nr.z * o];
+      };
+      const { n: nm } = skinAt(cls, phi, y);
+      out.push({ pts: [at(0, 0, -0.004), at(0.03 + 0.09 * sd, 0.05 - 0.035 * sd, 0.02), at(0.06 + 0.2 * sd, 0.1 - 0.075 * sd, 0.034), at(0.1 + 0.34 * sd, 0.15 - 0.125 * sd, 0.036)], facing: [nm.x, nm.y, nm.z], w: 0.024 + j * 0.008, thick: 0.4 });
+    }
+  return out;
 }
 
 const scalpCache = new Map<string, THREE.BufferGeometry>();
@@ -113,11 +149,13 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
         a.push(flow(t * 2.5, 0.0, 0.5 + hash(i) * 0.15, 0.03 + hash(i + 9) * 0.03, 0.35, 0.05));
         if (i % 2 === 0) b.push(flow(t * 2.1 + 0.05, 0.12, 0.72, 0.045, 0.4, 0.055));
       }
-      for (let i = 0; i < n(13); i++) a.push(flow((i / (n(13) - 1) - 0.5) * 5.2, 0.42, 0.95, 0.035, 0, 0.055));
+      for (let i = 0; i < n(17); i++) (i % 3 ? a : b).push(fall((i / (n(17) - 1) - 0.5) * 3.3, 0.4 - hash(i) * 0.08, -0.17 - hash(i + 3) * 0.06, 0.05, 0.062, -0.02));
+      for (let i = 0; i < n(13); i++) (i % 2 ? a : b).push(fall((i / (n(13) - 1) - 0.5) * 2.9, 0.16, -0.27 - hash(i + 8) * 0.06, 0.07, 0.056, -0.06));
+      a.push(...hairline('warrior', -0.1, 0.3));
       // Чёлка-вихор надо лбом
       for (let i = 0; i < 6; i++) {
         const x = -0.16 + i * 0.055;
-        b.push({ pts: [[x, 0.31, 0.3], [x + 0.03, 0.4 + 0.02 * Math.sin(i), 0.36], [x + 0.1, 0.43, 0.27], [x + 0.17, 0.42, 0.12]], facing: [0.1, 0.7, 0.7], w: 0.045, thick: 0.9 });
+        b.push({ pts: [[x, 0.31, 0.3], [x + 0.03, 0.4 + 0.02 * Math.sin(i), 0.36], [x + 0.1, 0.43, 0.27], [x + 0.17, 0.42, 0.12]], facing: [0.1, 0.7, 0.7], w: 0.05, thick: 0.5 });
       }
       L('a', a, C);
       L('b', b, 0x77502e);
@@ -129,7 +167,9 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
       scalp(H, 'mage', C, -0.15);
       const a: LockSpec[] = [];
       for (const s of [-1, 1]) for (let i = 0; i < n(10); i++) a.push(flow(s * (0.06 + i * 0.13), 0.02, 0.8, 0.02 + hash(i + s) * 0.03, s * 0.75, 0.055, 0.5));
-      L('a', a, 0xf6f3ee);
+      for (let i = 0; i < n(15); i++) a.push(fall((i / (n(15) - 1) - 0.5) * 3.2, 0.45, 0.02, 0.05, 0.075));
+      a.push(...hairline('mage', -0.15, 0.3));
+      L('a', a, 0xfaf7f0);
       break;
     }
     case 'archer': {
@@ -142,7 +182,8 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
         const t = i / (n(17) - 1) - 0.5;
         (i % 3 ? a : b).push(flow(t * 2.9, 0.02, 0.62 + hash(i) * 0.2, 0.035 + hash(i + 4) * 0.045, t * 0.4 + 0.12, 0.055, 0.7));
       }
-      for (let i = 0; i < n(12); i++) a.push(flow((i / (n(12) - 1) - 0.5) * 4.6, 0.4, 0.98, 0.03, 0, 0.06));
+      for (let i = 0; i < n(12); i++) a.push(flow((i / (n(12) - 1) - 0.5) * 4.6, 0.4, 0.92, 0.03, 0, 0.06));
+      a.push(...hairline('archer', -0.12, 0.3));
       for (let i = 0; i < 9; i++) {
         const an = (i / 9) * Math.PI * 2;
         const [dx, dy] = [Math.cos(an) * 0.05, Math.sin(an) * 0.05];
@@ -157,9 +198,10 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
       // Седые дреды с костяными бусинами, откинуты назад
       const C = 0x57525e;
       scalp(H, 'summoner', C, -0.12);
+      L('h', hairline('summoner', -0.12, 0.3), C);
       const cnt = n(16);
       for (let i = 0; i < cnt; i++) {
-        const a = (i / (cnt - 1) - 0.5) * 3.7;
+        const a = (i / (cnt - 1) - 0.5) * 3.1;
         const f = flow(a, 0.03, 0.9, 0.03 + hash(i) * 0.05, a * 0.08, 0.05);
         const e = f.pts[f.pts.length - 1];
         const len = 0.24 + hash(i + 30) * 0.22;
@@ -177,7 +219,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
       const b: LockSpec[] = [];
       for (let i = 0; i < n(15); i++) {
         const t = i / (n(15) - 1);
-        const th = -0.62 + t * 2.5;
+        const th = -0.62 + t * 1.75;
         for (const s of [-1, 0, 1]) {
           const [y, z] = [Math.cos(th) * 0.46, -Math.sin(th) * 0.44];
           const up = 0.2 - Math.abs(t - 0.35) * 0.12;
@@ -205,9 +247,17 @@ export function hunterHair(H: THREE.Object3D) {
   const cnt = fine() ? 19 : 10;
   for (let i = 0; i < cnt; i++) {
     const t = i / (cnt - 1) - 0.5;
-    a.push(flow(t * 2.8, -0.03, 0.85, 0.05 + hash(i) * 0.05, t * 0.15, 0.052, 0.75));
-    if (i % 2) b.push(flow(t * 2.0, 0.1, 0.62, 0.11 + hash(i + 5) * 0.07, t * 0.2, 0.05, 0.9));
+    a.push(flow(t * 2.8, -0.03, 0.85, 0.022 + hash(i) * 0.03, t * 0.15 + 0.04 * Math.sin(i * 2.1), 0.056, 0.75));
+    if (i % 2) b.push(flow(t * 2.0 + 0.05 * Math.sin(i), 0.04 + 0.08 * hash(i), 0.7, 0.045 + hash(i + 5) * 0.05, t * 0.2, 0.052, 0.9));
   }
+  a.push(...hairline('hunter', -0.13, 0.3));
+  // Виски: пряди от линии роста назад, за ухо, и вниз — край волос мягкий, а не срезанный
+  for (const s of [-1, 1])
+    for (let i = 0; i < (fine() ? 8 : 4); i++) {
+      const y = 0.27 - i * 0.045;
+      const j = hash(i * 3 + s + 7);
+      a.push({ pts: [[s * (0.255 + i * 0.012), y, 0.235 - i * 0.016], [s * 0.365, y - 0.025, 0.09], [s * (0.395 + j * 0.012), y - 0.08, -0.1], [s * 0.36, y - 0.16 - j * 0.05, -0.29]], facing: [s, 0.12, 0.25], w: 0.05, thick: 0.6 });
+    }
   // Затылок: длинные пряди до плеч
   for (let i = 0; i < (fine() ? 13 : 7); i++) {
     const t = i / (fine() ? 12 : 6) - 0.5;

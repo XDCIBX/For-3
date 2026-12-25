@@ -49,7 +49,7 @@ const METAL_HEX = new Set([
   0xf0c04a, 0x7d8894, 0x8e9aa6, 0xe0e8f0, 0x6a6a6a, 0xd8dee4, 0xfff0a0, 0x6f7b85, 0x3a3a42,
 ]);
 const SKIN_HEX = new Set([0xffd3ac, 0xf5b98f, 0xe8b890, 0xffd0a8]);
-const ROUGH_BY_TEX: Record<string, number> = { cloth: 0.95, clothbrocade: 0.8, clothbraid: 0.7, leathergrain: 0.62, wood: 0.85, bark: 0.92, rock: 0.9, stone: 0.88, leaf: 0.8, grass: 0.95, shingle: 0.82, thatch: 0.97, plaster: 0.93, cobble: 0.9, ashlar: 0.88, board: 0.86 };
+const ROUGH_BY_TEX: Record<string, number> = { cloth: 0.95, clothbrocade: 0.8, clothbraid: 0.7, leathergrain: 0.62, wood: 0.85, bark: 0.92, rock: 0.9, stone: 0.88, leaf: 0.8, grass: 0.95, shingle: 0.82, thatch: 0.97, plaster: 0.93, cobble: 0.9, ashlar: 0.88, board: 0.86, thickhide: 0.66, dragonhide: 0.46 };
 
 /** Приглушаем «конфетные» цвета: чуть меньше насыщенности и яркости — ближе к натуральным. */
 export function natural(c: THREE.Color): THREE.Color {
@@ -144,7 +144,7 @@ export function charMat(rim: boolean): THREE.MeshStandardMaterial {
       stub.needsUpdate = true;
     }
     m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: stub, normalMap: stub, envMapIntensity: 0.55 });
-    m.normalScale.set(0.6, 0.6);
+    m.normalScale.set(0.95, 0.95);
     m.userData.surface = surfaceOf(0xffffff, {});
     m.userData.hex = 0xffffff;
     const mat = m;
@@ -359,6 +359,11 @@ export function part(
   color: THREE.ColorRepresentation,
   opts: ToonOpts & { outline?: number | false; pos?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number] | number } = {},
 ): THREE.Mesh {
+  // Геометрия со своим тоном в вершинах (пряди волос и шерсти): цвет детали умножается на него
+  if (geo.userData.tinted && !opts.vertexColors) {
+    opts = { ...opts, vertexColors: true };
+    color = natural(new THREE.Color(color)).getHex();
+  }
   const m = new THREE.Mesh(geo, toon(color, opts));
   if (opts.pos) m.position.set(...opts.pos);
   if (opts.rot) m.rotation.set(...opts.rot);

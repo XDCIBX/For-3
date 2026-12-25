@@ -23,26 +23,59 @@ export const fine = () => DETAIL.level >= 2;
 export const finest = () => DETAIL.level >= 3;
 
 /**
- * Юбка или мантия со складками: усечённый конус, по окружности — волны, к подолу глубже,
- * подол неровный. y=0 — середина по высоте (как у CylinderGeometry).
+ * Волна складок по кругу: округлые гребни и узкие глубокие долины, складки разной ширины и глубины. −1…1, период — полный круг.
  */
+export function skirtWave(a: number, folds: number): number {
+  const p = (a + (0.9 / folds) * Math.sin(a * 2 + 0.7) + (0.5 / folds) * Math.sin(a * 3 + 2.1)) * folds;
+  const main = 2 * Math.sqrt(Math.cos(p / 2) ** 2 + 0.015) - 1;
+  return main * (0.78 + 0.22 * Math.sin(a * 2 + 0.4)) + 0.16 * Math.sin(p * 2 + 1.3);
+}
+
+/** Точка юбки foldedSkirt: a — угол (0 — спереди), t — доля высоты сверху вниз, lift — отступ наружу. */
+export function skirtAt(rTop: number, rBot: number, h: number, folds: number, amp: number, a: number, t: number, lift = 0): [number, number, number] {
+  const w = skirtWave(a, folds);
+  // Складки начинаются почти от пояса и книзу раскрываются
+  const r = rTop + (rBot - rTop) * t + w * amp * Math.pow(t, 1.3) + lift;
+  return [Math.sin(a) * r, h / 2 - t * h - (w * 0.5 + 0.5) * amp * 0.5 * t * t * t, Math.cos(a) * r];
+}
+
+/** Юбка/подол мантии: волнистые складки, усиливающиеся к низу; тень в глубине складок — в цвете вершин. */
 export function foldedSkirt(rTop: number, rBot: number, h: number, folds = 10, amp = 0.03): THREE.BufferGeometry {
   return cached(`skirt|${rTop}|${rBot}|${h}|${folds}|${amp}`, () => {
-    const radial = Math.max(folds * 4, seg(24));
-    const g = new THREE.CylinderGeometry(rTop, rBot, h, radial, 6, true);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const t = 0.5 - y / h; // 0 — верх, 1 — подол
-      const a = Math.atan2(x, z);
-      const r = Math.hypot(x, z);
-      const wave = Math.sin(a * folds) * 0.7 + Math.sin(a * folds * 2.3 + 1.3) * 0.3;
-      const nr = r + wave * amp * t * t;
-      p.setXYZ(i, (x / r) * nr, y - (wave * 0.5 + 0.5) * amp * 0.8 * t * t * t, (z / r) * nr);
+    const nu = Math.max(folds * (DETAIL.level >= 2 ? 10 : 6), seg(24));
+    const nv = DETAIL.level >= 2 ? 9 : 5;
+    const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+    for (let j = 0; j <= nv; j++)
+      for (let i = 0; i <= nu; i++) {
+        const a = (i / nu) * Math.PI * 2;
+        const t = j / nv;
+        pos.push(...skirtAt(rTop, rBot, h, folds, amp, a, t));
+        uv.push(i / nu, 1 - t);
+        const k = 1 - 0.42 * Math.min(1, t * 1.6) * Math.max(0, 0.35 - skirtWave(a, folds)) / 1.35;
+        col.push(k, k * 0.985, k * 0.99);
+      }
+    const w = nu + 1;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const q = j * w + i;
+      idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
     }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
     g.computeVertexNormals();
+    const n = g.attributes.normal;
+    for (let j = 0; j <= nv; j++) {
+      const p = j * w, q = p + nu;
+      const v = new THREE.Vector3(n.getX(p) + n.getX(q), n.getY(p) + n.getY(q), n.getZ(p) + n.getZ(q)).normalize();
+      n.setXYZ(p, v.x, v.y, v.z);
+      n.setXYZ(q, v.x, v.y, v.z);
+    }
     // Двусторонность без DoubleSide (склейка её не поддерживает): внутренняя сторона — копия с обратными гранями
-    return withBackFaces(g, 0.006);
+    const out = withBackFaces(g, 0.006);
+    out.userData.tinted = true;
+    return out;
   });
 }
 
@@ -52,7 +85,7 @@ export function foldedSkirt(rTop: number, rBot: number, h: number, folds = 10, a
  */
 export function skirtBand(rTop: number, rBot: number, h: number, folds: number, amp: number, t0: number, t1: number, a0: number, a1: number, lift = 0.006): THREE.BufferGeometry {
   return cached(`skband|${rTop}|${rBot}|${h}|${folds}|${amp}|${t0}|${t1}|${a0}|${a1}|${lift}`, () => {
-    const na = Math.max(4, Math.ceil((Math.abs(a1 - a0) / (Math.PI * 2)) * Math.max(folds * 8, seg(32))));
+    const na = Math.max(4, Math.ceil((Math.abs(a1 - a0) / (Math.PI * 2)) * Math.max(folds * (DETAIL.level >= 2 ? 10 : 6), seg(24))));
     const nt = Math.max(1, Math.ceil((t1 - t0) * 12));
     const pos: number[] = [];
     const uv: number[] = [];
@@ -61,10 +94,7 @@ export function skirtBand(rTop: number, rBot: number, h: number, folds: number, 
       const t = t0 + ((t1 - t0) * j) / nt;
       for (let i = 0; i <= na; i++) {
         const a = a0 + ((a1 - a0) * i) / na;
-        const wave = Math.sin(a * folds) * 0.7 + Math.sin(a * folds * 2.3 + 1.3) * 0.3;
-        const r = rTop + (rBot - rTop) * t + wave * amp * t * t + lift;
-        const y = h / 2 - t * h - (wave * 0.5 + 0.5) * amp * 0.8 * t * t * t;
-        pos.push(Math.sin(a) * r, y, Math.cos(a) * r);
+        pos.push(...skirtAt(rTop, rBot, h, folds, amp, a, t, lift));
         uv.push((a - a0) * 2, (t - t0) * h * 4);
       }
     }

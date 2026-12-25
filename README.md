@@ -238,8 +238,8 @@ npm run ios         # сборка + cap sync + открыть Xcode
 
 ### Иконки и заставка
 
-Исходники — в `client/assets` (рендерятся из моделей игры страницей `client/dev/icon.html`). Пересоздать все
-размеры: `npx @capacitor/assets generate --android --ios`.
+Иконка рендерится из модели красного дракона: `node tools/art/icon.cjs` (нужен dev-сервер) пишет исходники в
+`client/assets`, `python3 tools/art/icons.py` — все размеры для Android, iOS и ПК. Заставки — `tools/art/brand.cjs`.
 
 ## Правила в числах
 

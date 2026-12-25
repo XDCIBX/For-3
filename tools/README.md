@@ -36,7 +36,7 @@
 | `wake.cjs <sleep\|fast\|cancel\|room\|near> <порт> [WxH] [язык] [качество]` | Экран пробуждения сервера: спящий, быстрый, отмена, нет комнаты, нет никого в домашней сети (`OUT=` — папка снимков) |
 | `seq.cjs <имя> <query> <умение> <времена>` | Покадровая съёмка удара в `client/dev/preview.html?freeze=1` |
 | `poses.cjs` | Снимки превью героев/мобов/оружия |
-| `fullrun.cjs <класс> [с волны]` | Прогон всех 25 волн и осад в браузере: ошибки страницы, геометрии, текстуры, heap, FPS |
+| `fullrun.cjs <класс> [с волны]` | Прогон всех 25 волн и осад в браузере: ошибки страницы, геометрии, текстуры, heap, FPS; `PORT=`, `MIN=` — предел в минутах (45), если его не хватило — напишет |
 | `cycle.cjs` | Три игры подряд в одной вкладке: утечки между играми, выход через меню паузы |
 | `views.cjs <префикс> <фаза> "<имя:x,y,z>tx,ty,tz>fov;…"` | Снимок любого места игры: `battle tavern perk town world siege_prep siege`; `имя:me` — игровая камера с интерфейсом, `@имя` — от героя; `Q=`, `R=` волна, `WH=`, `LV=` уровни поселения, `GO=x,z`, `CAMP=boar` |
 | `sheet.cjs` | Лист любых моделей рядом (описание — в начале файла) |
@@ -48,6 +48,7 @@
 | `companions.cjs <имя> <query> [WxH]` | Спутники (`client/dev/companions.html`): `ids=`, `views=состояние:поворот:время`, `el=`, `zoom=`, `detail=` |
 | `water.cjs <имя> <query> [WxH]` | Вода (`client/dev/water.html`): `views=shore\|close\|far\|top\|pond:секунда`, `detail=`, `ang=`, `open=1`, `cols=` |
 | `preview.cjs <имя> <query> [WxH]` | Снимок `client/dev/preview.html` (`cls=`, `mobs=`, `detail=1..3`, `zoom=`, `ly=`, `rot=`, `rots=` — поворот каждого героя) |
+| `studio.cjs <имя> <query> [WxH]` | Самый быстрый осмотр (секунды): `client/dev/studio.html` — модели крупно с нескольких сторон (`m=warrior,mage,troll,dragon…`, `view=face\|bust\|full`, `rots=`, `zoom=`, `detail=`, `layout=cols`, `armor=`, `helm=`, `boots=`, `w=`, `r=`, `path=` через запятую, `demon`, `beast`). Запрос с `s=` открывает `client/dev/scene.html` — сцену целиком без игры: `s=town\|siege\|lair\|island`, `lv=` уровни, `cams=x,y,z>tx,ty,tz>fov;…`, `put=моб:x:z:поворот,…` |
 | `perf.cjs <качество> <волна> [WxH]` | Нагрузка кадра в бою: время JS, подготовка отрисовки, отрисовки и треугольники за кадр (с тенями) |
 | `smooth.cjs [world\|волна] [сек]` | Плавность бега: доля рваных кадров у своего героя, ботов и мобов; `NET=80` — задержка сети, `PORT=` |
 | `gate.cjs <имя> <уровень стен> [качество] [out\|in]` | Ворота города: кадры открытия и проход героя туда и обратно |
@@ -81,6 +82,7 @@
 - `logo.py` — логотип `client/src/ui/logo.svg` (нужен fontTools);
 - `worldmap.ts` — рисованная карта `client/src/ui/worldmap.svg` по настоящему открытому миру: из `shared/` — `npx tsx ../tools/art/worldmap.ts`;
 - `brand.cjs [папка]` — `logo_1280x720.png` и заставки iOS/Android (sharp в `NODE_PATH` сжимает их в 7 раз);
+- `icon.cjs` → `icons.py` — иконка приложения из модели дракона и все её размеры (Android, iOS, ПК);
 - `capsules.py` — капсулы магазина и библиотеки из `ka_wide.png`, `ka_tall.png`, `ka_hero.png` (`keyart.cjs`) и логотипа → `steam/art/`.
 
 ## Steam (`tools/steam`)

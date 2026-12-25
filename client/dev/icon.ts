@@ -36,7 +36,7 @@ if (!fg) {
   scene.background = t;
 }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.35;
 scene.add(new THREE.HemisphereLight(0xffd0a0, 0x4a1008, 1.1));
 const sun = new THREE.DirectionalLight(0xffe0b0, 3.2);
 sun.position.set(4, 8, 9);

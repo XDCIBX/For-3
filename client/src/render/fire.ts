@@ -6,12 +6,14 @@ import * as THREE from 'three';
  * сложением цветов пламя на песке пропадало). Материал один на все костры, фаза — от места.
  */
 const time = { value: 0 };
-let mat: THREE.ShaderMaterial | null = null;
-let geo: THREE.BufferGeometry | null = null;
+const mats: (THREE.ShaderMaterial | undefined)[] = [];
+const geos = new Map<number, THREE.BufferGeometry>();
 
-function fireMaterial(): THREE.ShaderMaterial {
-  return (mat ??= new THREE.ShaderMaterial({
+/** carried — огонь на движущемся существе: фаза своя (из геометрии), иначе на ходу языки мелькали бы. */
+function fireMaterial(carried = false): THREE.ShaderMaterial {
+  return (mats[+carried] ??= new THREE.ShaderMaterial({
     uniforms: { uTime: time },
+    defines: carried ? { CARRIED: 1 } : {},
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -22,6 +24,9 @@ function fireMaterial(): THREE.ShaderMaterial {
     vertexShader: /* glsl */ `
       varying vec2 vP;
       varying float vPh;
+      #ifdef CARRIED
+        attribute float phase;
+      #endif
       void main() {
         mat4 m = modelMatrix;
         #ifdef USE_INSTANCING
@@ -33,7 +38,11 @@ function fireMaterial(): THREE.ShaderMaterial {
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), camUp, 0.45));
         vP = position.xy;
-        vPh = fract(c.x * 0.37 + c.z * 0.73) * 31.0;
+        #ifdef CARRIED
+          vPh = phase;
+        #else
+          vPh = fract(c.x * 0.37 + c.z * 0.73) * 31.0;
+        #endif
         gl_Position = projectionMatrix * viewMatrix * vec4(c + (right * position.x * 0.46 + up * (position.y * 1.2 - 0.06)) * s, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -53,13 +62,22 @@ function fireMaterial(): THREE.ShaderMaterial {
         // Качание растёт к верхушке
         float x = vP.x + (a - 0.5) * 1.15 * y + (b - 0.5) * 0.35 * y;
         // Капля: широкая внизу, сходится кверху; язычки разной высоты
-        float top = 0.72 + 0.28 * n(vec2(x * 2.6 + vPh, t * 1.6));
+        float top = 0.58 + 0.42 * n(vec2(x * 3.4 + vPh, t * 1.6));
         float k = clamp(y / top, 0.0, 1.0);
-        float w = 0.74 * pow(1.0 - k, 0.72) * smoothstep(-0.25, 0.22, y);
-        float d = (w - abs(x)) / 0.74 - b * 0.34 * k;
+        #ifdef CARRIED
+          // Снизу язык сходит на нет: опоры у него нет
+          float foot = smoothstep(-0.03, 0.24, y);
+        #else
+          float foot = smoothstep(-0.25, 0.22, y);
+        #endif
+        float w = 0.74 * pow(1.0 - k, 0.72) * foot;
+        // Струи: узкие вытянутые волокна бегут вверх, к кромке рвут пламя на лоскуты
+        float st = n(vec2(x * 7.5 + vPh * 1.7, y * 2.6 - t * 4.4));
+        float st2 = n(vec2(x * 15.0 - vPh, y * 6.0 - t * 6.2));
+        float d = (w - abs(x)) / 0.74 - b * 0.34 * k - (st * 0.3 + st2 * 0.12) * (0.25 + 0.95 * k);
         float al = smoothstep(0.0, 0.1, d);
         if (al < 0.01) discard;
-        float hot = clamp(d * 1.25 - y * 0.5 + 0.12, 0.0, 1.0);
+        float hot = clamp(d * 1.25 - y * 0.42 + 0.12 + (st - 0.5) * 0.4, 0.0, 1.0);
         vec3 c = mix(vec3(0.86, 0.1, 0.01), vec3(1.0, 0.36, 0.02), smoothstep(0.0, 0.3, hot));
         c = mix(c, vec3(1.25, 0.8, 0.14), smoothstep(0.24, 0.56, hot));
         c = mix(c, vec3(1.6, 1.4, 0.75), smoothstep(0.56, 0.9, hot));
@@ -71,9 +89,12 @@ function fireMaterial(): THREE.ShaderMaterial {
   }));
 }
 
-function fireGeo(): THREE.BufferGeometry {
+function fireGeo(phase = -1): THREE.BufferGeometry {
+  let geo = geos.get(phase);
   if (geo) return geo;
   geo = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
+  if (phase >= 0) geo.setAttribute('phase', new THREE.Float32BufferAttribute([phase, phase, phase, phase].map((v) => v * 4.7), 1));
+  geos.set(phase, geo);
   // Щит разворачивает шейдер — границы для отсечения берём с запасом
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1.3);
   return geo;
@@ -84,8 +105,9 @@ const tick = () => (time.value = (performance.now() / 1000) % 600);
 /** Один костёр или факел. */
 export class Flame {
   readonly group = new THREE.Group();
-  constructor(scale = 1) {
-    const m = new THREE.Mesh(fireGeo(), fireMaterial());
+  /** phase ≥ 0 — огонь несёт существо: номер языка (0…7) задаёт его рисунок. */
+  constructor(scale = 1, phase = -1) {
+    const m = new THREE.Mesh(fireGeo(phase), fireMaterial(phase >= 0));
     m.userData.noBake = m.userData.noAO = true;
     this.group.add(m);
     this.group.scale.setScalar(scale);

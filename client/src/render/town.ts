@@ -1,17 +1,21 @@
 import * as THREE from 'three';
-import { BUILDINGS, GATE_ARC, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
+import { BUILDINGS, GATE_ARC, Rng, YARD_PROPS, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
-import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, leafTex, repeated, rockTex, stoneTex, thatchTex, trackTex, woodTex } from './textures';
+import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex,  repeated, rockTex, stoneTex, thatchTex, trackTex, woodTex } from './textures';
 import { IRON, arcWallGeo, gableRoof, roundTower, wbox, wcyl } from './architecture';
 import { plate } from './forge';
 import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
 import { bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
-import { dirtPatch, ribbon, trackMat } from './tracks';
-import { finishStage, makeSun, skyTexture, type Stage } from './env';
+import { dirtPatch, noise2, ribbon, trackMat } from './tracks';
+import { DETAIL, count } from './detail';
+import { boulderGeo } from './rocks';
+import { groundMat, plantBushes, plantFlowers, plantGrass, plantTrees, type PlantedTree, type Sprout } from './flora';
+import { finishStage, makeSun, motes, skyTexture, type Stage } from './env';
 import { Flame } from './fire';
 import type { Particles } from './particles';
 import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
+import { buildTent } from './tent';
 import { CityGate, type GateEvent } from './gate';
 
 /**
@@ -38,27 +42,6 @@ const SPOTS: Record<BuildingId, { x: number; z: number; rot: number }> = {
   catapults: { x: 7.9, z: 3.3, rot: -0.5 },
 };
 const ARMY = new Set<BuildingId>(['spearmen', 'bowmen', 'knights', 'catapults']);
-
-/** Дерево для окрестностей города: ствол с корнями, крона из нескольких шапок (лиственное) или ярусы хвои. */
-export function addTree(parent: THREE.Object3D, x: number, z: number, k: number, pine: boolean) {
-  const g = new THREE.Group();
-  const bark = barkTex();
-  g.add(part(G.cyl(0.16 * k, 0.3 * k, 1.7 * k, 8), 0x6a4428, { pos: [0, 0.85 * k, 0], map: bark }));
-  if (fine()) for (let i = 0; i < 3; i++) {
-    const a = i * 2.1 + x;
-    g.add(part(G.cone(0.12 * k, 0.5 * k, 5), 0x5a3a22, { pos: [Math.cos(a) * 0.25 * k, 0.12 * k, Math.sin(a) * 0.25 * k], rot: [Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2], map: bark, outline: false }));
-  }
-  const leaf = leafTex();
-  if (pine) {
-    for (let i = 0; i < 4; i++) g.add(part(G.cone((1.55 - i * 0.32) * k, (1.5 - i * 0.18) * k, 9), i % 2 ? 0x3a7a3a : 0x2f6a34, { pos: [0, (1.5 + i * 0.75) * k, 0], map: leaf }));
-  } else {
-    for (const [dx, dy, dz, r, c] of [[0, 2.3, 0, 1.25, 0x5a9a3a], [0.7, 1.9, 0.35, 0.9, 0x4e8c34], [-0.65, 2.0, -0.25, 0.95, 0x5a9a3a], [0.1, 3.0, -0.1, 0.85, 0x66a842], [-0.2, 1.8, 0.7, 0.7, 0x4e8c34]] as const) g.add(part(G.ico(r * k, 1), c, { pos: [dx * k, dy * k, dz * k], map: leaf }));
-  }
-  g.position.set(x, 0, z);
-  g.rotation.y = x * 1.7 + z;
-  g.traverse((o) => (o.castShadow = true));
-  parent.add(g);
-}
 
 /** Рыночная лавка: столбы, полосатый навес, прилавок с товаром. */
 function stall(x: number, z: number, ry: number, col: number): THREE.Group {
@@ -135,41 +118,134 @@ function lampPost(x: number, z: number): THREE.Group {
   return g;
 }
 
+/** Свободно ли место во дворе и вокруг города: не на домах, площади, тропах, дороге, стене и плацу. pad — запас. */
+function openSpot(x: number, z: number, pad: number): boolean {
+  if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.35 + pad) return false;
+  if (Math.abs(x) < 1.35 + pad && z > PLAZA.z) return false;
+  if (Math.abs(Math.hypot(x - WALL_C.x, z - WALL_C.z) - WALL_R) < 0.85 + pad) return false;
+  for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) {
+    const s = TOWN_SPOTS[b];
+    if (Math.hypot(x - s.x, z - s.z) < 2.35 + pad) return false;
+    // Тропинка от площади к дому
+    const dx = s.x - PLAZA.x, dz = s.z - PLAZA.z;
+    const t = Math.max(0, Math.min(1, ((x - PLAZA.x) * dx + (z - PLAZA.z) * dz) / (dx * dx + dz * dz)));
+    if (Math.hypot(PLAZA.x + dx * t - x, PLAZA.z + dz * t - z) < 0.75 + pad) return false;
+  }
+  for (const [px, pz, r] of YARD_PROPS) if (Math.hypot(x - px, z - pz) < r + pad) return false;
+  return true;
+}
+
+/** Высота луга вокруг города: у стен ровно, дальше — пологие холмы; поле боя перед воротами осады совсем плоское. */
+function meadowY(x: number, z: number, openFront: boolean): number {
+  const r = Math.hypot(x, z + 3);
+  const front = openFront && z > 0 ? 14 : 0;
+  const k = THREE.MathUtils.smoothstep(r, 25 + front, 58 + front);
+  return k * (5.5 + 3.4 * noise2(x * 0.55 + 7, z * 0.55)) + THREE.MathUtils.smoothstep(r, 18, 24) * (1 - k) * noise2(x * 1.3, z * 1.3) * 0.12 * (openFront ? THREE.MathUtils.smoothstep(-z, 0, 6) : 1);
+}
+
 /** Небо, свет, луг, холмы и лес вокруг города (сцены поселения и осады). */
 function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generator<void, THREE.DirectionalLight> {
-  s.background = skyTexture('#5a9ad8', '#cfe6f2', '#f6e2b8');
-  s.fog = new THREE.Fog(0xcfe0e8, 60, 120);
-  s.add(new THREE.HemisphereLight(0xe6ecf2, 0x5a6a3a, 0.58));
-  const sun = makeSun(2.3, 0xfff0d0, [14, 24, 12], openFront ? 36 : 22, 2048);
+  s.background = skyTexture('#4f8fd0', '#cfe2ea', '#f6dfb0');
+  s.fog = new THREE.Fog(0xcddde0, 46, 125);
+  s.add(new THREE.HemisphereLight(0xdfe9f4, 0x66703c, 0.5));
+  // Тёплое солнце сбоку и невысоко: фасады освещены, от домов и деревьев — длинные мягкие тени
+  const sun = makeSun(2.75, 0xffe6bc, [-17, 21, 14], openFront ? 36 : 23, 2048);
   s.add(sun, sun.target);
-  const grass = new THREE.Mesh(new THREE.CircleGeometry(70, 64).rotateX(-Math.PI / 2), toon(0x7aa84a, { map: repeated(grassTex(), 16, 16) }));
-  grass.receiveShadow = true;
-  s.add(grass);
-  const deco = new THREE.Group();
-  let r0 = seed;
-  const rnd = () => ((r0 = (r0 * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 46; i++) {
-    const a = rnd() * Math.PI * 2;
-    if (Math.sin(a) > 0.55) continue; // не загораживаем вид спереди
-    const r = WALL_R + 3.5 + rnd() * 12;
-    addTree(deco, WALL_C.x + Math.cos(a) * r, WALL_C.z + Math.sin(a) * r, 0.9 + rnd() * 0.7, rnd() < 0.5);
-  }
-  if (openFront) {
-    // Поле боя перед воротами открыто, по бокам — перелески
-    for (let i = 0; i < 18; i++) {
-      const side = i % 2 ? 1 : -1;
-      addTree(deco, side * (16 + rnd() * 14), 8 + rnd() * 26, 0.9 + rnd() * 0.6, rnd() < 0.6);
+  // Луг: пятна трёх трав, вытоптанная земля у ворот и под стенами, мягкие холмы вдали
+  const rings = [0, 34, 46, 60][DETAIL.level], segs = [0, 64, 96, 128][DETAIL.level], R = 82;
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], det: number[] = [], idx: number[] = [];
+  const A = new THREE.Color(0x71924e), B = new THREE.Color(0x5c7a40), C = new THREE.Color(0x8fa560), D = new THREE.Color(0x9a8058), c = new THREE.Color();
+  for (let i = 0; i <= rings; i++)
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      const r = Math.pow(i / rings, 1.25) * R;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r - 3;
+      pos.push(x, meadowY(x, z, openFront), z);
+      uv.push(x / 3.2, z / 3.2);
+      const n = noise2(x * 1.6, z * 1.6);
+      c.copy(A).lerp(n > 0 ? C : B, Math.abs(n) * 0.85);
+      let g = 1;
+      const w = Math.abs(r - WALL_R);
+      if (w < 2.2) {
+        const k = (1 - w / 2.2) * 0.75 * (0.7 + 0.3 * noise2(x * 4, z * 4));
+        c.lerp(D, k);
+        g = 1 - k * 0.9;
+      }
+      const gate = Math.hypot(x, (z - GATE_POS.z - 1.5) * 0.7);
+      if (gate < 4) {
+        const k = (1 - gate / 4) * 0.8;
+        c.lerp(D, k);
+        g = Math.min(g, 1 - k);
+      }
+      col.push(c.r, c.g, c.b);
+      det.push(g);
     }
+  for (let i = 0; i < rings; i++)
+    for (let j = 0; j < segs; j++) {
+      const a = i * segs + j, b = i * segs + ((j + 1) % segs);
+      if (i > 0) idx.push(a, b, a + segs);
+      idx.push(b, b + segs, a + segs);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('detail', new THREE.Float32BufferAttribute(det, 1));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const ground = new THREE.Mesh(geo, groundMat());
+  ground.receiveShadow = true;
+  s.add(ground);
+  yield;
+  const rng = new Rng(seed);
+  // Лес кольцом: у стен — отдельные дубы и берёзы с подлеском, дальше гуще и хвойный
+  const trees: PlantedTree[] = [];
+  const free = (x: number, z: number, gap: number) => trees.every((t) => Math.hypot(t.x - x, t.z - z) > gap);
+  const plant = (x: number, z: number, scale: number, variant: number, gap: number) => {
+    if (free(x, z, gap)) trees.push({ x, z, y: meadowY(x, z, openFront) - 0.05, rot: rng.range(0, 6.28), scale, variant });
+  };
+  const N = [0, 60, 84, 110][DETAIL.level];
+  for (let i = 0; i < N; i++) {
+    const a = rng.range(0, Math.PI * 2);
+    if (Math.sin(a) > (openFront ? 0.35 : 0.62)) continue; // не загораживаем вид спереди
+    const far = i % 3 !== 0;
+    const r = WALL_R + (far ? rng.range(9, 27) : rng.range(3.6, 9));
+    plant(WALL_C.x + Math.cos(a) * r, WALL_C.z + Math.sin(a) * r, rng.range(0.95, 1.5), far && rng.chance(0.55) ? 0 : rng.chance(0.65) ? 1 : 2, 2.3);
   }
-  for (const [x, z, sx, sy] of [[-40, -40, 22, 7], [-8, -52, 30, 10], [30, -44, 24, 8], [52, -16, 18, 6], [-55, -8, 16, 6]] as const) {
-    const hill = new THREE.Mesh(G.sphere(1, 20, 10), toon(0x6a9a4a, { map: repeated(grassTex(), 4, 2) }));
-    hill.scale.set(sx, sy, sx * 0.7);
-    hill.position.set(x, -1, z);
-    deco.add(hill);
+  // Поле боя перед воротами открыто, по бокам — перелески
+  if (openFront) for (let i = 0; i < 26; i++) plant((i % 2 ? 1 : -1) * rng.range(17, 31), rng.range(6, 36), rng.range(0.9, 1.4), rng.chance(0.5) ? 0 : rng.chance(0.6) ? 1 : 2, 2.4);
+  plantTrees(s, trees);
+  yield;
+  const bushes: Sprout[] = [];
+  for (let i = 0; i < count(34); i++) {
+    const a = rng.range(0, Math.PI * 2), r = WALL_R + rng.range(1.7, 9);
+    const x = Math.cos(a) * r, z = WALL_C.z + Math.sin(a) * r;
+    if (Math.abs(x) < (openFront ? 13 : 5) && z > 8) continue; // по полю боя ходят войска
+    bushes.push({ x, z, rot: rng.range(0, 6.28), scale: rng.range(0.8, 1.5), color: rng.pick([0x3a6a30, 0x447a36, 0x335f2c]), berries: rng.chance(0.3) });
+  }
+  plantBushes(s, bushes);
+  const grass: { x: number; z: number; k?: number }[] = [];
+  const gn = [0, 900, 1500, 2600][DETAIL.level];
+  for (let i = 0; i < gn; i++) {
+    const a = rng.range(0, Math.PI * 2), r = WALL_R + 0.8 + Math.pow(rng.next(), 1.4) * 13;
+    const x = Math.cos(a) * r, z = WALL_C.z + Math.sin(a) * r;
+    if (Math.abs(x) < 1.7 && z > 0) continue;
+    if (openFront && z > 11 && Math.abs(x) < 13 && rng.chance(0.75)) continue; // поле боя вытоптано
+    grass.push({ x, z, k: 1.15 });
+  }
+  plantGrass(s, grass, seed + 3);
+  yield;
+  // Валуны у опушки
+  const deco = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const a = rng.range(0, Math.PI * 2), r = WALL_R + rng.range(2.4, 11), k = rng.range(0.35, 0.95);
+    const x = Math.cos(a) * r, z = WALL_C.z + Math.sin(a) * r;
+    if (Math.abs(x) < (openFront ? 14 : 6) && z > 8) continue;
+    deco.add(part(boulderGeo(1 + (i % 7), i % 2 === 0), rng.pick([0x8c8e8c, 0x86888a, 0x958f84]), { pos: [x, k * 0.25, z], scale: [k * 1.15, k * 0.85, k], rot: [0, rng.range(0, 6.28), 0], map: rockTex(), vertexColors: true, outline: false }));
   }
   s.add(deco);
-  yield;
-  yield* bakeStaticSteps(deco, 12);
+  yield* bakeStaticSteps(deco, 14);
+  if (DETAIL.level >= 2) s.add(motes({ count: DETAIL.level >= 3 ? 220 : 120, color: 0xfff2c0, color2: 0xe8ffd0, size: 0.07, area: 30, height: 6, rise: 0.06, drift: 1, flicker: 0.6 }));
   return sun;
 }
 
@@ -249,9 +325,20 @@ export class CityModel {
       const up = !first && lvl > this.levels[b];
       this.levels[b] = lvl;
       this.rebuild(b);
-      if (up) this.pop.set(b, 0);
+      if (up) {
+        this.pop.set(b, 0);
+        this.raised = b;
+      }
       yield;
     }
+  }
+
+  /** Что улучшили с прошлого вопроса — туда посмотрит камера. */
+  private raised: BuildingId | null = null;
+  takeRaised(): BuildingId | null {
+    const b = this.raised;
+    this.raised = null;
+    return b;
   }
 
   /** Идёт «вырастание» улучшенного дома — его надо доиграть, даже если город далеко. */
@@ -315,6 +402,12 @@ export class CityModel {
       const rib = ribbon(new THREE.CatmullRomCurve3([at(0, 0), at(0.4, bend * 0.5), at(0.7, bend), at(1, 0)]), 0.6, 0.32, trail, { vLen: 4, from: PLAZA.r - 0.2, y: 0.022, jitter: 0.8 });
       if (rib) s.add(rib);
     }
+    // У домов земля вытоптана
+    for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) {
+      const d = dirtPatch(b === 'shrine' ? 2.9 : 3.2, 0.014, 0xe6dcc4);
+      d.position.set(SPOTS[b].x * 0.95, 0, SPOTS[b].z * 0.95 + 0.2);
+      s.add(d);
+    }
     // Мощёная дорога от ворот наружу
     const roadEnd = this.opts.outerRoad === false ? 11 : 30;
     path(0, 4.6, 0, roadEnd, 2.4, toon(0xa89e90, { map: repeated(cobbleTex(), 1.5, Math.round((roadEnd - 4.6) / 1.6)) }));
@@ -337,32 +430,39 @@ export class CityModel {
   }
 
   private buildDecor() {
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const props: [number, number][] = [[-4.6, -2.0], [4.6, -2.0], [-1.7, -4.4], [1.7, -4.4], [-9.6, -4.9], [9.6, -4.9]];
-    // Камни и кусты у площади
-    for (let i = 0; i < 16; i++) {
-      const a = rnd() * Math.PI * 2;
-      const r = 4.6 + rnd() * 7;
-      const x = Math.cos(a) * r, z = 1.2 + Math.sin(a) * r * 0.8;
-      if (Math.abs(x) < 2.5 && z > 2) continue;
-      if (BUILDINGS.some((b) => Math.hypot(SPOTS[b].x - x, SPOTS[b].z - z) < 4.2)) continue;
-      if (props.some(([px, pz]) => Math.hypot(px - x, pz - z) < 1.8)) continue;
-      if (i % 3 === 0) this.base.add(part(G.dodeca(0.3 + rnd() * 0.25), 0x8a8a84, { pos: [x, 0.16, z], rot: [rnd(), rnd() * 3, 0], map: rockTex() }));
-      else {
-        const k = 0.45 + rnd() * 0.3;
-        this.base.add(part(G.ico(k, 1), 0x4a8a3a, { pos: [x, k * 0.6, z], scale: [1, 0.75, 1], map: leafTex() }));
-        this.base.add(part(G.ico(k * 0.7, 1), 0x5a9a42, { pos: [x + k * 0.5, k * 0.45, z + k * 0.2], scale: [1, 0.75, 1], map: leafTex() }));
-        if (fine()) for (let f = 0; f < 3; f++) this.base.add(part(G.sphere(0.05, 6, 4), [0xff6a8a, 0xffd54a, 0xffffff][f], { pos: [x + (f - 1) * k * 0.4, k * 1.05, z + k * 0.5], outline: false }));
+    // Кусты с цветами у домов и вдоль стены, валуны, трава пучками — земля двора живая, а не ровный коврик
+    const rng = new Rng(7);
+    const bushes: Sprout[] = [], flowers: Sprout[] = [], grass: { x: number; z: number; k?: number }[] = [];
+    const place = (n: number, r0: number, r1: number, pad: number, f: (x: number, z: number) => void) => {
+      for (let i = 0; i < n; i++) {
+        const a = rng.range(0, Math.PI * 2), r = Math.sqrt(rng.range(r0 * r0, r1 * r1));
+        const x = Math.cos(a) * r, z = WALL_C.z + Math.sin(a) * r;
+        if (openSpot(x, z, pad)) f(x, z);
       }
-    }
+    };
+    // Плац (войска) — без кустов
+    const parade = (x: number, z: number) => z > 1.5 && Math.abs(x) > 3;
+    place(60, 5, WALL_R - 1.1, 0.75, (x, z) => {
+      if (parade(x, z) || bushes.some((b) => Math.hypot(b.x - x, b.z - z) < 2)) return;
+      if (rng.chance(0.25)) this.base.add(part(boulderGeo(1 + Math.floor(rng.next() * 7), true), 0x8c8e88, { pos: [x, 0.08, z], scale: 0.42, rot: [0, rng.range(0, 6), 0], map: rockTex(), vertexColors: true, outline: false }));
+      else bushes.push({ x, z, rot: rng.range(0, 6.28), scale: rng.range(0.6, 0.95), color: rng.pick([0x3f7234, 0x4a8038, 0x376530]), berries: rng.chance(0.4) });
+      const col = rng.pick([0xd0606e, 0xe8c84a, 0xf2f0e8, 0x9a70d0, 0x6a98d8]);
+      for (let k = 0; k < 6; k++) {
+        const fx = x + rng.range(-1.1, 1.1), fz = z + rng.range(-1.1, 1.1);
+        if (openSpot(fx, fz, 0.1)) flowers.push({ x: fx, z: fz, rot: rng.range(0, 6), scale: rng.range(0.6, 0.9), color: col });
+      }
+    });
+    place([0, 420, 800, 1300][DETAIL.level], 0, WALL_R - 0.9, 0, (x, z) => { if (!parade(x, z) || rng.chance(0.3)) grass.push({ x, z, k: 0.8 }); });
+    plantBushes(this.base, bushes);
+    plantFlowers(this.base, flowers);
+    plantGrass(this.base, grass, 19);
     // Рыночные лавки по сторонам площади
     for (const [x, z, ry, col] of [[-4.6, -2.0, 1.0, 0xc84a3a], [4.6, -2.0, -1.0, 0x3a6ac8]] as const) this.base.add(stall(x, z, ry, col));
     // Скамья и фонарь у храмовой дорожки, бочки и ящики у алтарной
     this.base.add(bench(-1.7, -4.4, 0.3));
     this.base.add(cart(1.8, -4.6, -0.4));
     // Деревья в задних углах двора
-    for (const [x, z] of [[-9.6, -4.9], [9.6, -4.9]] as const) addTree(this.base, x, z, 0.8, false);
+    plantTrees(this.base, [{ x: -9.6, z: -4.9, rot: 0.4, scale: 0.85, variant: 1 }, { x: 9.6, z: -4.9, rot: 2.1, scale: 0.8, variant: 1 }]);
     // Фонари вдоль главной дороги
     for (const x of [-1.6, 1.6]) this.base.add(lampPost(x, 6.5));
   }
@@ -853,7 +953,7 @@ export class SiegeStage implements Stage {
     this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
     this.scene.add(this.city.root, this.camp);
     // Вытоптанное поле боя перед воротами
-    const mud = dirtPatch(13.5, 0.012, 0xd8cca8);
+    const mud = dirtPatch(13.5, 0.012, 0xc4b89c);
     mud.scale.set(1, 1, 0.85);
     mud.position.set(0, 0, 19);
     this.scene.add(mud);
@@ -875,14 +975,8 @@ export class SiegeStage implements Stage {
     this.flags = [];
     const c = SIEGE_CAMP;
     for (const [x, z, r] of [[-6.5, 4.5, 0.5], [6.5, 4.5, -0.5], [-9.5, 1, 0.9], [9.5, 1, -0.9]] as const) {
-      const tent = new THREE.Group();
-      tent.add(part(G.cone(1.6, 2.4, 8), color, { pos: [0, 1.2, 0], map: clothTex() }));
-      tent.add(part(G.cone(1.62, 0.5, 8), 0xeadcc0, { pos: [0, 0.25, 0], scale: [1, 1, 1], map: clothTex(), outline: false }));
-      tent.add(part(G.cyl(0.04, 0.04, 0.8, 5), DARK_WOOD, { pos: [0, 2.6, 0], outline: false }));
-      const fl = part(G.box(0.5, 0.3, 0.02), color, { pos: [0.27, 2.85, 0], map: clothTex(), outline: false });
-      fl.userData.dynamic = true;
-      tent.add(fl);
-      this.flags.push(fl);
+      const tent = buildTent(color, x < 0 ? 0 : 1);
+      tent.scale.setScalar(1.35);
       tent.position.set(c.x + x, 0, c.z + z);
       tent.rotation.y = r;
       this.camp.add(tent);

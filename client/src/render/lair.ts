@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { Rng, type Obstacle, type WorldData } from '@game/shared';
 import { G, TIME, faceted, part, toon } from './toon';
+import { VORO_GLSL } from './magma';
+import { sculptAhead } from './sculpt';
+import { dragonSkull, ribcage, shardMaterial, shards } from './relics';
 import { normalFor, rockTex, woodTex } from './textures';
 import { bakeStaticSteps } from './bake';
 import { boulderGeo } from './rocks';
-import { sheet } from './bodywork';
-import { tube } from './forge';
 import { DETAIL, count } from './detail';
 import { finishStage, makeSun, motes, skyTexture, type Stage } from './env';
 import type { Particles } from './particles';
@@ -16,57 +17,6 @@ import type { Particles } from './particles';
  * сталагмиты, кости, груда сокровищ в гнезде и пещерные ходы, откуда
  * вылетают стражи логова.
  */
-
-/** Череп дракона: длинная морда, надбровья, глазницы, ноздри, зубы и загнутые назад рога. Морда в +z, челюсть на y ≈ −0.45. */
-export function dragonSkull(): THREE.Group {
-  const g = new THREE.Group();
-  const bone = 0xcfc2a2;
-  const dark = 0x140c08;
-  const map = rockTex();
-  // Профиль вдоль морды: [z, полуширина, верх, низ]
-  const K: [number, number, number, number][] = [
-    [-1.15, 0.02, 0.3, 0.2], [-1.08, 0.42, 0.62, -0.1], [-0.7, 0.8, 0.86, -0.3], [-0.2, 0.92, 0.9, -0.36], [0.35, 0.82, 0.72, -0.34], [0.8, 0.56, 0.42, -0.3],
-    [1.4, 0.46, 0.28, -0.28], [1.95, 0.47, 0.3, -0.26], [2.25, 0.36, 0.2, -0.22], [2.42, 0.02, 0, -0.06],
-  ];
-  const at = (t: number) => {
-    const f = t * (K.length - 1);
-    const i = Math.min(K.length - 2, Math.floor(f));
-    const u = f - i, w = u * u * (3 - 2 * u);
-    return K[i].map((v, q) => v + (K[i + 1][q] - v) * (q === 0 ? u : w));
-  };
-  const skull = sheet('dragonskull', 28, 30, (u, v) => {
-    const [z, w, top, bot] = at(v);
-    const a = -u * Math.PI * 2;
-    const c = Math.cos(a), s = Math.sin(a);
-    const mid = (top + bot) / 2, h = (top - bot) / 2;
-    const k = 1 + 0.025 * Math.sin(z * 9 + a * 3) + 0.02 * Math.sin(a * 7 + z * 4);
-    // Книзу скулы уже, по темени — неглубокая борозда
-    const nar = s < 0 ? 1 + s * 0.22 : 1;
-    return [c * w * nar * k, mid + s * h * k - Math.max(0, s - 0.92) * 0.6 * h, z];
-  }, [2, 3], true);
-  g.add(part(skull, bone, { map, rough: 0.85, side: THREE.DoubleSide, outline: false }));
-  g.add(part(G.sphere(0.12, 10, 8), bone, { pos: [0, -0.4, 2.2], scale: [1.1, 0.75, 0.9], map, outline: false }));
-  for (const s of [-1, 1]) {
-    // Глазница с костяным ободом, надбровье, ноздря
-    g.add(part(G.sphere(0.27, 12, 9), dark, { pos: [s * 0.61, 0.26, 0.42], scale: [0.62, 0.72, 1.05], rot: [0, s * 0.5, s * 0.25], outline: false }));
-    g.add(part(G.torus(0.27, 0.065, Math.PI * 2, 6, 20), bone, { pos: [s * 0.69, 0.27, 0.46], scale: [1, 0.76, 0.8], rot: [0, s * 1.05, s * 0.2], map, outline: false }));
-    g.add(part(tube(`dsbrow${s}`, [[s * 0.8, 0.3, -0.3], [s * 0.74, 0.48, 0.15], [s * 0.6, 0.45, 0.6], [s * 0.4, 0.26, 1.0], [s * 0.26, 0.18, 1.3]], 0.15, 0.05, 7, 14), bone, { map, outline: false }));
-    g.add(part(G.sphere(0.09, 8, 6), dark, { pos: [s * 0.25, 0.2, 2.13], scale: [0.7, 0.8, 1.3], rot: [0.3, s * 0.5, 0], outline: false }));
-    // Рога растут из затылка
-    g.add(part(tube(`dshorn${s}`, [[s * 0.42, 0.42, -0.45], [s * 0.82, 0.85, -1.1], [s * 1.12, 0.95, -1.75], [s * 1.2, 0.75, -2.35], [s * 1.08, 0.5, -2.75]], 0.24, 0.02, 9, 26), 0x8a7a62, { map, outline: false }));
-    g.add(part(tube(`dscheek${s}`, [[s * 0.75, -0.1, -0.5], [s * 1.0, -0.12, -0.95], [s * 1.12, -0.05, -1.35]], 0.13, 0.015, 7, 12), 0x9a8a70, { map, outline: false }));
-    // Нижняя челюсть
-    g.add(part(tube(`dsjaw${s}`, [[s * 0.7, -0.22, -0.55], [s * 0.62, -0.46, 0.1], [s * 0.42, -0.5, 1.1], [s * 0.26, -0.44, 1.95], [s * 0.04, -0.4, 2.2]], 0.13, 0.075, 7, 20), bone, { map, outline: false }));
-    // Зубы: клыки спереди, мельче к глотке
-    for (let i = 0; i < 7; i++) {
-      const z = 2.12 - i * 0.24;
-      const L = i === 1 ? 0.34 : 0.22 - i * 0.012;
-      const [, w] = at((8.2 - i * 0.62) / 9);
-      g.add(part(G.cone(0.05, L, 6), 0xf0e6cc, { pos: [s * (w * 0.74 - 0.02), -0.22 - L * 0.42, z], rot: [Math.PI, 0, s * 0.12], outline: false }));
-    }
-  }
-  return g;
-}
 
 function noise(x: number, z: number): number {
   return (Math.sin(x * 0.31 + z * 0.17) + Math.sin(x * 0.13 - z * 0.29 + 1.7) + Math.sin((x + z) * 0.53 + 0.3) * 0.5) / 2.5;
@@ -127,31 +77,6 @@ export function lavaMaterial(scale = 0.35): THREE.ShaderMaterial {
       }`,
   });
 }
-
-/**
- * Сеть трещин как у остывшей лавы: ячейки Вороного — плиты корки, их границы — раскалённые швы.
- * vEdge(p) — разность двух ближайших расстояний (F2 − F1): у шва близко к нулю.
- */
-const VORO_GLSL = /* glsl */ `
-  vec2 lvHash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-  float lvHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float lvNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(lvHash(i), lvHash(i + vec2(1, 0)), u.x), mix(lvHash(i + vec2(0, 1)), lvHash(i + vec2(1, 1)), u.x), u.y);
-  }
-  float vEdge(vec2 x) {
-    vec2 n = floor(x), f = fract(x);
-    float d1 = 8.0, d2 = 8.0;
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 r = g + lvHash2(n + g) * 0.85 + 0.075 - f;
-      float d = length(r);
-      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-    }
-    return d2 - d1;
-  }
-`;
 
 /**
  * Базальт логова (скалы, сталагмиты, арки пещер): тёмный камень, по которому в мировых координатах идут
@@ -242,6 +167,10 @@ export class LairStage implements Stage {
     yield;
     this.buildCaves();
     yield;
+    yield* sculptAhead(() => {
+      dragonSkull();
+      for (let i = 0; i < 3; i++) ribcage(i);
+    });
     this.buildDecor(rng);
     yield;
     yield* bakeStaticSteps(s, 12);
@@ -581,7 +510,6 @@ export class LairStage implements Stage {
     const s = this.scene;
     const R = this.world.radius;
     const free = (x: number, z: number, pad: number) => this.world.obstacles.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + pad);
-    const bone = 0xcfc2a2;
     // Огромный череп дракона-предка у гнезда
     {
       const g = dragonSkull();
@@ -589,18 +517,24 @@ export class LairStage implements Stage {
       g.rotation.set(0.15, -0.7, 0.1);
       s.add(g);
     }
-    // Рёбра и черепа поменьше
+    // Рёбра и черепа поменьше; занятые места помним, чтобы кости и друзы не росли друг в друге
+    const taken: [number, number, number][] = [[this.world.ruins.x + 5.5, this.world.ruins.z + 1.5, 3]];
+    const vacant = (x: number, z: number, r: number) => taken.every(([a, b, c]) => Math.hypot(a - x, b - z) > c + r);
     for (let n = 0, tries = 0; n < 10 && tries < 200; tries++) {
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(7, R - 3);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
-      if (!free(x, z, 1.4)) continue;
+      if (!free(x, z, 1.4) || !vacant(x, z, 1.4)) continue;
+      taken.push([x, z, 1.4]);
       const g = new THREE.Group();
       if (n % 2 === 0) {
         // Грудная клетка
-        g.add(part(G.cyl(0.07, 0.07, 2.2, 6), bone, { rot: [0, 0, Math.PI / 2], pos: [0, 0.08, 0] }));
-        for (let i = 0; i < 5; i++) g.add(part(G.torus(0.55 - Math.abs(i - 2) * 0.06, 0.045, Math.PI * 0.9, 4, 10), bone, { pos: [-0.8 + i * 0.4, 0.05, 0], rot: [0, Math.PI / 2, Math.PI * 0.05] }));
+        const rc = ribcage(n >> 1);
+        rc.scale.setScalar(0.72);
+        rc.position.y = -0.06;
+        rc.rotation.x = ((n >> 1) % 2 ? 1 : -1) * 0.12;
+        g.add(rc);
       } else {
         const sk = dragonSkull();
         sk.scale.setScalar(0.32);
@@ -613,24 +547,28 @@ export class LairStage implements Stage {
       s.add(g);
       n++;
     }
-    // Кристаллы обсидиана с алым свечением
-    const crystals = count(14);
+    // Друзы обсидиана: гранёные столбы, у корня тлеет жар
+    const crystals = count(16), dm = new THREE.Object3D();
+    const druse = [0, 1, 2, 3].map((v) => {
+      const m = new THREE.InstancedMesh(shards(v), shardMaterial(), Math.ceil(crystals / 4));
+      m.count = 0;
+      m.castShadow = m.receiveShadow = true;
+      s.add(m);
+      return m;
+    });
     for (let n = 0, tries = 0; n < crystals && tries < 500; tries++) {
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(6, R - 1);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
-      if (!free(x, z, 1)) continue;
-      const g = new THREE.Group();
-      for (let i = 0; i < 3; i++) {
-        const h = rng.range(0.5, 1.2);
-        const c = new THREE.Mesh(faceted(new THREE.ConeGeometry(0.16, h, 5)), toon(0x1a0a10, { emissive: 0xc0201a, emissiveIntensity: 0.55, rough: 0.15, metal: 0.3 }));
-        c.position.set(rng.range(-0.25, 0.25), h / 2, rng.range(-0.25, 0.25));
-        c.rotation.set(rng.range(-0.4, 0.4), 0, rng.range(-0.4, 0.4));
-        g.add(c);
-      }
-      g.position.set(x, 0, z);
-      s.add(g);
+      if (!free(x, z, 1) || !vacant(x, z, 0.6)) continue;
+      taken.push([x, z, 0.8]);
+      dm.position.set(x, 0, z);
+      dm.rotation.set(0, rng.range(0, 6), 0);
+      dm.scale.setScalar(rng.range(0.55, 1.15));
+      dm.updateMatrix();
+      const m = druse[n % 4];
+      m.setMatrixAt(m.count++, dm.matrix);
       n++;
     }
     // Мелкие обломки базальта
@@ -638,7 +576,6 @@ export class LairStage implements Stage {
     const pebN = count(260);
     const pebbles = new THREE.InstancedMesh(pebGeo, basaltMaterial(0x2c2422, 0.35), pebN);
     pebbles.castShadow = DETAIL.level >= 3;
-    const dm = new THREE.Object3D();
     let k = 0;
     // Обломки лежат осыпями — у глыб, сталагмитов и подножия стен, а не ровной россыпью по всему полу
     const anchors = this.world.obstacles.filter((o) => o.kind === 'rock' || o.kind === 'stalagmite');
@@ -676,7 +613,7 @@ export class LairStage implements Stage {
     pebbles.receiveShadow = true;
     s.add(pebbles);
     const emberN = count(90);
-    const embers = new THREE.InstancedMesh(faceted(new THREE.DodecahedronGeometry(0.07, 0)), toon(0x3a1008, { emissive: 0xff5a1a, emissiveIntensity: 1.1 }), emberN);
+    const embers = new THREE.InstancedMesh(faceted(new THREE.DodecahedronGeometry(0.034, 0)), toon(0x2a0c06, { emissive: 0xff5a14, emissiveIntensity: 0.7 }), emberN);
     k = 0;
     for (let tries = 0; tries < emberN * 4 && k < emberN; tries++) {
       const a = rng.range(0, Math.PI * 2);

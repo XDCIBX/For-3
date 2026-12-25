@@ -171,10 +171,18 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
       const A = window.__app;
       const g = A.conn.room.game;
       const me = g.players.get(A.st.myId);
-      const t = [...g.mobs.values()].find((m) => m.kind === 'troll') ?? g.spawnMob('troll', me.x + 2.5, me.z - 4.5);
-      t.x = me.x + 2.5;
-      t.z = me.z - 4.5;
-      t.spawnT = 0;
+      // Оба брата — в кадре, по сторонам от героя; крона рощи призывателя их бы закрыла
+      for (const q of g.players.values()) {
+        if (q.cls === 'summoner') q.path = 'wildcaller';
+        if (q !== me) q.cds[4] = 999;
+      }
+      for (const [i, dx] of [[0, 4.4], [1, -4.6]]) {
+        const t = [...g.mobs.values()].filter((m) => m.kind === 'troll')[i] ?? g.spawnMob('troll', me.x + dx, me.z - 4.2) ?? [...g.mobs.values()].filter((m) => m.kind === 'troll')[i];
+        t.x = me.x + dx;
+        t.z = me.z - 4.2;
+        t.spawnT = 0;
+      }
+      g.spawnQueue = g.spawnQueue.filter((q) => (q.kind ?? q) !== 'troll');
     });
     await spawnAround(['goblin', 'orc', 'goblin', 'slime', 'goblin', 'skeleton'], 7, 10);
     await toughen(3);
@@ -274,8 +282,14 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     console.log('после снимка', await p.evaluate(() => { const g = window.__app.conn.room.game; return g.phase + ' ' + g.duelIdx; }));
   } else if (scene === 'lair') {
     await wait(1500);
-    await clearMobs();
+    // Своих мобов ставим раньше, чем убираем волну: на пустом поле игра засчитала бы победу
+    const wave = await p.evaluate(() => [...window.__app.conn.room.game.mobs.keys()]);
     await spawnAround(['drake', 'spitter', 'ember', 'drake', 'drake', 'spitter', 'ember', 'drake', 'ember', 'spitter', 'drake'], 7, 10);
+    await p.evaluate((ids) => {
+      const g = window.__app.conn.room.game;
+      g.spawnQueue = [];
+      for (const id of ids) g.mobs.delete(id);
+    }, wave);
     await toughen(3);
     await wait(4000);
     await cast(1, 1);

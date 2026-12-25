@@ -8,7 +8,7 @@ const [name, size, kind = 'wide'] = process.argv.slice(2);
 const [W, H] = size.split('x').map(Number);
 const PRESET = {
   wide: { cam: '5.2,-1.2,1;-1.35,1.75;44', dr: '12.5,4.4,4.05,-0.75' },
-  tall: { cam: '6,0,1.05;-0.1,2.95;61', dr: '10.5,0.9,4.9,-0.45' },
+  tall: { cam: '6,0,1.05;-0.1,2.95;61', dr: '10.5,0.9,4.4,-0.45' },
   hero: { cam: '6.6,-0.4,1;-0.4,1.6;34', dr: '13,6.5,3.5,-0.75' },
 }[kind];
 const cam = (process.env.CAM ?? PRESET.cam).split(';').map((s) => s.split(',').map(Number));

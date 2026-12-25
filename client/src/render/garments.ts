@@ -350,62 +350,142 @@ export interface LockSpec {
   thick?: number;
 }
 
-/** Треугольники пряди (обе стороны) — дописываются в общий массив вершин. */
-function pushLock(out: number[], uv: number[], spec: LockSpec, segs: number) {
+interface LockOut {
+  pos: number[];
+  uv: number[];
+  col: number[];
+  idx: number[];
+}
+
+/**
+ * Одна прядь: лента с выпуклым сечением и бороздками отдельных жгутиков, у корня собрана в точку (край волос не выглядит
+ * срезанным), к середине шире, к кончику сходит в остриё. Лицо и изнанка — разные вершины (нормали гладкие, без граней). Цвет: корень темнее, кончик светлее.
+ */
+function pushLock(o: LockOut, spec: LockSpec, segs: number, seed: number) {
   const curve = new THREE.CatmullRomCurve3(spec.pts.map((p) => new THREE.Vector3(...p)));
   const face = new THREE.Vector3(...spec.facing).normalize();
   const thick = spec.thick ?? 0.6;
-  const across = DETAIL.level >= 2 ? 4 : 2;
-  const rows: THREE.Vector3[][] = [];
+  const hi = DETAIL.level >= 2;
+  const across = hi ? 6 : 3;
+  const base = o.pos.length / 3;
+  const R = across + 1;
+  const len = curve.getLength();
+  const tone = 0.93 + 0.14 * hash(seed * 7 + 3);
+  const u0 = hash(seed * 13 + 1);
+  const c = new THREE.Vector3();
+  const tg = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
-    const c = curve.getPointAt(t);
-    const tg = curve.getTangentAt(t);
-    const side = new THREE.Vector3().crossVectors(tg, face);
+    curve.getPointAt(t, c);
+    curve.getTangentAt(t, tg);
+    side.crossVectors(tg, face);
     if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
     side.normalize();
-    const nrm = new THREE.Vector3().crossVectors(side, tg).normalize();
-    // Клин: широкий у корня, острый кончик
-    const half = spec.w * (1 - t) ** 0.9 * (0.75 + 0.25 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5));
-    const row: THREE.Vector3[] = [];
-    for (let j = 0; j <= across; j++) {
-      const u = j / across - 0.5;
-      // Сечение — пологая дуга: середина пряди выпуклая, края подвёрнуты к телу
-      row.push(c.clone().addScaledVector(side, u * 2 * half).addScaledVector(nrm, (1 - 4 * u * u) * half * thick - half * 0.25));
-    }
-    rows.push(row);
+    nrm.crossVectors(side, tg).normalize();
+    const half = spec.w * (0.14 + 0.86 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) * Math.max(0.02, 1 - t ** 1.9) ** 0.85;
+    for (const back of [0, 1])
+      for (let j = 0; j <= across; j++) {
+        const u = j / across - 0.5;
+        const bow = 1 - 4 * u * u;
+        // Жгутики: бороздки вдоль пряди, у кончика сходятся
+        const groove = hi && j % 2 === 0 && j > 0 && j < across ? -0.16 * (1 - t * 0.6) : 0;
+        const h = back ? bow * half * thick * 0.12 - half * 0.3 : (bow + groove) * half * thick - half * 0.25;
+        o.pos.push(c.x + side.x * u * 2 * half + nrm.x * h, c.y + side.y * u * 2 * half + nrm.y * h, c.z + side.z * u * 2 * half + nrm.z * h);
+        o.uv.push(u0 + (j / across) * Math.max(0.12, spec.w * 2.4), 1 - t * len * 1.6);
+        const k = tone * (0.8 + 0.32 * Math.min(1, t * 1.8)) * (back ? 0.62 : 1 + groove * 1.1) * (0.86 + 0.14 * bow);
+        o.col.push(k, k, k);
+      }
   }
-  // Развёртка: u поперёк пряди, v вдоль — волоски фактуры бегут по пряди
-  const len = curve.getLength();
-  const U = (j: number) => (j / across) * 0.35;
-  const V = (i: number) => 1 - (i / segs) * len * 3;
-  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, ua: number[], ub: number[], uc: number[]) => {
-    out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-    uv.push(...ua, ...ub, ...uc);
-  };
   for (let i = 0; i < segs; i++)
     for (let j = 0; j < across; j++) {
-      const a = rows[i][j], b = rows[i + 1][j], c = rows[i][j + 1], d = rows[i + 1][j + 1];
-      const ua = [U(j), V(i)], ub = [U(j), V(i + 1)], uc = [U(j + 1), V(i)], ud = [U(j + 1), V(i + 1)];
-      tri(a, b, c, ua, ub, uc);
-      tri(b, d, c, ub, ud, uc);
-      // Обратная сторона
-      tri(a, c, b, ua, uc, ub);
-      tri(b, c, d, ub, uc, ud);
+      const a = base + i * R * 2 + j;
+      const n = a + R * 2;
+      o.idx.push(a, n, a + 1, n, n + 1, a + 1);
+      const A = a + R;
+      const N = n + R;
+      o.idx.push(A, A + 1, N, N, A + 1, N + 1);
     }
 }
 
-/** Пучок прядей одной геометрией (шерсть, грива, чёлка, бакенбарды). */
+/** Пучок прядей одной геометрией (волосы, борода, шерсть, грива). В вершинах — тон пряди (корень темнее). */
 export function lockBundle(key: string, specs: LockSpec[]): THREE.BufferGeometry {
   return cached(`bundle|${key}`, () => {
-    const segs = DETAIL.level >= 2 ? 6 : 3;
-    const out: number[] = [];
-    const uv: number[] = [];
-    for (const s of specs) pushLock(out, uv, s, segs);
+    const segs = DETAIL.level >= 3 ? 9 : DETAIL.level === 2 ? 7 : 4;
+    const o: LockOut = { pos: [], uv: [], col: [], idx: [] };
+    specs.forEach((s, i) => pushLock(o, s, segs, i));
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
+    g.setIndex(o.idx);
+    g.computeVertexNormals();
+    g.userData.tinted = true;
+    return g;
+  });
+}
+
+/**
+ * Коса из трёх прядей вдоль кривой: пряди ходят восьмёркой и ложатся друг на друга. `out` — направление «наружу» в точке
+ * кривой (по умолчанию от оси головы), `loops` — число перехлёстов, к концу коса тоньше в `taper` раз.
+ */
+export function plait(key: string, pts: [number, number, number][], r: number, loops: number, taper = 0.6): THREE.BufferGeometry {
+  return cached(`plait|${key}|${r}|${loops}|${taper}`, () => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+    const len = curve.getLength();
+    const N = Math.round(loops * (DETAIL.level >= 3 ? 9 : DETAIL.level === 2 ? 7 : 4));
+    const ring = DETAIL.level >= 2 ? 7 : 5;
+    const o: LockOut = { pos: [], uv: [], col: [], idx: [] };
+    const fr = Array.from({ length: N + 1 }, (_, i) => {
+      const c = curve.getPointAt(i / N);
+      const tg = curve.getTangentAt(i / N);
+      const nr = new THREE.Vector3(c.x, c.y * 0.15, c.z);
+      nr.addScaledVector(tg, -nr.dot(tg)).normalize();
+      return { c, tg, nr, sd: new THREE.Vector3().crossVectors(tg, nr) };
+    });
+    const at = (k: number, i: number) => {
+      const t = i / N;
+      const a = t * loops * Math.PI * 2 + (k * Math.PI * 2) / 3;
+      const R = r * (1 - (1 - taper) * t);
+      const { c, nr, sd } = fr[Math.min(N, Math.max(0, i))];
+      return c.clone().addScaledVector(sd, Math.sin(a) * R * 0.62).addScaledVector(nr, Math.sin(a * 2) * R * 0.42);
+    };
+    for (let k = 0; k < 3; k++) {
+      const base = o.pos.length / 3;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const p = at(k, i);
+        const tg = at(k, Math.min(N, i + 1)).sub(at(k, Math.max(0, i - 1))).normalize();
+        const n1 = fr[i].nr.clone().addScaledVector(tg, -fr[i].nr.dot(tg)).normalize();
+        const s1 = new THREE.Vector3().crossVectors(tg, n1);
+        const R = r * (1 - (1 - taper) * t) * (i === 0 || i === N ? 0.35 : 1);
+        // Глубже в косе — темнее
+        const depth = Math.sin((t * loops * Math.PI * 2 + (k * Math.PI * 2) / 3) * 2);
+        for (let j = 0; j <= ring; j++) {
+          const a = (j / ring) * Math.PI * 2;
+          const cr = 1 + 0.05 * Math.cos(a * 5);
+          const q = p.clone().addScaledVector(s1, Math.cos(a) * R * 0.5 * cr).addScaledVector(n1, Math.sin(a) * R * 0.4 * cr);
+          o.pos.push(q.x, q.y, q.z);
+          o.uv.push((j / ring) * 0.35 + k * 0.31, t * len * 1.8);
+          const v = 0.82 + 0.2 * depth + 0.12 * Math.sin(a);
+          o.col.push(v, v, v);
+        }
+      }
+      const W = ring + 1;
+      for (let i = 0; i < N; i++)
+        for (let j = 0; j < ring; j++) {
+          const a = base + i * W + j;
+          o.idx.push(a, a + W, a + 1, a + W, a + W + 1, a + 1);
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
+    g.setIndex(o.idx);
     smoothNormals(g);
+    g.userData.tinted = true;
     return g;
   });
 }
@@ -677,6 +757,108 @@ export function headBand(key: string, prof: [number, number][], back = 1.13, wri
       p.setXYZ(i, x, y, z);
     }
     smoothNormals(g);
+    return g;
+  });
+}
+
+/**
+ * Лама наплечника — дуга с настоящей толщиной и отогнутым нижним краем (снизу и с торцов не просвечивает). Ось — вниз от плеча,
+ * середина дуги смотрит на +x; r0, r1 — радиус верхнего и нижнего края, h — высота, half — полудуга.
+ */
+export function pauldronLame(r0: number, r1: number, h: number, half = 1.75, thick = 0.012): THREE.BufferGeometry {
+  return cached(`lame|${r0}|${r1}|${h}|${half}|${thick}`, () => {
+    const prof: [number, number][] = [[r0 - thick, 0], [r0, 0.002], [(r0 + r1) / 2 + 0.004, -h * 0.5], [r1, -h * 0.9], [r1 + 0.008, -h], [r1 - 0.002, -h - 0.007], [r1 - thick, -h * 0.94], [r0 - thick, 0]];
+    const nu = seg(14);
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (let i = 0; i <= nu; i++) {
+      const u = i / nu;
+      const a = -half + u * half * 2;
+      // К концам лама сужается и подтягивается вверх
+      const e = Math.pow(Math.abs(u * 2 - 1), 3);
+      for (let k = 0; k < prof.length; k++) {
+        const [r, y] = prof[k];
+        pos.push(Math.cos(a) * r, y * (1 - 0.35 * e), Math.sin(a) * r);
+        uv.push(u * 2, k / (prof.length - 1));
+      }
+    }
+    const w = prof.length;
+    for (let i = 0; i < nu; i++) for (let k = 0; k < w - 1; k++) {
+      const q = i * w + k;
+      idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
+    }
+    // Торцы
+    for (const [i, flip] of [[0, false], [nu, true]] as const) for (let k = 1; k < w - 2; k++) {
+      const q = i * w;
+      if (flip) idx.push(q, q + k + 1, q + k);
+      else idx.push(q, q + k, q + k + 1);
+    }
+    let g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    if (g.index) g = g.toNonIndexed();
+    g.computeVertexNormals();
+    creased(g);
+    return g;
+  });
+}
+
+/** Гладкие нормали с сохранением рёбер: усредняются только грани, сходящиеся под небольшим углом. */
+function creased(g: THREE.BufferGeometry, cos = 0.6) {
+  const p = g.attributes.position, n = g.attributes.normal;
+  const at = new Map<string, number[]>();
+  for (let i = 0; i < p.count; i++) {
+    const k = `${Math.round(p.getX(i) * 1e4)}|${Math.round(p.getY(i) * 1e4)}|${Math.round(p.getZ(i) * 1e4)}`;
+    const l = at.get(k);
+    if (l) l.push(i);
+    else at.set(k, [i]);
+  }
+  const src = (n.array as Float32Array).slice();
+  for (const l of at.values()) for (const i of l) {
+    let x = 0, y = 0, z = 0;
+    for (const j of l) if (src[i * 3] * src[j * 3] + src[i * 3 + 1] * src[j * 3 + 1] + src[i * 3 + 2] * src[j * 3 + 2] > cos) {
+      x += src[j * 3]; y += src[j * 3 + 1]; z += src[j * 3 + 2];
+    }
+    const L = Math.hypot(x, y, z) || 1;
+    n.setXYZ(i, x / L, y / L, z / L);
+  }
+}
+
+/**
+ * Рваная юбка: складки и край лохмотьями — зубцы разной длины, между ними глубокие разрывы. Профиль [радиус, y] сверху вниз.
+ */
+export function raggedSkirt(key: string, r0: number, r1: number, y0: number, y1: number, tears: number, seed = 1): THREE.BufferGeometry {
+  return cached(`ragskirt|${key}|${r0}|${r1}|${y0}|${y1}|${tears}|${seed}`, () => {
+    const nu = tears * (DETAIL.level >= 2 ? 8 : 4), nv = DETAIL.level >= 2 ? 8 : 4;
+    const rnd = (i: number) => Math.abs((Math.sin((((i % tears) + tears) % tears) * 78.2 + seed * 31.7) * 43758.5) % 1);
+    const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const t = j / nv, a = (i / nu) * Math.PI * 2;
+      const c = (i / nu) * tears, k = Math.floor(c), f = c - k;
+      // Лоскут: длинный язык с косым краем, разрыв до трети высоты
+      const pk = 0.35 + rnd(k) * 0.3;
+      const tooth = f < pk ? f / pk : (1 - f) / (1 - pk);
+      const len = 0.62 + (0.22 + 0.34 * rnd(k + 5)) * Math.pow(tooth, 0.7);
+      const wave = Math.cos(a * Math.round(tears * 0.8) + seed) * 0.7 + Math.sin(a * 5 + seed) * 0.3;
+      const v = t * len;
+      const r = r0 + (r1 - r0) * Math.pow(v, 0.85) + wave * 0.017 * v + (tooth - 0.5) * 0.018 * t * v;
+      pos.push(Math.sin(a) * r, y0 + (y1 - y0) * v, Math.cos(a) * r);
+      uv.push((i / nu) * 4, v);
+      const d = (1 - 0.22 * Math.max(0, -wave) * v) * (1 - 0.35 * Math.pow(t, 6));
+      col.push(d, d * 0.97, d * 0.94);
+    }
+    const w = nu + 1;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const q = j * w + i;
+      idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    smoothNormals(g);
+    g.userData.tinted = true;
     return g;
   });
 }

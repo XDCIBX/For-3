@@ -61,6 +61,7 @@ export class TownUi {
   private plaza: boolean;
   private cards = new Map<BuildingId, HTMLElement>();
   private lastKey = '';
+  private hoverT = 0;
   private lastTargets = '';
   private st: ClientState | null = null;
 
@@ -108,8 +109,17 @@ export class TownUi {
         sfx.click();
         this.onUpgrade(b);
       });
-      card.addEventListener('pointerenter', () => this.onHover(b));
-      card.addEventListener('pointerleave', () => this.onHover(null));
+      // Мышь: карточка под курсором. Палец: касание карточки (не прокрутка списка) — камера подъезжает к дому на пару секунд
+      card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.onHover(b));
+      card.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && this.onHover(null));
+      let touch = false;
+      card.addEventListener('pointerdown', (e) => (touch = e.pointerType !== 'mouse'));
+      onTap(card, () => {
+        if (!touch) return;
+        this.onHover(b);
+        window.clearTimeout(this.hoverT);
+        this.hoverT = window.setTimeout(() => this.el.isConnected && this.onHover(null), 2600);
+      });
     }
     onTap(this.el.querySelector<HTMLElement>('#townready')!, () => {
       const me = this.st?.me;

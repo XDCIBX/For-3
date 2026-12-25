@@ -3,7 +3,7 @@ import { own } from './bake';
 import type { HeroClass, MobKind, ProjKind, ZoneSnap } from '@game/shared';
 import type { BodyMat, HitKind } from './impact';
 import { FOCUS, G, addOutline, toon } from './toon';
-import { buildTrollHammer } from './mobs';
+import { buildTrollHammer } from './trolls';
 import type { PShape, Particles } from './particles';
 import { arcTex, crackTex, dangerTex, frostTex, ringTex, runeTex, scorchTex, softTex, starTex, cutTex, trailTex } from './textures';
 

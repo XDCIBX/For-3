@@ -104,16 +104,30 @@ function torsoProfile(stout: number): [number, number][] {
     [0.17, -0.14],
     [0.245, -0.05],
     [0.255, 0.06],
-    [0.24 + stout * 0.05, 0.2],
-    [0.25 + stout * 0.05, 0.3],
-    [0.28 + stout * 0.03, 0.42],
-    [0.295, 0.53],
-    [0.29, 0.62],
-    [0.25, 0.7],
+    [0.243 + stout * 0.045, 0.15],
+    [0.226 + stout * 0.066, 0.23],
+    [0.238 + stout * 0.062, 0.32],
+    [0.275 + stout * 0.035, 0.43],
+    [0.3, 0.54],
+    [0.298, 0.62],
+    [0.252, 0.7],
     [0.15, 0.765],
     [0.0, 0.785],
   ];
 }
+
+/** Точки профиля чаще (между соседними — ещё одна): грудь и талия выходят плавными, а не гранёными. */
+function dense(p: [number, number][]): [number, number][] {
+  if (DETAIL.level < 2) return p;
+  return p.flatMap((q, i): [number, number][] => (i ? [[(p[i - 1][0] + q[0]) / 2, (p[i - 1][1] + q[1]) / 2], q] : [q]));
+}
+
+/** Насколько корпус шире круга: плечи шире груди, грудь шире талии. */
+const wideAt = (y: number) => 1.05 + 0.1 * Math.exp(-(((y - 0.63) / 0.1) ** 2));
+/** Грудные мышцы: плотный валик с чёткой нижней границей и ложбинкой посередине. */
+const chestAt = (x: number, y: number) => 0.043 * Math.exp(-(((y - 0.53) / (y < 0.53 ? 0.085 : 0.14)) ** 2)) * Math.exp(-(((Math.abs(x) - 0.13) / 0.115) ** 2));
+/** Спина: лопатки и ложбинка вдоль позвоночника (отрицательное — наружу). */
+const backAt = (x: number, y: number) => -0.02 * Math.exp(-(((y - 0.55) / 0.12) ** 2)) * Math.exp(-(((Math.abs(x) - 0.13) / 0.1) ** 2)) + 0.012 * Math.exp(-((x / 0.035) ** 2)) * Math.exp(-(((y - 0.38) / 0.24) ** 4));
 
 /** Передняя поверхность торса torsoShape(w, d, stout): z в точке (x, y) — чтобы герб или крест облегал грудь. */
 export function torsoFrontZ(x: number, y: number, w = 1, d = 1, stout = 0): number {
@@ -127,11 +141,10 @@ export function torsoFrontZ(x: number, y: number, w = 1, d = 1, stout = 0): numb
       break;
     }
   }
-  const xr = x / w / (1.05 + 0.06 * Math.exp(-(((y - 0.64) / 0.08) ** 2)));
+  const xr = x / w / wideAt(y);
   const sn = Math.min(1, Math.abs(xr) / Math.max(1e-4, r));
   let z = r * Math.sqrt(1 - sn * sn) * 0.74;
-  const chest = Math.exp(-(((y - 0.52) / 0.13) ** 2)) * Math.exp(-(((Math.abs(xr) - 0.13) / 0.12) ** 2));
-  z += 0.035 * chest + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
+  z += chestAt(xr, y) + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
   return z * d;
 }
 
@@ -147,10 +160,10 @@ export function torsoBackZ(x: number, y: number, w = 1, d = 1, stout = 0): numbe
       break;
     }
   }
-  const xr = x / w / (1.05 + 0.06 * Math.exp(-(((y - 0.64) / 0.08) ** 2)));
+  const xr = x / w / wideAt(y);
   const sn = Math.min(1, Math.abs(xr) / Math.max(1e-4, r));
   let z = -r * Math.sqrt(1 - sn * sn) * 0.74 * 0.92;
-  z -= 0.015 * Math.exp(-(((y - 0.55) / 0.12) ** 2)) * Math.exp(-(((Math.abs(xr) - 0.13) / 0.1) ** 2));
+  z += backAt(xr, y);
   return z * d;
 }
 
@@ -160,10 +173,10 @@ export function torsoBackZ(x: number, y: number, w = 1, d = 1, stout = 0): numbe
  */
 export function torsoShape(w = 1, d = 1, stout = 0, cloth = 0): THREE.BufferGeometry {
   return cached(`torso${w}|${d}|${stout}|${cloth}`, () => {
-    const prof: [number, number][] = torsoProfile(stout);
+    const prof = dense(torsoProfile(stout));
     const g = new THREE.LatheGeometry(
       prof.map(([r, y]) => new THREE.Vector2(r, y)),
-      seg(20),
+      seg(24),
     );
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -172,14 +185,13 @@ export function torsoShape(w = 1, d = 1, stout = 0, cloth = 0): THREE.BufferGeom
       let z = p.getZ(i) * 0.74;
       // Грудные мышцы и лопатки
       if (z > 0) {
-        const chest = Math.exp(-(((y - 0.52) / 0.13) ** 2)) * Math.exp(-(((Math.abs(x) - 0.13) / 0.12) ** 2));
-        z += 0.035 * chest + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
+        z += chestAt(x, y) + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
       } else {
         z *= 0.92;
-        z -= 0.015 * Math.exp(-(((y - 0.55) / 0.12) ** 2)) * Math.exp(-(((Math.abs(x) - 0.13) / 0.1) ** 2));
+        z += backAt(x, y);
       }
       // Плечи шире груди
-      x *= 1.05 + 0.06 * Math.exp(-(((y - 0.64) / 0.08) ** 2));
+      x *= wideAt(y);
       if (cloth && DETAIL.level >= 2) {
         const a = Math.atan2(x, z);
         const r = Math.hypot(x, z);
@@ -427,9 +439,9 @@ export function footShape(size = 1, boot = true): THREE.BufferGeometry {
   return cached(`foot${size}|${boot}`, () => {
     const s = size;
     const parts: THREE.BufferGeometry[] = [];
-    const main = new THREE.CapsuleGeometry(0.065 * s, 0.17 * s, 4, 10).rotateX(Math.PI / 2).scale(1, 0.72, 1).translate(0, -0.055 * s, 0.05 * s);
+    const main = new THREE.CapsuleGeometry(0.065 * s, 0.17 * s, DETAIL.level > 1 ? 7 : 4, DETAIL.level > 1 ? 18 : 10).rotateX(Math.PI / 2).scale(1, 0.72, 1).translate(0, -0.055 * s, 0.05 * s);
     parts.push(main.toNonIndexed());
-    if (boot) parts.push(new THREE.CylinderGeometry(0.07 * s, 0.075 * s, 0.12 * s, 10).translate(0, -0.01 * s, -0.005 * s).toNonIndexed());
+    if (boot) parts.push(new THREE.CylinderGeometry(0.07 * s, 0.075 * s, 0.12 * s, DETAIL.level > 1 ? 18 : 10).translate(0, -0.01 * s, -0.005 * s).toNonIndexed());
     // Подошва повторяет очертание стопы (прямоугольная доска торчала из-под носка и пятки, как ласта)
     parts.push(new THREE.CapsuleGeometry(0.069 * s, 0.17 * s, 3, 10).rotateX(Math.PI / 2).scale(1, 0.19, 1).translate(0, -0.1 * s, 0.05 * s).toNonIndexed());
     const g = mergeGeometries(parts)!;
