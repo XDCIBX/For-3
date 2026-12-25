@@ -1276,7 +1276,7 @@ export class HeroModel {
       fw.add(w);
     }
     T.add(fw);
-    // Облик ворона: раскрытые крылья, маска-клюв, высокий хохолок и кольцо синего пламени
+    // Облик ворона: раскрытые крылья, высокий хохолок и кольцо синего пламени (клюва нет — просьба владельца)
     this.demonG.userData.anim = true;
     for (const s of [-1, 1]) {
       const wing = new THREE.Group();
@@ -1293,8 +1293,6 @@ export class HeroModel {
     flame.position.y = 0.06;
     this.demonG.add(flame);
     featherCrest(this.demonHead, true);
-    this.demonHead.add(part(tube('rvBeak', [[0, 0.06, 0.33], [0, 0.03, 0.5], [0, -0.03, 0.66], [0, -0.13, 0.75]], 0.1, 0.008, 10, 18), 0x1b2136, { scale: [0.85, 1, 1], outline: 0.012, rough: 0.32, metal: 0.4 }));
-    if (fine()) for (const s of [-1, 1]) this.demonHead.add(part(tube(`rvBeakL${s}`, [[s * 0.07, 0.0, 0.4], [s * 0.055, -0.03, 0.55], [s * 0.012, -0.1, 0.7]], 0.008, 0.003, 5, 12), 0x5f79b8, { outline: false, metal: 0.6 }));
     this.demonG.visible = false;
     // Кольцо лежит на земле: на корпусе оно наклонялось бы вместе с героем и уходило под землю
     this.root.add(this.demonG);
