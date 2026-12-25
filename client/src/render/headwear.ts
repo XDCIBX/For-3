@@ -12,7 +12,7 @@ import { G, RARITY_HEX, part, toon } from './toon';
 /**
  * Головные уборы и причёски. Форму задаёт вид вещи (шлем, капюшон, топфхельм, рогатый шлем, череп зверя, венец),
  * богатство — редкость, а силуэт сверху — класс (`crest`): гребень рыцаря, звёздный шпиль мага, крылья лучника,
- * рога охотника, оленьи рога призывателя, волчьи уши с гривой, бараньи рога гнома. Поэтому один и тот же шлем
+ * перья вороньего клинка, оленьи рога призывателя, волчьи уши с гривой, бараньи рога гнома. Поэтому один и тот же шлем
  * на разных героях не выглядит одинаково.
  *
  * Оси головы: лицо в +z, глаза на y ≈ 0,03, брови ≈ 0,15, макушка ≈ 0,45, полуширина ≈ 0,36.
@@ -196,7 +196,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
   }
 }
 
-/** Чёрные волосы охотника: зачёс назад слоями, вихры, пряди на лоб. */
+/** Чёрные волосы вороньего клинка: зачёс назад слоями, вихры, пряди на лоб. */
 export function hunterHair(H: THREE.Object3D) {
   const C = 0x1d191f;
   scalp(H, 'hunter', C, -0.13);
@@ -278,21 +278,23 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
       break;
     }
     case 'hunter': {
-      // Загнутые назад демонические рога с кольцами
-      for (const s of [-1, 1]) {
-        const at = grow([0.26, 0.36, 0.16], k, s);
-        const p = [at(0.26, 0.36, 0.16), at(0.4, 0.56, 0.1), at(0.45, 0.76, -0.08), at(0.36, 0.86, -0.34)];
-        A(part(tube(`cresth${s}${k}`, p, 0.08, 0.01, 9, 18), rank >= 4 ? 0x2a0c10 : rank === 3 ? 0x1c1a22 : 0x8f3a34, { outline: false, rough: 0.4 }));
-        // Кольца — точно на кривой рога
-        const c = new THREE.CatmullRomCurve3(p.map((v) => new THREE.Vector3(...v)));
-        for (let i = 0; i < (fine() ? 4 : 1); i++) {
-          const t = 0.16 + i * 0.13;
-          const m = part(G.torus(i ? 0.083 - t * 0.07 : 0.084, i ? 0.008 : 0.02, Math.PI * 2, 5, 14), i ? shade(trim, 0.7) : trim, { outline: false, ...(i ? {} : GT) });
-          m.position.copy(c.getPointAt(t));
-          m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.getTangentAt(t));
-          A(m);
-        }
+      // Гребень из вороньих перьев: по два ряда ото лба к затылку, острия назад
+      const n = fine() ? 6 : 3;
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const th = -0.35 + t * 1.35;
+        for (const s of [-1, 1])
+          A(part(featherGeo((0.34 + rank * 0.03 - Math.abs(t - 0.35) * 0.12) * k, 0.05 * k, -0.3, 4), (i + (s > 0 ? 1 : 0)) % 2 ? new THREE.Color(trim).lerp(new THREE.Color(cloth), 0.6).getHex() : rank >= 3 ? 0x1a2036 : shade(cloth, 0.75), {
+            pos: [s * 0.045, Math.cos(th) * (y - 0.03), -Math.sin(th) * 0.45],
+            rot: [-0.55 - th * 0.85, 0, -s * 0.24],
+            outline: false,
+            side: THREE.DoubleSide,
+            rough: 0.42,
+            metal: 0.25,
+          }));
       }
+      const rail: V3[] = Array.from({ length: 8 }, (_, i) => { const th = -0.5 + (i / 7) * 1.7; return [0, Math.cos(th) * (y + 0.005), -Math.sin(th) * 0.475] as V3; });
+      A(part(tube(`crestrailh|${y}`, rail, 0.024, 0.02, 6, 20), trim, { outline: false, ...GT }));
       break;
     }
     case 'summoner': {

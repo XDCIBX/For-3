@@ -58,7 +58,7 @@ export const MOBS: Record<MobKind, MobDef> = {
   bandit: { kind: 'bandit', name: 'Разбойник', hp: 110, dmg: 20, speed: 3.8, radius: 0.55, gold: 14, range: 0.8, atkCd: 1.2, windup: 0.4, minRound: 99 },
   boar: { kind: 'boar', name: 'Вепрь', hp: 150, dmg: 24, speed: 4.4, radius: 0.75, gold: 15, range: 0.7, atkCd: 1.4, windup: 0.35, minRound: 99 },
   ogre: { kind: 'ogre', name: 'Огр-вожак', hp: 2600, dmg: 46, speed: 2.9, radius: 1.6, gold: 260, range: 1.3, atkCd: 1.9, windup: 0.75, boss: true, minRound: 99, slam: { r: 4.8, mult: 1.6, cd: 7 } },
-  treant: { kind: 'treant', name: 'Древень', hp: 3200, dmg: 40, speed: 2.2, radius: 1.8, gold: 300, range: 1.6, atkCd: 2.1, windup: 0.8, boss: true, minRound: 99, slam: { r: 5.6, mult: 1.3, cd: 6 } },
+  treant: { kind: 'treant', name: 'Оживший дуб', hp: 3200, dmg: 40, speed: 2.2, radius: 1.8, gold: 300, range: 1.6, atkCd: 2.1, windup: 0.8, boss: true, minRound: 99, slam: { r: 5.6, mult: 1.3, cd: 6 } },
   dragon: { kind: 'dragon', name: 'Красный дракон', hp: 4700, dmg: 58, speed: 2.7, radius: 2.6, gold: 600, range: 1.6, atkCd: 1.6, windup: 0.55, boss: true, minRound: 25 },
 };
 

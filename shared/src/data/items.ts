@@ -51,9 +51,9 @@ export const SLOT_NAMES: Record<Slot, string> = {
 
 export const ITEM_TEMPLATES: ItemTemplate[] = [
   // --- Оружие воина ---
-  { id: 'sword', slot: 'weapon', cls: 'warrior', names: ['Тренировочный меч', 'Стальной меч', 'Рунный клинок', 'Клинок Рассвета', 'Меч Багровой Зари'], stats: { damage: 11, crit: 0.03 } },
+  { id: 'sword', slot: 'weapon', cls: 'warrior', names: ['Тренировочный меч', 'Стальной меч', 'Рунный клинок', 'Клинок Рассвета', 'Меч Пылающего Утра'], stats: { damage: 11, crit: 0.03 } },
   { id: 'axe', slot: 'weapon', cls: 'warrior', names: ['Топор дровосека', 'Боевой топор', 'Секира Берсерка', 'Погибель Титанов', 'Секира Кровавой Луны'], stats: { damage: 14, lifesteal: 0.03 } },
-  { id: 'hammer', slot: 'weapon', cls: 'warrior', names: ['Деревянная кувалда', 'Железный молот', 'Громовой молот', 'Молот Небес', 'Молот Падшего Бога'], stats: { damage: 9, maxHp: 30 } },
+  { id: 'hammer', slot: 'weapon', cls: 'warrior', names: ['Деревянная кувалда', 'Железный молот', 'Молот Раскатов', 'Молот Небес', 'Молот Падшего Бога'], stats: { damage: 9, maxHp: 30 } },
   { id: 'spear', slot: 'weapon', cls: 'warrior', names: ['Заострённый кол', 'Боевое копьё', 'Копьё Грозы', 'Копьё Рассвета', 'Копьё Кровавого Заката'], stats: { damage: 10, attackSpeed: 0.06 } },
   { id: 'flail', slot: 'weapon', cls: 'warrior', names: ['Цеп молотильщика', 'Боевой кистень', 'Шипастая Звезда', 'Утренняя Звезда', 'Кистень Погибели'], stats: { damage: 12, crit: 0.02 } },
   // --- Оружие мага ---
@@ -68,8 +68,8 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'recurve', slot: 'weapon', cls: 'archer', names: ['Короткий лук', 'Рогатый лук', 'Лук Ветров', 'Шёпот Леса', 'Лук Алого Заката'], stats: { damage: 9, attackSpeed: 0.1 } },
   { id: 'harpbow', slot: 'weapon', cls: 'archer', names: ['Лук бродячего певца', 'Поющий лук', 'Лук Сирены', 'Песнь Рассвета', 'Песнь Последней Битвы'], stats: { damage: 10, cdr: 0.04 } },
   { id: 'repeater', slot: 'weapon', cls: 'archer', names: ['Самодельный самострел', 'Многозарядный арбалет', 'Арбалет Скорпиона', 'Осиное Гнездо', 'Пламенный Рой'], stats: { damage: 9, attackSpeed: 0.06, crit: 0.02 } },
-  // --- Оружие охотника на демонов (парное) ---
-  { id: 'glaives', slot: 'weapon', cls: 'hunter', names: ['Учебные глефы', 'Стальные глефы', 'Глефы Скверны', 'Глефы Падшей Звезды', 'Глефы Изгнанника'], stats: { damage: 9, attackSpeed: 0.06 } },
+  // --- Оружие вороньего клинка (парное) ---
+  { id: 'glaives', slot: 'weapon', cls: 'hunter', names: ['Учебные полумесяцы', 'Стальные полумесяцы', 'Вороньи Полумесяцы', 'Полумесяцы Падшей Звезды', 'Полумесяцы Чёрной Бури'], stats: { damage: 9, attackSpeed: 0.06 } },
   { id: 'daggers', slot: 'weapon', cls: 'hunter', names: ['Ржавые кинжалы', 'Парные стилеты', 'Клыки Ночи', 'Жала Бездны', 'Клыки Пожирателя'], stats: { damage: 9, crit: 0.04 } },
   { id: 'warblades', slot: 'weapon', cls: 'hunter', names: ['Тесаки охотника', 'Боевые клинки', 'Клинки Крови', 'Пожиратели Душ', 'Клинки Пылающей Бездны'], stats: { damage: 11, lifesteal: 0.03 } },
   { id: 'chakrams', slot: 'weapon', cls: 'hunter', names: ['Точильные круги', 'Стальные чакрамы', 'Чакрамы Затмения', 'Кольца Падших Звёзд', 'Кольца Адского Солнца'], stats: { damage: 10, crit: 0.03 } },
@@ -87,18 +87,18 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'gauntlets', slot: 'weapon', cls: 'werewolf', names: ['Рваные перчатки', 'Латные лапы', 'Лапы Ночного Охотника', 'Лапы Серебряного Вожака', 'Лапы Кровавого Зверя'], stats: { damage: 10, armor: 2, crit: 0.02 } },
   { id: 'boneclubs', slot: 'weapon', cls: 'werewolf', names: ['Обглоданные кости', 'Шипастые дубины', 'Кости Великана', 'Бивни Древних', 'Кости Пылающего Дракона'], stats: { damage: 11, maxHp: 15 } },
 
-  { id: 'blunderbuss', slot: 'weapon', cls: 'dwarf', names: ['Старый мушкетон', 'Мушкетон рудокопа', 'Громобой', 'Мушкетон Подгорного Короля', 'Пасть Вулкана'], stats: { damage: 11, crit: 0.03 } },
+  { id: 'blunderbuss', slot: 'weapon', cls: 'dwarf', names: ['Старый мушкетон', 'Мушкетон рудокопа', 'Громобой', 'Мушкетон Старого Рудника', 'Пасть Вулкана'], stats: { damage: 11, crit: 0.03 } },
   { id: 'handcannon', slot: 'weapon', cls: 'dwarf', names: ['Ручная пушка', 'Бронзовая пушка', 'Пушка Кузнеца', 'Драконья Пушка', 'Пушка Багрового Горна'], stats: { damage: 13, armor: 2 } },
   { id: 'runerifle', slot: 'weapon', cls: 'dwarf', names: ['Шахтёрское ружьё', 'Рунное ружьё', 'Ружьё Глубин', 'Ружьё Древних Рун', 'Ружьё Огненных Рун'], stats: { damage: 9, attackSpeed: 0.06 } },
   { id: 'multigun', slot: 'weapon', cls: 'dwarf', names: ['Самодельная картечница', 'Трёхстволка', 'Паровая картечница', 'Златоствол', 'Рёв Преисподней'], stats: { damage: 10, attackSpeed: 0.05 } },
   { id: 'harpoon', slot: 'weapon', cls: 'dwarf', names: ['Рыбацкий гарпун', 'Гарпунная пушка', 'Гарпун Левиафана', 'Гарпун Морского Короля', 'Гарпун Кровавых Глубин'], stats: { damage: 12, lifesteal: 0.02 } },
 
-  { id: 'helm', slot: 'helmet', cls: null, names: ['Кожаная шапка', 'Железный шлем', 'Шлем Стража', 'Корона Королей', 'Венец Багрового Короля'], stats: { maxHp: 25, armor: 3 } },
+  { id: 'helm', slot: 'helmet', cls: null, names: ['Кожаная шапка', 'Железный шлем', 'Шлем Стража', 'Корона Королей', 'Корона Пепельного Владыки'], stats: { maxHp: 25, armor: 3 } },
   { id: 'hood', slot: 'helmet', cls: null, names: ['Тряпичный капюшон', 'Капюшон следопыта', 'Капюшон Тени', 'Венец Мудрости', 'Капюшон Алой Тени'], stats: { crit: 0.03, cdr: 0.03 } },
   { id: 'greathelm', slot: 'helmet', cls: null, names: ['Ржавое ведро', 'Глухой шлем', 'Шлем Молчания', 'Лик Непобедимого', 'Шлем Багровой Крепости'], stats: { armor: 5, crit: 0.02 } },
   { id: 'hornhelm', slot: 'helmet', cls: null, names: ['Рогатая шапка', 'Рогатый шлем', 'Шлем Горного Барана', 'Рога Победителя', 'Рога Огненного Дракона'], stats: { damage: 5, maxHp: 15 } },
-  { id: 'skullhelm', slot: 'helmet', cls: null, names: ['Череп дикого пса', 'Череп вожака', 'Череп Ночного Зверя', 'Череп Солнечного Зверя', 'Череп Пожирателя Миров'], stats: { maxHp: 18, lifesteal: 0.02 } },
-  { id: 'circlet', slot: 'helmet', cls: null, names: ['Медный обруч', 'Лунная тиара', 'Крылатая диадема', 'Солнечный венец', 'Терновый Венец'], stats: { damage: 5, cdr: 0.04 } },
+  { id: 'skullhelm', slot: 'helmet', cls: null, names: ['Череп дикого пса', 'Череп вожака', 'Череп Ночного Зверя', 'Череп Солнечного Зверя', 'Череп Звёздного Зверя'], stats: { maxHp: 18, lifesteal: 0.02 } },
+  { id: 'circlet', slot: 'helmet', cls: null, names: ['Медный обруч', 'Лунный ободок', 'Крылатая диадема', 'Солнечный венец', 'Терновый Венец'], stats: { damage: 5, cdr: 0.04 } },
   // --- Доспех ---
   { id: 'plate', slot: 'armor', cls: null, names: ['Стёганка', 'Кольчуга', 'Латы Паладина', 'Доспех Дракона', 'Латы Огненного Титана'], stats: { maxHp: 40, armor: 6 } },
   { id: 'robe', slot: 'armor', cls: null, names: ['Холщовая рубаха', 'Мантия ученика', 'Мантия Чародея', 'Одеяние Звездочёта', 'Мантия Кровавой Луны'], stats: { maxHp: 20, damage: 5, cdr: 0.03 } },
@@ -112,20 +112,20 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'furboots', slot: 'boots', cls: null, names: ['Валенки', 'Меховые сапоги', 'Сапоги Снежного Барса', 'Сапоги Северного Короля', 'Сапоги Огненной Гривы'], stats: { maxHp: 18, regen: 0.5, speed: 0.15 } },
   { id: 'spurs', slot: 'boots', cls: null, names: ['Стоптанные ботфорты', 'Ботфорты со шпорами', 'Ботфорты Дуэлянта', 'Ботфорты Молнии', 'Ботфорты Алой Бури'], stats: { speed: 0.25, attackSpeed: 0.04 } },
   // --- Амулет ---
-  { id: 'amulet', slot: 'amulet', cls: null, names: ['Медный амулет', 'Серебряный кулон', 'Амулет Ярости', 'Слеза Богини', 'Око Древних'], stats: { damage: 7, regen: 0.6 } },
+  { id: 'amulet', slot: 'amulet', cls: null, names: ['Медный амулет', 'Серебряный кулон', 'Амулет Ярости', 'Капля Рассвета', 'Око Древних'], stats: { damage: 7, regen: 0.6 } },
   { id: 'talisman', slot: 'amulet', cls: null, names: ['Клык волка', 'Оберег', 'Талисман Жизни', 'Сердце Феникса', 'Кровь Феникса'], stats: { maxHp: 30, regen: 1.0 } },
   { id: 'torc', slot: 'amulet', cls: null, names: ['Железная гривна', 'Витая гривна', 'Гривна Вождя', 'Гривна Королей', 'Гривна Кровавой Клятвы'], stats: { armor: 4, maxHp: 18 } },
   { id: 'vial', slot: 'amulet', cls: null, names: ['Склянка с травами', 'Фиал росы', 'Фиал Душ', 'Фиал Звёздного Света', 'Фиал Драконьей Крови'], stats: { cdr: 0.03, lifesteal: 0.02, damage: 5 } },
   // --- Кольцо ---
-  { id: 'ring', slot: 'ring', cls: null, names: ['Медное кольцо', 'Серебряное кольцо', 'Кольцо Силы', 'Кольцо Владычества', 'Кольцо Багрового Владыки'], stats: { damage: 5, crit: 0.03 } },
+  { id: 'ring', slot: 'ring', cls: null, names: ['Медное кольцо', 'Серебряное кольцо', 'Кольцо Отваги', 'Кольцо Сияния', 'Кольцо Горящего Сердца'], stats: { damage: 5, crit: 0.03 } },
   { id: 'band', slot: 'ring', cls: null, names: ['Простое колечко', 'Кольцо вампира', 'Перстень Крови', 'Перстень Вечной Ночи', 'Перстень Вечной Крови'], stats: { lifesteal: 0.03, attackSpeed: 0.05 } },
-  { id: 'signet', slot: 'ring', cls: null, names: ['Оловянная печатка', 'Печатка рода', 'Печатка Лорда', 'Императорская Печать', 'Печать Багрового Трона'], stats: { maxHp: 18, armor: 3 } },
+  { id: 'signet', slot: 'ring', cls: null, names: ['Оловянная печатка', 'Печатка рода', 'Печатка Лорда', 'Императорская Печать', 'Печать Огненного Венца'], stats: { maxHp: 18, armor: 3 } },
   { id: 'serpent', slot: 'ring', cls: null, names: ['Кольцо-ужик', 'Змеиное кольцо', 'Кольцо Гадюки', 'Кольцо Золотого Полоза', 'Кольцо Адской Змеи'], stats: { damage: 5, cdr: 0.03 } },
   // --- Спутники: по одному на класс, только реликвия. Летают и бегают рядом с хозяином — в бою не участвуют ---
   { id: 'hound', slot: 'companion', cls: 'warrior', only: 'relic', priceK: 1.3, names: ['Верный Пёс Стража'], stats: { maxHp: 13, armor: 1.4, regen: 0.4 } },
   { id: 'livingbook', slot: 'companion', cls: 'mage', only: 'relic', priceK: 1.3, names: ['Ожившая Книга Заклинаний'], stats: { damage: 5, cdr: 0.02, crit: 0.015 } },
   { id: 'falcon', slot: 'companion', cls: 'archer', only: 'relic', priceK: 1.3, names: ['Сокол Алого Заката'], stats: { damage: 4, crit: 0.022, attackSpeed: 0.035 } },
-  { id: 'abyssaura', slot: 'companion', cls: 'hunter', only: 'relic', priceK: 1.3, names: ['Аура Пылающей Бездны'], stats: { damage: 3.5, lifesteal: 0.018, maxHp: 9 } },
+  { id: 'abyssaura', slot: 'companion', cls: 'hunter', only: 'relic', priceK: 1.3, names: ['Аура Синего Пламени'], stats: { damage: 3.5, lifesteal: 0.018, maxHp: 9 } },
   { id: 'ancestors', slot: 'companion', cls: 'summoner', only: 'relic', priceK: 1.3, names: ['Духи Первых Предков'], stats: { maxHp: 18, damage: 3, cdr: 0.02 } },
   { id: 'bloodmoon', slot: 'companion', cls: 'werewolf', only: 'relic', priceK: 1.3, names: ['Малая Кровавая Луна'], stats: { damage: 4, attackSpeed: 0.035, lifesteal: 0.02 } },
   { id: 'copperbot', slot: 'companion', cls: 'dwarf', only: 'relic', priceK: 1.3, names: ['Медный Помощник Кузнеца'], stats: { damage: 3.8, armor: 2.4, attackSpeed: 0.03 } },

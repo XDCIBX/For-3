@@ -263,7 +263,7 @@ function pop(E: Effects, x: number, z: number, r: number, c: PopLook, o: { spike
 /** Вид взрыва: стихия, цвета частиц и их форма; ghost — тает, не оставляя дыма. */
 interface PopLook { pal: PalId; main: number; hot: number; deep: number; shape?: PShape; ghost?: boolean }
 const FIRE: PopLook = { pal: 'fire', main: 0xff7a1a, hot: 0xffd060, deep: 0xff3a10 };
-const FEL: PopLook = { pal: 'shadow', main: 0x8a3aff, hot: 0xd8a0ff, deep: 0x4a12b0, shape: 'wisp' };
+const DARK: PopLook = { pal: 'shadow', main: 0x8a3aff, hot: 0xd8a0ff, deep: 0x4a12b0, shape: 'wisp' };
 const GHOST: PopLook = { pal: 'spirit', main: 0x2ad8c0, hot: 0xc8fff0, deep: 0x0a8a88, shape: 'wisp', ghost: true };
 const SOUL = { main: 0x1fd088, hot: 0xb0ffd8, deep: 0x0a7a50, smoke: 0x16302a };
 
@@ -686,13 +686,13 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       return true;
     }
     case 'darkpop':
-      pop(E, x, z, r, FEL, { shake: 0.25 });
+      pop(E, x, z, r, DARK, { shake: 0.25 });
       E.cracks(x, z, r, 0x9a4aff, 0.8);
       E.pillar(x, z, r * 0.3, 3.6, 0x8a3aff, 0.45, 0xe8d0ff);
       return true;
     case 'brand':
-      pop(E, x, z, r, { pal: 'fel', main: 0x6adf3a, hot: 0xd8ff9a, deep: 0x2a8a1a, shape: 'rune', ghost: true }, { scorch: false });
-      E.decal(runeTex(), x, z, r * 0.8, 0x5adf3a, 0.6, { spin: 3 });
+      pop(E, x, z, r, { pal: 'raven', main: 0x4a86ff, hot: 0xcfe0ff, deep: 0x1a3a9a, shape: 'rune', ghost: true }, { scorch: false });
+      E.decal(runeTex(), x, z, r * 0.8, 0x4a86ff, 0.6, { spin: 3 });
       return true;
     case 'clawring':
       for (let i = 0; i < 3; i++) E.arc(x, 0.75 + i * 0.22, z, rot + i * 0.2, { r: r * (1.0 - i * 0.07), w: 0.2, theta: 4.4, color: [0xff5a48, 0xffffff, 0xff8a6a][i], sweep: 5.5, dur: 0.38, tilt: (i - 1) * 0.1, op: 0.95, additive: i > 0 });
@@ -933,7 +933,7 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       mist(E, x, z, 2, [0xf0ece4, 0xdcd4c8], 12, 0.4);
       return true;
     case 'riftend':
-      pop(E, x, z, r, FEL, { shake: 0.6 });
+      pop(E, x, z, r, DARK, { shake: 0.6 });
       E.pillar(x, z, r * 0.35, 8, 'arcane', 0.6, 0xf0e0ff);
       E.wall(x, z, r * 1.2, 2.4, 'shadow', 0.55);
       E.vortex(x, z, r * 1.1, 'arcane', 0.9, { out: true, spin: 9 });

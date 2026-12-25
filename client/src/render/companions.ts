@@ -1024,9 +1024,9 @@ export function flameMat(c0: number, c1: number, c2: number, wrapU: number, spee
   });
 }
 
-// ------------------------------------------------------------------ аура охотника на демонов
+// ------------------------------------------------------------------ аура вороньего клинка
 
-/** Аура Пылающей Бездны: два встречных рунных круга, кольцо пламени скверны и три призрачных клинка на орбите. */
+/** Аура Синего Пламени: два встречных рунных круга, кольцо синего огня и три призрачных клинка на орбите. */
 class AbyssAura implements Companion {
   readonly group = new THREE.Group();
   readonly icon = { rot: [0.55, 0, 0] as [number, number, number], c: [0, 0.3, 0] as [number, number, number], r: 1.12 };
@@ -1044,7 +1044,7 @@ class AbyssAura implements Companion {
 
   constructor() {
     const G0 = this.group;
-    for (const [i, size, col, op] of [[0, 2.35, 0x2c0f4a, 0.62], [1, 2.35, 0x58ff8e, 0.95], [2, 1.5, 0xb060ff, 0.85]] as const) {
+    for (const [i, size, col, op] of [[0, 2.35, 0x2c0f4a, 0.62], [1, 2.35, 0x5a92ff, 0.95], [2, 1.5, 0xb060ff, 0.85]] as const) {
       const m = new THREE.MeshBasicMaterial({ map: i === 0 ? softTex() : abyssTex(i - 1), color: col, transparent: true, opacity: op, depthWrite: false, toneMapped: i === 0 });
       const d = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), m);
       d.position.y = 0.045 + i * 0.006;
@@ -1054,7 +1054,7 @@ class AbyssAura implements Companion {
       this.discs.push(d);
       this.mats.push(m);
     }
-    this.fire = flameMat(0xd8ffc0, 0x1fe06a, 0x7a2cd8, 14, 1.1);
+    this.fire = flameMat(0xe2eeff, 0x2f6cff, 0x5a2cd8, 14, 1.1);
     this.mats.push(this.fire);
     this.flame = new THREE.Mesh(
       cached('abyssRing', () => new THREE.CylinderGeometry(1.06, 0.94, 0.62, seg(36), 6, true)),
@@ -1088,7 +1088,7 @@ class AbyssAura implements Companion {
       return g;
     });
     const tm = new THREE.ShaderMaterial({
-      uniforms: { c: { value: new THREE.Color(0x46ff86) }, power: { value: 1 } },
+      uniforms: { c: { value: new THREE.Color(0x4a86ff) }, power: { value: 1 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 c; uniform float power; varying vec2 vUv;
         void main(){ float e = 1.0 - abs(vUv.y * 2.0 - 1.0); float f = 1.0 - vUv.x; gl_FragColor = vec4(mix(vec3(0.45, 0.15, 0.8), c, f), smoothstep(0.0, 0.7, e) * f * f * 0.75 * power);
@@ -1107,17 +1107,17 @@ class AbyssAura implements Companion {
       arm.rotation.y = (i / 3) * Math.PI * 2;
       const b = new THREE.Group();
       b.position.x = 1.0;
-      const m = new THREE.Mesh(plate('abyssBlade', moon, 0.022, 0.007), toon(0x8affb0, { emissive: 0x2ad868, emissiveIntensity: 0.9, rough: 0.2, metal: 0.4 }));
+      const m = new THREE.Mesh(plate('abyssBlade', moon, 0.022, 0.007), toon(0xa0c0ff, { emissive: 0x2a5cf0, emissiveIntensity: 0.9, rough: 0.2, metal: 0.4 }));
       m.rotation.y = Math.PI / 2;
       b.add(m);
-      b.add(halo(0x4aff8a, 0.55, 0.3));
+      b.add(halo(0x4a86ff, 0.55, 0.3));
       arm.add(b, new THREE.Mesh(trail, tm));
       this.spin.add(arm);
       this.blades.push(b);
     }
     const n = [0, 0, 7, 10][DETAIL.level];
     for (let i = 0; i < n; i++) {
-      const s = halo(i % 3 ? 0x6aff9a : 0xb478ff, 0.1, 0);
+      const s = halo(i % 3 ? 0x6aa0ff : 0xb478ff, 0.1, 0);
       G0.add(s);
       this.embers.push({ s, p: i / n, a: i * 2.4 });
     }

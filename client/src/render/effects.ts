@@ -471,7 +471,7 @@ export class Effects {
     });
   }
 
-  /** Светящиеся трещины на земле (лава, сила земли, скверна). */
+  /** Светящиеся трещины на земле (лава, сила земли, синее пламя). */
   cracks(x: number, z: number, r: number, color: number, dur: number) {
     // Под свечением — сами разломы: на светлом песке одно сияние не видно
     const y = Math.random() * 6;
@@ -797,27 +797,27 @@ export class Effects {
     this.rattle(0.8, x, z);
   }
 
-  /** Двойной удар охотника: два косых серпа крест-накрест (скверна и тень) и зелёные искры. */
+  /** Двойной удар охотника: два косых серпа крест-накрест (синее пламя и тень) и искры. */
   twin(x: number, z: number, rot: number) {
-    this.light(x + Math.sin(rot), 1.2, z + Math.cos(rot), 0x7affb0, 9, 4, 0.16);
+    this.light(x + Math.sin(rot), 1.2, z + Math.cos(rot), 0x7aa8ff, 9, 4, 0.16);
     const t = 0.45 + Math.random() * 0.15;
     for (const [pal, dir, tilt, delay] of [
-      ['fel', 1, t, 0],
+      ['raven', 1, t, 0],
       ['shadow', -1, -t, 0.05],
     ] as const) {
       const go = () => {
         this.arc(x, 0.95, z, rot, { r: 2.6, w: 0.62, theta: 2.4, color: pal, op: 1, dir, tilt, sweep: 1.6, dur: 0.34 });
-        this.arc(x, 0.95, z, rot, { r: 2.5, w: 0.12, theta: 2.1, color: pal === 'fel' ? 0xeafff0 : 0xe8d0ff, op: 0.95, dir, tilt, sweep: 1.6, dur: 0.22 });
+        this.arc(x, 0.95, z, rot, { r: 2.5, w: 0.12, theta: 2.1, color: pal === 'raven' ? 0xeaf2ff : 0xe8d0ff, op: 0.95, dir, tilt, sweep: 1.6, dur: 0.22 });
       };
       if (delay) this.later(delay, go);
       else go();
     }
-    this.star(x + Math.sin(rot) * 1.6, 1.0, z + Math.cos(rot) * 1.6, 0x9affc0, 1.8, 0.18);
+    this.star(x + Math.sin(rot) * 1.6, 1.0, z + Math.cos(rot) * 1.6, 0x9ac0ff, 1.8, 0.18);
     for (let i = 0; i < 10; i++) {
       const a = rot + (Math.random() - 0.5) * 1.4;
       const d = 1.4 + Math.random() * 0.9;
-      const fel = Math.random() < 0.6;
-      this.fx.glow({ shape: fel ? 'flame' : 'spark', x: x + Math.sin(a) * d, y: 0.8 + Math.random() * 0.4, z: z + Math.cos(a) * d, vx: Math.sin(a) * 3.5, vy: 1.4, vz: Math.cos(a) * 3.5, life: 0.38, size: fel ? 0.24 : 0.15, color: fel ? 0x4aff7a : 0xb070ff, drag: 3 });
+      const blue = Math.random() < 0.6;
+      this.fx.glow({ shape: blue ? 'flame' : 'spark', x: x + Math.sin(a) * d, y: 0.8 + Math.random() * 0.4, z: z + Math.cos(a) * d, vx: Math.sin(a) * 3.5, vy: 1.4, vz: Math.cos(a) * 3.5, life: 0.38, size: blue ? 0.24 : 0.15, color: blue ? 0x4a86ff : 0xb070ff, drag: 3 });
     }
   }
 
@@ -832,43 +832,43 @@ export class Effects {
     });
   }
 
-  /** Теневой рывок: клочья тени вдоль пути, зелёно-фиолетовые полосы и вспышка в конце. */
+  /** Теневой рывок: клочья тени вдоль пути, сине-фиолетовые полосы и вспышка в конце. */
   shadowDash(x: number, z: number, rot: number) {
     const speed = 30;
     const dur = 0.22;
-    this.light(x, 1.2, z, 0x5dff8a, 22, 7, 0.5);
+    this.light(x, 1.2, z, 0x5a92ff, 22, 7, 0.5);
     this.vortex(x, z, 1.9, 'shadow', 0.55, { spin: 9, op: 0.9 });
     this.blast(x, 0.8, z, 0.9, 'shadow', { n: 4, dur: 0.5, smoke: null });
-    this.speedLines(x, z, rot, [0x5dff8a, 0x9a5aff], 5, speed, 0.38);
+    this.speedLines(x, z, rot, [0x5a92ff, 0x9a5aff], 5, speed, 0.38);
     const ex = x + Math.sin(rot) * speed * dur;
     const ez = z + Math.cos(rot) * speed * dur;
     this.wake(x, 0.95, z, rot, speed, dur, 2.1, 'shadow', 1, 0.34);
-    this.wake(x, 0.85, z, rot, speed, dur, 0.9, 'fel', 1, 0.24);
+    this.wake(x, 0.85, z, rot, speed, dur, 0.9, 'raven', 1, 0.24);
     this.dashTrail(x, z, rot, speed, dur, (px, pz) => {
       if (Math.random() < 0.4) this.fx.puff({ x: px + (Math.random() - 0.5) * 0.7, y: 0.4 + Math.random() * 1.2, z: pz + (Math.random() - 0.5) * 0.7, vx: (Math.random() - 0.5) * 1.5, vy: 0.4, vz: (Math.random() - 0.5) * 1.5, life: 0.8, size: 0.65, grow: 1.1, color: Math.random() < 0.5 ? 0x2a1a44 : 0x44306a, alpha: 0.5, drag: 2 });
-      else this.fx.glow({ shape: Math.random() < 0.5 ? 'wisp' : 'flame', x: px + (Math.random() - 0.5) * 0.8, y: 0.3 + Math.random() * 1.4, z: pz + (Math.random() - 0.5) * 0.8, vy: 0.9, life: 0.5, size: 0.26, color: Math.random() < 0.6 ? 0x4aff7a : 0xb070ff, drag: 2 });
+      else this.fx.glow({ shape: Math.random() < 0.5 ? 'wisp' : 'flame', x: px + (Math.random() - 0.5) * 0.8, y: 0.3 + Math.random() * 1.4, z: pz + (Math.random() - 0.5) * 0.8, vy: 0.9, life: 0.5, size: 0.26, color: Math.random() < 0.6 ? 0x4a86ff : 0xb070ff, drag: 2 });
     });
     this.later(dur, () => {
-      this.star(ex, 1.0, ez, 0x9affc0, 2.4, 0.22);
-      this.blast(ex, 0.8, ez, 0.9, 'fel', { n: 4, dur: 0.45, smoke: 'shadow' });
-      this.fx.burst(ex, 0.9, ez, { n: 16, speed: 4, up: 1.5, life: 0.45, size: 0.18, colors: [0x5dff8a, 0xb070ff, 0xffffff], drag: 2.5, shape: 'spark' });
+      this.star(ex, 1.0, ez, 0x9ac0ff, 2.4, 0.22);
+      this.blast(ex, 0.8, ez, 0.9, 'raven', { n: 4, dur: 0.45, smoke: 'shadow' });
+      this.fx.burst(ex, 0.9, ez, { n: 16, speed: 4, up: 1.5, life: 0.45, size: 0.18, colors: [0x5a92ff, 0xb070ff, 0xffffff], drag: 2.5, shape: 'spark' });
     });
   }
 
-  /** Превращение в демона: столп пламени скверны, вихрь огня, руны и трещины. */
+  /** Превращение в ворона: столп синего пламени, вихрь перьев, руны и трещины. */
   demon(x: number, z: number, r: number) {
-    this.light(x, 1.6, z, 0x5dff8a, 40, 10, 1.0);
+    this.light(x, 1.6, z, 0x5a92ff, 40, 10, 1.0);
     this.flashScreen(0.12);
-    this.pillar(x, z, 1.25, 7, 'fel', 0.95, 0xd8ffe0);
-    this.wall(x, z, r * 1.5, 2.4, 'fel', 0.65, { op: 0.95 });
+    this.pillar(x, z, 1.25, 7, 'raven', 0.95, 0xdce8ff);
+    this.wall(x, z, r * 1.5, 2.4, 'raven', 0.65, { op: 0.95 });
     this.wall(x, z, r * 1.1, 1.3, 'shadow', 0.6, { op: 0.95, delay: 0.08 });
     this.vortex(x, z, 3, 'shadow', 1.1, { spin: -4, op: 0.85 });
-    this.sigil('hunter', x, z, 2.3, 0x28d85a, 1.4, { spin: -1.6, op: 0.85 });
-    this.cracks(x, z, 2.8, 0x3dff7a, 1.6);
-    this.star(x, 1.6, z, 0xb0ffd0, 3.6, 0.35);
-    // Над героем скалится рогатый череп
-    this.emblem('demon', x, 3.5, z, 'fel', 3, 1.25, { rise: 0.9 });
-    this.swirl(x, z, { r: 1.2, h: 2.5, dur: 1.0, rate: 80, colors: [0x3dff6a, 0x5dff8a, 0xb070ff], size: 0.42, spin: -9 });
+    this.sigil('hunter', x, z, 2.3, 0x2f62e8, 1.4, { spin: -1.6, op: 0.85 });
+    this.cracks(x, z, 2.8, 0x4a86ff, 1.6);
+    this.star(x, 1.6, z, 0xb0ccff, 3.6, 0.35);
+    // Над героем раскрывается веер вороньих перьев
+    this.emblem('demon', x, 3.5, z, 'raven', 3, 1.25, { rise: 0.9 });
+    this.swirl(x, z, { r: 1.2, h: 2.5, dur: 1.0, rate: 80, colors: [0x4a80ff, 0x5a92ff, 0xb070ff], size: 0.42, spin: -9 });
     this.swirl(x, z, { r: 1.4, h: 1.2, dur: 0.8, rate: 24, colors: [0x2a1a44, 0x3a2a58], size: 0.7, spin: -5, smoke: true });
     this.rattle(0.4, x, z);
   }
@@ -1107,17 +1107,17 @@ export class Effects {
 
   /**
    * Постоянные следы состояний героя (зовётся каждый кадр): рывки оставляют шлейф своего цвета,
-   * демон и зверь горят, клич и ярость тлеют искрами у ног.
+   * ворон и зверь горят, клич и ярость тлеют искрами у ног.
    */
   aura(cls: HeroClass, st: string, x: number, z: number, dt: number) {
     const r = Math.random;
     if (st.includes('d')) {
       if (r() < dt * 40) this.dust(x, z, 2);
-      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5dff8a : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : 0xffe8b0;
+      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : 0xffe8b0;
       if (r() < dt * 50) this.fx.glow({ x: x + (r() - 0.5) * 0.8, y: 0.3 + r() * 1.4, z: z + (r() - 0.5) * 0.8, vy: 0.5, life: 0.4, size: 0.14, color: col, drag: 2 });
     }
     if (st.includes('m') && r() < dt * 26) {
-      this.fx.glow({ shape: 'flame', x: x + (r() - 0.5) * 0.9, y: 0.2 + r() * 1.6, z: z + (r() - 0.5) * 0.9, vy: 2.2, life: 0.5, size: 0.3, grow: -0.35, color: r() < 0.75 ? 0x3dff6a : 0xb070ff });
+      this.fx.glow({ shape: 'flame', x: x + (r() - 0.5) * 0.9, y: 0.2 + r() * 1.6, z: z + (r() - 0.5) * 0.9, vy: 2.2, life: 0.5, size: 0.3, grow: -0.35, color: r() < 0.75 ? 0x4a80ff : 0xb070ff });
     }
     if (st.includes('v') && r() < dt * 18) {
       this.fx.glow({ shape: 'flame', x: x + (r() - 0.5) * 1.4, y: 0.2 + r() * 2, z: z + (r() - 0.5) * 1.4, vy: 1.8, life: 0.55, size: 0.26, grow: -0.25, color: r() < 0.6 ? 0xff7a2a : 0xffc070 });
@@ -1257,9 +1257,9 @@ export class Effects {
       this.light(x, 1.2, z, 0x6ff0ff, 10, 5, 0.4);
       motes(0x3ae8e0, 10, 1.1, 'wisp');
     } else if (cls === 'hunter' && s === 2) {
-      this.blast(fx, 1.1, fz, 0.6, 'fel', { n: 3, dur: 0.32, smoke: 'shadow' });
-      this.star(fx, 1.1, fz, 0x9affc0, 2, 0.18);
-      this.arc(x, 1.05, z, rot, { r: 1.9, w: 0.5, theta: 2.6, color: 'fel', sweep: 2, dur: 0.3 });
+      this.blast(fx, 1.1, fz, 0.6, 'raven', { n: 3, dur: 0.32, smoke: 'shadow' });
+      this.star(fx, 1.1, fz, 0x9ac0ff, 2, 0.18);
+      this.arc(x, 1.05, z, rot, { r: 1.9, w: 0.5, theta: 2.6, color: 'raven', sweep: 2, dur: 0.3 });
     } else if (cls === 'archer') {
       if (s === 0) {
         // Тетива: блик у лука и короткий воздушный хлопок
@@ -1304,7 +1304,7 @@ export class Effects {
     const colors: Record<string, number[]> = {
       arrow: [0xffffff, 0xfff0a0],
       bolt: [0xc8a0ff, 0x8a5cff, 0xffffff],
-      glaive: [0x5dff8a, 0xffffff],
+      glaive: [0x5a92ff, 0xffffff],
       spirit: [0x6ff0ff, 0xffffff, 0x2ab8c8],
       pellet: [0xffd070, 0xffffff, 0x9a9aa2],
       hammer: [0xffd060, 0x9a8a7a, 0xffffff],
@@ -1312,7 +1312,7 @@ export class Effects {
       slime: [0x8aff6a],
     };
     const c = colors[kind] ?? [0xffffff, 0xffd080];
-    const POP: Record<string, PalId> = { bolt: 'arcane', spirit: 'spirit', glaive: 'fel' };
+    const POP: Record<string, PalId> = { bolt: 'arcane', spirit: 'spirit', glaive: 'raven' };
     if (POP[kind]) {
       this.blast(x, 0.95, z, 0.75, POP[kind], { n: 3, dur: 0.36, smoke: null });
       this.fx.burst(x, 0.95, z, { n: 6, speed: 2.4, up: 1.5, life: 0.5, size: 0.24, colors: c, shape: kind === 'bolt' ? 'rune' : kind === 'spirit' ? 'wisp' : 'flame', drag: 2 });
@@ -1704,24 +1704,24 @@ export class ProjView {
       glow(0xff5a10, 1.5, 0.5);
       trail('fire', 0.8, 2.8, 0.95);
     } else if (kind === 'glaive') {
-      // Вращающаяся глефа: два серпа, диск света и сияние скверны
+      // Вращающийся полумесяц: два серпа, диск света и синее сияние
       const spin = new THREE.Group();
       for (const a of [0, Math.PI]) {
-        const blade = new THREE.Mesh(G.torus(0.42, 0.06, Math.PI * 0.75, 4, 14), toon(0xd8e8e0, { emissive: 0x2a8a4a, emissiveIntensity: 0.5 }));
+        const blade = new THREE.Mesh(G.torus(0.42, 0.06, Math.PI * 0.75, 4, 14), toon(0xdae2f0, { emissive: 0x2a4ab0, emissiveIntensity: 0.5 }));
         blade.rotation.set(Math.PI / 2, 0, a);
         blade.scale.set(1, 1, 0.4);
         addOutline(blade, 0.015);
         spin.add(blade);
       }
       spin.add(new THREE.Mesh(G.cyl(0.1, 0.1, 0.06, 10), toon(0x2c2733)));
-      const ring = flow(flatGeo, { shape: SHAPE.vortex, pal: 'fel', rep: [2, 1], flow: [0.05, 0.6], chan: [0.4, 0.6, 0, 0], soft: 0.22, add: 0.7, a: 2, b: 0.6, erode: 0.1 });
+      const ring = flow(flatGeo, { shape: SHAPE.vortex, pal: 'raven', rep: [2, 1], flow: [0.05, 0.6], chan: [0.4, 0.6, 0, 0], soft: 0.22, add: 0.7, a: 2, b: 0.6, erode: 0.1 });
       ring.scale.setScalar(0.85);
       ring.renderOrder = 4;
       spin.add(ring);
       this.spin = spin;
       o.add(spin);
-      glow(0x3dff6a, 1.6, 0.45);
-      trail('fel', 1.0, 3.0, 0.95);
+      glow(0x4a80ff, 1.6, 0.45);
+      trail('raven', 1.0, 3.0, 0.95);
     } else if (kind === 'hammer') {
       // Молот тролля летит, кувыркаясь через рукоять
       const spin = new THREE.Group();
@@ -1789,7 +1789,7 @@ export class ProjView {
         if (r() < 0.35) fx.puff({ x: p.x, y: 0.3, z: p.z, vy: 0.4, life: 0.6, size: 0.6, grow: 0.8, color: 0xd8c8a8, alpha: 0.35 });
       } else if (this.kind === 'glaive') {
         const a = this.t * 24;
-        fx.glow({ x: p.x + Math.cos(a) * 0.45, y: p.y, z: p.z + Math.sin(a) * 0.45, vx: r() - 0.5, vy: 0.4, vz: r() - 0.5, life: 0.4, size: 0.28, shape: 'flame', color: r() < 0.7 ? 0x3dff6a : 0xb070ff });
+        fx.glow({ x: p.x + Math.cos(a) * 0.45, y: p.y, z: p.z + Math.sin(a) * 0.45, vx: r() - 0.5, vy: 0.4, vz: r() - 0.5, life: 0.4, size: 0.28, shape: 'flame', color: r() < 0.7 ? 0x4a80ff : 0xb070ff });
       } else if (this.kind === 'bolt') {
         fx.glow({ x: p.x, y: p.y, z: p.z, vx: r() - 0.5, vy: r() - 0.5, vz: r() - 0.5, life: 0.45, size: 0.2, shape: r() < 0.35 ? 'rune' : 'star', spin: 4, color: r() < 0.5 ? 0x9a5aff : r() < 0.5 ? 0x6ab8ff : 0xffffff });
       } else if (this.kind === 'arrow') {
@@ -1815,7 +1815,7 @@ export class ZoneView {
   private fire: FlowMesh | null = null;
   /** Зоны путей и боссов (powers.ts). */
   private power: PowerZone | null = null;
-  /** За кем следует зона (луна над героем, взгляд скверны): точка и поворот. */
+  /** За кем следует зона (луна над героем, синее пламя клинков): точка и поворот. */
   anchor: (() => { x: number; z: number; rot: number } | null) | null = null;
   /** Зона кончилась и тает: сколько секунд назад. */
   private left = 0;

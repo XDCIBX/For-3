@@ -17,6 +17,8 @@ export interface SkillDef {
 export interface ClassDef {
   id: HeroClass;
   name: string;
+  /** Короткое имя, если первое слово названия само по себе не звучит. */
+  short?: string;
   title: string;
   desc: string;
   color: string;
@@ -77,18 +79,19 @@ export const CLASSES: Record<HeroClass, ClassDef> = {
   },
   hunter: {
     id: 'hunter',
-    name: 'Охотник на демонов',
-    title: 'Клинок тьмы',
+    name: 'Вороний клинок',
+    short: 'Ворон',
+    title: 'Быстрее собственной тени',
     desc: 'Мастер парных клинков. Бьёт стремительно, ныряет в гущу врагов и пьёт их жизнь.',
-    color: '#2fd07a',
+    color: '#4f7dff',
     passive: { name: 'Жажда охоты', desc: 'Каждый удар — двумя клинками. Вампиризм 6%.' },
     base: { maxHp: 230, damage: 14, armor: 10, speed: 5.6, attackSpeed: 1, crit: 0.1, cdr: 0, regen: 1.6, lifesteal: 0.06, skillPower: 14 },
     difficulty: 2,
     skills: [
       { id: 'twin', name: 'Двойной удар', desc: 'Молниеносный удар двумя клинками перед собой.', cd: 0.42, aim: 'dir', range: 2.5 },
       { id: 'shadowdash', name: 'Теневой рывок', desc: 'Рывок сквозь врагов: урон всем на пути и краткая неуязвимость.', cd: 5, aim: 'dir', range: 6.5 },
-      { id: 'glaive', name: 'Летящая глефа', desc: 'Глефа отскакивает между врагами — до 4 целей.', cd: 6, aim: 'dir', range: 10 },
-      { id: 'demon', name: 'Демоническая форма', desc: '7 сек.: +40% скорости атаки, +25% скорости бега и +15% вампиризма.', cd: 18, aim: 'self', range: 0, radius: 1.5 },
+      { id: 'glaive', name: 'Летящий полумесяц', desc: 'Клинок-полумесяц отскакивает между врагами — до 4 целей.', cd: 6, aim: 'dir', range: 10 },
+      { id: 'demon', name: 'Облик ворона', desc: '7 сек.: +40% скорости атаки, +25% скорости бега и +15% вампиризма.', cd: 18, aim: 'self', range: 0, radius: 1.5 },
     ],
   },
   summoner: {

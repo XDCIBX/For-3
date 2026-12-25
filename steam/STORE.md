@@ -81,39 +81,39 @@ PvP-волнах герои (человекоподобные персонажи
 
 Three heroes, 25 waves of monsters and a Red Dragon waiting at the end. Team up online or with bots,
 pick one of seven classes, fight over loot in a shared tavern shop and survive the PvP duels — only
-the strongest party reaches the dragon’s lair.
+the strongest party reaches the dragon’s den.
 
 **About This Game**
 
 ```
 [h2]Three heroes. Twenty-five waves. One dragon.[/h2]
-Triom is a fast co-op action game for three players. Defend the island from ever-growing hordes of slimes, goblins, skeleton archers and orc brutes, take down the Troll Chieftain — then descend into the burning lair of the Red Dragon for the final battle.
+Triom is a fast co-op action game for three players. Defend the island from ever-growing hordes of slimes, goblins, skeleton archers and orc brutes, take down the Troll Chieftain — then descend into the burning den of the Red Dragon for the final battle.
 
 [h2]Seven heroes, four skills each[/h2]
 [list]
 [*][b]Warrior[/b] charges in with his shield and draws every enemy to himself.
 [*][b]Mage[/b] burns crowds with fireballs, freezes them and calls down meteors.
 [*][b]Archer[/b] rains arrows from afar and dodges with a roll.
-[*][b]Demon Hunter[/b] dives in with twin blades and takes demon form.
+[*][b]Ravenblade[/b] dives in with twin blades and spreads raven wings.
 [*][b]Summoner[/b] fights alongside spirit wolves, a stone golem and a totem.
 [*][b]Werewolf[/b] pounces on prey and turns into a huge beast.
 [*][b]Dwarf[/b] fires buckshot, hurls powder kegs and builds turrets.
 [/list]
 
 [h2]One shop for everyone[/h2]
-Between waves the party rests at the Drunken Dragon tavern. The stock is shared: whatever one hero buys disappears for the others. 295 weapons and armor pieces in five rarities — from a training sword to relic gear that visibly changes your hero.
+Between waves the party rests at The Three Mugs tavern. The stock is shared: whatever one hero buys disappears for the others. 295 weapons and armor pieces in five rarities — from a training sword to relic gear that visibly changes your hero.
 
 [h2]Friends — and rivals[/h2]
 Gold from a monster goes to whoever lands the final blow, and waves 5, 10, 15, 20 and 24 turn the party against each other in duels. Winning earns gold, losing costs it. Then back to fighting side by side.
 
 [h2]The Red Dragon[/h2]
-From wave 21 you fight in the dragon’s lair against drakes, fire spitters and embers that explode on contact. On wave 25 the dragon itself awakens: it bites, breathes fire in a cone, sweeps its tail and wings and rains down fireballs that set the ground ablaze — and the more wounded it is, the more help it calls in.
+From wave 21 you fight in the dragon’s den against drakes, fire spitters and embers that explode on contact. On wave 25 the dragon itself awakens: it bites, breathes fire in a cone, sweeps its tail and wings and rains down fireballs that set the ground ablaze — and the more wounded it is, the more help it calls in.
 
 [h2]Features[/h2]
 [list]
 [*]Online co-op for 3 players with a 4-letter room code — or play solo with two bots
-[*]7 classes, 28 skills, 295 items in 5 rarities
-[*]25 hand-tuned waves, 2 bosses, PvP duel rounds
+[*]7 classes, 14 hero paths, 62 upgrade cards, 295 items in 5 rarities
+[*]25 hand-tuned waves, 5 boss fights, PvP duel rounds
 [*]Gamepad, keyboard & mouse and touch controls
 [*]The host can pause the game for everyone
 [*]Interface in 7 languages
@@ -139,14 +139,14 @@ Triom — динамичный кооперативный экшен для тр
 [*][b]Воин[/b] врывается в толпу с щитом и стягивает врагов на себя.
 [*][b]Маг[/b] сжигает толпы огненными шарами, замораживает их и обрушивает метеоры.
 [*][b]Лучник[/b] осыпает стрелами издалека и уходит от ударов кувырком.
-[*][b]Охотник на демонов[/b] ныряет в гущу врагов с парными клинками и принимает демонический облик.
+[*][b]Вороний клинок[/b] ныряет в гущу врагов с парными клинками и расправляет вороньи крылья.
 [*][b]Призыватель[/b] сражается вместе с духами-волками, каменным големом и тотемом.
 [*][b]Оборотень[/b] прыгает на добычу и превращается в огромного зверя.
 [*][b]Гном[/b] бьёт дробью, швыряет пороховые бочки и ставит турели.
 [/list]
 
 [h2]Одна лавка на всех[/h2]
-Между волнами отряд отдыхает в таверне «Пьяный дракон». Товар общий: что купил один герой, исчезает у остальных. 295 видов оружия и брони пяти редкостей — от тренировочного меча до реликвий, которые заметно меняют облик героя.
+Между волнами отряд отдыхает в таверне «Три кружки». Товар общий: что купил один герой, исчезает у остальных. 295 видов оружия и брони пяти редкостей — от тренировочного меча до реликвий, которые заметно меняют облик героя.
 
 [h2]Друзья — и соперники[/h2]
 Золото с чудовища получает тот, кто нанёс последний удар, а на волнах 5, 10, 15, 20 и 24 отряд сходится в дуэлях каждый с каждым. Победа приносит золото, поражение отнимает. А потом — снова плечом к плечу.
@@ -157,8 +157,8 @@ Triom — динамичный кооперативный экшен для тр
 [h2]Особенности[/h2]
 [list]
 [*]Сетевой кооператив на троих по коду комнаты из 4 символов — или одиночная игра с двумя ботами
-[*]7 классов, 28 умений, 295 предметов пяти редкостей
-[*]25 выверенных волн, 2 босса, раунды ПвП-дуэлей
+[*]7 классов, 14 путей, 62 карточки усилений, 295 предметов пяти редкостей
+[*]25 выверенных волн, 5 битв с боссами, раунды ПвП-дуэлей
 [*]Геймпад, клавиатура и мышь, сенсорное управление
 [*]Хост может поставить игру на паузу для всех
 [*]Интерфейс на 7 языках
@@ -184,14 +184,14 @@ Triom es un juego de acción cooperativo y frenético para tres jugadores. Defie
 [*][b]Guerrero[/b]: carga con su escudo y atrae a todos los enemigos.
 [*][b]Mago[/b]: abrasa multitudes con bolas de fuego, las congela y hace caer meteoros.
 [*][b]Arquero[/b]: lanza flechas desde lejos y esquiva con una voltereta.
-[*][b]Cazador de demonios[/b]: se lanza con hojas gemelas y adopta forma demoníaca.
+[*][b]Filo del Cuervo[/b]: se lanza con hojas gemelas y despliega alas de cuervo.
 [*][b]Invocador[/b]: lucha junto a lobos espirituales, un gólem de piedra y un tótem.
 [*][b]Hombre lobo[/b]: salta sobre su presa y se convierte en una enorme bestia.
 [*][b]Enano[/b]: dispara perdigones, lanza barriles de pólvora y coloca torretas.
 [/list]
 
 [h2]Una tienda para todos[/h2]
-Entre oleadas el grupo descansa en la taberna El Dragón Borracho. La mercancía es compartida: lo que compra un héroe desaparece para los demás. 295 armas y armaduras de cinco rarezas, desde una espada de entrenamiento hasta reliquias que cambian el aspecto de tu héroe.
+Entre oleadas el grupo descansa en la taberna Las Tres Jarras. La mercancía es compartida: lo que compra un héroe desaparece para los demás. 295 armas y armaduras de cinco rarezas, desde una espada de entrenamiento hasta reliquias que cambian el aspecto de tu héroe.
 
 [h2]Amigos… y rivales[/h2]
 El oro de un monstruo es para quien asesta el golpe final, y en las oleadas 5, 10, 15, 20 y 24 el grupo se enfrenta en duelos de todos contra todos. Ganar da oro; perder lo quita. Y después, otra vez codo con codo.
@@ -202,8 +202,8 @@ Desde la oleada 21 se lucha en la guarida del dragón contra dragoncillos, escup
 [h2]Características[/h2]
 [list]
 [*]Cooperativo en línea para 3 jugadores con un código de sala de 4 letras, o en solitario con dos bots
-[*]7 clases, 28 habilidades, 295 objetos de 5 rarezas
-[*]25 oleadas ajustadas a mano, 2 jefes y rondas de duelos JcJ
+[*]7 clases, 14 sendas, 62 cartas de mejora, 295 objetos de 5 rarezas
+[*]25 oleadas ajustadas a mano, 5 combates contra jefes y rondas de duelos JcJ
 [*]Mando, teclado y ratón, y controles táctiles
 [*]El anfitrión puede pausar la partida para todos
 [*]Interfaz en 7 idiomas
@@ -229,14 +229,14 @@ Triom ist ein schnelles Koop-Actionspiel für drei Spieler. Verteidigt die Insel
 [*][b]Krieger[/b]: stürmt mit dem Schild voran und zieht alle Feinde auf sich.
 [*][b]Magier[/b]: verbrennt Horden mit Feuerbällen, friert sie ein und lässt Meteore regnen.
 [*][b]Bogenschütze[/b]: lässt Pfeile aus der Ferne regnen und weicht mit einer Rolle aus.
-[*][b]Dämonenjäger[/b]: taucht mit Zwillingsklingen ins Getümmel und nimmt Dämonengestalt an.
+[*][b]Rabenklinge[/b]: taucht mit Zwillingsklingen ins Getümmel und breitet Rabenflügel aus.
 [*][b]Beschwörer[/b]: kämpft Seite an Seite mit Geisterwölfen, einem Steingolem und einem Totem.
 [*][b]Werwolf[/b]: springt seine Beute an und verwandelt sich in ein riesiges Biest.
 [*][b]Zwerg[/b]: feuert Schrot, schleudert Pulverfässer und baut Geschütztürme.
 [/list]
 
 [h2]Ein Laden für alle[/h2]
-Zwischen den Wellen rastet die Gruppe in der Taverne „Zum Betrunkenen Drachen“. Das Angebot ist gemeinsam: Was ein Held kauft, ist für die anderen weg. 295 Waffen und Rüstungsteile in fünf Seltenheiten – vom Übungsschwert bis zu Relikten, die das Aussehen deines Helden sichtbar verändern.
+Zwischen den Wellen rastet die Gruppe in der Taverne „Zu den Drei Krügen“. Das Angebot ist gemeinsam: Was ein Held kauft, ist für die anderen weg. 295 Waffen und Rüstungsteile in fünf Seltenheiten – vom Übungsschwert bis zu Relikten, die das Aussehen deines Helden sichtbar verändern.
 
 [h2]Freunde – und Rivalen[/h2]
 Das Gold eines Monsters bekommt, wer den letzten Schlag landet, und in den Wellen 5, 10, 15, 20 und 24 tritt die Gruppe in Duellen jeder gegen jeden an. Ein Sieg bringt Gold, eine Niederlage kostet Gold. Danach geht es wieder Seite an Seite weiter.
@@ -247,8 +247,8 @@ Ab Welle 21 kämpft ihr im Drachenhort gegen Jungdrachen, Feuerspucker und Glutg
 [h2]Features[/h2]
 [list]
 [*]Online-Koop für 3 Spieler per 4-stelligem Raumcode – oder allein mit zwei Bots
-[*]7 Klassen, 28 Fähigkeiten, 295 Gegenstände in 5 Seltenheiten
-[*]25 handabgestimmte Wellen, 2 Bosse, PvP-Duellrunden
+[*]7 Klassen, 14 Heldenpfade, 62 Verbesserungskarten, 295 Gegenstände in 5 Seltenheiten
+[*]25 handabgestimmte Wellen, 5 Bosskämpfe, PvP-Duellrunden
 [*]Gamepad, Maus und Tastatur sowie Touch-Steuerung
 [*]Der Gastgeber kann das Spiel für alle pausieren
 [*]Benutzeroberfläche in 7 Sprachen
@@ -274,14 +274,14 @@ Triom est un jeu d’action coopératif nerveux pour trois joueurs. Défendez l�
 [*][b]Guerrier[/b] : charge au bouclier et attire tous les ennemis sur lui.
 [*][b]Mage[/b] : embrase les foules de boules de feu, les gèle et fait tomber des météores.
 [*][b]Archer[/b] : fait pleuvoir les flèches de loin et esquive d’une roulade.
-[*][b]Chasseur de démons[/b] : plonge dans la mêlée avec ses lames jumelles et prend une forme démoniaque.
+[*][b]Lame du Corbeau[/b] : plonge dans la mêlée avec ses lames jumelles et déploie des ailes de corbeau.
 [*][b]Invocateur[/b] : combat aux côtés de loups spirituels, d’un golem de pierre et d’un totem.
 [*][b]Loup-garou[/b] : bondit sur sa proie et se change en bête immense.
 [*][b]Nain[/b] : tire à la chevrotine, lance des barils de poudre et pose des tourelles.
 [/list]
 
 [h2]Une seule boutique pour tous[/h2]
-Entre les vagues, l’équipe se repose à la taverne du Dragon Ivre. Le stock est commun : ce qu’un héros achète disparaît pour les autres. 295 armes et pièces d’armure en cinq raretés, de l’épée d’entraînement aux reliques qui transforment visiblement votre héros.
+Entre les vagues, l’équipe se repose à la taverne des Trois Chopes. Le stock est commun : ce qu’un héros achète disparaît pour les autres. 295 armes et pièces d’armure en cinq raretés, de l’épée d’entraînement aux reliques qui transforment visiblement votre héros.
 
 [h2]Amis… et rivaux[/h2]
 L’or d’un monstre revient à celui qui porte le coup fatal, et aux vagues 5, 10, 15, 20 et 24 l’équipe s’affronte en duels, chacun contre chacun. Gagner rapporte de l’or, perdre en coûte. Puis on repart côte à côte.
@@ -292,8 +292,8 @@ Dès la vague 21, on se bat dans l’antre du dragon contre des dragonnets, des 
 [h2]Caractéristiques[/h2]
 [list]
 [*]Coopération en ligne à 3 avec un code de salon à 4 caractères — ou en solo avec deux bots
-[*]7 classes, 28 compétences, 295 objets en 5 raretés
-[*]25 vagues réglées à la main, 2 boss, des manches de duels JcJ
+[*]7 classes, 14 voies, 62 cartes d’amélioration, 295 objets en 5 raretés
+[*]25 vagues réglées à la main, 5 combats de boss, des manches de duels JcJ
 [*]Manette, clavier et souris, commandes tactiles
 [*]L’hôte peut mettre la partie en pause pour tous
 [*]Interface en 7 langues
@@ -319,14 +319,14 @@ Triom è un action cooperativo frenetico per tre giocatori. Difendi l’isola da
 [*][b]Guerriero[/b]: carica con lo scudo e attira su di sé tutti i nemici.
 [*][b]Mago[/b]: incenerisce le folle con palle di fuoco, le congela e fa piovere meteore.
 [*][b]Arciere[/b]: scaglia frecce da lontano e schiva con una capriola.
-[*][b]Cacciatore di demoni[/b]: si tuffa nella mischia con lame gemelle e assume forma demoniaca.
+[*][b]Lama del Corvo[/b]: si tuffa nella mischia con lame gemelle e spiega ali di corvo.
 [*][b]Evocatore[/b]: combatte insieme a lupi spirituali, un golem di pietra e un totem.
 [*][b]Lupo mannaro[/b]: balza sulla preda e si trasforma in un’enorme belva.
 [*][b]Nano[/b]: spara pallettoni, lancia barili di polvere da sparo e piazza torrette.
 [/list]
 
 [h2]Una bottega per tutti[/h2]
-Tra un’ondata e l’altra la squadra riposa alla taverna del Drago Ubriaco. La merce è condivisa: ciò che compra un eroe sparisce per gli altri. 295 armi e pezzi d’armatura in cinque rarità, dalla spada da allenamento alle reliquie che cambiano visibilmente l’aspetto del tuo eroe.
+Tra un’ondata e l’altra la squadra riposa alla taverna Ai Tre Boccali. La merce è condivisa: ciò che compra un eroe sparisce per gli altri. 295 armi e pezzi d’armatura in cinque rarità, dalla spada da allenamento alle reliquie che cambiano visibilmente l’aspetto del tuo eroe.
 
 [h2]Amici… e rivali[/h2]
 L’oro di un mostro va a chi infligge il colpo finale, e nelle ondate 5, 10, 15, 20 e 24 la squadra si sfida in duelli tutti contro tutti. Vincere fa guadagnare oro, perdere lo toglie. Poi si torna a combattere fianco a fianco.
@@ -337,8 +337,8 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 [h2]Caratteristiche[/h2]
 [list]
 [*]Cooperativa online per 3 giocatori con un codice stanza di 4 caratteri, oppure in solitario con due bot
-[*]7 classi, 28 abilità, 295 oggetti in 5 rarità
-[*]25 ondate calibrate a mano, 2 boss, round di duelli PvP
+[*]7 classi, 14 vie, 62 carte potenziamento, 295 oggetti in 5 rarità
+[*]25 ondate calibrate a mano, 5 scontri con i boss, round di duelli PvP
 [*]Controller, mouse e tastiera, comandi touch
 [*]L’host può mettere in pausa la partita per tutti
 [*]Interfaccia in 7 lingue
@@ -364,14 +364,14 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 [*][b]Πολεμιστής[/b]: ορμά με την ασπίδα του και τραβά πάνω του όλους τους εχθρούς.
 [*][b]Μάγος[/b]: καίει πλήθη με πύρινες σφαίρες, τα παγώνει και ρίχνει μετεωρίτες.
 [*][b]Τοξότης[/b]: ρίχνει βέλη από μακριά και ξεφεύγει με μια τούμπα.
-[*][b]Κυνηγός δαιμόνων[/b]: βουτά στη μάχη με δίδυμες λεπίδες και παίρνει δαιμονική μορφή.
+[*][b]Λεπίδα του Κόρακα[/b]: βουτά στη μάχη με δίδυμες λεπίδες και ανοίγει φτερά κόρακα.
 [*][b]Επικαλεστής[/b]: πολεμά μαζί με πνευματικούς λύκους, ένα πέτρινο γκόλεμ και ένα τοτέμ.
 [*][b]Λυκάνθρωπος[/b]: πηδά πάνω στη λεία του και μεταμορφώνεται σε τεράστιο θηρίο.
 [*][b]Νάνος[/b]: ρίχνει σκάγια, πετά βαρέλια πυρίτιδας και στήνει πυργίσκους.
 [/list]
 
 [h2]Ένα μαγαζί για όλους[/h2]
-Ανάμεσα στα κύματα η ομάδα ξεκουράζεται στην ταβέρνα «Ο Μεθυσμένος Δράκος». Το εμπόρευμα είναι κοινό: ό,τι αγοράσει ένας ήρωας χάνεται για τους άλλους. 295 όπλα και κομμάτια πανοπλίας σε πέντε σπανιότητες, από ξίφος εξάσκησης μέχρι κειμήλια που αλλάζουν ορατά την εμφάνιση του ήρωά σας.
+Ανάμεσα στα κύματα η ομάδα ξεκουράζεται στην ταβέρνα «Τα Τρία Κανάτια». Το εμπόρευμα είναι κοινό: ό,τι αγοράσει ένας ήρωας χάνεται για τους άλλους. 295 όπλα και κομμάτια πανοπλίας σε πέντε σπανιότητες, από ξίφος εξάσκησης μέχρι κειμήλια που αλλάζουν ορατά την εμφάνιση του ήρωά σας.
 
 [h2]Φίλοι… και αντίπαλοι[/h2]
 Το χρυσάφι ενός τέρατος το παίρνει όποιος δώσει το τελειωτικό χτύπημα, και στα κύματα 5, 10, 15, 20 και 24 η ομάδα αναμετριέται σε μονομαχίες όλοι με όλους. Η νίκη δίνει χρυσάφι, η ήττα αφαιρεί. Και μετά, ξανά πλάι πλάι.
@@ -382,8 +382,8 @@ Dall’ondata 21 si combatte nella tana del drago contro draghetti, sputafuoco e
 [h2]Χαρακτηριστικά[/h2]
 [list]
 [*]Διαδικτυακό συνεργατικό για 3 παίκτες με κωδικό δωματίου 4 χαρακτήρων — ή μόνοι με δύο bots
-[*]7 κλάσεις, 28 ικανότητες, 295 αντικείμενα σε 5 σπανιότητες
-[*]25 κύματα ρυθμισμένα με το χέρι, 2 αφεντικά, γύροι μονομαχιών PvP
+[*]7 κλάσεις, 14 μονοπάτια, 62 κάρτες ενίσχυσης, 295 αντικείμενα σε 5 σπανιότητες
+[*]25 κύματα ρυθμισμένα με το χέρι, 5 μάχες με αφεντικά, γύροι μονομαχιών PvP
 [*]Χειριστήριο, πληκτρολόγιο και ποντίκι, αφή
 [*]Ο οικοδεσπότης μπορεί να βάλει παύση για όλους
 [*]Περιβάλλον σε 7 γλώσσες

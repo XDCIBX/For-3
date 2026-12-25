@@ -5,7 +5,7 @@
 | Что | Где |
 |---|---|
 | Тексты страницы на 7 языках, теги, системные требования, возрастной рейтинг и ответы для анкет | [`STORE.md`](STORE.md) |
-| Скриншоты 1920×1080 «Ультра» (9 шт.) и список, что куда загружать | [`screenshots/`](screenshots/), [`ASSETS.md`](ASSETS.md) |
+| Скриншоты 1920×1080 (9 шт.) и список, что куда загружать | [`screenshots/`](screenshots/), [`ASSETS.md`](ASSETS.md) |
 | Капсулы магазина и библиотеки, логотип, иконка | [`art/`](art/) |
 | Загрузка сборок (SteamPipe): шаблоны, ID, генератор, инструкция | `steampipe/`, [`STEAMPIPE.md`](STEAMPIPE.md) |
 | Десктопная сборка (Electron) | [`../desktop/`](../desktop/) |
@@ -50,7 +50,7 @@ Steamworks SDK 1.65 уже подключён (`desktop/steam.cjs`): оверл�
 | `WAVE_10` | пройдена 10-я волна | Закалённые / Battle-Hardened | Пройдите 10 волн / Clear 10 waves |
 | `TROLL_SLAYER` | убит тролль-вождь | Гроза троллей / Troll Slayer | Победите тролля-вождя / Defeat the troll chieftain |
 | `DUEL_WINNER` | выиграна дуэль | Дуэлянт / Duelist | Выиграйте дуэль героев / Win a hero duel |
-| `DRAGON_LAIR` | начата 21-я волна | В пасть дракона / Into the Lair | Доберитесь до логова дракона / Reach the dragon's lair |
+| `DRAGON_LAIR` | начата 21-я волна | В пасть дракона / Into the Dragon's Den | Доберитесь до логова дракона / Reach the dragon's den |
 | `DRAGON_SLAYER` | побеждён дракон | Драконоборец / Dragonslayer | Победите красного дракона / Defeat the Red Dragon |
 
 Остальные языки (es, de, fr, it, el) Steamworks позволит ввести там же, в разделе достижений.

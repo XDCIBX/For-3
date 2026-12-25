@@ -34,6 +34,7 @@ export const ru = {
   'set.qUltra': 'Ультра (ПК)',
   'set.vibration': 'Вибрация',
   'set.done': 'Готово',
+  'set.licences': 'Лицензии',
 
   // Как играть (допускается разметка)
   'help.title': 'Как играть',
@@ -174,8 +175,8 @@ export const ru = {
   'err.serverFull': 'Сервер переполнен, попробуйте позже',
 
   // Таверна
-  'tavern.shop': 'Лавка «Пьяного Дракона»',
-  'tavern.sign': 'Пьяный Дракон',
+  'tavern.shop': 'Лавка «Трёх кружек»',
+  'tavern.sign': 'Три кружки',
   'tavern.myHero': 'Мой герой',
   'tavern.ready': '✔ Готов к бою',
   'tavern.stillBuying': '✖ Ещё покупаю',

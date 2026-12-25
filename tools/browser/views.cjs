@@ -42,6 +42,8 @@ const { chromium } = require('playwright');
       if (phase.startsWith('siege')) g.enterSiegePrep();
       if (phase === 'siege') g.startSieges();
       else g.timer = 900;
+      // Карточки: на часах — обычное время, но оно не идёт
+      if (phase === 'perk') setInterval(() => { g.timer = 24; }, 20);
     }
     if (go) [me.x, me.z] = go;
     if (camp) { const c = g.world.camps.find((k) => k.pack[0] === camp); const l = Math.hypot(c.x, c.z); me.x = c.x - (c.x / l) * 5; me.z = c.z - (c.z / l) * 5; }

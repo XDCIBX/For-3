@@ -313,7 +313,7 @@ export function loft(key: string, secs: [number, number, number, number][], n = 
   });
 }
 
-/** Светящаяся нить по кромке клинка (раскалённая сталь, скверна): обе кромки или одна — один меш. */
+/** Светящаяся нить по кромке клинка (раскалённая сталь, синее пламя): обе кромки или одна — один меш. */
 export function edgeWire(key: string, o: BladeSpec, sides: 'L' | 'R' | 'LR', r = 0.006, u0 = 0.04, u1 = 1): THREE.BufferGeometry {
   const N = seg(20);
   return cached(`edgewire|${key}|${sides}|${r}|${u0}|${u1}|${N}`, () => {

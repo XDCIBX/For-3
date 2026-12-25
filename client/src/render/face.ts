@@ -74,12 +74,12 @@ export const FACE: Record<Exclude<HeroClass, 'werewolf'>, FaceSpec> = {
     brows: { col: 0x6a3a1e, len: 0.17, thick: 0.022, arch: 0.03, angle: 0.12, lift: 0.125 },
     blush: 0.75, noseRed: 0.45, shadow: 0.2, shadowCol: 0xb0705a, age: 0,
   },
-  // Охотник: бледное резкое лицо, высокие скулы, раскосые горящие глаза
+  // Вороний клинок: резкое лицо, высокие скулы, раскосые глаза с холодным синим огнём
   hunter: {
-    skin: 0xb79c9c, temple: 0.98, cheek: 1.0, jaw: 0.92, chin: 0.95, chinOut: 0.026, bone: 0.03, hollow: 0.034, brow: 0.028,
+    skin: 0xd3a78a, temple: 0.98, cheek: 1.0, jaw: 0.92, chin: 0.95, chinOut: 0.026, bone: 0.03, hollow: 0.034, brow: 0.028,
     nose: { len: 0.2, out: 0.088, w: 0.021, ala: 0.017, hump: 0.006, up: 0 },
     mouth: { w: 0.09, full: 0.8, smile: -0.01, col: 0x7e5558, y: -0.232 },
-    eye: { x: 0.14, y: 0.032, r: 0.084, up: 19, low: 17, tilt: 0.24, iris: 0x35d86a, iris2: 0xc8ffb0, lash: 1.2, glow: 1.9, pupil: 0x06301a, white: 0x2a3a30 },
+    eye: { x: 0.14, y: 0.032, r: 0.084, up: 19, low: 17, tilt: 0.24, iris: 0x3f78f0, iris2: 0xbcd8ff, lash: 1.2, glow: 1.7, pupil: 0x08163a, white: 0x2c3448 },
     brows: { col: 0x17131a, len: 0.185, thick: 0.026, arch: 0.006, angle: -0.26, lift: 0.092 },
     blush: 0.05, noseRed: 0.05, shadow: 0.55, shadowCol: 0x4a3a44, age: 0.35,
   },

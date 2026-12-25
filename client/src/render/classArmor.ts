@@ -20,7 +20,7 @@ import { add, gem, LEATHER, RANK, shell, type ArmorLook, type Built, type GearPa
 
 type R5 = Record<Rarity, number>;
 type Pauldron = 'lames' | 'star' | 'leaf' | 'spike' | 'gilded' | 'fur' | 'round';
-type Emblem = 'crest' | 'star' | 'leaf' | 'eye' | 'sun' | 'claw' | 'rune';
+type Emblem = 'crest' | 'star' | 'leaf' | 'raven' | 'sun' | 'claw' | 'rune';
 type Skirt = 'tabard' | 'robe' | 'leaf' | 'rags' | 'sash' | 'loin' | 'kilt';
 
 interface Style {
@@ -70,13 +70,13 @@ export const STYLE: Record<HeroClass, Style> = {
   },
   hunter: {
     steel: r5(0x5a5f6c, 0x4a4f5e, 0x3a3848, 0x2c2c36, 0x1a1214),
-    trim: r5(0x8a3a34, 0xb03a34, 0xc8402e, 0xe85a3a, 0x5dff8a),
-    cloth: r5(0x3c404c, 0x4a1a24, 0x2a1a3a, 0x5a0e14, 0x1a0a10),
-    leather: r5(0x3a3a44, 0x2a2a34, 0x2a1a2a, 0x3a1414, 0x14100e),
+    trim: r5(0x6a7690, 0x8a9cc0, 0xa8bce0, 0xe0c070, 0x5a92ff),
+    cloth: r5(0x3c404c, 0x22305a, 0x2a2450, 0x1a2a5e, 0x0e1430),
+    leather: r5(0x3a3a44, 0x2a2e3a, 0x221f34, 0x1e2440, 0x12131c),
     pauldron: 'spike',
-    emblem: 'eye',
+    emblem: 'raven',
     skirt: 'rags',
-    glow: 0x5dff8a,
+    glow: 0x5a92ff,
   },
   summoner: {
     steel: r5(0xb09a6a, 0xc8aa5a, 0xd8b850, 0xffd860, 0x4e2c70),
@@ -340,11 +340,13 @@ export function emblem(kind: Emblem, B: Body, T: THREE.Group, out: Built, y: num
         g.children[g.children.length - 1].rotation.z = -sd * 0.8;
       }
       break;
-    case 'eye':
-      P(plate('embeyeb', [[-0.085, 0], [-0.04, 0.045], [0, 0.056], [0.04, 0.045], [0.085, 0], [0.04, -0.045], [0, -0.056], [-0.04, -0.045]], 0.01, 0.004), col);
-      P(G.sphere(0.04, 14, 10), accent, [0, 0, 0.004], { rough: 0.3, metal: 0.2 });
-      g.children[g.children.length - 1].scale.set(1, 1, 0.45);
-      P(plate('embslit', [[0, 0.034], [0.008, 0], [0, -0.034], [-0.008, 0]], 0.008, 0.002), 0x14100e, [0, 0, 0.022], {});
+    case 'raven':
+      // Три пера веером над камнем
+      for (const a of [-0.75, 0.75, -0.38, 0.38, 0]) {
+        P(plate('embquill', [[0, -0.012], [0.013, 0.014], [0.021, 0.05], [0.013, 0.058], [0.016, 0.076], [0, 0.112], [-0.016, 0.086], [-0.021, 0.05], [-0.012, 0.014]], 0.01, 0.003), col, [0, -0.045, a ? 0.004 - Math.abs(a) * 0.006 : 0.008]);
+        g.children[g.children.length - 1].rotation.z = a;
+      }
+      P(G.sphere(0.017, 10, 8), accent, [0, -0.052, 0.014], { rough: 0.3, metal: 0.2 });
       break;
     case 'sun': {
       P(lathe('embsun', [[0, 0.016], [0.03, 0.013], [0.045, 0.004], [0.047, 0]], 18), col, [0, 0, 0]);
@@ -876,7 +878,7 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
     const cloth = rank >= 2 ? brocadeTex() : clothTex();
     const col = cl;
     const trimC = rank >= 1 ? tr : mul(col, 0.6);
-    const inner = cls === 'hunter' ? mul(0x5a2a30, rank >= 3 ? 0.9 : 0.7) : rank >= 3 ? 0xf0e6d0 : mix(mul(col, 0.55), tr, 0.12);
+    const inner = cls === 'hunter' ? mul(0x2a3a6a, rank >= 3 ? 0.9 : 0.7) : rank >= 3 ? 0xf0e6d0 : mix(mul(col, 0.55), tr, 0.12);
     const long = cls === 'mage' || cls === 'summoner';
     const CM: Mat = { map: cloth, rough: 0.88 };
     if (!wolf) {
@@ -1129,7 +1131,7 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
         // Склянки с зельями на ремне
         for (let i = 0; i < 3; i++) {
           const v = new THREE.Group();
-          v.add(part(G.cyl(0.016, 0.016, 0.055, 10), [0x5dff8a, 0xb03a34, 0x7ac8ff][i], { ...FRONT, rough: 0.12 }));
+          v.add(part(G.cyl(0.016, 0.016, 0.055, 10), [0x9a7aff, 0x5a92ff, 0x7ac8ff][i], { ...FRONT, rough: 0.12 }));
           v.add(part(G.cyl(0.01, 0.012, 0.018, 8), 0xa87a4a, { pos: [0, 0.035, 0], ...FRONT }));
           v.add(part(G.torus(0.0165, 0.004, Math.PI * 2, 4, 12), 0x3a2414, { rot: [Math.PI / 2, 0, 0], ...FRONT }));
           A(seat(v, B, 0.42 + i * 0.17, 0.325 - i * 0.04, 0.058, -0.55));

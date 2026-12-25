@@ -335,7 +335,7 @@ export function dashEnd(g: Game, p: Player, kind: string, hits: number, pos: { x
   } else if (kind === 'pounce' && hits > 0) p.cds[1] = Math.max(0, p.cds[1] - (p.cdMax[1] * pv(p, 'b_leap')) / 100);
 }
 
-/** Убийство: облик демона и зверя длится дольше и лечит. */
+/** Убийство: облик ворона и зверя длится дольше и лечит. */
 export function onKill(g: Game, p: Player) {
   if (p.demonT > 0 && has(p, 'h_soul')) {
     p.demonT = Math.min(12, p.demonT + pv(p, 'h_soul'));

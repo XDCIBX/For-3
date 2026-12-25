@@ -426,32 +426,31 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       break;
     }
     case 'glaives': {
-      // Боевая глефа охотника: рукоять посередине, длинный серповидный клинок вверх и крюк вниз
+      // Клинок-полумесяц: длинный серповидный клинок и короткая дужка, прикрывающая кисть
       grip(-0.12, 0.12, 0.034);
-      const ec = rank >= 1 ? glowCol : 0x5dff8a;
+      const ec = rank >= 1 ? glowCol : 0x6a9aff;
       const main: BladeSpec = {
         c: (u) => [0.01 + 0.13 * Math.sin(Math.min(1, u * 1.05) * Math.PI * 0.86), 0.13 + u * 0.88],
         wl: (u) => 0.05 * (1 - Math.pow(u, 2.2)) * (1 + 0.25 * Math.sin(u * Math.PI)),
         wr: (u) => 0.062 * (1 - Math.pow(u, 2.4)) * (0.75 + 0.55 * Math.sin(Math.min(1, u * 1.3) * Math.PI)),
         th: 0.036, back: true, bevel: 0.45, fuller: [0.06, 0.6, 0.026],
-        tint: rank >= 4 ? [0.3, 0.08, 0.07] : rank === 3 ? [1.05, 0.72, 0.22] : [0.28, 0.4, 0.32],
+        tint: rank >= 4 ? [0.3, 0.08, 0.07] : rank === 3 ? [1.05, 0.72, 0.22] : [0.3, 0.36, 0.5],
       };
       const hook: BladeSpec = {
-        c: (u) => { const a = 1.25 + u * 2.5; return [-0.12 + Math.cos(a) * 0.17, 0.0 + Math.sin(a) * 0.2]; },
+        c: (u) => { const a = 1.25 + u * 1.75; return [-0.1 + Math.cos(a) * 0.12, 0.02 + Math.sin(a) * 0.16]; },
         wl: (u) => 0.034 * (1 - Math.pow(u, 1.8)) + 0.001, wr: (u) => 0.05 * (1 - Math.pow(u, 2)) + 0.001,
         th: 0.032, bevel: 0.5,
       };
       F(forged(`glmain${rank}`, main));
       F(forged(`glhook${rank}`, hook));
-      // Зубцы на обухе, кромки скверны светятся
-      for (const [y, x, k] of [[0.42, 0.055, 1], [0.54, 0.07, 0.85], [0.65, 0.075, 0.7]]) S(plate('gltooth', [[0.02, 0], [-0.05, 0.035], [-0.03, 0.05], [0.02, 0.06]], 0.02, 0.006), [x, y, 0], undefined, [k, k, 1]);
+      // Кромки светятся синим
       E(edgeWire(`glmain${rank}`, main, 'R', 0.006, 0.05), ec, [0, 0, 0], undefined, undefined, 1.2);
       E(edgeWire(`glhook${rank}`, hook, 'R', 0.006, 0.1), ec, [0, 0, 0], undefined, undefined, 1.2);
       D(lathe('glaivebot2', [[0, -0.34], [0.014, -0.29], [0.03, -0.22], [0.026, -0.19], [0.036, -0.14]], 12), [0, 0, 0]);
-      // Муфта: рога-накладки и камень скверны
+      // Муфта: накладки и синий камень
       T(lathe('glcollar', [[0.04, 0.1], [0.055, 0.115], [0.055, 0.155], [0.04, 0.17]], 14), [0, 0, 0], undefined, [1.25, 1, 0.9]);
       for (const s of [-1, 1]) T(tube(`glhorn${s}`, [[s * 0.05, 0.13, 0], [s * 0.1, 0.11, 0], [s * 0.125, 0.05, 0]], 0.018, 0.003, 7, 10), [0, 0, 0]);
-      for (const z of [-1, 1]) add(gem(rank === 0 ? 0x5dff8a : glowCol, 0.03, [0, 0.135, z * 0.05], out));
+      for (const z of [-1, 1]) add(gem(rank === 0 ? 0x6a9aff : glowCol, 0.03, [0, 0.135, z * 0.05], out));
       if (rank >= 3) add(halo(glowCol, 0.16, [0.08, 0.5, 0], out, 0.14));
       break;
     }
@@ -467,7 +466,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       const o = spec(0.13, len, 0.09, 0.034, { taper: 0.7, tip: 0.34, leaf: 0.12, fuller: rank >= 2 ? undefined : [0.04, 0.55, 0.022], kris: rank >= 2 ? 0.016 : 0 });
       F(forged(`dagger${rank}`, o));
       runes(0.17, 0.13 + len * 0.55, 3, 0.0165, 0.02);
-      E(edgeWire(`dagger${rank}`, o, 'LR', 0.0045, 0.06), rank >= 1 ? glowCol : 0x5dff8a, [0, 0, 0], undefined, undefined, 1);
+      E(edgeWire(`dagger${rank}`, o, 'LR', 0.0045, 0.06), rank >= 1 ? glowCol : 0x6a9aff, [0, 0, 0], undefined, undefined, 1);
       for (const z of [-1, 1]) if (rank >= 1) add(gem(glowCol, 0.02, [0, 0.105, z * 0.032], out));
       if (rank >= 3) add(halo(glowCol, 0.104, [0, 0.12 + len * 0.6, 0], out, 0.14));
       break;
@@ -987,7 +986,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
           if (Math.sin(a) < -0.85) continue;
           F(forged('chfang2', { c: (u) => [0.09 * u * u, -0.02 + 0.13 * u], wl: (u) => 0.042 * (1 - Math.pow(u, 1.3)), wr: (u) => 0.036 * (1 - Math.pow(u, 1.6)), th: 0.026, bevel: 0.45, segs: 10 }), [Math.cos(a) * R * 0.93, cy + Math.sin(a) * R * 0.93, 0], [0, 0, a - Math.PI / 2]);
         }
-        E(G.torus(R * 0.82, 0.0125, Math.PI * 2, 5, 40), rank >= 2 ? glowCol : 0x5dff8a, [0, cy, 0], undefined, undefined, 1.1);
+        E(G.torus(R * 0.82, 0.0125, Math.PI * 2, 5, 40), rank >= 2 ? glowCol : 0x6a9aff, [0, cy, 0], undefined, undefined, 1.1);
         // Перекладина-рукоять внизу кольца
         L(lathe('chgrip', [[0.026, -0.1], [0.033, -0.05], [0.033, 0.05], [0.026, 0.1]], 10), [0, 0.02, 0], [0, 0, Math.PI / 2]);
         L(wrap(0.034, -0.085, 0.085, 6, 0.008), [0, 0.02, 0], [0, 0, Math.PI / 2], undefined, 0x2a1a10);
@@ -1022,7 +1021,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
         F(forged(`katside2${kl}`, { c: (u) => [0.02 + 0.13 * kl * Math.sin(u * 1.9) - 0.03 * u, 0.02 + 0.24 * kl * u * (0.55 + 0.45 * u)], wl: (u) => 0.028 * (1 - Math.pow(u, 1.6)), wr: (u) => 0.036 * (1 - Math.pow(u, 1.9)), th: 0.03, bevel: 0.4, segs: 14 }), [s * 0.08, 0.12, 0], [0, s < 0 ? Math.PI : 0, 0]);
       }
       runes(0.19, 0.13 + len * 0.52, 3, 0.0095, 0.026);
-      if (rank >= 1) add(gem(rank === 1 ? 0x5dff8a : glowCol, 0.03, [0, 0.115, 0.03], out));
+      if (rank >= 1) add(gem(rank === 1 ? 0x6a9aff : glowCol, 0.03, [0, 0.115, 0.03], out));
       break;
     }
     case 'lantern': {

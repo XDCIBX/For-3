@@ -872,7 +872,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       o.add(layer(softTex(), 0x08000f, r0 * 0.9, 0.075, false, 0.9));
       const s1 = ground('shadow', r0 * 0.98, 0.09, { swirl: true, erode: 0.08 });
       const s2 = ground('arcane', r0 * 0.72, 0.12, { swirl: true, erode: 0.2 });
-      const s3 = ground('fel', r0 * 0.38, 0.14, { swirl: true, erode: 0.2 });
+      const s3 = ground('raven', r0 * 0.38, 0.14, { swirl: true, erode: 0.2 });
       const rg = border(0x8a2aff, r0);
       const cr = layer(crackTex(), 0x9a3aff, r0 * 1.1, 0.065, true, 0);
       o.add(hole, cr, s1, s2, s3, rg);
@@ -936,22 +936,22 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
       };
     }
     case 'beam': {
-      // Два зелёных луча из глаз сходятся в поток; по краям — языки скверны
+      // Синее пламя со скрещённых клинков: поток с языками огня по краям
       const len = r0;
       const g = new THREE.Group();
-      g.position.y = 1.55;
+      g.position.y = 1.2;
       o.add(g);
       const beams: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
-      // Объём — из скрещённых лент с мягкими краями; узор бежит от глаз к цели
+      // Объём — из скрещённых лент с мягкими краями; узор бежит от клинков к цели
       const rib = own(new THREE.PlaneGeometry(1, 1, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5));
       const rp = rib.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < rp.count; i++) rp.setX(i, rp.getX(i) * (0.22 + 0.78 * Math.pow(rp.getZ(i), 0.6)));
       const flowTex = streamTex().clone();
       flowTex.repeat.set(1, 1.6);
       for (const [c, w, op, add] of [
-        [0x0f8a2a, 3.2, 0.5, false],
-        [0x3aff3a, 1.6, 0.3, true],
-        [0xe8ffc0, 0.6, 0.6, true],
+        [0x1a3fb0, 3.2, 0.5, false],
+        [0x4a86ff, 1.6, 0.3, true],
+        [0xe2eeff, 0.6, 0.6, true],
       ] as const) {
         for (let q = 0; q < 3; q++) {
           const m = new THREE.Mesh(rib, texMat(flowTex, c, op, add));
@@ -964,38 +964,38 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           g.add(m);
         }
       }
-      // Труба живой скверны вокруг луча: узор летит от глаз к цели
+      // Труба живого пламени вокруг потока
       const jacketGeo = own(new THREE.CylinderGeometry(1, 0.35, 1, 20, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2));
-      const jackets = [[1, 'fel', 0.36], [0.45, 'nature', 0.26]].map(([w, pal, er]) => {
+      const jackets = [[1, 'raven', 0.36], [0.45, 'raven', 0.26]].map(([w, pal, er]) => {
         const m = flow(jacketGeo, { shape: SHAPE.wall, pal: pal as PalId, rep: [2, 1.4], flow: [0.35, -3], chan: [0.35, 0.45, 0, 0.35], turn: true, soft: 0.22, add: 0.75, a: 0.75, b: 0.05, heat: 0.75, erode: er as number, op: 0 });
         m.userData.w = w;
         m.renderOrder = 6;
         g.add(m);
         return m;
       });
-      const scar = flow(trailGeo, { shape: SHAPE.trail, pal: 'fel', rep: [0.8, 1.2], flow: [0, -0.4], chan: [0.5, 0.5, 0, 0], soft: 0.25, add: 0.3, a: 0.3, heat: 0.5, erode: 0.3, op: 0 });
+      const scar = flow(trailGeo, { shape: SHAPE.trail, pal: 'raven', rep: [0.8, 1.2], flow: [0, -0.4], chan: [0.5, 0.5, 0, 0], soft: 0.25, add: 0.3, a: 0.3, heat: 0.5, erode: 0.3, op: 0 });
       scar.scale.set(3, 1, -len * 0.98);
       scar.position.set(0, 0.09, 0.6);
       scar.renderOrder = 2;
       o.add(scar);
-      const boom = shell('fel', 1.9, 0);
+      const boom = shell('raven', 1.9, 0);
       boom.position.set(0, 0.9, len * 0.93);
       o.add(boom);
-      const eyes = [-1, 1].map((s) => {
-        const e = glowSprite(0x9aff6a, 0.9, 0.95);
-        e.position.set(0.09 * s, 0.12, 0.28);
+      const sparks = [-1, 1].map((s) => {
+        const e = glowSprite(0x8ab4ff, 0.9, 0.95);
+        e.position.set(0.16 * s, 0.06, 0.5);
         g.add(e);
         return e;
       });
-      const sc = layer(softTex(), 0x4aff3a, 1, 0.07, true, 0);
+      const sc = layer(softTex(), 0x4a86ff, 1, 0.07, true, 0);
       sc.scale.set(2.4, 1, len * 0.62);
       sc.position.z = len * 0.5;
-      const burn = new THREE.Mesh(trailGeo, texMat(crackTex(), 0x3aff2a, 0));
+      const burn = new THREE.Mesh(trailGeo, texMat(crackTex(), 0x4a80ff, 0));
       burn.scale.set(3.4, 1, -len * 0.95);
       burn.position.set(0, 0.08, 0.6);
       o.add(sc, burn);
-      const end = glowSprite(0x8aff5a, 4.2, 0.8);
-      const endS = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xe8ffd0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const end = glowSprite(0x7aa8ff, 4.2, 0.8);
+      const endS = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xe2eeff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       end.position.set(0, 0.8, len * 0.93);
       endS.position.copy(end.position);
       o.add(end, endS);
@@ -1020,7 +1020,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           g.rotation.x = 0.06;
           sc.material.opacity = 0.55 * on;
           burn.material.opacity = 0.8 * on;
-          for (const e of eyes) e.scale.setScalar(0.7 + R() * 0.5 + (on < 0.1 ? 0.6 : 0));
+          for (const e of sparks) e.scale.setScalar(0.7 + R() * 0.5 + (on < 0.1 ? 0.6 : 0));
           end.scale.setScalar(Math.max(0.01, (3.6 + R()) * on));
           endS.scale.setScalar(Math.max(0.01, (3 + R() * 1.6) * on));
           endS.material.rotation += dt * 9;
@@ -1028,7 +1028,7 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
           rate(dt, 150 * on, () => {
             const d = 1 + R() * (len - 1);
             const s = (R() - 0.5) * (0.6 + d * 0.22);
-            fx.glow({ x: o.position.x + sn * d + cs * s, y: 0.3 + R() * 1.3, z: o.position.z + cs * d - sn * s, vx: sn * 5 + (R() - 0.5) * 2, vy: 1 + R() * 1.5, vz: cs * 5 + (R() - 0.5) * 2, life: 0.4, size: 0.26, grow: -0.35, color: pick([0x5dff4a, 0xc8ff9a, 0x1fae3a]) });
+            fx.glow({ x: o.position.x + sn * d + cs * s, y: 0.3 + R() * 1.3, z: o.position.z + cs * d - sn * s, vx: sn * 5 + (R() - 0.5) * 2, vy: 1 + R() * 1.5, vz: cs * 5 + (R() - 0.5) * 2, life: 0.4, size: 0.26, grow: -0.35, color: pick([0x5a92ff, 0xc8dcff, 0x2a52d8]) });
           });
         },
       };

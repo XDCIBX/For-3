@@ -31,7 +31,7 @@
 
 | Файл | Что делает |
 |---|---|
-| `steamshots.cjs <сцена> [WxH]` | Постановочные скриншоты: `island troll tavern duel lair dragon dragon2 lobby menu`; `Q=ultra`, `LANG_UI=ru`, `TMO=` тайм-аут |
+| `steamshots.cjs <сцена> [WxH]` | Постановочные скриншоты: `island spider knights troll tavern duel lair dragon dragon2 lobby menu`; `Q=ultra`, `LANG_UI=ru`, `TMO=` тайм-аут |
 | `keyart.cjs <имя> <WxH> [wide\|tall\|hero]` | Ключевой арт без интерфейса: рыцарь, маг и лучник на дороге, замок и дракон (`CITY=`, `CAM=`, `DR=`, `POSE=`, `Q=`) |
 | `wake.cjs <sleep\|fast\|cancel\|room\|near> <порт> [WxH] [язык] [качество]` | Экран пробуждения сервера: спящий, быстрый, отмена, нет комнаты, нет никого в домашней сети (`OUT=` — папка снимков) |
 | `seq.cjs <имя> <query> <умение> <времена>` | Покадровая съёмка удара в `client/dev/preview.html?freeze=1` |

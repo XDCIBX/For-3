@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DETAIL } from './detail';
 
 /**
- * «Живая» материя умений: огонь, лёд, ветер, дух, скверна. Один шейдер на всё: по поверхности бежит узор из
+ * «Живая» материя умений: огонь, лёд, ветер, дух, синее пламя. Один шейдер на всё: по поверхности бежит узор из
  * карты шума, края рвутся и растворяются, цвет идёт по накалу (тёмный край → основной → раскалённая середина).
  * Смешивание предумноженное: тёмные края закрашивают фон, а горячая середина светит — поэтому эффект читается
  * и на светлом песке, и в тёмном логове.
@@ -110,7 +110,7 @@ export const PAL = {
   arcane: [0x2a0a78, 0x8a3cff, 0xf0dcff],
   ice: [0x0a5a9a, 0x5ac8ff, 0xf4fdff],
   frost: [0x4a9ac8, 0xb4e8ff, 0xffffff],
-  fel: [0x0a3a16, 0x2ee05a, 0xe4ffc8],
+  raven: [0x0d1050, 0x3a58ff, 0xd6deff],
   shadow: [0x12061f, 0x5a24a0, 0xb878ff],
   spirit: [0x04484e, 0x1cc8c4, 0xe0fffa],
   wind: [0x3f8a34, 0x9ade62, 0xf6ffe4],
@@ -434,7 +434,7 @@ export const NATURE: Record<'lava' | 'fire' | 'ice' | 'energy' | 'wind' | 'dust'
   dust: { chan: [0.85, 0.15, 0, 0], soft: 0.4, add: 0, speed: 0.35 },
 };
 const PAL_NATURE: Record<PalId, keyof typeof NATURE> = {
-  fire: 'fire', lava: 'lava', rage: 'fire', amber: 'fire', arcane: 'energy', ice: 'ice', frost: 'ice', fel: 'fire', shadow: 'fire', spirit: 'energy',
+  fire: 'fire', lava: 'lava', rage: 'fire', amber: 'fire', arcane: 'energy', ice: 'ice', frost: 'ice', raven: 'fire', shadow: 'fire', spirit: 'energy',
   wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy',
 };
 const hslTmp = { h: 0, s: 0, l: 0 };

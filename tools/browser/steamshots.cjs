@@ -5,7 +5,7 @@ const [W, H] = (process.argv[3] ?? '1920x1080').split('x').map(Number);
 const LANG = process.env.LANG_UI ?? 'en';
 // Тайм-аут кадра: «ультра» на программной графике снимается долго — TMO=600000
 const TMO = Number(process.env.TMO) || 180000;
-const ROUND = { island: 9, troll: 19, tavern: 18, duel: 5, lair: 22, dragon: 25, dragon2: 25, lobby: 1, menu: 1 }[scene];
+const ROUND = { island: 9, troll: 19, tavern: 18, duel: 5, lair: 22, dragon: 25, dragon2: 25, lobby: 1, menu: 1, spider: 4, knights: 14 }[scene];
 const CLS = {
   island: ['mage', 'warrior', 'archer'],
   troll: ['werewolf', 'dwarf', 'summoner'],
@@ -16,6 +16,8 @@ const CLS = {
   dragon2: ['mage', 'werewolf', 'hunter'],
   lobby: ['mage', 'warrior', 'archer'],
   menu: ['warrior', 'mage', 'archer'],
+  spider: ['hunter', 'archer', 'dwarf'],
+  knights: ['archer', 'hunter', 'warrior'],
 }[scene];
 const NAMES = ['Lyra', 'Bram', 'Kestrel'];
 
@@ -143,7 +145,7 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     }, [s, distMul]);
   // Мобы живут дольше, чтобы попасть в кадр
   const toughen = (k) => p.evaluate((k) => {
-    for (const m of window.__app.conn.room.game.mobs.values()) if (m.kind !== 'troll' && m.kind !== 'dragon') {
+    for (const m of window.__app.conn.room.game.mobs.values()) if (!['troll', 'dragon', 'spider', 'dawn', 'dusk'].includes(m.kind)) {
       m.maxHp *= k;
       m.hp = m.maxHp;
     }
@@ -165,12 +167,11 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     await wait(300);
     await shot('island');
   } else if (scene === 'troll') {
-    await until(async () => p.evaluate(() => [...window.__app.conn.room.game.mobs.values()].some((m) => m.kind === 'troll')), 40000);
     await p.evaluate(() => {
       const A = window.__app;
       const g = A.conn.room.game;
       const me = g.players.get(A.st.myId);
-      const t = [...g.mobs.values()].find((m) => m.kind === 'troll');
+      const t = [...g.mobs.values()].find((m) => m.kind === 'troll') ?? g.spawnMob('troll', me.x + 2.5, me.z - 4.5);
       t.x = me.x + 2.5;
       t.z = me.z - 4.5;
       t.spawnT = 0;
@@ -185,22 +186,39 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     await cast(0);
     await wait(200);
     await shot('troll');
+  } else if (scene === 'spider' || scene === 'knights') {
+    const kinds = scene === 'spider' ? ['spider'] : ['dawn', 'dusk'];
+    // Очередь волны не ждём: босс выходит сразу, свита — вокруг
+    await p.evaluate((ks) => {
+      const A = window.__app;
+      const g = A.conn.room.game;
+      const me = g.players.get(A.st.myId);
+      g.spawnQueue = g.spawnQueue.filter((k) => !ks.includes(k));
+      ks.forEach((k, i) => {
+        const b = [...g.mobs.values()].find((m) => m.kind === k) ?? g.spawnMob(k, me.x, me.z - 5);
+        b.x = me.x + (ks.length > 1 ? (i ? 3.6 : -3) : 1);
+        b.z = me.z - 5;
+      });
+    }, kinds);
+    await wait(3500);
+    await cast(3);
+    await wait(900);
+    await cast(0);
+    await wait(250);
+    await shot(scene);
   } else if (scene === 'tavern') {
     await wait(1500);
     await clearMobs();
-    // Между волной и таверной — выбор усиления: торопим его
-    await until(async () => {
-      await p.evaluate(() => { const g = window.__app.conn.room.game; if (g.phase === 'perk') g.timer = Math.min(g.timer, 0.1); });
-      return (await phase()) === 'tavern';
-    }, 90000);
+    // Сразу в таверну; часы стоят на обычных секундах, чтобы она не закрылась до снимка
     await p.evaluate(() => {
       const A = window.__app;
       const S = window.__shared;
       const g = A.conn.room.game;
-      const me = g.players.get(A.st.myId);
+      g.enterTavern();
       g.shop = S.generateShop(g.rng, 23, [...g.players.values()].map((q) => q.cls));
-      me.gold = 2600;
+      g.players.get(A.st.myId).gold = 2600;
       g.dirty = true;
+      setInterval(() => { if (g.phase === 'tavern') g.timer = 38; }, 20);
     });
     await wait(16000);
     // Наведение на товар — прогноз характеристик
@@ -230,6 +248,11 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
       foe.x = me.x + 1.5;
       foe.z = me.z - 4.2;
     });
+    // Кадр снимается долго — оба бойца должны дожить до него
+    await p.evaluate(() => setInterval(() => {
+      const g = window.__app.conn.room.game;
+      if (g.phase === 'duel') for (const q of g.players.values()) if (q.hp > 0) q.hp = Math.max(q.hp, q.stats.maxHp * 0.55);
+    }, 20));
     const castFoe = (s) => p.evaluate((s) => {
       const A = window.__app;
       const g = A.conn.room.game;

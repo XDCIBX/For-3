@@ -74,7 +74,7 @@ export interface Player {
   hasteT: number;
   whirlT: number;
   whirlTick: number;
-  /** Демоническая форма охотника. */
+  /** Облик ворона. */
   demonT: number;
   /** Звериная форма оборотня. */
   beastT: number;
@@ -93,7 +93,7 @@ export interface Player {
   /** Счётчик обычных ударов (карточки «каждый третий удар»). */
   nth: number;
   auraT: number;
-  /** Умения путей: кровавая буря, взгляд скверны, натянутый лук, резня. */
+  /** Умения путей: кровавая буря, синее пламя, натянутый лук, резня. */
   stormT: number;
   stormTick: number;
   beamT: number;
@@ -190,7 +190,7 @@ export interface Proj {
   r: number;
   explodeR: number;
   hit: Set<number | string>;
-  /** Сколько раз снаряд ещё отскочит к новой цели (глефа). */
+  /** Сколько раз снаряд ещё отскочит к новой цели (летящий полумесяц). */
   bounces?: number;
   /** Выпущен помощником (тотемом). */
   fromMinion?: boolean;
@@ -2190,7 +2190,7 @@ export class Game {
       case 'archer:3':
         this.addZone('rain', p.id, tx, tz, 3.5, 3 + pv(p, 'a_hunt'), 0.25, 0.4);
         break;
-      // ---------------- Охотник на демонов
+      // ---------------- Вороний клинок
       case 'hunter:0': {
         for (const t of this.targetsFor(p)) {
           const ox = t.x - p.x;
@@ -2770,7 +2770,7 @@ export class Game {
         pos.z += p.input.mz * spd * dt;
         if (p.faceT <= 0 && spd > 0 && Math.hypot(p.input.mx, p.input.mz) > 0.1) p.rot = Math.atan2(p.input.mx, p.input.mz);
       }
-      // Взгляд скверны: герой сам доворачивается к врагу
+      // Синее пламя: герой сам доворачивается к врагу
       if (p.beamT > 0) {
         const t = this.nearestTarget(p, 12);
         const want = t ? Math.atan2(t.x - pos.x, t.z - pos.z) : p.rot;

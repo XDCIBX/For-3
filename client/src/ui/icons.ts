@@ -84,7 +84,7 @@ export function itemIcon(id: string, rarity: Rarity): string {
       );
     case 'glaives':
       return svg(
-        `<g transform="rotate(-20 32 32)"><path d="M30 44 V12 L36 4 L37 14 V44 Z" fill="${M}" ${O}/><path d="M30 40 C14 38 10 24 16 14 C18 24 24 30 30 30 Z" fill="${M}" ${O}/><path d="M17 16 C16 26 22 34 30 36" fill="none" stroke="#5dff8a" stroke-width="2.5"/><rect x="27" y="44" width="12" height="5" rx="2" fill="${gold}" ${O}/><rect x="30" y="49" width="6" height="10" fill="#2c2733" ${O}/></g>`,
+        `<g transform="rotate(-20 32 32)"><path d="M30 44 V12 L36 4 L37 14 V44 Z" fill="${M}" ${O}/><path d="M30 40 C14 38 10 24 16 14 C18 24 24 30 30 30 Z" fill="${M}" ${O}/><path d="M17 16 C16 26 22 34 30 36" fill="none" stroke="#5a92ff" stroke-width="2.5"/><rect x="27" y="44" width="12" height="5" rx="2" fill="${gold}" ${O}/><rect x="30" y="49" width="6" height="10" fill="#2c2733" ${O}/></g>`,
         defs,
       );
     case 'daggers':
@@ -208,13 +208,13 @@ export function skillIcon(id: string): string {
     case 'roll':
       return svg(`<path d="M50 30 A18 18 0 1 1 38 14" fill="none" stroke="#2a1b14" stroke-width="9" stroke-linecap="round"/><path d="M50 30 A18 18 0 1 1 38 14" fill="none" stroke="#7aff9a" stroke-width="5" stroke-linecap="round"/><path d="M34 6 L46 12 L36 22 Z" fill="#7aff9a" ${O}/>`);
     case 'twin':
-      return svg(`<g transform="rotate(40 32 32)"><path d="M29 44 V10 L32 4 L35 10 V44 Z" fill="#e4eaee" ${O}/><rect x="25" y="44" width="14" height="5" fill="#2c2733" ${O}/></g><g transform="rotate(-40 32 32)"><path d="M29 44 V10 L32 4 L35 10 V44 Z" fill="#e4eaee" ${O}/><rect x="25" y="44" width="14" height="5" fill="#2c2733" ${O}/></g><path d="M10 30 C20 20 44 20 54 30" fill="none" stroke="#5dff8a" stroke-width="4" stroke-linecap="round"/>`);
+      return svg(`<g transform="rotate(40 32 32)"><path d="M29 44 V10 L32 4 L35 10 V44 Z" fill="#e4eaee" ${O}/><rect x="25" y="44" width="14" height="5" fill="#2c2733" ${O}/></g><g transform="rotate(-40 32 32)"><path d="M29 44 V10 L32 4 L35 10 V44 Z" fill="#e4eaee" ${O}/><rect x="25" y="44" width="14" height="5" fill="#2c2733" ${O}/></g><path d="M10 30 C20 20 44 20 54 30" fill="none" stroke="#5a92ff" stroke-width="4" stroke-linecap="round"/>`);
     case 'shadowdash':
-      return svg(`<path d="M6 22 H30 M4 34 H26 M8 46 H30" stroke="#7a3aff" stroke-width="5" stroke-linecap="round"/><path d="M30 14 C44 14 56 24 58 32 C56 40 44 50 30 50 C38 42 38 22 30 14 Z" fill="#2c2733" ${O}/><circle cx="44" cy="30" r="3.5" fill="#5dff8a"/>`);
+      return svg(`<path d="M6 22 H30 M4 34 H26 M8 46 H30" stroke="#7a3aff" stroke-width="5" stroke-linecap="round"/><path d="M30 14 C44 14 56 24 58 32 C56 40 44 50 30 50 C38 42 38 22 30 14 Z" fill="#2c2733" ${O}/><circle cx="44" cy="30" r="3.5" fill="#5a92ff"/>`);
     case 'glaive':
-      return svg(`<circle cx="32" cy="32" r="22" fill="none" stroke="#5dff8a" stroke-width="3" stroke-dasharray="6 6" opacity=".7"/><path d="M32 12 C46 14 52 26 50 34 C46 26 40 22 32 22 Z" fill="#e4eaee" ${O}/><path d="M32 52 C18 50 12 38 14 30 C18 38 24 42 32 42 Z" fill="#e4eaee" ${O}/><circle cx="32" cy="32" r="7" fill="#2c2733" ${O}/><circle cx="32" cy="32" r="2.5" fill="#5dff8a"/>`);
+      return svg(`<circle cx="32" cy="32" r="22" fill="none" stroke="#5a92ff" stroke-width="3" stroke-dasharray="6 6" opacity=".7"/><path d="M32 12 C46 14 52 26 50 34 C46 26 40 22 32 22 Z" fill="#e4eaee" ${O}/><path d="M32 52 C18 50 12 38 14 30 C18 38 24 42 32 42 Z" fill="#e4eaee" ${O}/><circle cx="32" cy="32" r="7" fill="#2c2733" ${O}/><circle cx="32" cy="32" r="2.5" fill="#5a92ff"/>`);
     case 'demon':
-      return svg(`<path d="M32 22 C20 8 8 10 2 18 C10 18 12 24 10 30 C16 26 20 28 22 34 Z" fill="#4a1a5a" ${O}/><path d="M32 22 C44 8 56 10 62 18 C54 18 52 24 54 30 C48 26 44 28 42 34 Z" fill="#4a1a5a" ${O}/><circle cx="32" cy="36" r="13" fill="#2c2733" ${O}/><path d="M22 28 L18 14 L28 26 M42 28 L46 14 L36 26" fill="#1a1612" ${O}/><path d="M25 36 H30 M34 36 H39" stroke="#5dff8a" stroke-width="3.5" stroke-linecap="round"/>`);
+      return svg(`<path d="M30 30 C22 12 10 8 2 10 L8 17 L3 20 L11 26 L7 31 L16 34 L14 40 L28 42 Z M34 30 C42 12 54 8 62 10 L56 17 L61 20 L53 26 L57 31 L48 34 L50 40 L36 42 Z" fill="#26335e" ${O}/><path d="M32 16 C39 16 41 23 39 28 L41 46 L36 58 L32 52 L28 58 L23 46 L25 28 C23 23 25 16 32 16 Z" fill="#1b2136" ${O}/><path d="M29 27 H35 L32 38 Z" fill="#c8a24a" ${O}/><circle cx="28.5" cy="24" r="2.2" fill="#5a92ff"/><circle cx="35.5" cy="24" r="2.2" fill="#5a92ff"/>`);
     case 'spiritbolt':
       return svg(`<path d="M8 56 C18 46 22 40 30 34" stroke="#6ff0ff" stroke-width="5" stroke-linecap="round" opacity=".6"/><circle cx="40" cy="24" r="14" fill="#6ff0ff" ${O}/><circle cx="40" cy="24" r="7" fill="#e8ffff"/><circle cx="36" cy="20" r="3" fill="#fff"/>`);
     case 'wolves':
@@ -252,7 +252,7 @@ export function classIcon(cls: HeroClass): string {
     case 'mage':
       return svg(`<path d="M6 50 C20 44 44 44 58 50 C50 56 14 56 6 50 Z" fill="#6b3fc4" ${O}/><path d="M18 48 L30 6 C36 10 40 12 46 12 L44 48 Z" fill="#7b4fd4" ${O}/><path d="M19 42 H45" stroke="#ffc93c" stroke-width="5"/><path d="M34 22 L36 27 L41 27 L37 30 L39 35 L34 32 L30 35 L31 30 L27 27 L32 27 Z" fill="#ffe14a"/>`);
     case 'hunter':
-      return svg(`<g transform="rotate(35 32 32)"><path d="M29 46 V10 L32 3 L35 10 V46 Z" fill="#d8e8e0" ${O}/><rect x="26" y="46" width="12" height="10" fill="#2c2733" ${O}/></g><g transform="rotate(-35 32 32)"><path d="M29 46 V10 L32 3 L35 10 V46 Z" fill="#d8e8e0" ${O}/><rect x="26" y="46" width="12" height="10" fill="#2c2733" ${O}/></g><path d="M20 30 H44" stroke="#5dff8a" stroke-width="4" stroke-linecap="round"/>`);
+      return svg(`<g transform="rotate(35 32 32)"><path d="M29 46 V10 L32 3 L35 10 V46 Z" fill="#d8e8e0" ${O}/><rect x="26" y="46" width="12" height="10" fill="#2c2733" ${O}/></g><g transform="rotate(-35 32 32)"><path d="M29 46 V10 L32 3 L35 10 V46 Z" fill="#d8e8e0" ${O}/><rect x="26" y="46" width="12" height="10" fill="#2c2733" ${O}/></g><path d="M20 30 H44" stroke="#5a92ff" stroke-width="4" stroke-linecap="round"/>`);
     case 'werewolf':
       return svg(`<path d="M10 56 C8 36 16 22 32 20 C48 22 56 36 54 56 Z" fill="#8a5a36" ${O}/><path d="M16 26 L12 4 L28 20 M48 26 L52 4 L36 20" fill="#8a5a36" ${O}/><path d="M22 42 C22 34 42 34 42 42 C42 52 22 52 22 42 Z" fill="#d8b088" ${O}/><ellipse cx="32" cy="40" rx="5" ry="3.5" fill="#1a1210"/><circle cx="23" cy="32" r="3.5" fill="#ffd060" ${O}/><circle cx="41" cy="32" r="3.5" fill="#ffd060" ${O}/>`);
     case 'dwarf':

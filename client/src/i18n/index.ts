@@ -126,7 +126,7 @@ const data = () => DATA[lang];
 
 export const className = (c: HeroClass) => data().classes[c]?.name ?? CLASSES[c].name;
 /** Короткое имя класса для карточки выбора. */
-export const classShort = (c: HeroClass) => data().classes[c]?.short ?? (lang === 'ru' ? CLASSES[c].name.split(' ')[0] : className(c));
+export const classShort = (c: HeroClass) => data().classes[c]?.short ?? (lang === 'ru' ? CLASSES[c].short ?? CLASSES[c].name : className(c));
 export const classTitle = (c: HeroClass) => data().classes[c]?.title ?? CLASSES[c].title;
 export const classDesc = (c: HeroClass) => data().classes[c]?.desc ?? CLASSES[c].desc;
 export const passiveName = (c: HeroClass) => data().classes[c]?.passive[0] ?? CLASSES[c].passive.name;

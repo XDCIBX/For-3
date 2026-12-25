@@ -510,11 +510,11 @@ export class PathLook {
     this.motes = { rate: 8, colors: [0xb05aff, 0x6a1ad8, 0xe8c0ff], size: 0.12, vy: 0.5, r: 0.7, y: [0.2, 1.7] };
   }
 
-  /** Каратель: плечи в зелёном пламени скверны, призрачные серпы-клинки за спиной, горящий взгляд. */
+  /** Предвестник: плечи в синем пламени, запасные клинки-полумесяцы за спиной, холодный свет в глазах. */
   private avenger(cls: HeroClass) {
-    this.shoulders(0xf4ffc0, 0x5af02a, 0x0a7a1a);
-    const fel = this.lit(0xb8ff80, 0x3ae010, 0.95);
-    const steel = 0x7d8f86;
+    this.shoulders(0xeaf4ff, 0x4a86ff, 0x1430a0);
+    const blue = this.lit(0xa8c8ff, 0x2a62f0, 0.95);
+    const steel = 0x7d88a0;
     const bl: Pt[] = [[-0.03, 0], [0.05, 0.02], [0.14, 0.24], [0.15, 0.5], [0.05, 0.8], [0.06, 0.5], [0.03, 0.25]];
     const ed: Pt[] = [[0.05, 0.02], [0.085, 0.03], [0.175, 0.24], [0.185, 0.51], [0.05, 0.84], [0.15, 0.5], [0.14, 0.24]];
     for (const s of [-1, 1])
@@ -523,15 +523,15 @@ export class PathLook {
         const rot: V3 = [-0.3, 0, -s * (0.5 + i * 0.62)];
         const sc: V3 = [s * (1 - i * 0.12), 1 - i * 0.18, 1];
         this.solid(this.rig.torso, part(plate('avBl', bl, 0.036, 0.01), steel, { pos, rot, scale: sc, metal: 0.5, rough: 0.4, outline: false }));
-        const e = this.mesh(plate('avEd', ed, 0.02, 0.006), fel, true);
+        const e = this.mesh(plate('avEd', ed, 0.02, 0.006), blue, true);
         e.position.set(...pos);
         e.rotation.set(...rot);
         e.scale.set(...sc);
         this.solid(this.rig.torso, e);
       }
-    this.eyes(cls, 0x7aff3a);
-    this.steps.push(({ t, blaze }) => (fel.emissiveIntensity = 0.85 + Math.sin(t * 3.4) * 0.25 + blaze * 1.8));
-    this.motes = { rate: 9, colors: [0x7aff4a, 0x2ac02a, 0xe0ffa0], size: 0.12, vy: 1.4, r: 0.45, y: [0.5, 1.5] };
+    this.eyes(cls, 0x6aa0ff);
+    this.steps.push(({ t, blaze }) => (blue.emissiveIntensity = 0.85 + Math.sin(t * 3.4) * 0.25 + blaze * 1.8));
+    this.motes = { rate: 9, colors: [0x5a92ff, 0x2a52d8, 0xd8e6ff], size: 0.12, vy: 1.4, r: 0.45, y: [0.5, 1.5] };
   }
 
   // -------------------------------------------------------------- призыватель

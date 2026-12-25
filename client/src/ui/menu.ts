@@ -6,6 +6,7 @@ import { CLASS_BG, el, esc, fitText } from './dom';
 import logoSvg from './logo.svg?raw';
 import { classIcon, skillIcon } from './icons';
 import type { Settings } from '../settings';
+import notices from '../legal/third-party-notices.txt?raw';
 import { autoFullscreen, fullscreenButton } from './fullscreen';
 
 // Свои имена градиентов: такой же логотип есть и на экране загрузки
@@ -128,9 +129,13 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
         <label class="toggle">${t('set.vibration')} <input type="checkbox" id="vib" ${settings.haptics ? 'checked' : ''}></label>
         <label class="toggle">${t('set.eco')} <input type="checkbox" id="eco" ${settings.eco ? 'checked' : ''}></label>
         <div id="extra" style="display:flex;flex-direction:column;gap:8px"></div>
-        <button class="btn gold" id="ok">${t('set.done')}</button>
+        <div style="display:flex;gap:10px;align-items:center">
+          <button class="btn gold" id="ok" style="flex:1">${t('set.done')}</button>
+          <button class="btn ghost small" id="lic">${t('set.licences')}</button>
+        </div>
       </div>
     </div>`);
+  m.querySelector('#lic')!.addEventListener('click', () => m.appendChild(licencesModal()));
   const extraBox = m.querySelector('#extra')!;
   for (const x of extra ?? []) {
     const b = el(`<button class="btn ${x.cls}">${esc(x.label)}</button>`);
@@ -161,6 +166,23 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
     settings.lang = (m.querySelector<HTMLSelectElement>('#lang')!.value as Lang) ?? settings.lang;
     save();
     sfx.click();
+    m.remove();
+  });
+  return m;
+}
+
+/** Лицензии сторонних библиотек и шрифта: их условия требуют показывать тексты вместе с игрой. */
+function licencesModal(): HTMLElement {
+  const m = el(`
+    <div class="screen modal">
+      <div class="panel" style="width:min(640px,94vw);max-height:100%">
+        <h2>${t('set.licences')}</h2>
+        <pre style="flex:1;min-height:0;overflow:auto;margin:0;font:11px/1.4 ui-monospace,monospace;white-space:pre-wrap;text-align:left;user-select:text">${esc(notices)}</pre>
+        <button class="btn gold" id="lic-ok">${t('set.done')}</button>
+      </div>
+    </div>`);
+  m.querySelector('#lic-ok')!.addEventListener('click', (e) => {
+    e.stopPropagation();
     m.remove();
   });
   return m;
