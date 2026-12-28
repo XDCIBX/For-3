@@ -7,7 +7,7 @@ export const DIFFICULTIES = ['easy', 'hard', 'hardcore'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 
 export const DIFFICULTY: Record<Difficulty, { hp: number; dmg: number }> = {
-  easy: { hp: 1.72, dmg: 1.72 },
-  hard: { hp: 1.91, dmg: 1.91 },
-  hardcore: { hp: 2.25, dmg: 2.25 },
+  easy: { hp: 1.84, dmg: 1.84 },
+  hard: { hp: 2, dmg: 2 },
+  hardcore: { hp: 2.38, dmg: 2.38 },
 };

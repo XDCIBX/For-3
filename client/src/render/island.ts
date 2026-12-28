@@ -3,28 +3,43 @@ import { CITY_R, FARM_COTTAGE, FARM_R, FARM_WELL, FARM_WOOD, GATE_POS, MERCHANT,
 import { CityModel } from './town';
 import type { GateEvent } from './gate';
 import { MerchantModel } from './soldiers';
+import { forgeFolk } from './folk';
 import { ChickenModel, ChimneySmoke, PeasantModel } from './farmfolk';
-import { G, addOutline, faceted, part, swayToon, toon, haloGlow } from './toon';
-import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, grassTex, trackTex, hideTex, leafCardTex, leafTex, plasterTex, rockTex, sandTex, stoneTex, thatchTex, woodTex } from './textures';
-import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, shadeHex as shade, wbox, wcyl, windowPart } from './architecture';
+import { G, part, swayToon, toon, haloGlow } from './toon';
+import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, trackTex, leafCardTex, leafTex, plasterTex, rockTex, sandTex, thatchTex, woodTex } from './textures';
+import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, wbox, wcyl, windowPart } from './architecture';
 import { lathe, tube } from './forge';
 import { fine } from './details';
 import { bakeStatic, bakeStaticSteps, freeze, sleep } from './bake';
-import { boulderGeo, leafCards, seaRockGeo } from './rocks';
-import { grassMat, grassTuft, groundMat, plantBushes, plantFlowers, plantTrees, type Sprout } from './flora';
+import { boulderGeo, leafCards, pebbleGeo, seaRockGeo } from './rocks';
+import { columnGeo, drumGeo, rotundaFloorGeo, stumpColumnGeo } from './ruins';
+import { boneProp, cauldron, deadTree, fallenTrunk, glowShrooms, hideTent, menhir, ribCage, skullProp, skullTotem, rackSpear, ridgeTent, sackProp, stake } from './camps';
+import { wellRing, barrelProp, crateProp, firePit, lanternPost, logProp, signPost, stumpProp } from './props';
+import { butterflyWing, cabbageGeo, fallenLeaf, farFir, mushroomGeo, pumpkinGeo, tintToon, topsGeo, wheatGeo } from './plants';
+import { GRASS_COL, grassMat, grassTuft, groundMat, plantBushes, plantFlowers, plantTrees, type Sprout } from './flora';
 import { splitInstanced, splitMesh } from './chunks';
 import { DETAIL, count } from './detail';
 import { FOCUS } from './toon';
 import { dirtPatch, noise2, ribbon, trackMat } from './tracks';
-import { finishStage, makeSun, motes, portalMaterial, skyTexture, type Stage } from './env';
+import { finishStage, makeSun, motes, skyTexture, type Stage } from './env';
 import { Flame } from './fire';
 import { buildTent } from './tent';
+import { portalGate } from './portal';
 import { WATER_Y, pondGeometry, seaGeometry, shelfY, waterMaterial, type WaterRock } from './water';
 import type { Particles } from './particles';
 
 /** Форма береговой линии (одинаковая для земли, пены и воды). */
 export function shoreRadius(a: number): number {
   return 35.4 + 0.9 * Math.sin(3 * a + 1.3) + 0.6 * Math.sin(5 * a + 0.4) + 0.35 * Math.sin(11 * a + 2);
+}
+
+/** Посадки хуторов: по нескольку форм каждого растения на все поля. */
+const crops = new Map<string, THREE.BufferGeometry>();
+function crop(kind: 'wheat' | 'cabbage' | 'carrot' | 'onion' | 'pumpkin', seed: number): THREE.BufferGeometry {
+  const key = `${DETAIL.level}|${kind}|${seed}`;
+  let g = crops.get(key);
+  if (!g) crops.set(key, (g = kind === 'wheat' ? wheatGeo(seed) : kind === 'cabbage' ? cabbageGeo(seed) : kind === 'pumpkin' ? pumpkinGeo() : topsGeo(kind, seed)));
+  return g;
 }
 
 function distToSeg(p: Vec2, a: Vec2, b: Vec2): number {
@@ -70,22 +85,6 @@ export function roadPoints(c: Vec2): Vec2[] {
     pts.push({ x: gate.x * t + px * bend, z: gate.z * t + pz * bend });
   }
   return pts;
-}
-
-/** Излом колонны: неровный скол вместо ровного среза. */
-function brokenTopGeo(r: number, seed: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r, 0.3, 14, 1);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) < 0) continue;
-    const x = p.getX(i), z = p.getZ(i);
-    const mid = Math.hypot(x, z) < 0.01;
-    p.setY(i, mid ? 0.1 : 0.12 + 0.16 * Math.sin(Math.atan2(z, x) + seed) + 0.09 * Math.sin(x * 19 + z * 23 + seed));
-  }
-  g.translate(0, 0.14, 0);
-  const n = (g.index ? g.toNonIndexed() : g.clone());
-  n.computeVertexNormals();
-  return n;
 }
 
 /** Папоротник: розетка дугой изогнутых вай, перистый край — зубцами. */
@@ -194,17 +193,27 @@ export class IslandStage implements Stage {
     const rng = new Rng(world.seed + 77);
     for (let i = 0; i < world.obstacles.length; i++) {
       this.buildObstacle(world.obstacles[i], rng);
-      if (i % 10 === 9) yield;
+      if (i % 10 === 9 || world.obstacles[i].kind === 'rock' || world.obstacles[i].kind === 'pillar') yield;
+    }
+    if (!this.open) {
+      const floor = new THREE.Mesh(rotundaFloorGeo(world.seed % 7), toon(0xb8ae98, { map: rockTex(), vertexColors: true }));
+      floor.position.set(world.ruins.x, 0, world.ruins.z);
+      floor.receiveShadow = true;
+      scene.add(floor);
+      yield;
     }
     yield;
     plantTrees(this.scene, world.obstacles.filter((o) => o.kind === 'tree'));
     yield;
     yield* this.buildDecor(rng);
     yield;
-    if (!this.open) for (const s of world.spawns) this.buildPortal(s);
+    if (!this.open) for (const s of world.spawns) { this.buildPortal(s); yield; }
     this.buildCamp(rng);
     yield;
-    if (this.open) yield* this.buildOpenCamps(rng);
+    if (this.open) {
+      yield* forgeFolk();
+      yield* this.buildOpenCamps(rng);
+    }
     this.buildDistant(rng);
     yield;
     this.buildShoreRocks();
@@ -217,7 +226,7 @@ export class IslandStage implements Stage {
     yield;
 
     // Неподвижные декорации склеиваем по участкам карты
-    yield* bakeStaticSteps(this.scene, 12);
+    yield* bakeStaticSteps(this.scene, 12, true);
     if (this.open) {
       // Большая карта: трава, цветы, деревья и земля — по участкам, чтобы в кадр и в тени попадало только ближнее
       for (const o of [...this.scene.children])
@@ -274,6 +283,15 @@ export class IslandStage implements Stage {
 
   /** Занятые круги (препятствия, города, хутора) по клеткам — проверок места под траву и цветы десятки тысяч. */
   private busyGrid: Map<number, { x: number; z: number; r: number }[]> | null = null;
+
+  /** Вытоптанная земля стоянок: трава и цветы на ней почти не растут. */
+  private trodden(x: number, z: number): boolean {
+    for (const c of this.world.camps ?? []) {
+      const r = c.boss ? 5.3 : 2.6, dx = x - c.x, dz = z - c.z;
+      if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+  }
 
   private isFree(x: number, z: number, pad: number, pathW = 1.6): boolean {
     const CELL = 8;
@@ -350,7 +368,7 @@ export class IslandStage implements Stage {
     const sand = new THREE.Color(0xd8c79a);
     const wet = new THREE.Color(0x9a8058);
     const corrupt = new THREE.Color(0x6a4f86);
-    const stone = new THREE.Color(0xa29c8e);
+    const ruinSoil = new THREE.Color(0x85795c);
     const { pond, ruins, spawns } = this.world;
     pos.push(0, 0, 0);
     col.push(dirt.r, dirt.g, dirt.b);
@@ -413,9 +431,11 @@ export class IslandStage implements Stage {
           }
         }
         const rd = this.open ? 99 : Math.hypot(x - ruins.x, z - ruins.z);
-        if (rd < 4.6) {
-          c.lerp(stone, (Math.floor(x * 1.2) + Math.floor(z * 1.2)) % 2 === 0 ? 0.85 : 0.7);
-          grassy = 0;
+        if (rd < 5.4) {
+          // Земля под полом руин: каменная пыль, край неровный — трава подступает к плитам
+          const k = THREE.MathUtils.smoothstep(4.75 - rd + noise2(x * 1.3, z * 1.3) * 0.7, 0, 0.8);
+          c.lerp(ruinSoil, 0.7 * k);
+          grassy = Math.min(grassy, 1 - k);
         }
         const pdd = Math.hypot(x - pond.x, z - pond.z);
         if (pdd < pond.r + 0.9) c.lerp(new THREE.Color(0x456f34), 0.5);
@@ -521,7 +541,7 @@ export class IslandStage implements Stage {
       const a = ((i + st.range(-0.25, 0.25)) / ns) * Math.PI * 2;
       const s = st.range(0.17, 0.34);
       const d = p.r + 0.14 + st.range(-0.08, 0.1);
-      this.scene.add(part(boulderGeo(st.int(1, 9), i % 3 === 0), st.pick([0x8c8e88, 0x7c7e7a, 0x9a9486]), { pos: [p.x + Math.cos(a) * d, 0.02, p.z + Math.sin(a) * d], scale: [s * 1.2, s * 0.8, s], rot: [0, st.range(0, 6), 0], outline: false, map: rockTex(), vertexColors: true }));
+      this.scene.add(part(boulderGeo(st.int(1, 9), i % 3 === 0, true), st.pick([0x8c8e88, 0x7c7e7a, 0x9a9486]), { pos: [p.x + Math.cos(a) * d, 0.02, p.z + Math.sin(a) * d], scale: [s * 1.2, s * 0.8, s], rot: [0, st.range(0, 6), 0], outline: false, map: rockTex(), vertexColors: true }));
     }
     const rng = new Rng(this.world.seed + 5);
     // Кувшинки
@@ -567,7 +587,7 @@ export class IslandStage implements Stage {
         const n = rng.int(1, 3);
         for (let i = 0; i < n; i++) {
           const a = rng.range(0, Math.PI * 2);
-          const sm = new THREE.Mesh(boulderGeo(i * 31 + Math.round(o.x), false), toon(tint, { map: rockTex(), vertexColors: true }));
+          const sm = new THREE.Mesh(boulderGeo((i * 31 + Math.abs(Math.round(o.x))) % 12, false, true), toon(tint, { map: rockTex(), vertexColors: true }));
           const k = o.r * rng.range(0.18, 0.34);
           sm.scale.set(k * 1.2, k * 0.8, k);
           sm.position.set(Math.cos(a) * o.r * 1.05, k * 0.25, Math.sin(a) * o.r * 1.05);
@@ -581,15 +601,8 @@ export class IslandStage implements Stage {
       }
       case 'stump': {
         const g = new THREE.Group();
-        const st = part(G.cyl(0.42, 0.5, 0.5, 12), 0x7a4a26, { pos: [0, 0.25, 0], outline: 0.035, map: barkTex() });
-        st.castShadow = true;
-        g.add(st);
-        g.add(part(G.cyl(0.38, 0.38, 0.02, 12), 0xe0b77a, { pos: [0, 0.51, 0], outline: false }));
-        g.add(part(G.torus(0.22, 0.02, Math.PI * 2, 4, 16), 0xb3884f, { pos: [0, 0.52, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
-        if (rng.chance(0.6)) {
-          g.add(part(G.cyl(0.03, 0.03, 0.12, 6), 0xfff2d6, { pos: [0.35, 0.06, 0.2], outline: false }));
-          g.add(part(G.halfSphere(0.09), 0xe0453a, { pos: [0.35, 0.12, 0.2], outline: 0.015 }));
-        }
+        g.add(stumpProp(Math.round(o.x * 3 + o.z), rng.chance(0.6)));
+        g.traverse((q) => ((q as THREE.Mesh).isMesh && (q.castShadow = q.receiveShadow = true)));
         g.position.set(o.x, 0, o.z);
         g.rotation.y = o.rot;
         s.add(g);
@@ -599,21 +612,25 @@ export class IslandStage implements Stage {
         const g = new THREE.Group();
         const h = 2.6 * o.scale;
         const broken = o.variant === 1;
-        const col = 0xd9d0bd;
-        g.add(part(G.box(1.1, 0.3, 1.1), 0xc4baa6, { pos: [0, 0.15, 0], outline: 0.03, map: stoneTex() }));
-        const shaft = part(new THREE.CylinderGeometry(0.42, 0.48, broken ? h * 0.55 : h, 12), col, { pos: [0, (broken ? h * 0.55 : h) / 2 + 0.3, 0], outline: 0.035, map: stoneTex() });
-        shaft.castShadow = true;
-        g.add(shaft);
-        if (!broken) {
-          g.add(part(G.box(1.05, 0.28, 1.05), 0xc4baa6, { pos: [0, h + 0.44, 0], outline: 0.03, map: stoneTex() }));
-          // Мох наплывами на верхней плите
-          if (o.variant === 2) for (const [mx, mz, mr] of [[-0.2, 0.18, 0.34], [0.22, 0.3, 0.24], [0.1, -0.1, 0.26]]) g.add(part(G.sphere(1, 12, 6), 0x86a84a, { pos: [mx, h + 0.58, mz], scale: [mr, 0.07, mr * 0.8], map: grassTex(), outline: false }));
-        } else {
-          g.add(part(brokenTopGeo(0.42, o.variant + 3), col, { pos: [0, h * 0.55 + 0.29, 0], map: stoneTex(), outline: false }));
-          // Упавший обломок
-          const piece = part(new THREE.CylinderGeometry(0.4, 0.4, 1.2, 12), col, { map: stoneTex(), pos: [1.2, 0.4, 0.3], rot: [0, 0.6, Math.PI / 2], outline: 0.035 });
-          piece.castShadow = true;
-          g.add(piece);
+        const seed = Math.abs(Math.round(o.x * 3 + o.z * 5)) % 23 + 1;
+        const stone = () => toon(0xcabfa8, { map: rockTex(), vertexColors: true });
+        const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, ry = 0, rz = 0) => {
+          const m = new THREE.Mesh(geo, stone());
+          m.position.set(x, y, z);
+          m.rotation.set(0, ry, rz);
+          m.castShadow = m.receiveShadow = true;
+          g.add(m);
+          return m;
+        };
+        if (!broken) put(columnGeo(h, seed, o.variant === 2 ? 1 : 0.55), 0, 0, 0);
+        else {
+          put(stumpColumnGeo(h * 0.55 + 0.3, seed, 0.8), 0, 0, 0);
+          // Упавший барабан, осевший в землю, и осколки
+          put(drumGeo(1.05, seed + 1, 0.75), 1.25, 0.34, 0.35, 0.6 + (seed % 5) * 0.2, 0.04);
+          for (let i = 0; i < 4; i++) {
+            const a = 0.9 + i * 1.45 + seed, k = 0.1 + ((seed + i * 3) % 5) * 0.025;
+            put(boulderGeo((seed + i) % 12, i % 2 === 0, true), Math.cos(a) * 0.85, k * 0.3, Math.sin(a) * 0.85, a).scale.set(k * 1.2, k * 0.8, k);
+          }
         }
         // Плющ
         const top = (broken ? h * 0.55 : h) * 0.8;
@@ -653,6 +670,7 @@ export class IslandStage implements Stage {
     // Трава — самая «дорогая» мелочь (по 6 треугольников на травинку), поэтому своя шкала
     const grassN = Math.round([0, 2600, 3700, 6000][DETAIL.level] * this.dens);
     const grass = new THREE.InstancedMesh(tuft, grassMat(), grassN);
+    const grassCol = GRASS_COL();
     const gc = new THREE.Color();
     let n = 0;
     for (let tries = 0; tries < grassN * 3 && n < grassN; tries++) {
@@ -662,13 +680,13 @@ export class IslandStage implements Stage {
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
       if (d > this.shore(a) - 2.6) continue;
-      if (!this.isFree(x, z, 0.3, 1.2)) continue;
+      if (!this.isFree(x, z, 0.3, 1.2) || (this.trodden(x, z) && rng.next() < 0.93)) continue;
       dummy.position.set(x, 0, z);
       dummy.rotation.set(0, rng.range(0, 6.28), 0);
       dummy.scale.setScalar(rng.range(0.7, 1.4));
       dummy.updateMatrix();
       grass.setMatrixAt(n, dummy.matrix);
-      grass.setColorAt(n, gc.set(rng.pick([0x557f3a, 0x648c44, 0x76994e, 0x4a7535])));
+      grass.setColorAt(n, gc.set(rng.pick(grassCol)));
       n++;
     }
     grass.count = n;
@@ -692,7 +710,7 @@ export class IslandStage implements Stage {
       for (let k = 0; k < 7 && n < flowerN; k++) {
         const x = cx + rng.range(-1.4, 1.4);
         const z = cz + rng.range(-1.4, 1.4);
-        if (!this.isFree(x, z, 0.4, 1.3)) continue;
+        if (!this.isFree(x, z, 0.4, 1.3) || this.trodden(x, z)) continue;
         flowers.push({ x, z, tx: rng.range(-0.15, 0.15), rot: rng.range(0, 6.28), tz: rng.range(-0.15, 0.15), scale: rng.range(0.8, 1.3), color: col });
         n++;
       }
@@ -721,7 +739,8 @@ export class IslandStage implements Stage {
 
     // Грибы и камешки
     const mushN = Math.round(count(50) * this.dens);
-    const caps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.17, 0), toon(0xffffff), mushN);
+    const lush = DETAIL.level >= 2;
+    const caps = lush ? new THREE.InstancedMesh(mushroomGeo(), tintToon(0), mushN) : new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.17, 0), toon(0xffffff), mushN);
     const mstems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.07, 0.18, 6).translate(0, 0.09, 0), toon(0xfff2d6), mushN);
     n = 0;
     for (let tries = 0; tries < 400 && n < mushN; tries++) {
@@ -730,9 +749,10 @@ export class IslandStage implements Stage {
       const d = rng.range(6, R - 2);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
-      if (!this.isFree(x, z, 0.3, 1.3)) continue;
+      if (!this.isFree(x, z, 0.3, 1.3) || this.trodden(x, z)) continue;
       dummy.position.set(x, 0, z);
-      dummy.rotation.set(0, 0, 0);
+      // Каждый гриб чуть наклонён и повёрнут по-своему
+      dummy.rotation.set(Math.sin(x * 5) * 0.16, x * 3, Math.sin(z * 5) * 0.16);
       dummy.scale.setScalar(rng.range(0.7, 1.5));
       dummy.updateMatrix();
       caps.setMatrixAt(n, dummy.matrix);
@@ -741,11 +761,12 @@ export class IslandStage implements Stage {
       n++;
     }
     caps.count = mstems.count = n;
-    this.scene.add(caps, mstems);
+    this.scene.add(caps);
+    if (!lush) this.scene.add(mstems);
     yield;
 
     const pebN = 160;
-    const pebbles = new THREE.InstancedMesh(faceted(new THREE.DodecahedronGeometry(0.14, 0)), toon(0xb0aca4), pebN);
+    const pebbles = new THREE.InstancedMesh(pebbleGeo(1), toon(0xb0aca4, { vertexColors: true }), pebN);
     n = 0;
     for (let tries = 0; tries < 800 && n < pebN; tries++) {
       if (tries % 1024 === 1023) yield;
@@ -756,7 +777,7 @@ export class IslandStage implements Stage {
       if (!this.isFree(x, z, 0.2, 0.3)) continue;
       dummy.position.set(x, 0.03, z);
       dummy.rotation.set(rng.range(0, 3), rng.range(0, 3), 0);
-      dummy.scale.set(rng.range(0.6, 1.6), rng.range(0.4, 0.8), rng.range(0.6, 1.4));
+      dummy.scale.set(rng.range(0.6, 1.6), rng.range(0.4, 0.8), rng.range(0.6, 1.4)).multiplyScalar(0.14);
       dummy.updateMatrix();
       pebbles.setMatrixAt(n++, dummy.matrix);
     }
@@ -766,7 +787,7 @@ export class IslandStage implements Stage {
 
     // Камни по краям троп: тропа читается утоптанной дорожкой, а не пятном цвета
     const edgeN = count(110);
-    const edge = new THREE.InstancedMesh(faceted(new THREE.DodecahedronGeometry(0.16, 0)), toon(0x9c958a, { map: stoneTex() }), edgeN);
+    const edge = new THREE.InstancedMesh(pebbleGeo(2), toon(0x9c958a, { vertexColors: true }), edgeN);
     n = 0;
     for (const p of this.paths) {
       for (let i = 0; i < p.length - 1 && n < edgeN; i++) {
@@ -786,7 +807,7 @@ export class IslandStage implements Stage {
           if (hit) continue;
           dummy.position.set(x, 0.02, z);
           dummy.rotation.set(rng.range(0, 3), rng.range(0, 3), 0);
-          dummy.scale.set(rng.range(0.6, 1.5), rng.range(0.35, 0.7), rng.range(0.6, 1.3));
+          dummy.scale.set(rng.range(0.6, 1.5), rng.range(0.35, 0.7), rng.range(0.6, 1.3)).multiplyScalar(0.16);
           dummy.updateMatrix();
           edge.setMatrixAt(n, dummy.matrix);
           edge.setColorAt(n, gc.set(rng.pick([0xffffff, 0xe8e2d8, 0xd4ccbe])));
@@ -802,7 +823,7 @@ export class IslandStage implements Stage {
     // Опавшие листья и хвоя под деревьями
     const trees = this.world.obstacles.filter((o) => o.kind === 'tree');
     const litterN = count(trees.length * 9);
-    const leaf = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.1).rotateX(-Math.PI / 2), toon(0xffffff, { side: THREE.DoubleSide }), litterN);
+    const leaf = new THREE.InstancedMesh(fallenLeaf(), toon(0xffffff, { side: THREE.DoubleSide, vertexColors: true }), litterN);
     n = 0;
     for (const t of trees) {
       const per = Math.round(litterN / Math.max(1, trees.length));
@@ -835,13 +856,9 @@ export class IslandStage implements Stage {
         const x = a.x + (-(b.z - a.z) / len) * (this.roadHalf + 0.65);
         const z = a.z + ((b.x - a.x) / len) * (this.roadHalf + 0.65);
         if (!this.isFree(x, z, 0.5, 1.4)) continue;
-        const g = new THREE.Group();
-        g.add(part(G.cyl(0.06, 0.08, 1.6, 6), 0x5a3a22, { pos: [0, 0.8, 0], outline: 0.02 }));
-        g.add(part(G.box(0.5, 0.06, 0.06), 0x5a3a22, { pos: [0.2, 1.55, 0], outline: 0.015 }));
-        const lamp = new THREE.Mesh(G.box(0.22, 0.28, 0.22), toon(0xffe08a, { emissive: 0xffb84a, emissiveIntensity: 0.9 }));
-        lamp.position.set(0.4, 1.35, 0);
-        addOutline(lamp, 0.02);
-        g.add(lamp);
+        const g = lanternPost();
+        const lamp = g.getObjectByName('lamp')!;
+        g.traverse((q) => ((q as THREE.Mesh).isMesh && (q.castShadow = true)));
         const halo = new THREE.Mesh(G.sphere(0.46, 16, 12), haloGlow(0xffc35a, 0.5));
         halo.position.copy(lamp.position);
         g.add(halo);
@@ -856,8 +873,8 @@ export class IslandStage implements Stage {
       const m = new THREE.Group();
       const col = rng.pick([0xffe14a, 0xff7ab0, 0x7ad0ff, 0xffffff]);
       for (const s of [-1, 1]) {
-        const w = new THREE.Mesh(new THREE.CircleGeometry(0.12, 6), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
-        w.position.x = s * 0.1;
+        const w = new THREE.Mesh(butterflyWing(s), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, vertexColors: true }));
+        w.position.x = s * 0.008;
         w.name = s < 0 ? 'wl' : 'wr';
         m.add(w);
       }
@@ -869,73 +886,34 @@ export class IslandStage implements Stage {
   }
 
   private buildPortal(s: Vec2) {
-    const g = new THREE.Group();
-    const a = Math.atan2(-s.x, -s.z);
-    const ringGeo = faceted(new THREE.TorusGeometry(1.5, 0.28, 6, 14));
-    const ring = new THREE.Mesh(ringGeo, toon(0x6f6a7a, { map: stoneTex() }));
-    ring.position.y = 1.75;
-    addOutline(ring, 0.04);
-    ring.castShadow = true;
-    g.add(ring);
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const rune = new THREE.Mesh(G.box(0.18, 0.24, 0.08), toon(0xc07aff, { emissive: 0x9a4aff, emissiveIntensity: 1 }));
-      rune.position.set(Math.cos(ang) * 1.5, 1.75 + Math.sin(ang) * 1.5, 0.25);
-      g.add(rune);
-    }
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.35, 40), portalMaterial(0x6a2ad0, 0xd05aff));
-    disc.position.y = 1.75;
-    g.add(disc);
-    g.add(part(G.box(1.2, 0.4, 0.8), 0x5f5a6a, { pos: [-1.3, 0.2, 0], outline: 0.03 }));
-    g.add(part(G.box(1.2, 0.4, 0.8), 0x5f5a6a, { pos: [1.3, 0.2, 0], outline: 0.03 }));
-    // Кристаллы вокруг
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2 + 0.4;
-      const cr = new THREE.Mesh(faceted(new THREE.OctahedronGeometry(0.3, 0)), toon(0xb06aff, { emissive: 0x7a2ad0, emissiveIntensity: 0.7 }));
-      cr.position.set(Math.cos(ang) * 2.4, 0.35, Math.sin(ang) * 1.6);
-      cr.scale.set(0.7, 1.6, 0.7);
-      cr.rotation.z = Math.cos(ang) * 0.4;
-      addOutline(cr, 0.025);
-      g.add(cr);
-    }
-    g.position.set(s.x, 0, s.z);
-    g.rotation.y = a;
-    this.scene.add(g);
+    const { group, disc } = portalGate(this.portals.length);
+    group.position.set(s.x, 0, s.z);
+    group.rotation.y = Math.atan2(-s.x, -s.z);
+    this.scene.add(group);
     this.portals.push({ x: s.x, z: s.z, disc });
   }
 
   private buildCamp(rng: Rng) {
     const s = this.scene;
     // Костёр
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const st = new THREE.Mesh(G.dodeca(0.2), toon(0x8f8a84));
-      st.position.set(Math.cos(a) * 0.65, 0.1, Math.sin(a) * 0.65);
-      st.scale.set(1, 0.7, 1);
-      addOutline(st, 0.025);
-      s.add(st);
-    }
-    for (let i = 0; i < 3; i++) {
-      const log = part(G.cyl(0.08, 0.08, 0.9, 6), 0x6a4024, { pos: [0, 0.12, 0], rot: [Math.PI / 2, (i / 3) * Math.PI, 0.25], outline: 0.02 });
-      s.add(log);
-    }
+    s.add(firePit(0.66, 1));
     const flame = new Flame(1);
     flame.group.position.y = 0.1;
     s.add(flame.group);
     this.flames.push(flame);
     // Брёвна-скамейки боком к огню — в промежутках между местами, где герои начинают волну (Game.placeAtCamp)
     for (const a of [0.97, 2.17, 4.71]) {
-      const log = part(G.cyl(0.22, 0.22, 1.6, 10), 0x7a4a26, { map: barkTex(), pos: [Math.cos(a) * 1.75, 0.2, Math.sin(a) * 1.75], outline: 0.03 });
+      const log = logProp(0.22, 1.6, Math.round(a * 10));
+      log.position.set(Math.cos(a) * 1.75, 0.2, Math.sin(a) * 1.75);
       log.rotation.order = 'YXZ';
       log.rotation.set(Math.PI / 2, -a, 0);
-      log.castShadow = true;
+      log.traverse((q) => ((q as THREE.Mesh).isMesh && (q.castShadow = q.receiveShadow = true)));
       s.add(log);
     }
     // Указатель
-    const sign = new THREE.Group();
-    sign.add(part(G.cyl(0.07, 0.08, 1.8, 6), 0x6a4024, { pos: [0, 0.9, 0], outline: 0.02 }));
-    sign.add(part(G.box(0.9, 0.25, 0.06), 0xc79a5a, { pos: [0.3, 1.5, 0], rot: [0, 0, 0.08], outline: 0.02, map: woodTex() }));
-    sign.add(part(G.box(0.8, 0.22, 0.06), 0xc79a5a, { pos: [-0.25, 1.15, 0.02], rot: [0, 0.3, -0.06], outline: 0.02, map: woodTex() }));
+    const sign = signPost(3);
+    sign.rotation.y = 0.25;
+    sign.traverse((q) => ((q as THREE.Mesh).isMesh && (q.castShadow = true)));
     sign.position.set(2.0, 0, -2.3);
     s.add(sign);
     // Бочки и ящики у палаток
@@ -943,12 +921,16 @@ export class IslandStage implements Stage {
       [-5.6, -1.8],
       [6.1, -1.6],
     ]) {
-      const b = part(G.cyl(0.35, 0.3, 0.8, 12), 0x8a5a2b, { pos: [x, 0.4, z], outline: 0.03, map: woodTex() });
-      b.castShadow = true;
-      s.add(b, part(G.torus(0.34, 0.025, Math.PI * 2, 4, 16), 0x5a5a5a, { pos: [x, 0.62, z], rot: [Math.PI / 2, 0, 0], outline: false }));
-      const crate = part(G.box(0.6, 0.6, 0.6), 0xb07a3a, { map: woodTex(), pos: [x + 0.8 * Math.sign(x), 0.3, z + 0.4], rot: [0, rng.range(0, 1), 0], outline: 0.03 });
-      crate.castShadow = true;
-      s.add(crate);
+      const b = barrelProp();
+      b.position.set(x, 0, z);
+      b.rotation.y = rng.range(0, 6);
+      const crate = crateProp();
+      crate.position.set(x + 0.85 * Math.sign(x), 0, z + 0.4);
+      crate.rotation.y = rng.range(0, 1);
+      for (const q of [b, crate]) {
+        q.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = o.receiveShadow = true)));
+        s.add(q);
+      }
     }
   }
 
@@ -997,12 +979,7 @@ export class IslandStage implements Stage {
       const n = p[Math.floor(p.length * 0.5) + 1] ?? m;
       const dx = n.x - m.x, dz = n.z - m.z;
       const l = Math.hypot(dx, dz) || 1;
-      const sign = new THREE.Group();
-      sign.add(part(G.cyl(0.07, 0.09, 1.9, 7), 0x5a3a22, { pos: [0, 0.95, 0], map: barkTex(), outline: false }));
-      sign.add(part(wbox(0.95, 0.24, 0.06, 0.8), 0xc79a5a, { pos: [0.35, 1.55, 0], rot: [0, 0, 0.06], map: woodTex(), outline: false }));
-      sign.add(part(G.cone(0.14, 0.2, 3), 0xc79a5a, { pos: [0.88, 1.55, 0], rot: [0, 0, -Math.PI / 2], scale: [1, 1, 0.25], outline: false }));
-      sign.add(part(wbox(0.8, 0.22, 0.06, 0.8), 0xb88a4a, { pos: [-0.3, 1.2, 0], rot: [0, 0.4, -0.05], map: woodTex(), outline: false }));
-      for (let i = 0; i < 3; i++) sign.add(part(G.dodeca(0.16), 0x8f8a84, { pos: [Math.cos(i * 2.1) * 0.2, 0.08, Math.sin(i * 2.1) * 0.2], map: rockTex(), outline: false }));
+      const sign = signPost(5);
       sign.position.set(m.x - (dz / l) * (this.roadHalf + 0.8), 0, m.z + (dx / l) * (this.roadHalf + 0.8));
       sign.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
       s.add(sign);
@@ -1013,23 +990,16 @@ export class IslandStage implements Stage {
   /** Стоянка разбойников: палатки, костёр с котелком, ящики, стойка с оружием, колья. */
   private banditCamp(g: THREE.Group, rng: Rng) {
     for (const [a, col] of [[-0.6, 0xc8a878], [0.7, 0xa8784e]] as const) {
-      const t = new THREE.Group();
-      const r = gableRoof(1.8, 1.25, 2.0, { color: col, map: clothTex(), ov: 0.05, thick: 0.03, tile: 0.8 });
-      t.add(r);
-      t.add(part(gableGeo(1.8, 1.25, 0.04, 1), shade(col, 0.7), { pos: [0, 0, -1.0], map: clothTex(), outline: false }));
-      for (const z of [-1.05, 1.05]) t.add(part(G.cyl(0.04, 0.04, 1.45, 5), 0x5a3a22, { pos: [0, 0.72, z], outline: false }));
-      for (const sx of [-1, 1]) t.add(part(G.cyl(0.015, 0.015, 0.9, 3), 0xd8c8a0, { pos: [sx * 1.25, 0.35, 1.15], rot: [0.5, 0, sx * 0.9], outline: false }));
+      const t = ridgeTent(col, a > 0 ? 1 : 2);
       t.position.set(Math.sin(a) * 3.4, 0, Math.cos(a) * 3.4);
       t.rotation.y = a + Math.PI;
       g.add(t);
     }
     // Костёр с котелком на треноге
     const fx = 0, fz = -1.6;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      g.add(part(G.dodeca(0.16), 0x8f8a84, { pos: [fx + Math.cos(a) * 0.5, 0.08, fz + Math.sin(a) * 0.5], scale: [1, 0.7, 1], map: rockTex(), outline: false }));
-    }
-    for (let i = 0; i < 3; i++) g.add(part(G.cyl(0.06, 0.06, 0.7, 6), 0x5a3a22, { pos: [fx, 0.1, fz], rot: [Math.PI / 2, (i / 3) * Math.PI, 0.2], map: barkTex(), outline: false }));
+    const pit = firePit(0.52, 4);
+    pit.position.set(fx, 0, fz);
+    g.add(pit);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
       g.add(part(G.cyl(0.025, 0.025, 1.3, 4), 0x3a2a1e, { pos: [fx + Math.cos(a) * 0.35, 0.6, fz + Math.sin(a) * 0.35], rot: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35], outline: false }));
@@ -1040,16 +1010,29 @@ export class IslandStage implements Stage {
     g.add(f.group);
     this.flames.push(f);
     // Ящики, бочка, мешки
-    for (let i = 0; i < 3; i++) g.add(part(wbox(0.55, 0.5, 0.55, 0.8), 0xa0743e, { pos: [2.6 + (i % 2) * 0.6, 0.25 + Math.floor(i / 2) * 0.5, -2.1 + (i % 2) * 0.1], rot: [0, rng.range(-0.3, 0.3), 0], map: boardTex(), outline: false }));
-    g.add(part(wcyl(0.28, 0.25, 0.7, 12, 1), 0x8a5a2b, { pos: [-2.6, 0.35, -2.2], map: woodTex(), outline: false }));
-    for (let i = 0; i < 2; i++) g.add(part(G.sphere(0.28, 10, 8), 0xc8b088, { pos: [-2.1 + i * 0.45, 0.22, -2.6], scale: [1, 0.8, 0.9], map: clothTex(), outline: false }));
+    for (let i = 0; i < 3; i++) {
+      const c = crateProp(0.88);
+      c.position.set(2.6 + (i % 2) * 0.62, Math.floor(i / 2) * 0.55, -2.1 + (i % 2) * 0.1);
+      c.rotation.y = rng.range(-0.3, 0.3);
+      g.add(c);
+    }
+    const keg = barrelProp(0.9);
+    keg.position.set(-2.6, 0, -2.2);
+    g.add(keg);
+    for (let i = 0; i < 3; i++) {
+      const sk = sackProp(i + 1);
+      sk.position.set(-2.1 + (i % 2) * 0.5, 0.02, -2.65 + Math.floor(i / 2) * 0.5);
+      g.add(sk);
+    }
     // Стойка с оружием
     const rack = new THREE.Group();
     rack.add(part(wbox(1.2, 0.07, 0.1, 1), 0x5a3a22, { pos: [0, 0.9, 0], map: woodTex(), outline: false }));
     for (const x of [-0.55, 0.55]) rack.add(part(G.cyl(0.04, 0.05, 1.0, 5), 0x5a3a22, { pos: [x, 0.5, 0], outline: false }));
     for (let i = 0; i < 3; i++) {
-      rack.add(part(G.cyl(0.02, 0.02, 1.3, 4), 0x8a6a3a, { pos: [-0.3 + i * 0.3, 0.7, 0.07], rot: [0.1, 0, 0], outline: false }));
-      rack.add(part(G.cone(0.05, 0.18, 4), 0xb8c0c8, { pos: [-0.3 + i * 0.3, 1.42, 0.14], metal: 0.85, outline: false }));
+      const sp = rackSpear(i);
+      sp.position.set(-0.36 + i * 0.36, 0, 0.2);
+      sp.rotation.x = -0.14;
+      rack.add(sp);
     }
     rack.position.set(-3.4, 0, -0.6);
     rack.rotation.y = 1.2;
@@ -1057,34 +1040,45 @@ export class IslandStage implements Stage {
     // Колья полукругом с тыла
     for (let i = 0; i < 9; i++) {
       const a = Math.PI * 0.65 + (i / 8) * Math.PI * 0.7;
-      g.add(part(G.cone(0.1, 1.2 + rng.range(0, 0.4), 6), 0x6a4628, { pos: [Math.sin(a) * 4.6, 0.6, Math.cos(a) * 4.6], rot: [Math.cos(a) * 0.4, 0, -Math.sin(a) * 0.4], map: barkTex(), outline: false }));
+      const st = stake(1.05 + rng.range(0, 0.35), 0.085, i);
+      st.position.set(Math.sin(a) * 4.5, -0.05, Math.cos(a) * 4.5);
+      st.rotation.set(Math.cos(a) * 0.42, 0, -Math.sin(a) * 0.42);
+      g.add(st);
     }
   }
 
   /** Логово волков: валуны, кости и черепа, сухое дерево. */
   private wolfDen(g: THREE.Group, rng: Rng) {
-    for (let i = 0; i < 5; i++) {
-      const a = Math.PI * 0.55 + (i / 4) * Math.PI * 0.9;
-      const r = rng.range(0.6, 1.1);
-      g.add(part(G.dodeca(r), 0x7a7670, { pos: [Math.sin(a) * 3.3, r * 0.45, Math.cos(a) * 3.3], rot: [rng.range(0, 3), rng.range(0, 3), 0], scale: [1.2, 0.75, 1], map: rockTex(), outline: false }));
+    // Глыбы полукругом: щели между ними — логово
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI * 0.55 + (i / 5) * Math.PI * 0.9;
+      const r = i === 2 || i === 3 ? rng.range(1.0, 1.25) : rng.range(0.6, 0.9);
+      g.add(part(boulderGeo(10 + i, true), i % 2 ? 0x86827a : 0x7a766e, { pos: [Math.sin(a) * 3.4, r * 0.36, Math.cos(a) * 3.4], rot: [0, rng.range(0, 6), 0], scale: [r * 1.15, r * 0.9, r], map: rockTex(), vertexColors: true, outline: false }));
     }
-    for (let i = 0; i < 7; i++) {
+    // Лёжка: примятая трава и клочья шерсти
+    const lair = dirtPatch(1.35, 0.03, 0xb8a27a);
+    lair.position.set(-0.6, 0, -2.0);
+    lair.scale.set(1.25, 1, 0.85);
+    g.add(lair);
+    const ribs = ribCage(5, 0.85);
+    ribs.position.set(1.7, 0, 1.5);
+    ribs.rotation.y = 0.7;
+    g.add(ribs);
+    for (let i = 0; i < 9; i++) {
       const a = rng.range(0, Math.PI * 2);
-      const d = rng.range(1.6, 3.0);
-      g.add(part(G.cyl(0.035, 0.035, rng.range(0.4, 0.7), 5), 0xe8dcc0, { pos: [Math.cos(a) * d, 0.04, Math.sin(a) * d], rot: [Math.PI / 2, 0, rng.range(0, 3)], outline: false }));
+      const d = rng.range(1.4, 2.9);
+      const b = boneProp(rng.range(0.3, 0.6), i);
+      b.position.set(Math.cos(a) * d, 0.045, Math.sin(a) * d);
+      b.rotation.y = rng.range(0, 3);
+      g.add(b);
     }
     for (let i = 0; i < 2; i++) {
-      const sk = new THREE.Group();
-      sk.add(part(G.sphere(0.14, 8, 6), 0xe8dcc0, { scale: [0.9, 0.8, 1.2], outline: false }));
-      for (const s of [-1, 1]) sk.add(part(G.sphere(0.035, 5, 4), 0x1a1410, { pos: [s * 0.05, 0.03, 0.12], outline: false }));
-      sk.position.set(-1.8 + i * 3.2, 0.1, -2.2);
-      sk.rotation.y = rng.range(-1, 1);
+      const sk = skullProp(i ? 'ram' : 'man', i ? 1.1 : 0.85);
+      sk.position.set(-1.8 + i * 3.2, 0.12, -2.0);
+      sk.rotation.set(-0.15, rng.range(-0.8, 0.8), i ? 0.25 : -0.3);
       g.add(sk);
     }
-    // Сухое дерево
-    const tr = new THREE.Group();
-    tr.add(part(G.cyl(0.12, 0.22, 2.4, 7), 0x5a4a3a, { pos: [0, 1.2, 0], rot: [0, 0, 0.1], map: barkTex(), outline: false }));
-    for (const [a, h] of [[0.8, 1.6], [-0.9, 2.0], [2.4, 1.3]] as const) tr.add(part(G.cyl(0.03, 0.07, 1.0, 5), 0x5a4a3a, { pos: [Math.cos(a) * 0.35, h + 0.3, Math.sin(a) * 0.35], rot: [Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9], map: barkTex(), outline: false }));
+    const tr = deadTree(1);
     tr.position.set(2.8, 0, -1.4);
     g.add(tr);
   }
@@ -1101,12 +1095,18 @@ export class IslandStage implements Stage {
     wet.scale.set(1.35, 1, 0.85);
     g.add(wet);
     g.add(mud);
-    g.add(part(G.cyl(0.32, 0.36, 3.2, 10), 0x6a4a32, { pos: [2.2, 0.32, -1.8], rot: [Math.PI / 2, 0, 0.9], map: barkTex(), outline: false }));
-    g.add(part(G.cyl(0.3, 0.3, 0.04, 10), 0xc8a070, { pos: [2.2 + Math.sin(0.9) * 1.6, 0.32, -1.8 - Math.cos(0.9) * 1.6], rot: [Math.PI / 2, 0, 0.9], outline: false }));
+    const log = fallenTrunk(3.2);
+    log.position.set(2.2, 0.3, -1.8);
+    log.rotation.set(Math.PI / 2, 0, 0.9);
+    g.add(log);
+    // Подрытая земля: комья и вывороченные камни
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2, r = rng.range(0.1, 0.24);
+      g.add(part(boulderGeo(1 + (i % 9), false, true), i % 3 ? 0x7a5c3e : 0x8a867e, { pos: [-2.45 + Math.cos(a) * 2.15, r * 0.3, -1.15 + Math.sin(a) * 1.5], rot: [0, i, 0], scale: [r * 1.2, r * 0.7, r], map: rockTex(), vertexColors: true, outline: false }));
+    }
     for (let i = 0; i < 6; i++) {
-      const x = rng.range(1, 3.4), z = rng.range(-3, -0.8);
-      g.add(part(G.cyl(0.025, 0.03, 0.14, 5), 0xf0e8d8, { pos: [x, 0.07, z], outline: false }));
-      g.add(part(G.halfSphere(0.08), i % 2 ? 0xc83a2a : 0xb07a4a, { pos: [x, 0.13, z], outline: false }));
+      const m = part(mushroomGeo(), i % 2 ? 0xd24a34 : 0xb8824e, { pos: [rng.range(1, 3.4), 0, rng.range(-3, -0.8)], scale: rng.range(0.8, 1.3), vertexColors: true, outline: false });
+      g.add(m);
     }
     for (let i = 0; i < 4; i++) {
       const a = Math.PI * 0.6 + i * 0.4;
@@ -1119,82 +1119,82 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
 
   /** Логово огра: шатёр из шкур, котёл на огне, тотемы с черепами, кучи костей, частокол. */
   private ogreLair(g: THREE.Group, rng: Rng) {
-    const tent = new THREE.Group();
-    tent.add(part(G.cone(2.6, 3.4, 9), 0x8a6a48, { pos: [0, 1.7, 0], map: hideTex(), outline: false }));
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      tent.add(part(G.cyl(0.06, 0.08, 1.4, 5), 0x5a3a22, { pos: [Math.cos(a) * 0.25, 3.5, Math.sin(a) * 0.25], rot: [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4], outline: false }));
-    }
-    tent.add(part(G.box(1.1, 1.5, 0.06), 0x2a1a10, { pos: [0, 0.75, 2.05], rot: [-0.6, 0, 0], outline: false }));
+    const tent = hideTent();
     tent.position.set(0, 0, -6.2);
     g.add(tent);
-    // Котёл
     const cx = 2.6, cz = -3.4;
-    g.add(part(lathe('cauldron', [[0, -0.5], [0.45, -0.45], [0.66, -0.15], [0.68, 0.15], [0.55, 0.38], [0.6, 0.42]], 14), 0x2a2a2e, { pos: [cx, 0.62, cz], metal: 0.6, outline: false }));
-    g.add(part(G.cyl(0.54, 0.54, 0.03, 14), 0x6a8a2a, { pos: [cx, 1.0, cz], outline: false }));
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      g.add(part(G.dodeca(0.25), 0x6a6460, { pos: [cx + Math.cos(a) * 0.55, 0.1, cz + Math.sin(a) * 0.55], map: rockTex(), outline: false }));
-    }
+    const pot = cauldron();
+    pot.position.set(cx, 0.1, cz);
+    pot.rotation.y = 0.6;
+    g.add(pot);
     const f = new Flame(0.7);
     f.group.position.set(cx, 0.05, cz);
     g.add(f.group);
     this.flames.push(f);
-    // Тотемы
     for (const x of [-3.8, 3.8]) {
-      const t = new THREE.Group();
-      t.add(part(G.cyl(0.1, 0.13, 3.0, 7), 0x5a3a22, { pos: [0, 1.5, 0], map: barkTex(), outline: false }));
-      t.add(part(G.sphere(0.3, 10, 8), 0xe8dcc0, { pos: [0, 3.1, 0.05], scale: [1, 0.9, 1.1], outline: false }));
-      for (const s of [-1, 1]) {
-        t.add(part(G.sphere(0.07, 6, 4), 0x1a1410, { pos: [s * 0.11, 3.15, 0.33], outline: false }));
-        t.add(part(tube(`horn${s}`, [[s * 0.2, 3.2, 0], [s * 0.45, 3.35, -0.05], [s * 0.55, 3.65, -0.1]], 0.07, 0.015, 6, 8), 0xd8c8a0, { outline: false }));
-      }
-      t.add(part(G.box(0.8, 0.5, 0.03), 0x8a2a1a, { pos: [0, 2.4, 0.12], map: clothTex(), outline: false }));
+      const t = skullTotem(x > 0 ? 2 : 5);
       t.position.set(x, 0, -2.8);
       g.add(t);
     }
-    // Кости
+    // Объедки: рёбра туши, черепа и кости
+    const ribs = ribCage(6, 1.15);
+    ribs.position.set(-2.6, 0, -4.4);
+    ribs.rotation.y = -0.5;
+    g.add(ribs);
     for (let i = 0; i < 14; i++) {
       const a = rng.range(Math.PI * 0.6, Math.PI * 1.4);
       const d = rng.range(2.5, 5);
-      g.add(part(G.cyl(0.05, 0.06, rng.range(0.5, 1.1), 5), 0xe8dcc0, { pos: [Math.sin(a) * d, 0.06, Math.cos(a) * d], rot: [Math.PI / 2, 0, rng.range(0, 3)], outline: false }));
+      const b = boneProp(rng.range(0.45, 0.95), i);
+      b.position.set(Math.sin(a) * d, 0.06, Math.cos(a) * d);
+      b.rotation.y = rng.range(0, 3);
+      g.add(b);
     }
-    // Частокол за логовом
-    for (let i = 0; i < 16; i++) {
-      const a = Math.PI * 0.6 + (i / 15) * Math.PI * 0.8;
-      const h = 1.8 + rng.range(0, 0.6);
-      g.add(part(G.cyl(0.17, 0.2, h, 7), 0x6a4628, { pos: [Math.sin(a) * 8, h / 2, Math.cos(a) * 8], map: barkTex(), outline: false }));
-      g.add(part(G.cone(0.17, 0.35, 7), 0xa87a48, { pos: [Math.sin(a) * 8, h + 0.17, Math.cos(a) * 8], outline: false }));
+    for (let i = 0; i < 3; i++) {
+      const sk = skullProp(i === 1 ? 'ram' : 'man', i === 1 ? 1.3 : 0.95);
+      sk.position.set([-1.7, 1.2, 3.7][i], 0.13, [-3.4, -4.3, -4.4][i]);
+      sk.rotation.set(-0.1, rng.range(-1, 1), [0.3, -0.2, 0.9][i]);
+      g.add(sk);
     }
+    // Частокол за логовом: колья разной высоты, кое-где наклонены
+    for (let i = 0; i < 18; i++) {
+      const a = Math.PI * 0.6 + (i / 17) * Math.PI * 0.8;
+      const st = stake(1.75 + rng.range(0, 0.75), 0.17 + (i % 3) * 0.02, i);
+      st.position.set(Math.sin(a) * 8, -0.05, Math.cos(a) * 8);
+      st.rotation.set(rng.range(-0.07, 0.07), i, rng.range(-0.08, 0.08));
+      g.add(st);
+    }
+    // Две перекладины держат колья
+    for (const y of [0.6, 1.35])
+      g.add(part(tube(`palRail${y}`, Array.from({ length: 9 }, (_, k): [number, number, number] => {
+        const a = Math.PI * 0.6 + (k / 8) * Math.PI * 0.8;
+        return [Math.sin(a) * 7.78, y + (k % 2) * 0.05, Math.cos(a) * 7.78];
+      }), 0.06, 0.055, 6, 40), 0x5c3f26, { map: barkTex(), outline: false }));
   }
 
   /** Роща древня: кольцо замшелых камней, огромные корни, светящиеся грибы. */
   private treantGrove(g: THREE.Group, rng: Rng) {
+    // Круг менгиров; один повалился
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2;
-      const h = 1.8 + rng.range(0, 0.9);
-      const st = new THREE.Group();
-      st.add(part(wbox(0.6, h, 0.4, 1.5), 0x8a8a80, { pos: [0, h / 2, 0], map: rockTex(), outline: false }));
-      st.add(part(G.sphere(0.36, 8, 6), 0x4e7a34, { pos: [0, h, 0], scale: [1, 0.35, 0.8], map: leafTex(), outline: false }));
-      st.add(part(G.sphere(0.3, 8, 6), 0x4e7a34, { pos: [0.1, 0.15, 0.15], scale: [1.2, 0.45, 1], map: leafTex(), outline: false }));
+      const st = menhir(1.9 + rng.range(0, 0.9), i);
       st.position.set(Math.sin(a) * 6.6, 0, Math.cos(a) * 6.6);
-      st.rotation.set(0, a, rng.range(-0.08, 0.08));
+      st.rotation.set(rng.range(-0.06, 0.06), a, i === 4 ? 0.42 : rng.range(-0.08, 0.08));
       g.add(st);
     }
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.3;
-      g.add(part(tube(`root${i}`, [[Math.sin(a) * 1.5, 0.3, Math.cos(a) * 1.5], [Math.sin(a) * 2.6, 0.45, Math.cos(a) * 2.6], [Math.sin(a + 0.2) * 3.8, 0.15, Math.cos(a + 0.2) * 3.8], [Math.sin(a + 0.3) * 4.6, -0.1, Math.cos(a + 0.3) * 4.6]], 0.28, 0.06, 7, 12), 0x5a4632, { map: barkTex(), outline: false }));
+      const P = (r: number, y: number, t: number): [number, number, number] => [Math.sin(a + t) * r, y, Math.cos(a + t) * r];
+      // Корень выныривает из земли горбом и уходит обратно, от горба — отросток
+      g.add(part(tube(`root${i}`, [P(1.0, -0.3, -0.1), P(1.7, 0.2, 0), P(2.5, 0.4, 0.06), P(3.4, 0.2, 0.2), P(4.6, -0.12, 0.3)], 0.27, 0.07, 9, 26), 0x6e543e, { map: barkTex(), outline: false }));
+      g.add(part(tube(`rootb${i}`, [P(2.4, 0.3, 0.05), P(2.9, 0.28, -0.12), P(3.5, 0.1, -0.24), P(4.0, -0.1, -0.27)], 0.13, 0.04, 7, 14), 0x644a36, { map: barkTex(), outline: false }));
+      g.add(part(boulderGeo(10 + i, true), 0x7e8076, { pos: P(1.9, 0.02, 0.32), rot: [0, i * 1.4, 0], scale: [0.34, 0.22, 0.28], map: rockTex(), vertexColors: true, outline: false }));
     }
-    const shroom = toon(0x9affd0, { emissive: 0x3affb0, emissiveIntensity: 1.3 });
-    for (let i = 0; i < 12; i++) {
-      const a = rng.range(0, Math.PI * 2);
-      const d = rng.range(3, 6);
-      const k = rng.range(0.7, 1.4);
-      g.add(part(G.cyl(0.03 * k, 0.04 * k, 0.2 * k, 5), 0xe8f0e0, { pos: [Math.cos(a) * d, 0.1 * k, Math.sin(a) * d], outline: false }));
-      const cap = new THREE.Mesh(G.halfSphere(0.1 * k), shroom);
-      cap.position.set(Math.cos(a) * d, 0.2 * k, Math.sin(a) * d);
-      g.add(cap);
-    }
+    // Светящиеся грибы семейками вдоль корней
+    g.add(glowShrooms(Array.from({ length: 18 }, (_, i): [number, number, number, number, number] => {
+      const a = Math.floor(i / 3) * 1.05 + rng.range(-0.14, 0.14);
+      const d = 3.2 + (Math.floor(i / 3) % 3) * 1.1 + rng.range(-0.25, 0.25);
+      return [Math.cos(a) * d, Math.sin(a) * d, [1.5, 0.95, 0.7][i % 3] * rng.range(0.85, 1.15), rng.range(0, 6), rng.range(-0.15, 0.15)];
+    })));
   }
 
   /** Поля и изгороди у города: пашня с рядами колосьев, огород, загон. */
@@ -1270,15 +1270,12 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
       for (let k = 0; k < n; k++) {
         const x = gx0 + 0.5 + (k * (gx1 - gx0 - 1.0)) / (n - 1);
         const kind = (b + idx) % 4;
-        if (kind === 0) g.add(part(G.ico(0.16, 1), k % 2 ? 0x6aaa54 : 0x5a9a48, { pos: [x, 0.22, z], scale: [1, 0.75, 1], map: leafTex(), outline: false }));
-        else if (kind === 1) {
-          for (const dx of [-0.06, 0.06]) g.add(part(G.cone(0.05, 0.3, 4), 0x4a9a3a, { pos: [x + dx, 0.29, z], rot: [0, 0, dx * 3], outline: false }));
-          g.add(part(G.cyl(0.035, 0.03, 0.04, 6), 0xe07a2a, { pos: [x, 0.15, z], outline: false }));
-        } else if (kind === 2) for (const dx of [-0.05, 0, 0.05]) g.add(part(G.cyl(0.012, 0.012, 0.32, 4), 0x6aaa4a, { pos: [x + dx, 0.3, z], rot: [0, 0, dx * 2], outline: false }));
-        else if (k % 2 === 0) {
-          g.add(part(G.sphere(0.17, 10, 8), 0xe08a2a, { pos: [x, 0.25, z], scale: [1.1, 0.75, 1.1], outline: false }));
-          g.add(part(G.cyl(0.02, 0.025, 0.08, 5), 0x5a6a2a, { pos: [x, 0.39, z], outline: false }));
-        } else g.add(part(G.ico(0.15, 0), 0x4a8a3a, { pos: [x, 0.18, z], scale: [1.4, 0.45, 1.1], map: leafTex(), outline: false }));
+        const plant = (geo: THREE.BufferGeometry, y: number, sc = 1) => g.add(part(geo, 0xffffff, { pos: [x, y, z], rot: [0, k * 1.7 + b, 0], scale: sc * (0.9 + (k % 3) * 0.1), vertexColors: true, outline: false }));
+        if (kind === 0) plant(crop('cabbage', k % 2), 0.12, 0.9);
+        else if (kind === 1) plant(crop('carrot', k % 3), 0);
+        else if (kind === 2) plant(crop('onion', k % 3), 0);
+        else if (k % 2 === 0) plant(crop('pumpkin', 0), 0.13, 1.05);
+        else g.add(part(crop('cabbage', 1), 0x5a8a50, { pos: [x, 0.05, z], scale: [1.15, 0.6, 1.15], vertexColors: true, outline: false }));
       }
     }
     // Плетень вокруг огорода (с калиткой со стороны двора)
@@ -1308,12 +1305,9 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
       for (let k = 0; k < n; k++) {
         const x = fx0 + 0.35 + (k * (fx1 - fx0 - 0.7)) / (n - 1) + rng.range(-0.06, 0.06);
         if (wheat) {
-          const h = rng.range(0.55, 0.75);
-          g.add(part(G.cone(0.15, h, 5), k % 2 ? 0xdcb44a : 0xcaa040, { pos: [x, 0.08 + h / 2, z], map: thatchTex(), outline: false }));
-          if (fine()) g.add(part(G.cone(0.05, 0.18, 4), 0xe8c860, { pos: [x + 0.04, 0.12 + h, z], rot: [0.3, 0, 0.2], map: thatchTex(), outline: false }));
+          for (const dz of fine() ? [-0.13, 0.13] : [0]) g.add(part(crop('wheat', (k + i + (dz > 0 ? 2 : 0)) % 4), 0xffffff, { pos: [x + (dz > 0 ? 0.18 : 0), 0.08, z + dz], rot: [0, 0.35 * Math.sin(k * 3 + i), 0], scale: rng.range(0.92, 1.12), vertexColors: true, outline: false }));
         } else {
-          g.add(part(G.ico(0.17, 1), k % 3 ? 0x7ab45a : 0x8ac46a, { pos: [x, 0.2, z], scale: [1, 0.72, 1], map: leafTex(), outline: false }));
-          g.add(part(G.ico(0.2, 0), 0x4a8a3a, { pos: [x, 0.12, z], scale: [1.3, 0.35, 1.3], map: leafTex(), outline: false }));
+          g.add(part(crop('cabbage', k % 3), 0xffffff, { pos: [x, 0.09, z], rot: [0, k * 2.1 + i, 0], scale: rng.range(0.95, 1.2), vertexColors: true, outline: false }));
         }
       }
     }
@@ -1353,8 +1347,7 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
     const W = FARM_WELL;
     const well = new THREE.Group();
     well.position.set(W.x, 0, W.z);
-    well.add(part(wcyl(0.55, 0.6, 0.7, 14, 1.2), 0x9a9288, { pos: [0, 0.35, 0], map: ashlarTex(), outline: false }));
-    well.add(part(G.cyl(0.46, 0.46, 0.04, 14), 0x2a4a6a, { pos: [0, 0.5, 0], outline: false }));
+    well.add(wellRing(0.58, 0.7, 0x9a9288));
     for (const x of [-0.5, 0.5]) well.add(part(G.cyl(0.05, 0.06, 1.5, 6), 0x5a3a22, { pos: [x, 1.05, 0], map: bark, outline: false }));
     well.add(part(G.cyl(0.06, 0.06, 1.1, 8), 0x6a4a2e, { pos: [0, 1.4, 0], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
     well.add(part(G.box(0.04, 0.3, 0.04), 0x5a3a22, { pos: [0.62, 1.3, 0], outline: false }));
@@ -1431,27 +1424,42 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
   }
 
   private buildDistant(rng: Rng) {
+    const firs: [number, number, number, number, number][] = [];
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + rng.range(-0.3, 0.3);
       const d = rng.range(55, 75) * this.k;
       const g = new THREE.Group();
       const r = rng.range(3, 7);
-      // Песчаная отмель полого уходит под воду, сверху — травяной холм и ёлки
-      const sand = new THREE.Mesh(new THREE.LatheGeometry([[r * 1.75, -1.5], [r * 1.5, -0.75], [r * 1.36, -0.42], [r * 1.18, -0.12], [r * 0.95, 0.05], [0, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)), 28), toon(0xd8c79a));
-      g.add(sand);
-      const isle = new THREE.Mesh(new THREE.LatheGeometry([[r * 1.12, -0.1], [r * 1.02, 0.18], [r * 0.7, 0.5], [r * 0.3, 0.78], [0, 0.85]].map(([x, y]) => new THREE.Vector2(x, y)), 22), toon(0x5a8a40));
-      g.add(isle);
+      // Песчаная отмель полого уходит под воду, сверху — травяной холм с неровным краем и ельник
+      const ph = i * 2.3 + this.world.seed;
+      const wavy = (pts: [number, number][], n: number, lo: THREE.Color, hi: THREE.Color, amp: number) => {
+        const geo = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n);
+        const p = geo.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+        for (let j = 0; j < p.count; j++) {
+          const px = p.getX(j), pz = p.getZ(j), ang = Math.atan2(pz, px), rr = Math.hypot(px, pz) / r;
+          const k = 1 + amp * rr * (Math.sin(ang * 3 + ph) * 0.6 + Math.sin(ang * 5 + ph * 2) * 0.4);
+          const nn = noise2(px * 0.8 + ph, pz * 0.8);
+          p.setXYZ(j, px * k, p.getY(j) + (rr < 0.95 ? nn * 0.16 : 0), pz * k);
+          c.copy(lo).lerp(hi, THREE.MathUtils.clamp(0.5 + nn * 0.7 + (1 - rr) * 0.3, 0, 1));
+          col.set([c.r, c.g, c.b], j * 3);
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        geo.computeVertexNormals();
+        return new THREE.Mesh(geo, toon(0xffffff, { vertexColors: true }));
+      };
+      g.add(wavy([[r * 1.75, -1.5], [r * 1.5, -0.75], [r * 1.36, -0.42], [r * 1.18, -0.12], [r * 0.95, 0.05], [0, 0.1]], 40, new THREE.Color(0xc4ae7c), new THREE.Color(0xdccb9e), 0.05));
+      g.add(wavy([[r * 1.1, -0.12], [r * 1.02, 0.14], [r * 0.86, 0.34], [r * 0.66, 0.52], [r * 0.45, 0.68], [r * 0.24, 0.8], [0, 0.85]], 36, new THREE.Color(0x3f6e2e), new THREE.Color(0x6f9c48), 0.09));
+      const x0 = Math.cos(a) * d, z0 = Math.sin(a) * d;
       for (let k = 0; k < Math.round(r * 1.6); k++) {
         const ta = rng.range(0, Math.PI * 2);
         const td = Math.sqrt(rng.range(0, 1)) * r * 0.75;
         const h = rng.range(0.8, 1.25);
-        const y = 0.75 * (1 - td / r);
-        for (let j = 0; j < 3; j++) {
-          const t = new THREE.Mesh(G.cone(0.95 - j * 0.24, 1.3, 8), toon([0x2a5a3a, 0x316642, 0x3a744a][j]));
-          t.position.set(Math.cos(ta) * td, y + (0.9 + j * 0.62) * h, Math.sin(ta) * td);
-          t.scale.setScalar(h);
-          g.add(t);
-        }
+        firs.push([x0 + Math.cos(ta) * td, 0.7 * (1 - td / r), z0 + Math.sin(ta) * td, h, ta * 7]);
+      }
+      // Пара камней у кромки
+      for (let k = 0; k < 2; k++) {
+        const ta = ph + k * 2.2, s = 0.35 + 0.25 * ((i + k) % 3);
+        g.add(part(seaRockGeo(1 + ((i + k * 4) % 9)), 0x96948a, { map: rockTex(), vertexColors: true, rough: 0.6, pos: [Math.cos(ta) * r * 1.12, -0.25, Math.sin(ta) * r * 1.12], scale: s, rot: [0, ta, 0], outline: false }));
       }
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
@@ -1459,6 +1467,32 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
       this.scene.add(g);
       this.seaRocks.push([x, z, r * 1.37, 1]);
     }
+    const wood = new THREE.InstancedMesh(farFir(), toon(0xffffff, { vertexColors: true }), firs.length);
+    const o = new THREE.Object3D(), tint = new THREE.Color();
+    firs.forEach(([x, y, z, h, turn], i) => {
+      o.position.set(x, y, z);
+      o.rotation.set(Math.sin(turn) * 0.04, turn, 0);
+      o.scale.set(h * (0.9 + 0.12 * Math.sin(i * 3.1)), h, h * (0.9 + 0.12 * Math.sin(i * 3.1)));
+      o.updateMatrix();
+      wood.setMatrixAt(i, o.matrix);
+      wood.setColorAt(i, tint.setRGB(1, 1, 1).multiplyScalar(0.82 + 0.3 * ((i * 7) % 5) / 4));
+    });
+    this.scene.add(wood);
+    // Кусты: приземистые комки между ёлками
+    const bush = new THREE.InstancedMesh(boulderGeo(5, false, true), toon(0xffffff), firs.length);
+    firs.forEach(([x, y, z, h, turn], i) => {
+      const [ix, iz] = [x + Math.cos(turn) * 1.3, z + Math.sin(turn) * 1.3], s = 0.42 * h + 0.12 * (i % 3);
+      o.position.set(ix, y - 0.02, iz);
+      o.rotation.set(0, turn * 2, 0);
+      o.scale.set(s * 1.25, s * 0.85, s * 1.15);
+      o.updateMatrix();
+      bush.setMatrixAt(i, o.matrix);
+      bush.setColorAt(i, tint.set([0x3f6f30, 0x4f8038, 0x5f8c3a][i % 3]));
+    });
+    this.scene.add(bush);
+    // По островкам: из середины карты их не видно — и рисовать незачем
+    splitInstanced(wood, 24);
+    splitInstanced(bush, 24);
   }
 
   /** Камни на мелководье: торчат из воды, вокруг них шумит пена; на песке — ракушки, звёзды и плавник. */
@@ -1588,7 +1622,6 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
         fx.glow({ x: Math.cos(a) * d, y: 0.5 + Math.random() * 2, z: Math.sin(a) * d, vx: 0.3, vy: 0.1, vz: 0.1, life: 3, size: 0.08, color: 0xfff6b0, alpha: 0.7 });
       }
     }
-    for (const p of this.portals) p.disc.rotation.z += dt * 0.5;
     for (const b of this.butterflies) {
       const tt = this.t * 0.6 + b.ph;
       b.m.position.set(b.cx + Math.cos(tt) * b.r, 1.0 + Math.sin(tt * 3) * 0.4, b.cz + Math.sin(tt * 1.3) * b.r);

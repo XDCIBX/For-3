@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { G, glow, part } from './toon';
+import { G, glow, part, toon } from './toon';
 import { brocadeTex, chainTex, clothTex, engraveTex, leatherTex, metalTex } from './textures';
 import { cape, fine, finest, foldedSkirt, rivetRing } from './details';
-import { footShape, gripShape, legHeight, limb, palmStub, gait, type LegPose } from './anatomy';
+import { gripShape, legHeight, limb, gait, type LegPose } from './anatomy';
 import { block, edgeWire, forged, lathe, plate, runeLine, tube, wrap, type BladeSpec } from './forge';
+import { gemGeo } from './equipment';
 import { sheet } from './bodywork';
 import { Sway, ease, sample, solve2, span, ss, type Keys } from './rigik';
+import { sabaton, twinBreaths, twinEye, twinFist, twinHelm } from './twinplate';
 import type { Creature, CreatureInput } from './dragons';
 
 /**
@@ -162,6 +164,7 @@ export class TwinModel implements Creature {
   private flames: THREE.Mesh[] = [];
   private mat: THREE.MeshStandardMaterial;
   private eye: THREE.MeshBasicMaterial;
+  private jewel: THREE.MeshStandardMaterial;
   private halo: THREE.Mesh;
   private t = Math.random() * 10;
   private cur: Pose;
@@ -208,6 +211,7 @@ export class TwinModel implements Creature {
     const TR = { metal: 0.9, rough: 0.28, outline: false as const };
     this.mat = new THREE.MeshStandardMaterial({ color: dawn ? 0x7a3a06 : 0x24124a, emissive: C.glow, emissiveIntensity: 1.2, roughness: 0.25 });
     this.eye = new THREE.MeshBasicMaterial({ color: C.hot });
+    this.jewel = toon(C.glow, { emissive: C.glow, emissiveIntensity: 0.28, rough: 0.08, metal: 0.3 });
     const B = this.body;
     const T = this.torso;
     const H = this.head;
@@ -238,9 +242,7 @@ export class TwinModel implements Creature {
       k.add(part(tube('twGrRidge', [[0, -0.66, 0.115], [0, -0.42, 0.158], [0, -0.24, 0.188], [0, -0.1, 0.182]], 0.02, 0.02, 6, 14), C.trim, TR));
       for (const y of [-0.67, -0.09]) k.add(part(G.torus(y < -0.4 ? 0.122 : 0.182, 0.015, Math.PI * 2, 6, 22), C.trim, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], ...TR }));
       if (rich) k.add(part(rivetRing(0.186, 8, 0.013), C.trim, { pos: [0, -0.14, 0], ...TR }));
-      f.add(part(footShape(2.15, true), C.steel2, { pos: [0, -0.02, 0], ...ST }));
-      for (let i = 0; i < 4; i++) f.add(part(G.torus(0.105 - i * 0.012, 0.02, Math.PI, 6, 14), C.steel, { pos: [0, -0.115, 0.05 + i * 0.075], rot: [0.12 + i * 0.05, 0, 0], scale: [1.05, 0.95 - i * 0.13, 1], ...ST }));
-      f.add(part(G.cone(0.07, 0.17, 6), C.trim, { pos: [0, -0.125, 0.4], rot: [Math.PI / 2 - 0.1, 0, 0], scale: [1.1, 1, 0.55], ...TR }));
+      f.add(part(sabaton(C, side), 0xffffff, ST));
     }
 
     // ——— Пояс и юбка: кольчуга, латные тассеты, табард ———
@@ -298,7 +300,7 @@ export class TwinModel implements Creature {
     this.emblem(crest, C, 0.105, TR);
     B.add(part(lathe('twBelt', [[0.37, 0.05], [0.395, 0.08], [0.395, 0.19], [0.37, 0.22]], 24), C.leather, { scale: [1, 1, 0.86], map: LE, outline: false }));
     B.add(part(block(0.2, 0.16, 0.05, 0.02), C.trim, { pos: [0, 0.135, 0.35], ...TR }));
-    const bg = new THREE.Mesh(G.ico(0.05, 0), this.mat);
+    const bg = new THREE.Mesh(gemGeo(0.06), this.jewel);
     bg.position.set(0, 0.135, 0.385);
     bg.scale.set(1, 1, 0.5);
     B.add(bg);
@@ -396,8 +398,7 @@ export class TwinModel implements Creature {
       e.add(part(lathe('twVamb', [[0.095, -0.5], [0.11, -0.44], [0.142, -0.2], [0.13, -0.09]], 18), C.steel, ST));
       e.add(part(lathe('twCuff', [[0.1, -0.4], [0.15, -0.36], [0.175, -0.3], [0.165, -0.29]], 18), C.steel2, { rot: [0, 0, 0], ...ST }));
       e.add(part(G.torus(0.172, 0.014, Math.PI * 2, 6, 22), C.trim, { pos: [0, -0.295, 0], rot: [Math.PI / 2, 0, 0], ...TR }));
-      h.add(part(palmStub(2.3), C.leather, { map: LE, outline: false, pos: [0, 0.03, 0] }));
-      h.add(part(G.sphere(0.1, 12, 9), C.steel, { pos: [0, -0.01, 0], scale: [0.95, 0.8, 0.9], ...ST }));
+      h.add(part(twinFist(C, side, s), 0xffffff, ST));
       // Наплечник: три ламы, гребень, кант
       const p = new THREE.Group();
       p.position.set(0.51 * s, 0.86, 0);
@@ -418,7 +419,7 @@ export class TwinModel implements Creature {
         // Полумесяц рогами вверх и шипы назад
         p.add(part(this.moonGeo(0.24), C.trim, { pos: [0.1 * s, 0.3, 0], rot: [0, Math.PI / 2, 0], ...TR }));
       }
-      const pg = new THREE.Mesh(G.ico(0.05, 0), this.mat);
+      const pg = new THREE.Mesh(gemGeo(0.062), this.jewel);
       pg.position.set(0.12 * s, 0.05, 0.29);
       pg.scale.z = 0.5;
       p.add(pg);
@@ -470,15 +471,16 @@ export class TwinModel implements Creature {
 
   private moonGeo(r: number): THREE.BufferGeometry {
     const pts: [number, number][] = [];
-    for (let i = 0; i <= 14; i++) {
-      const a = Math.PI * 0.5 + 0.42 + (i / 14) * (Math.PI * 2 - 0.84);
+    const N = 36;
+    for (let i = 0; i <= N; i++) {
+      const a = Math.PI * 0.5 + 0.42 + (i / N) * (Math.PI * 2 - 0.84);
       pts.push([Math.cos(a) * r, Math.sin(a) * r]);
     }
-    for (let i = 14; i >= 0; i--) {
-      const a = Math.PI * 0.5 + 0.55 + (i / 14) * (Math.PI * 2 - 1.1);
+    for (let i = N; i >= 0; i--) {
+      const a = Math.PI * 0.5 + 0.55 + (i / N) * (Math.PI * 2 - 1.1);
       pts.push([Math.cos(a) * r * 0.74, r * 0.24 + Math.sin(a) * r * 0.74]);
     }
-    return plate(`twMoon${r}`, pts, 0.03, 0.01);
+    return plate(`twMoon${r}`, pts, r * 0.16, r * 0.06);
   }
 
   /** Знак брата: солнце с лучами или полумесяц со звездой. */
@@ -501,42 +503,26 @@ export class TwinModel implements Creature {
 
   private buildHelm(H: THREE.Group, side: Side, C: Look, ST: object, TR: object, E: THREE.Texture | undefined) {
     const dawn = side === 'dawn';
-    // Личина тёмная, глаза-щели светятся
-    H.add(part(G.sphere(0.2, 16, 12), 0x0b0a10, { pos: [0, 0.2, 0.02], scale: [0.95, 1.1, 1], outline: false }));
+    H.add(part(twinHelm(side, C), 0xffffff, ST));
+    for (const [i, q] of twinBreaths(side, C).entries()) H.add(part(tube(`twBreath|${side}|${i}`, [q[0], [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2, (q[0][2] + q[1][2]) / 2 + 0.002], q[1]], 0.0075, 0.0075, 6, 6), 0x07060a, { rough: 0.9, outline: false }));
+    // Глаза горят на дне прорезей
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(G.box(0.085, 0.022, 0.02), this.eye);
-      e.position.set(0.072 * s, 0.232, 0.222);
-      e.rotation.set(0, 0.28 * s, 0.16 * s);
+      const q = twinEye(side, C, s), e = new THREE.Mesh(G.box(0.1, 0.02, 0.02), this.eye);
+      e.position.set(...q.p);
+      e.rotation.set(0, q.ry, q.rz);
       H.add(e);
-    }
-    const helm = (a: number, y: number): [number, number, number] => {
-      const v = (y + 0.02) / 0.52;
-      const r = v < 0.55 ? 0.225 + 0.02 * Math.sin(v * 5) : 0.243 * Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.55) / 0.46, 2)));
-      const f = Math.max(0, Math.cos(a));
-      return [Math.sin(a) * r, y, Math.cos(a) * r * 1.08 + f * f * f * 0.055 * (1 - Math.abs(v - 0.35)) + 0.0];
-    };
-    // Купол и затылок
-    H.add(part(sheet(`twHelm`, 34, 8, (u, v) => helm((u - 0.5) * Math.PI * 2, 0.5 - v * 0.225), [3, 1.5], true), C.steel, ST));
-    H.add(part(sheet(`twNape`, 24, 8, (u, v) => { const p = helm(Math.PI + (u - 0.5) * 4.0, 0.275 - v * 0.33); const k = 1 + v * v * 0.22; return [p[0] * k, p[1], p[2] * k]; }, [2.4, 1.5]), C.steel, ST));
-    // Забрало: нижняя часть с дыхалками, клюв
-    H.add(part(sheet(`twVisor${side}`, 20, 10, (u, v) => { const a = (u - 0.5) * 2.5; const y = 0.2 - v * (0.27 + 0.05 * Math.cos(a)); const p = helm(a, y); const b = Math.exp(-a * a * 5) * (dawn ? 0.06 : 0.075) * Math.sin(Math.min(1, v * 1.3) * Math.PI); return [p[0] * 1.03, p[1], p[2] * 1.03 + b]; }, [2, 1.5]), C.steel2, ST));
-    H.add(part(tube(`twBrow`, Array.from({ length: 13 }, (_, i) => { const a = (i / 12 - 0.5) * 3.0; const p = helm(a, 0.278 - Math.exp(-a * a * 9) * 0.05); return [p[0] * 1.03, p[1], p[2] * 1.04] as [number, number, number]; }), 0.022, 0.022, 7, 30), C.trim, TR));
-    H.add(part(tube(`twVisTop`, Array.from({ length: 13 }, (_, i) => { const a = (i / 12 - 0.5) * 2.5; const p = helm(a, 0.2); return [p[0] * 1.03, p[1], p[2] * 1.04] as [number, number, number]; }), 0.012, 0.012, 6, 28), C.trim, TR));
-    H.add(part(tube('twNasal', [[0, 0.25, 0.3], [0, 0.17, 0.345], [0, 0.05, 0.36], [0, -0.07, 0.31]], 0.016, 0.012, 6, 14), C.trim, TR));
-    if (fine()) for (const s of [-1, 1]) for (let i = 0; i < 6; i++) H.add(part(G.sphere(0.012, 6, 5), 0x0b0a10, { pos: [(0.075 + (i % 3) * 0.035) * s, 0.09 - Math.floor(i / 3) * 0.05, 0.325 - (i % 3) * 0.026], outline: false }));
-    for (const s of [-1, 1]) {
-      H.add(part(G.cyl(0.055, 0.055, 0.04, 16), C.trim, { pos: [0.243 * s, 0.22, 0.01], rot: [0, 0, Math.PI / 2], map: E, ...TR }));
-      H.add(part(G.sphere(0.028, 8, 6), C.steel, { pos: [0.27 * s, 0.22, 0.01], ...ST }));
     }
     if (dawn) {
       // Венец из солнечных лучей и алый гребень
       for (let i = 0; i < 9; i++) {
         const a = ((i - 4) / 4) * 1.35;
         const L = 0.46 - Math.abs(i - 4) * 0.045;
-        const p = helm(0, 0.42);
-        H.add(part(plate(`twRay${i % 2}`, i % 2 ? [[-0.018, 0], [0.018, 0], [0.028, 0.1], [0, 0.4]] : [[-0.028, 0], [0.028, 0], [0.042, 0.12], [0, 0.46]], 0.022, 0.006), C.trim, { pos: [Math.sin(a) * 0.23, 0.28 + Math.cos(a) * 0.13, p[2] * 0.35], rot: [-0.12, 0, -a], scale: [1, L / 0.46, 1], ...TR }));
+        const long = i % 2 === 0, w = long ? 0.036 : 0.026, h = long ? 0.46 : 0.36;
+        // Луч — гранёный клинок с ребром посередине
+        const ray = forged(`twRay${long}`, { c: (u) => [0, u * h], wl: (u) => w * Math.sin(Math.min(1, 0.32 + u * 1.2) * Math.PI * 0.5) * (1 - u) ** 0.8 + 0.001, wr: (u) => w * Math.sin(Math.min(1, 0.32 + u * 1.2) * Math.PI * 0.5) * (1 - u) ** 0.8 + 0.001, th: 0.034, tint: [1.15, 0.95, 0.6] });
+        H.add(part(ray, C.trim, { pos: [Math.sin(a) * 0.225, 0.27 + Math.cos(a) * 0.2, 0.04], rot: [-0.12, 0, -a], scale: [1, L / 0.46, 1], ...TR, vertexColors: true }));
       }
-      const g = new THREE.Mesh(G.ico(0.055, 0), this.mat);
+      const g = new THREE.Mesh(gemGeo(0.062), this.jewel);
       g.position.set(0, 0.37, 0.24);
       g.scale.set(0.8, 1.2, 0.6);
       H.add(g);
@@ -564,7 +550,7 @@ export class TwinModel implements Creature {
     } else {
       // Полумесяц над челом, крылья-шипы по вискам
       H.add(part(this.moonGeo(0.36), C.trim, { pos: [0, 0.6, 0.1], rot: [-0.12, 0, 0], ...TR }));
-      const g = new THREE.Mesh(G.ico(0.06, 0), this.mat);
+      const g = new THREE.Mesh(gemGeo(0.068), this.jewel);
       g.position.set(0, 0.36, 0.25);
       g.scale.set(0.75, 1.3, 0.6);
       H.add(g);

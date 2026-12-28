@@ -1,18 +1,17 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { cached } from './bodywork';
 import { own } from './bake';
 import type { ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
-import { G, addOutline, toon } from './toon';
+import { leafy, G, addOutline, toon } from './toon';
 import type { Particles } from './particles';
 import { headShape } from './anatomy';
 import { plate, tube } from './forge';
 import { arcGeo, beamGeo, crystalGeo, easeOut, flatGeo, glowSprite, laneTex, texMat, trailGeo, wallGeo } from './fxkit';
-import { arcTex, barkTex, cloudTex, crackTex, dangerTex, frostTex, leafCardTex, paleMoonTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, trailTex, webTex } from './textures';
+import { arcTex, barkTex, cloudTex, crackTex, dangerTex, frostTex, leafCardTex, paleMoonTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, webTex } from './textures';
 import { leafCards } from './rocks';
 import { SHAPE, flow, natureOf, palette, quadGeo, type FlowMesh, type PalId } from './flow';
 import { edgeTex } from './sigils';
 import { fine } from './details';
+import { GhostWolf, buildPhoenix } from './spectral';
 
 /**
  * Снаряды и зоны умений путей, карточек усилений и боссов. Разовые вспышки (удары, взрывы) — в powerfx.ts.
@@ -105,96 +104,6 @@ export function rocketModel(k = 1): THREE.Group {
   return g;
 }
 
-/** Призрачный волк дикой охоты: силуэт из светящихся объёмов, скачущий галопом. Дёшево: общий материал, без костей. */
-/** Слить неподвижные детали группы: по одному мешу на материал. Геометрия общая для всех копий (key). */
-function collapse(group: THREE.Group, key: string) {
-  const by = new Map<THREE.Material, THREE.Mesh[]>();
-  for (const c of group.children) if (c instanceof THREE.Mesh) by.set(c.material as THREE.Material, [...(by.get(c.material as THREE.Material) ?? []), c]);
-  let i = 0;
-  for (const [mat, list] of by) {
-    const k = `${key}${i++}`;
-    if (list.length < 2) continue;
-    const geo = cached(k, () =>
-      mergeGeometries(
-        list.map((o) => {
-          o.updateMatrix();
-          const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
-          for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal' && a !== 'uv') g.deleteAttribute(a);
-          return g;
-        }),
-      )!,
-    );
-    for (const o of list) o.removeFromParent();
-    group.add(new THREE.Mesh(geo, mat));
-  }
-}
-
-export class GhostWolf {
-  readonly g = new THREE.Group();
-  private legs: THREE.Group[] = [];
-  private head = new THREE.Group();
-  private body = new THREE.Group();
-  constructor(col = 0x7af4e0, deep = 0x1a9a9a) {
-    const m = toon(col, { emissive: deep, emissiveIntensity: 0.9, transparent: true, opacity: 0.82 });
-    const d = toon(deep, { emissive: deep, emissiveIntensity: 0.6, transparent: true, opacity: 0.8 });
-    const B = this.body;
-    this.g.add(B);
-    const add = (p: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, sx = 1, sy = 1, sz = 1) => {
-      const o = new THREE.Mesh(geo, mat);
-      o.position.set(x, y, z);
-      o.rotation.x = rx;
-      o.scale.set(sx, sy, sz);
-      p.add(o);
-      return o;
-    };
-    add(B, G.sphere(0.3, 14, 10), m, 0, 0.92, 0.28, 0, 0.9, 1.08, 1.25);
-    add(B, G.sphere(0.24, 14, 10), m, 0, 0.9, -0.3, 0, 0.85, 0.95, 1.6);
-    // Грива языками назад
-    for (let i = 0; i < 9; i++) add(B, G.cone(0.1, 0.42, 5), i % 2 ? d : m, Math.sin(i * 2.1) * 0.13, 1.14 - (i % 3) * 0.05, 0.42 - i * 0.075, -1.95);
-    this.head.position.set(0, 1.12, 0.62);
-    B.add(this.head);
-    add(this.head, G.sphere(0.19, 12, 10), m, 0, 0, 0, 0, 0.95, 0.95, 1.1);
-    add(this.head, G.cone(0.115, 0.36, 8), m, 0, -0.04, 0.27, Math.PI / 2, 1, 1, 0.85);
-    add(this.head, G.cone(0.07, 0.26, 7), d, 0, -0.13, 0.2, Math.PI / 2 + 0.3);
-    const eye = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    for (const s of [-1, 1]) {
-      add(this.head, G.cone(0.065, 0.2, 5), m, 0.1 * s, 0.19, -0.03, -0.35);
-      add(this.head, G.sphere(0.032, 6, 5), eye, 0.095 * s, 0.05, 0.16);
-      for (const z of [0.36, -0.52]) {
-        const l = new THREE.Group();
-        l.position.set(0.15 * s, 0.82, z);
-        add(l, G.capsule(0.07, 0.3), m, 0, -0.16, 0);
-        add(l, G.capsule(0.045, 0.34), m, 0, -0.5, 0.05, -0.2);
-        add(l, G.sphere(0.07, 8, 6), d, 0, -0.74, 0.12, 0, 0.9, 0.6, 1.3);
-        B.add(l);
-        this.legs.push(l);
-      }
-    }
-    collapse(B, 'gwBody');
-    collapse(this.head, 'gwHead');
-    this.legs.forEach((l) => collapse(l, 'gwLeg'));
-    const tail = new THREE.Mesh(trailGeo, texMat(trailTex(), deep, 0.85, false));
-    tail.scale.set(0.7, 1, 2.4);
-    tail.position.set(0, 0.95, -0.5);
-    tail.rotation.z = Math.PI / 2;
-    B.add(tail);
-    const tail2 = new THREE.Mesh(trailGeo, texMat(trailTex(), 0x2ac8b8, 0.6, false));
-    tail2.scale.set(1.0, 1, 3.2);
-    tail2.position.set(0, 0.7, 0.1);
-    B.add(tail2);
-  }
-  run(t: number) {
-    const p = t * 13;
-    this.legs.forEach((l, i) => {
-      const front = i % 2 === 0;
-      l.rotation.x = Math.sin(p + (front ? 0 : 2.3) + (i > 1 ? 0.45 : 0)) * 0.95;
-    });
-    this.body.position.y = Math.abs(Math.sin(p * 0.5)) * 0.22;
-    this.body.rotation.x = Math.sin(p) * 0.13;
-    this.head.rotation.x = -Math.sin(p) * 0.16;
-  }
-}
-
 // ------------------------------------------------------------------ снаряды
 
 export const POWER_PROJ = new Set<ProjKind>(['steel', 'dark', 'phoenix', 'dawnarrow', 'hunt', 'rocket', 'blastarrow', 'firelet', 'gbolt', 'skull', 'crescent']);
@@ -225,70 +134,6 @@ function crescentWave(o: THREE.Group, r: number, col: number, core: number, back
   stream(g, back, r * 1.5, r * 1.5, 0.3);
   o.add(g);
   return g;
-}
-
-function phoenixModel() {
-  const root = new THREE.Group();
-  const hot = new THREE.MeshBasicMaterial({ color: 0xfff0a8 });
-  const flame = toon(0xff8a24, { emissive: 0xff4a08, emissiveIntensity: 1.1 });
-  const deep = toon(0xe23a10, { emissive: 0xc02404, emissiveIntensity: 0.9 });
-  const add = (p: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, pos: [number, number, number], rot: [number, number, number] = [0, 0, 0], sc: [number, number, number] = [1, 1, 1]) => {
-    const o = new THREE.Mesh(geo, m);
-    o.position.set(...pos);
-    o.rotation.set(...rot);
-    o.scale.set(...sc);
-    p.add(o);
-    return o;
-  };
-  add(root, G.sphere(0.34, 16, 12), flame, [0, 0, 0], [0.1, 0, 0], [0.85, 0.85, 1.7]);
-  add(root, G.sphere(0.22, 14, 10), hot, [0, -0.1, 0.3], [0, 0, 0], [0.9, 0.7, 1.4]);
-  add(root, G.capsule(0.13, 0.34), flame, [0, 0.2, 0.62], [0.85, 0, 0]);
-  const head = new THREE.Group();
-  head.position.set(0, 0.36, 0.86);
-  root.add(head);
-  add(head, G.sphere(0.17, 14, 10), flame, [0, 0, 0], [0, 0, 0], [0.9, 0.95, 1.15]);
-  add(head, tube('phxBeak', [[0, 0, 0.14], [0, 0, 0.3], [0, -0.09, 0.38]], 0.07, 0.008, 7, 10), toon(0xffd860, { emissive: 0xa06000, emissiveIntensity: 0.6 }), [0, 0, 0]);
-  for (const s of [-1, 1]) add(head, G.sphere(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), [0.12 * s, 0.04, 0.1]);
-  for (let i = 0; i < 5; i++) add(head, G.cone(0.045, 0.42 - Math.abs(i - 2) * 0.05, 5), i % 2 ? flame : deep, [(i - 2) * 0.045, 0.19, -0.1 - Math.abs(i - 2) * 0.02], [-0.85, 0, (i - 2) * -0.16]);
-  // Крылья: маховые перья веером, в два ряда
-  const feather = plate('phxF', [[-0.05, 0], [0.05, 0], [0.11, 0.55], [0.07, 0.86], [0, 1], [-0.07, 0.84], [-0.1, 0.5]], 0.02, 0.008);
-  const wings: { a: THREE.Group; b: THREE.Group; s: number }[] = [];
-  for (const s of [-1, 1]) {
-    const a = new THREE.Group();
-    a.position.set(0.2 * s, 0.1, 0.18);
-    root.add(a);
-    const b = new THREE.Group();
-    b.position.set(0.72 * s, 0, 0.1);
-    a.add(b);
-    const bone = (p: THREE.Object3D, L: number) => add(p, G.capsule(0.08, L), flame, [(L / 2) * s, 0, 0], [0, 0, Math.PI / 2]);
-    bone(a, 0.6);
-    bone(b, 0.62);
-    for (let i = 0; i < 5; i++) add(a, feather, i % 2 ? flame : deep, [(0.05 + i * 0.15) * s, -0.02 - i * 0.004, -0.02], [-Math.PI / 2, 0, s * (0.12 + i * 0.03)], [1, 0.85 + i * 0.06, 1]);
-    for (let i = 0; i < 8; i++) add(b, feather, i % 2 ? flame : deep, [(0.02 + i * 0.09) * s, -0.01 - i * 0.004, 0], [-Math.PI / 2, 0, s * (0.2 + i * 0.17)], [1.05, 1.25 + Math.sin(i * 0.5) * 0.35, 1]);
-    for (let i = 0; i < 6; i++) add(i < 3 ? a : b, feather, hot, [(i < 3 ? 0.15 + i * 0.2 : 0.05 + (i - 3) * 0.2) * s, 0.05, 0.02], [-Math.PI / 2 + 0.1, 0, s * (0.15 + (i > 2 ? (i - 2) * 0.22 : 0))], [0.8, 0.5, 1]);
-    wings.push({ a, b, s });
-  }
-  // С маховых перьев срывается пламя
-  for (const { a, b, s } of wings)
-    for (let i = 0; i < 5; i++) {
-      const f = flow(trailGeo, { shape: SHAPE.trail, pal: 'fire', rep: [0.5, 0.45], flow: [0.03, -1.6], chan: [0.55, 0.45, 0, 0], soft: 0.2, add: 0.8, a: 0.8, erode: 0.14 });
-      f.scale.set(0.85, 1, 1.5 + i * 0.12);
-      f.position.set((i < 2 ? 0.25 + i * 0.3 : 0.1 + (i - 2) * 0.3) * s, 0.02, -0.25);
-      f.rotation.y = -s * (0.1 + i * 0.09);
-      (i < 2 ? a : b).add(f);
-    }
-  // Хвост: длинные ленты огня
-  const tails: THREE.Mesh[] = [];
-  for (let i = 0; i < 5; i++) {
-    const m = flow(trailGeo, { shape: SHAPE.trail, pal: i % 2 ? 'amber' : 'fire', rep: [0.4, 0.5], flow: [0.03, -1.7], chan: [0.5, 0.4, 0, 0.2], turn: true, soft: 0.2, add: 0.8, a: 0.9, erode: 0.08 });
-    m.scale.set(0.8, 1, 3.8 - Math.abs(i - 2) * 0.5);
-    m.position.set((i - 2) * 0.1, 0, -0.35);
-    m.rotation.y = (i - 2) * 0.13;
-    root.add(m);
-    tails.push(m);
-    add(root, feather, i % 2 ? deep : flame, [(i - 2) * 0.09, 0, -0.35], [-Math.PI / 2, 0, (i - 2) * 0.2], [0.9, 1.5 - Math.abs(i - 2) * 0.2, 1]);
-  }
-  return { root, wings, tails, head };
 }
 
 export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
@@ -323,7 +168,7 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
       };
     }
     case 'phoenix': {
-      const P = phoenixModel();
+      const P = buildPhoenix();
       P.root.scale.setScalar(1.5);
       o.add(P.root);
       const halo = glowSprite(0xff6a18, 6, 0.4);
@@ -564,7 +409,7 @@ function groveTree() {
     m.scale.y = 0.8;
   }
   if (fine()) {
-    const lc = new THREE.Mesh(own(leafCards(bl, 190, 0.85, 77)), new THREE.MeshStandardMaterial({ map: leafCardTex(), color: 0x86bc4e, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, emissive: 0x2a5a10, emissiveIntensity: 0.15, roughness: 0.9 }));
+    const lc = new THREE.Mesh(own(leafCards(bl, 190, 0.85, 77)), leafy(new THREE.MeshStandardMaterial({ map: leafCardTex(), color: 0x86bc4e, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, emissive: 0x2a5a10, emissiveIntensity: 0.15, roughness: 0.9 })));
     crown.add(lc);
   }
   // Светящиеся плоды

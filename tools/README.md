@@ -15,6 +15,8 @@
 | `pvp.ts [real\|eq\|both]` | ПвП по волнам 5/10/15/20/24: `real` — полные игры ботов (`N=`), `eq` — одинаковая броня у обоих (`REPS=`, `R=15,20`, `NOCOMP=1` — без спутников) |
 | `duels.ts` | Дуэли каждого с каждым: 14 путей (или 7 классов) × 5 редкостей × волны, подходящие комплекты (`duel-sets.ts`), на всех ядрах. `CELLS=20:legendary`, `REPS=`, `SETS=4`, `ODD=10` — ещё и случайные вещи, `PAIRS=1`, `SEED=` |
 | `duel-tune.ts` | Подбор таблиц дуэлей в `shared/src/data/balance.ts`: `IT=`, `REPS=`, `WRITE=1`, `PATHK=1` — выровнять умения двух путей класса, `ZERO=1` |
+| `cards.ts` | Чего стоит каждая карточка: герой с одной карточкой против себя же без неё — толпа, босс, потери, дуэль. `IDS=`, `RANKS=1,3`, `CELLS=16:epic`, `TRIO=1` — в отряде, `SKILLS=1` — вклад самих умений, `TUNE=1 WRITE=1` — подобрать `DUEL_CARD` |
+| `duel-gear.ts` | С какими вещами и домами герои на деле выходят на дуэли: полные игры ботов → `duel-gear.json`; по нему `duels.ts` и `duel-tune.ts` ведут «живые» дуэли (клетки `CELLS=20:live`) |
 | `duel-builds.ts` | Поиск лучшего комплекта для пути: `ONLY=paladin`, `CELL=20:legendary` |
 | `pve-share.ts` | Кто забирает мобов: доли убийств, урона, гибели троек в полном эпике/легендарках; `GAMES=2` — полные игры с покупками, `SOLO=1` — в одиночку |
 | `pve-tune.ts` | Подбор `WAVE_POWER`/`WAVE_GROW`, чтобы убийства делились поровну: `IT=`, `WRITE=1` |
@@ -31,7 +33,7 @@
 
 | Файл | Что делает |
 |---|---|
-| `steamshots.cjs <сцена> [WxH]` | Постановочные скриншоты: `island spider knights troll tavern duel lair dragon dragon2 lobby menu`; `Q=ultra`, `LANG_UI=ru`, `TMO=` тайм-аут |
+| `steamshots.cjs <сцена> [WxH]` | Постановочные скриншоты: `island spider knights troll tavern duel lair dragon dragon2 lobby menu perks`; `Q=ultra`, `LANG_UI=ru`, `TMO=` тайм-аут |
 | `keyart.cjs <имя> <WxH> [wide\|tall\|hero]` | Ключевой арт без интерфейса: рыцарь, маг и лучник на дороге, замок и дракон (`CITY=`, `CAM=`, `DR=`, `POSE=`, `Q=`) |
 | `wake.cjs <sleep\|fast\|cancel\|room\|near> <порт> [WxH] [язык] [качество]` | Экран пробуждения сервера: спящий, быстрый, отмена, нет комнаты, нет никого в домашней сети (`OUT=` — папка снимков) |
 | `seq.cjs <имя> <query> <умение> <времена>` | Покадровая съёмка удара в `client/dev/preview.html?freeze=1` |
@@ -49,6 +51,7 @@
 | `water.cjs <имя> <query> [WxH]` | Вода (`client/dev/water.html`): `views=shore\|close\|far\|top\|pond:секунда`, `detail=`, `ang=`, `open=1`, `cols=` |
 | `preview.cjs <имя> <query> [WxH]` | Снимок `client/dev/preview.html` (`cls=`, `mobs=`, `detail=1..3`, `zoom=`, `ly=`, `rot=`, `rots=` — поворот каждого героя) |
 | `studio.cjs <имя> <query> [WxH]` | Самый быстрый осмотр (секунды): `client/dev/studio.html` — модели крупно с нескольких сторон (`m=warrior,mage,troll,dragon…`, `view=face\|bust\|full`, `rots=`, `zoom=`, `detail=`, `layout=cols`, `armor=`, `helm=`, `boots=`, `w=`, `r=`, `path=` через запятую, `demon`, `beast`). Запрос с `s=` открывает `client/dev/scene.html` — сцену целиком без игры: `s=town\|siege\|lair\|island`, `lv=` уровни, `cams=x,y,z>tx,ty,tz>fov;…`, `put=моб:x:z:поворот,…` |
+| `client/dev/scene.html` | Сцена целиком без игры (открыть в браузере): `s=town\|siege\|lair\|island\|world\|tavern\|arena`, `cams=x,y,z>tx,ty,tz>fov;…` (в мире — от лагеря или города: `@ogre:0,6,9>0,1,-3>40`), `put=mob:x:z:rot`, `unit=knight:x:z:rot:скорость`, `folk=hoe:x:z:rot`, `lv=`, `detail=`, `t=` |
 | `perf.cjs <качество> <волна> [WxH]` | Нагрузка кадра в бою: время JS, подготовка отрисовки, отрисовки и треугольники за кадр (с тенями) |
 | `smooth.cjs [world\|волна] [сек]` | Плавность бега: доля рваных кадров у своего героя, ботов и мобов; `NET=80` — задержка сети, `PORT=` |
 | `gate.cjs <имя> <уровень стен> [качество] [out\|in]` | Ворота города: кадры открытия и проход героя туда и обратно |

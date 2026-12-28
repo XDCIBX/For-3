@@ -95,15 +95,33 @@ export function portalMaterial(c1: number, c2: number): THREE.ShaderMaterial {
       uniform vec3 c1;
       uniform vec3 c2;
       varying vec2 vUv;
+      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float clouds(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.1 + 7.3) * 0.3 + vnoise(p * 4.3 + 1.7) * 0.15; }
       void main() {
-        vec2 p = vUv - 0.5;
-        float r = length(p) * 2.0;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
         if (r > 1.0) discard;
         float a = atan(p.y, p.x);
-        float s = sin(a * 3.0 + r * 9.0 - time * 4.0) * 0.5 + 0.5;
-        vec3 col = mix(c1, c2, s) * (1.3 - r * 0.6);
-        col += vec3(1.0) * smoothstep(0.35, 0.0, r) * 0.6;
-        gl_FragColor = vec4(col, smoothstep(1.0, 0.85, r) * 0.95);
+        // Воронка: чем ближе к середине, тем туже закручено; два слоя с разной скоростью дают глубину
+        float t1 = a + 2.4 / (r + 0.42) - time * 0.55, t2 = a + 3.6 / (r + 0.5) - time * 0.95;
+        float n1 = clouds(vec2(cos(t1), sin(t1)) * (1.4 + r * 1.9) + time * 0.12);
+        float n2 = clouds(vec2(cos(t2), sin(t2)) * (2.2 + r * 3.2) - time * 0.2 + 9.0);
+        float arms = pow(0.5 + 0.5 * sin(t1 * 3.0 + n2 * 3.4), 2.0);
+        float body = smoothstep(0.25, 0.85, n1 * 0.7 + arms * 0.5);
+        vec3 col = mix(c1 * 0.12, c1 * 0.95, body);
+        col = mix(col, c2 * 1.1, smoothstep(0.5, 0.95, n2 * 0.75 + arms * 0.4) * 0.85);
+        // Яркие нити вихря и свет из глубины
+        col += (c2 + 0.35) * pow(max(0.0, 1.0 - abs(n2 - 0.52) * 9.0), 3.0) * (0.25 + 0.5 * arms) * 0.8;
+        col += mix(c2, vec3(1.0), 0.65) * exp(-r * r * 13.0) * (1.05 + 0.15 * sin(time * 2.1));
+        // Кромка тлеет у самого камня
+        float rim = smoothstep(0.7, 0.97, r + (n2 - 0.5) * 0.16);
+        col += c2 * rim * rim * 0.9;
+        gl_FragColor = vec4(col, smoothstep(1.0, 0.965, r));
         #include <colorspace_fragment>
       }`,
     transparent: true,

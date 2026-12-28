@@ -1,4 +1,4 @@
-import { CLASSES, PATHS, type HeroClass, type PathId, type SkillDef } from '@game/shared';
+import { CLASSES, PATHS, TWIN_GAP, aimShape, type HeroClass, type PathId, type SkillDef } from '@game/shared';
 import { skillIcon } from '../ui/icons';
 import { pathIcon } from '../ui/perkIcons';
 import type { AimState } from '../render/engine';
@@ -46,6 +46,8 @@ export class Controls {
   private joyVec = { x: 0, y: 0 };
   private btns: HTMLElement[] = [];
   private defs: SkillDef[] = [];
+  /** Карточки героя: некоторые меняют прицел умения. */
+  private perks: Record<string, number> = {};
   private host: ControlHost;
   private holdMain = false;
   private aimSlot = -1;
@@ -149,7 +151,8 @@ export class Controls {
     });
   }
 
-  setClass(cls: HeroClass, path = '') {
+  setClass(cls: HeroClass, path = '', perks: Record<string, number> = {}) {
+    this.perks = perks;
     this.setPath(path, cls !== this.cls);
     // Иконки перерисовываем только при смене класса — иначе кнопки мигают на каждой смене фазы
     if (cls === this.cls) return;
@@ -293,6 +296,7 @@ export class Controls {
     const def = this.defs[i];
     const v = this.aimVec;
     const l = v.len || 1;
+    const shape = aimShape(this.cls ?? 'warrior', i, def.radius ?? 1, this.perks, this.path);
     this.host.aim({
       active: true,
       aim: def.aim,
@@ -300,7 +304,8 @@ export class Controls {
       dz: v.len > DRAG_DEAD ? v.y / l : 1,
       dist: def.aim === 'point' ? def.range * Math.min(1, v.len / DRAG_MAX) : def.range,
       range: def.range,
-      radius: def.radius ?? 1,
+      radius: shape.radius,
+      twin: shape.twin ? TWIN_GAP : 0,
       color: this.overCancel ? 0xff4a3a : AIM_COLORS[i],
     });
   }

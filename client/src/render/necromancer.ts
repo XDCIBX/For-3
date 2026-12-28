@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { G, glow, part } from './toon';
+import { G, glow, part, toon } from './toon';
 import { clothTex, leatherTex } from './textures';
 import { cape, fine, finest, foldedSkirt, skirtBand } from './details';
-import { headShape, limb } from './anatomy';
-import { lathe, plate, tube, wrap } from './forge';
+import { limb } from './anatomy';
+import { horn } from './sculpt';
+import { eyeLights, lichPauldron, lichRibs, ramSkull, skull } from './undead';
+import { lathe, tube, wrap } from './forge';
 import { lockBundle, type LockSpec } from './garments';
 import { sheet } from './bodywork';
 import { Sway, ease, sample, solve2, span, ss, type Keys } from './rigik';
@@ -22,6 +24,9 @@ const BONE_DK = 0xa89a78;
 const IRON = 0x555c66;
 const GOLD = 0xa8822a;
 const SOUL = 0x4affb0;
+
+/** Та же деталь мельче или крупнее. */
+const scaled = <T extends THREE.Object3D>(o: T, k: number): T => (o.scale.setScalar(k), o);
 
 /** Поза: положение посоха и левой кисти в осях корпуса, наклоны. */
 interface Pose extends Record<string, number> {
@@ -91,7 +96,7 @@ export class NecroModel implements Creature {
   private body = new THREE.Group();
   private torso = new THREE.Group();
   private head = new THREE.Group();
-  private jaw = new THREE.Group();
+  private jaw!: THREE.Group;
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private elL = new THREE.Group();
@@ -106,6 +111,7 @@ export class NecroModel implements Creature {
   private orbit: THREE.Group[] = [];
   private flame: THREE.Mesh[] = [];
   private orb: THREE.MeshStandardMaterial;
+  private ghost: THREE.MeshStandardMaterial;
   private eye: THREE.MeshBasicMaterial;
   private rune: THREE.Mesh;
   private t = Math.random() * 10;
@@ -130,7 +136,8 @@ export class NecroModel implements Creature {
     const rich = fine();
     this.orb = new THREE.MeshStandardMaterial({ color: 0x0c3a28, emissive: SOUL, emissiveIntensity: 1.3, roughness: 0.2 });
     this.eye = new THREE.MeshBasicMaterial({ color: 0x9dffd8 });
-    for (const o of [this.body, this.torso, this.head, this.jaw, this.armL, this.armR, this.elL, this.elR, this.hdL, this.hdR, this.staff]) o.userData.anim = true;
+    this.ghost = toon(0xbfe8d4, { rough: 0.4, emissive: 0x1f8a60, emissiveIntensity: 0.5, vertexColors: true });
+    for (const o of [this.body, this.torso, this.head, this.armL, this.armR, this.elL, this.elR, this.hdL, this.hdR, this.staff]) o.userData.anim = true;
     this.group.add(this.body);
     this.body.position.y = 1.5;
     const B = this.body;
@@ -182,12 +189,7 @@ export class NecroModel implements Creature {
     T.add(part(lathe('necTorso', [[0.4, -0.02], [0.35, 0.16], [0.42, 0.5], [0.5, 0.82], [0.42, 1.02], [0.2, 1.14], [0.12, 1.16]], 20), ROBE, { scale: [1, 1, 0.74], map: cloth, outline: false }));
     // Грудина и рёбра поверх тёмного провала
     T.add(part(G.sphere(0.26, 14, 12), 0x0e1412, { pos: [0, 0.62, 0.2], scale: [0.95, 1.45, 0.6], outline: false }));
-    for (let i = 0; i < 5; i++) {
-      const y = 0.88 - i * 0.12;
-      const w = 0.23 - Math.abs(i - 1.5) * 0.018;
-      for (const s of [-1, 1]) T.add(part(tube(`necRib${i}${s}`, [[0.02 * s, y - 0.03, 0.4], [w * 0.7 * s, y - 0.02, 0.38], [w * 1.15 * s, y + 0.05, 0.27]], 0.026, 0.02, 6, 8), BONE, { rough: 0.55, outline: false }));
-    }
-    T.add(part(plate('necStern', [[-0.035, 0.3], [0.035, 0.3], [0.025, -0.24], [0, -0.3], [-0.025, -0.24]], 0.04, 0.01), BONE, { pos: [0, 0.63, 0.41], rough: 0.55, outline: false }));
+    T.add(lichRibs());
     // Душа, запертая в груди
     const heart = new THREE.Mesh(G.sphere(0.085, 12, 10), this.orb);
     heart.position.set(0, 0.62, 0.33);
@@ -209,8 +211,10 @@ export class NecroModel implements Creature {
     T.add(part(lathe('necBelt', [[0.38, -0.02], [0.4, 0.02], [0.395, 0.15], [0.37, 0.19]], 22), 0x3a2a22, { scale: [1, 1, 0.8], map: leather, outline: false }));
     const bk = new THREE.Group();
     bk.position.set(0, 0.08, 0.34);
-    bk.add(part(headShape('skull'), BONE, { scale: 0.26, rough: 0.5, outline: false }));
-    for (const s of [-1, 1]) bk.add(part(G.sphere(0.025, 8, 6), 0x0c100e, { pos: [0.036 * s, 0.005, 0.085], outline: false }));
+    const bs0 = skull(false).head;
+    bs0.scale.setScalar(0.5);
+    bs0.position.set(0, 0.0, -0.01);
+    bk.add(bs0);
     bk.add(part(G.torus(0.13, 0.018, Math.PI * 2, 6, 20), GOLD, { pos: [0, 0, 0.0], outline: false }));
     T.add(bk);
     for (const [x, len] of [[-0.24, 0.5], [0.26, 0.42]] as const) {
@@ -241,26 +245,15 @@ export class NecroModel implements Creature {
       g.position.set(0.5 * s, 0.98, 0);
       g.rotation.z = -0.32 * s;
       T.add(g);
-      g.add(part(lathe('necPaul', [[0.31, -0.12], [0.3, 0], [0.24, 0.13], [0.12, 0.21], [0, 0.23]], 18), IRON, { scale: [1.05, 1, 1.05], rough: 0.45, metal: 0.75, outline: false }));
-      g.add(part(G.torus(0.31, 0.024, Math.PI * 2, 6, 24), GOLD, { pos: [0, -0.11, 0], rot: [Math.PI / 2, 0, 0], scale: [1.05, 1.05, 1], outline: false }));
+      g.add(lichPauldron(s));
       const sk1 = new THREE.Group();
-      sk1.position.set(0.1 * s, 0.1, 0.2);
-      sk1.rotation.set(-0.15, 0.45 * s, 0);
-      sk1.add(part(headShape('skull'), BONE, { scale: 0.42, rough: 0.5, outline: false }));
-      for (const k of [-1, 1]) {
-        sk1.add(part(G.sphere(0.042, 8, 6), 0x0a0f0d, { pos: [0.058 * k, 0.01, 0.135], outline: false }));
-        const e = new THREE.Mesh(G.sphere(0.014, 6, 5), this.eye);
-        e.position.set(0.058 * k, 0.01, 0.17);
-        sk1.add(e);
-      }
-      sk1.add(part(G.box(0.11, 0.05, 0.05), BONE, { pos: [0, -0.15, 0.1], outline: false }));
-      if (rich) for (let k = 0; k < 4; k++) sk1.add(part(G.box(0.02, 0.035, 0.015), 0xefe6cc, { pos: [(k - 1.5) * 0.026, -0.125, 0.13], outline: false }));
+      sk1.position.set(0.12 * s, 0.09, 0.27);
+      sk1.rotation.set(-0.12, 0.42 * s, 0);
+      const kk = skull(rich);
+      kk.jaw.rotation.x = 0.28;
+      kk.head.scale.setScalar(0.78);
+      sk1.add(kk.head, scaled(eyeLights('lich', 0xf0fff8, 0x2fe09a), 0.78));
       g.add(sk1);
-      // Костяные шипы наплечника
-      for (let i = 0; i < 4; i++) {
-        const a = -0.9 + i * 0.6;
-        g.add(part(tube(`necSpk${i}${s}`, [[0, 0, 0], [0.1 * s, 0.14, 0], [0.12 * s, 0.34 - Math.abs(i - 1.5) * 0.05, -0.02]], 0.045, 0.005, 6, 9), BONE, { pos: [0.17 * s * Math.cos(a), 0.09, -0.22 * Math.sin(a) - 0.05], rot: [-Math.sin(a) * 0.5, 0, -0.35 * s], rough: 0.5, outline: false }));
-      }
     }
     for (let i = 0; i < 9; i++) {
       const a = Math.PI + ((i - 4) / 4) * 1.75;
@@ -272,22 +265,13 @@ export class NecroModel implements Creature {
     this.head.position.set(0, 1.26, 0.06);
     T.add(this.head);
     const H = this.head;
-    H.add(part(headShape('skull'), BONE, { pos: [0, 0.12, 0], scale: 0.66, rough: 0.5, outline: false }));
-    for (const s of [-1, 1]) {
-      H.add(part(G.sphere(0.072, 12, 10), 0x07110d, { pos: [0.095 * s, 0.14, 0.2], scale: [1, 0.95, 0.6], outline: false }));
-      const e = new THREE.Mesh(G.sphere(0.031, 10, 8), this.eye);
-      e.position.set(0.095 * s, 0.14, 0.236);
-      H.add(e);
-      H.add(part(tube(`necBrow${s}`, [[0.02 * s, 0.185, 0.27], [0.1 * s, 0.215, 0.255], [0.19 * s, 0.21, 0.19]], 0.026, 0.014, 6, 8), BONE_DK, { rough: 0.55, outline: false }));
-      H.add(part(G.sphere(0.055, 10, 8), BONE, { pos: [0.15 * s, 0.06, 0.18], scale: [1, 0.65, 0.8], rough: 0.5, outline: false }));
-    }
-    H.add(part(G.cone(0.034, 0.07, 3), 0x07110d, { pos: [0, 0.065, 0.262], rot: [0.15, 0, Math.PI], scale: [1, 1, 0.5], outline: false }));
-    for (let k = 0; k < 6; k++) H.add(part(G.box(0.026, 0.042, 0.02), 0xe9dfc2, { pos: [(k - 2.5) * 0.029, -0.022, 0.236 - Math.abs(k - 2.5) * 0.009], outline: false }));
-    this.jaw.position.set(0, 0.0, 0.03);
-    H.add(this.jaw);
-    this.jaw.add(part(lathe('necJaw', [[0.15, -0.02], [0.155, 0.02], [0.13, 0.06]], 12, -1.35, 2.7), BONE, { pos: [0, -0.1, 0.05], scale: [1, 1, 1.12], rough: 0.5, outline: false }));
-    this.jaw.add(part(G.box(0.17, 0.06, 0.06), BONE, { pos: [0, -0.1, 0.19], outline: false }));
-    for (let k = 0; k < 6; k++) this.jaw.add(part(G.box(0.024, 0.036, 0.018), 0xe9dfc2, { pos: [(k - 2.5) * 0.027, -0.062, 0.215 - Math.abs(k - 2.5) * 0.009], outline: false }));
+    const face = skull();
+    face.head.scale.setScalar(1.16);
+    face.head.position.set(0, 0.12, 0);
+    const lamps = scaled(eyeLights('lich', 0xf0fff8, 0x2fe09a), 1.16);
+    lamps.position.y = 0.12;
+    H.add(face.head, lamps);
+    this.jaw = face.jaw;
     // Капюшон: глубокая складка вокруг лица, остриё назад
     const hood = (u: number, v: number): [number, number, number] => {
       const a = (u - 0.5) * 2 * 2.55 + Math.PI;
@@ -310,18 +294,7 @@ export class NecroModel implements Creature {
     gem.scale.set(0.8, 1.3, 0.6);
     H.add(gem);
     for (const s of [-1, 1]) {
-      H.add(part(tube(`necHorn${s}`, [[0.2 * s, 0.34, 0.04], [0.42 * s, 0.54, -0.04], [0.62 * s, 0.5, -0.1], [0.68 * s, 0.26, 0.02], [0.58 * s, 0.12, 0.18], [0.5 * s, 0.17, 0.3]], 0.085, 0.012, 9, 26), 0x4a4038, { rough: 0.5, outline: false }));
-      if (rich)
-        for (let i = 0; i < 7; i++) {
-          const c = new THREE.CatmullRomCurve3([[0.2 * s, 0.34, 0.04], [0.42 * s, 0.54, -0.04], [0.62 * s, 0.5, -0.1], [0.68 * s, 0.26, 0.02], [0.58 * s, 0.12, 0.18], [0.5 * s, 0.17, 0.3]].map((p) => new THREE.Vector3(...(p as [number, number, number]))));
-          const u = 0.06 + i * 0.12;
-          const p = c.getPointAt(u);
-          const tg = c.getTangentAt(u);
-          const m = part(G.torus(0.085 - 0.073 * u, 0.013, Math.PI * 2, 5, 14), 0x6a5a4a, { rough: 0.5, outline: false });
-          m.position.copy(p);
-          m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tg);
-          H.add(m);
-        }
+      H.add(part(horn(`necHorn|${s}`, [[0.17 * s, 0.33, 0.04], [0.42 * s, 0.56, -0.04], [0.64 * s, 0.5, -0.1], [0.7 * s, 0.25, 0.02], [0.59 * s, 0.1, 0.18], [0.49 * s, 0.17, 0.32]], 0.095, 0.009, { rings: 20, ridge: 0.13, seg: 46, round: 14, twist: 0.6, base: 0x2e2620, tip: 0x9a8a70 }), 0xffffff, { rough: 0.48, outline: false }));
       // Малые отростки короны
       for (let i = 0; i < 2; i++) H.add(part(tube(`necTine${s}${i}`, [[0, 0, 0], [0.02 * s, 0.13, -0.02], [-0.01 * s, 0.25 - i * 0.05, 0.02]], 0.028, 0.004, 5, 7), BONE_DK, { pos: [(0.08 + i * 0.1) * s, 0.34, 0.24 - i * 0.07], rot: [0.2, 0, -0.2 * s], rough: 0.5, outline: false }));
     }
@@ -369,14 +342,12 @@ export class NecroModel implements Creature {
     const rs = new THREE.Group();
     rs.position.set(0, 1.12, 0.02);
     S.add(rs);
-    rs.add(part(G.sphere(0.15, 14, 12), BONE, { pos: [0, 0.06, -0.02], scale: [0.95, 0.9, 1], rough: 0.5, outline: false }));
-    rs.add(part(lathe('necRam', [[0.03, -0.32], [0.055, -0.3], [0.075, -0.15], [0.115, 0]], 12), BONE, { pos: [0, 0.03, 0.07], rot: [-0.5, 0, 0], scale: [1, 1, 0.85], rough: 0.5, outline: false }));
+    rs.add(ramSkull());
     for (const s of [-1, 1]) {
-      rs.add(part(G.sphere(0.042, 8, 6), 0x07110d, { pos: [0.075 * s, 0.05, 0.1], outline: false }));
       const e = new THREE.Mesh(G.sphere(0.02, 8, 6), this.eye);
-      e.position.set(0.082 * s, 0.05, 0.128);
+      e.position.set(0.09 * s, 0.035, 0.088);
       rs.add(e);
-      rs.add(part(tube(`necSHorn${s}`, [[0.08 * s, 0.13, -0.02], [0.24 * s, 0.3, -0.08], [0.4 * s, 0.2, -0.02], [0.38 * s, 0.0, 0.1], [0.26 * s, -0.04, 0.17]], 0.058, 0.008, 8, 20), 0x5a4c40, { rough: 0.5, outline: false }));
+      rs.add(part(horn(`necSHorn|${s}`, [[0.07 * s, 0.15, -0.02], [0.25 * s, 0.31, -0.08], [0.42 * s, 0.2, -0.02], [0.39 * s, -0.02, 0.1], [0.26 * s, -0.05, 0.19]], 0.06, 0.006, { rings: 16, ridge: 0.13, seg: 34, round: 11, base: 0x3a3028, tip: 0xa8987c }), 0xffffff, { rough: 0.5, outline: false }));
       S.add(part(tube(`necPrng${s}`, [[0.02 * s, 1.18, -0.03], [0.16 * s, 1.42, -0.04], [0.06 * s, 1.72, 0]], 0.034, 0.006, 6, 12), 0x2a211c, { rough: 0.6, outline: false }));
     }
     const core = new THREE.Mesh(G.sphere(0.105, 14, 12), this.orb);
@@ -426,12 +397,10 @@ export class NecroModel implements Creature {
     for (let i = 0; i < 3; i++) {
       const g = new THREE.Group();
       g.userData.anim = true;
-      g.add(part(headShape('skull'), 0xbfe8d4, { scale: 0.24, rough: 0.4, emissive: 0x1f8a60, emissiveIntensity: 0.5, outline: false }));
-      for (const k of [-1, 1]) {
-        const e = new THREE.Mesh(G.sphere(0.017, 6, 5), this.eye);
-        e.position.set(0.034 * k, 0.005, 0.082);
-        g.add(e);
-      }
+      const soul = skull(false).head;
+      soul.scale.setScalar(0.46);
+      soul.children.forEach((o) => ((o as THREE.Mesh).material = this.ghost));
+      g.add(soul, scaled(eyeLights('lich', 0xf0fff8, 0x2fe09a), 0.46));
       const tail = new THREE.Mesh(G.cone(0.085, 0.42, 8), glow(0x2fd090, 0.35));
       tail.rotation.x = -Math.PI / 2;
       tail.position.z = -0.22;

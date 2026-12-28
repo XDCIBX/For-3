@@ -1,11 +1,12 @@
 // Студия: каждая модель крупно, с нескольких сторон. /dev/studio.html?m=warrior,mage|troll,dragon&view=face|bust|full&rots=0,0.6,1.5
-// light=day|tavern|lair; r=, armor=, helm=, boots=, w=, amulet= — снаряжение; demon, beast; pose — покой/ход: speed=
+// Помощники — n-wolf, n-golem, n-totem, n-turret (atk= — через столько кадров после удара). light=day|tavern|lair; r=, armor=, helm=, boots=, w=, amulet= — снаряжение; demon, beast; pose — покой/ход: speed=
 import * as THREE from 'three';
 import { COMPANION_OF, emptyEquip, makeItem, TEMPLATE_BY_ID, type HeroClass, type MobKind } from '@game/shared';
 import { DETAIL } from '../src/render/detail';
 import { makeEnvironment } from '../src/render/env';
 import { installGrade } from '../src/render/grade';
 import { HeroModel } from '../src/render/heroes';
+import { MinionModel } from '../src/render/minions';
 import { MobModel } from '../src/render/mobs';
 import { CHAR_RIM } from '../src/render/toon';
 
@@ -60,6 +61,16 @@ for (const n of names) {
     scene.add(h.root);
     for (let i = 0; i < 40; i++) h.update(1 / 30, still);
     cells.push({ scene, upd: (dt) => h.update(dt, still), root: h.root, hero: h, mob: null });
+  } else if (n.startsWith('n-')) {
+    const m = new MinionModel(n.slice(2) as 'wolf');
+    scene.add(m.root);
+    const go = Number(q.get('speed') ?? 0) > 0;
+    for (let i = 0; i < Number(q.get('n') ?? 40); i++) m.update(1 / 30, go);
+    if (q.has('atk')) {
+      m.playAttack();
+      for (let i = 0; i < Number(q.get('atk')); i++) m.update(1 / 60, go);
+    }
+    cells.push({ scene, upd: (dt) => m.update(dt, go), root: m.root, hero: null, mob: null });
   } else {
     const m = new MobModel(n as MobKind);
     scene.add(m.root);
@@ -83,7 +94,7 @@ function aim(c: (typeof cells)[number]): [THREE.Vector3, number] {
     const b = new THREE.Box3();
     c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.visible && m.geometry) { (m as THREE.SkinnedMesh).computeBoundingBox?.(); b.expandByObject(m); } });
     b.getCenter(at);
-    rad = Math.max(b.max.y - b.min.y, (b.max.x - b.min.x) * 0.8) * 0.55;
+    rad = Math.max(b.max.y - b.min.y, (b.max.x - b.min.x) * 0.8, (b.max.z - b.min.z) * 0.85) * 0.55;
     if (q.has('ty')) at.y = b.min.y + (b.max.y - b.min.y) * Number(q.get('ty'));
     if (q.has('tz')) at.z = b.min.z + (b.max.z - b.min.z) * Number(q.get('tz'));
     if (q.has('tx')) at.x = b.min.x + (b.max.x - b.min.x) * Number(q.get('tx'));

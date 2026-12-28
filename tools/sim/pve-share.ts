@@ -108,14 +108,25 @@ async function games() {
   const jobs = Array.from({ length: N }, (_, n) => TRIOS.map((trio, i): Job => ({ full: true, trio, round: 1, rarity: 'common', seed: 9000 + n * 100 + i + +(process.env.SEED ?? 0) * 1e5 }))).flat();
   const acc: Record<string, Record<number, [number, number, number]>> = {};
   const pvp: Record<string, [number, number]> = {};
+  // Дуэли по волнам: отметка снята до дуэлей своей волны, поэтому разница двух отметок — дуэли предыдущей
+  const by: Record<string, Record<number, [number, number]>> = {};
+  let prev: Record<string, Mark> = {};
   for (const m of (await runPve<Mark[]>(jobs)).flat()) {
     const a = ((acc[m.cls] ??= {})[m.round] ??= [0, 0, 0]);
     a[0] += m.kills; a[1] += m.wealth; a[2]++;
+    if (m.round === MARKS[0]) prev[m.cls] = m;
+    else {
+      const p = prev[m.cls], b = ((by[m.cls] ??= {})[p?.round ?? 0] ??= [0, 0]);
+      if (p) { b[0] += m.won - p.won; b[1] += m.duels - p.duels; }
+      prev[m.cls] = m;
+    }
     if (m.round === 24) { const x = (pvp[m.cls] ??= [0, 0]); x[0] += m.won; x[1] += m.duels; }
   }
   console.log(`полных игр ${jobs.length}: доля убийств / богатства, % (число игр)`);
   console.log(' '.repeat(12) + MARKS.map((r) => `в${r}`.padStart(14)).join('') + '   побед в дуэлях');
   for (const c of HERO_CLASSES) console.log('  ' + c.padEnd(10) + MARKS.map((r) => { const a = acc[c]?.[r]; return (a ? `${Math.round((a[0] / a[2]) * 100)}/${Math.round((a[1] / a[2]) * 100)} (${a[2]})` : '—').padStart(14); }).join('') + (pvp[c] ? `   ${Math.round((pvp[c][0] / (pvp[c][1] || 1)) * 100)} %` : ''));
+  console.log('победы в дуэлях по волнам, %');
+  for (const c of HERO_CLASSES) console.log('  ' + c.padEnd(10) + MARKS.slice(0, -1).map((r) => { const b = by[c]?.[r]; return (b?.[1] ? `в${r} ${Math.round((b[0] / b[1]) * 100)}` : '—').padStart(10); }).join(''));
 }
 
 async function main() {

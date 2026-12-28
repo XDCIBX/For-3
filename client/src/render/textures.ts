@@ -9,7 +9,7 @@ import { Rng } from '@game/shared';
 
 type Draw = (g: CanvasRenderingContext2D, s: number, r: Rng) => void;
 
-const cache = new Map<string, THREE.CanvasTexture>();
+const cache = new Map<string, THREE.Texture>();
 /** Анизотропная фильтрация: чёткость земли и стен под острым углом (ультра — максимум видеокарты). */
 let aniso = 4;
 export function textureAnisotropy(): number {
@@ -32,7 +32,32 @@ export function setTextureAnisotropy(n: number) {
   }
 }
 
-function make(key: string, size: number, draw: Draw, repeat = true): THREE.CanvasTexture {
+/**
+ * Листва с прозрачным краем: у прозрачных точек холста цвета нет (чёрный), и при уменьшении он просачивается тёмной
+ * каймой. Поэтому рисунок переносится в обычные данные, а под прозрачное кладётся средний тон листа.
+ */
+function solidEdges(c: HTMLCanvasElement): THREE.DataTexture {
+  const { width: w, height: h } = c;
+  const src = c.getContext('2d')!.getImageData(0, 0, w, h).data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < src.length; i += 4) if (src[i + 3] > 200) (sum += src[i]), n++;
+  const mean = n ? sum / n : 128;
+  const out = new Uint8Array(src.length);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4, a = src[i + 3];
+      for (let k = 0; k < 3; k++) out[o + k] = a > 24 ? src[i + k] : mean;
+      out[o + 3] = a;
+    }
+  const t = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+function make(key: string, size: number, draw: Draw, repeat = true, leafy = false): THREE.Texture {
   let t = cache.get(key);
   if (t) return t;
   const c = document.createElement('canvas');
@@ -40,7 +65,7 @@ function make(key: string, size: number, draw: Draw, repeat = true): THREE.Canva
   // Холст потом читается для карты нормалей — подсказываем браузеру держать его в памяти
   const g = c.getContext('2d', { willReadFrequently: true })!;
   draw(g, size, new Rng(key.length * 7919 + size));
-  t = new THREE.CanvasTexture(c);
+  t = leafy ? solidEdges(c) : new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = aniso;
   t.name = key;
@@ -498,6 +523,76 @@ export function barkTex() {
       g.stroke();
     }
     blotches(g, s, r, 12, 0.75, 1, [0.1, 0.2]);
+  });
+}
+
+/** Спил бревна: годовые кольца, трещины от сердцевины, тёмная заболонь у края. Рисунок по всему кругу. */
+export function endGrainTex() {
+  return make('endGrain', 256, (g, s, r) => {
+    const m = s / 2;
+    g.fillStyle = grey(0.55);
+    g.fillRect(0, 0, s, s);
+    const wob = Array.from({ length: 5 }, () => [r.range(0.004, 0.014), r.range(0, 6.28)]);
+    const ring = (rad: number) => {
+      g.beginPath();
+      for (let a = 0; a <= 64; a++) {
+        const t = (a / 64) * Math.PI * 2;
+        let k = rad;
+        wob.forEach(([am, ph], j) => (k += am * s * Math.sin(t * (j + 2) + ph) * (rad / m)));
+        const x = m + s * 0.02 + Math.cos(t) * k, y = m - s * 0.015 + Math.sin(t) * k;
+        if (a) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.closePath();
+    };
+    ring(m * 0.99);
+    g.fillStyle = grey(0.9);
+    g.fill();
+    for (let rad = m * 0.95; rad > 3; rad -= r.range(4.5, 8.5)) {
+      ring(rad);
+      g.strokeStyle = grey(r.range(0.6, 0.74), 0.85);
+      g.lineWidth = r.range(1, 2.6);
+      g.stroke();
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = r.range(0, 6.28), l = m * r.range(0.35, 0.92);
+      g.strokeStyle = grey(0.4, 0.75);
+      g.lineWidth = r.range(0.8, 2);
+      g.beginPath();
+      g.moveTo(m, m);
+      g.lineTo(m + Math.cos(a + 0.06) * l * 0.5, m + Math.sin(a + 0.06) * l * 0.5);
+      g.lineTo(m + Math.cos(a) * l, m + Math.sin(a) * l);
+      g.stroke();
+    }
+    g.fillStyle = grey(0.5);
+    g.beginPath();
+    g.arc(m + s * 0.02, m - s * 0.015, 4, 0, Math.PI * 2);
+    g.fill();
+  }, false);
+}
+
+/** Клёпки бочки: вертикальные дощечки вокруг, у каждой свой тон и волокно, между ними тёмные швы. */
+export function staveTex() {
+  return make('stave', 256, (g, s, r) => {
+    const n = 14, w = s / n;
+    for (let i = 0; i < n; i++) {
+      const v = r.range(0.76, 0.98);
+      g.fillStyle = grey(v);
+      g.fillRect(i * w, 0, w + 1, s);
+      for (let k = 0; k < 7; k++) {
+        const x = i * w + r.range(2, w - 2);
+        g.strokeStyle = grey(v * r.range(0.72, 0.9), 0.6);
+        g.lineWidth = r.range(0.6, 1.4);
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.bezierCurveTo(x + r.range(-2, 2), s * 0.33, x + r.range(-2, 2), s * 0.66, x, s);
+        g.stroke();
+      }
+      g.fillStyle = grey(0.32, 0.9);
+      g.fillRect(i * w - 0.9, 0, 1.8, s);
+      g.fillStyle = grey(1, 0.35);
+      g.fillRect(i * w + 1.2, 0, 1.2, s);
+    }
   });
 }
 
@@ -1144,7 +1239,99 @@ export function leafCardTex() {
       for (let k = 0; k < 14; k++) leaf(s / 2 + r.range(-s * 0.12, s * 0.12), s / 2 + r.range(-s * 0.12, s * 0.12), r.range(0, Math.PI * 2), s * r.range(0.09, 0.14), r.range(0.42, 0.7));
     },
     false,
+    true,
   );
+}
+
+/** Лапа ели: веточки «ёлочкой» от стебля, вдоль каждой — хвоинки; к концу (вправо) сужается, кончики светлые. */
+export function firBoughTex() {
+  return make(
+    'firBough',
+    256,
+    (g, s, r) => {
+      g.clearRect(0, 0, s, s);
+      g.lineCap = 'round';
+      const mid = s / 2;
+      const needles = (x0: number, y0: number, a: number, len: number, size: number, lo: number, hi: number) => {
+        g.strokeStyle = grey(0.34);
+        g.lineWidth = 2.4;
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.lineTo(x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
+        g.stroke();
+        for (let d = 0; d < len; d += 3.1) {
+          const f = d / len;
+          const x = x0 + Math.cos(a) * d, y = y0 + Math.sin(a) * d;
+          for (const sd of [-1, 1]) {
+            const b = a + sd * r.range(0.5, 0.85) * (1 - f * 0.35), l = size * r.range(0.8, 1.15) * (1 - f * 0.4);
+            g.strokeStyle = grey(lo + (hi - lo) * (0.25 + 0.75 * f) + r.range(-0.08, 0.08));
+            g.lineWidth = r.range(1.8, 2.7);
+            g.beginPath();
+            g.moveTo(x, y);
+            g.lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l);
+            g.stroke();
+          }
+        }
+        // Пучок на конце
+        for (let k = -2; k <= 2; k++) {
+          g.strokeStyle = grey(hi + r.range(-0.05, 0.05));
+          g.lineWidth = 2.2;
+          g.beginPath();
+          const ex = x0 + Math.cos(a) * len, ey = y0 + Math.sin(a) * len;
+          g.moveTo(ex, ey);
+          g.lineTo(ex + Math.cos(a + k * 0.28) * size * 0.62, ey + Math.sin(a + k * 0.28) * size * 0.62);
+          g.stroke();
+        }
+      };
+      // Два слоя веточек: нижний тёмный заполняет просветы, верхний — светлее
+      for (const [lo, hi, n, k] of [[0.3, 0.52, 13, 1], [0.42, 0.9, 11, 0.92]])
+        for (let i = 0; i < n; i++) {
+          const f = i / n;
+          const x = s * (0.015 + 0.86 * f);
+          const L = s * 0.5 * k * Math.pow(1 - f, 0.72) * Math.min(1, 0.72 + f * 1.8) * r.range(0.86, 1.02);
+          for (const sd of [-1, 1]) {
+            const a = sd * (1.02 - f * 0.28 + r.range(-0.06, 0.06));
+            needles(x + r.range(-3, 3), mid, a, Math.max(6, L / Math.max(0.6, Math.sin(Math.abs(a))) - 13), 15, lo, hi);
+          }
+        }
+      needles(s * 0.01, mid, 0, s * 0.9, 15, 0.46, 0.94);
+      g.strokeStyle = grey(0.36);
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(0, mid);
+      g.lineTo(s * 0.6, mid);
+      g.stroke();
+    },
+    false,
+    true,
+  );
+}
+
+/** Береста: светлая, с тёмными чёрточками-чечевичками поперёк ствола и потемневшими «глазками» сучьев. */
+export function birchTex() {
+  return make('birch', 256, (g, s, r) => {
+    g.fillStyle = grey(0.95);
+    g.fillRect(0, 0, s, s);
+    blotches(g, s, r, 16, 0.78, 1, [0.08, 0.2]);
+    for (let i = 0; i < 90; i++) {
+      const y = r.range(0, s), x = r.range(0, s), l = r.range(6, 34), big = r.chance(0.2);
+      for (const dx of [0, -s]) {
+        g.fillStyle = grey(big ? r.range(0.1, 0.22) : r.range(0.3, 0.6), big ? 0.95 : 0.7);
+        g.beginPath();
+        g.ellipse(x + dx, y, l * (big ? 1.1 : 0.7), big ? r.range(2.5, 5) : r.range(0.8, 1.8), r.range(-0.06, 0.06), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = r.range(30, s - 30), y = r.range(20, s - 20);
+      g.fillStyle = grey(0.12, 0.95);
+      g.beginPath();
+      g.moveTo(x - 20, y + 8);
+      g.quadraticCurveTo(x, y - 20, x + 20, y + 8);
+      g.quadraticCurveTo(x, y - 2, x - 20, y + 8);
+      g.fill();
+    }
+  });
 }
 
 /**
@@ -1154,83 +1341,100 @@ export function leafCardTex() {
 export function rugTex() {
   return make(
     'rug',
-    512,
+    1024,
     (g, s, r) => {
-      const c = s / 2;
+      const c = s / 2, RED = '#8e1e26', NAVY = '#1c2848', GOLD = '#d0a044', CREAM = '#ead6a4';
       const ring = (r0: number, col: string) => {
         g.fillStyle = col;
         g.beginPath();
-        g.arc(c, c, r0, 0, Math.PI * 2);
+        g.arc(c, c, c * r0, 0, Math.PI * 2);
         g.fill();
       };
-      ring(c, '#2a1a3a');
-      ring(c * 0.97, '#c89a3a');
-      ring(c * 0.93, '#1e2a4a');
-      // Узор каймы: ромбы и точки по кругу
-      for (let i = 0; i < 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const x = c + Math.cos(a) * c * 0.86, y = c + Math.sin(a) * c * 0.86;
-        g.save();
-        g.translate(x, y);
-        g.rotate(a);
-        g.fillStyle = i % 2 ? '#d8a848' : '#b8343a';
-        g.beginPath();
-        g.moveTo(-9, 0);
-        g.lineTo(0, -6);
-        g.lineTo(9, 0);
-        g.lineTo(0, 6);
-        g.fill();
-        g.restore();
-      }
-      ring(c * 0.79, '#c89a3a');
-      ring(c * 0.76, '#8e1e26');
-      // Мелкие мотивы по полю
-      for (let i = 0; i < 70; i++) {
-        const a = r.range(0, Math.PI * 2), d = Math.sqrt(r.next()) * c * 0.66;
-        if (d < c * 0.36) continue;
-        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d;
-        g.fillStyle = r.next() < 0.5 ? '#d8a848' : '#2a3a5a';
-        g.save();
-        g.translate(x, y);
-        g.rotate(a);
-        for (let k = 0; k < 4; k++) {
-          g.rotate(Math.PI / 2);
-          g.beginPath();
-          g.ellipse(0, 4, 2, 4, 0, 0, Math.PI * 2);
-          g.fill();
+      /** n одинаковых мотивов по кругу радиуса d; рисуются «от центра вверх». */
+      const wheel = (n: number, d: number, shift: number, draw: (i: number) => void) => {
+        for (let i = 0; i < n; i++) {
+          g.save();
+          g.translate(c, c);
+          g.rotate(((i + shift) / n) * Math.PI * 2);
+          g.translate(0, -c * d);
+          draw(i);
+          g.restore();
         }
-        g.restore();
-      }
-      // Медальон: звезда из лепестков в кольцах
-      ring(c * 0.36, '#c89a3a');
-      ring(c * 0.33, '#1e2a4a');
-      for (let i = 0; i < 12; i++) {
-        g.save();
-        g.translate(c, c);
-        g.rotate((i / 12) * Math.PI * 2);
-        g.fillStyle = i % 2 ? '#b8343a' : '#d8a848';
+      };
+      const poly = (col: string, pts: number[][]) => {
+        g.fillStyle = col;
         g.beginPath();
-        g.ellipse(0, c * 0.17, c * 0.05, c * 0.13, 0, 0, Math.PI * 2);
+        pts.forEach(([x, y], i) => (i ? g.lineTo(x * c, y * c) : g.moveTo(x * c, y * c)));
+        g.closePath();
         g.fill();
-        g.restore();
+      };
+      const petal = (col: string, x: number, y: number, w: number, h: number, a = 0) => {
+        g.fillStyle = col;
+        g.beginPath();
+        g.ellipse(x * c, y * c, w * c, h * c, a, 0, Math.PI * 2);
+        g.fill();
+      };
+      ring(1, '#2a1a3a');
+      ring(0.985, GOLD);
+      ring(0.955, NAVY);
+      // Кайма: ромбы с сердцевиной, между ними — листики
+      wheel(40, 0.865, 0, (i) => {
+        poly(i % 2 ? GOLD : RED, [[0, -0.062], [0.036, 0], [0, 0.062], [-0.036, 0]]);
+        poly(i % 2 ? NAVY : GOLD, [[0, -0.032], [0.018, 0], [0, 0.032], [-0.018, 0]]);
+      });
+      wheel(40, 0.865, 0.5, () => {
+        petal(CREAM, 0, -0.042, 0.009, 0.02);
+        petal(CREAM, 0, 0.042, 0.009, 0.02);
+      });
+      ring(0.785, GOLD);
+      ring(0.768, CREAM);
+      ring(0.755, NAVY);
+      ring(0.735, RED);
+      // Зубчики внутрь поля
+      wheel(56, 0.728, 0, () => poly(GOLD, [[-0.026, -0.006], [0.026, -0.006], [0, 0.036]]));
+      // Поле: восемь больших пальметт и бутоны между ними, лоза дугами
+      g.strokeStyle = GOLD;
+      g.lineWidth = c * 0.011;
+      wheel(8, 0, 0.5, () => {
+        g.beginPath();
+        g.arc(0, -c * 0.62, c * 0.18, Math.PI * 0.16, Math.PI * 0.84);
+        g.stroke();
+      });
+      wheel(8, 0.55, 0, () => {
+        petal(NAVY, 0, 0, 0.075, 0.095);
+        for (let k = -2; k <= 2; k++) petal(k % 2 ? GOLD : CREAM, k * 0.03, -0.035 - (2 - Math.abs(k)) * 0.012, 0.017, 0.05, k * 0.42);
+        petal(RED, 0, 0.032, 0.022, 0.026);
+        petal(GOLD, 0, 0.032, 0.011, 0.013);
+        petal(GOLD, -0.062, 0.082, 0.014, 0.036, 0.9);
+        petal(GOLD, 0.062, 0.082, 0.014, 0.036, -0.9);
+      });
+      wheel(8, 0.6, 0.5, () => {
+        petal(NAVY, 0, 0, 0.03, 0.05);
+        petal(CREAM, 0, -0.012, 0.012, 0.026);
+        petal(GOLD, -0.034, 0.028, 0.01, 0.026, 0.7);
+        petal(GOLD, 0.034, 0.028, 0.01, 0.026, -0.7);
+      });
+      wheel(16, 0.43, 0.5, () => petal(GOLD, 0, 0, 0.011, 0.017));
+      // Медальон: кольца, лучи-лепестки и звезда
+      ring(0.375, GOLD);
+      ring(0.358, CREAM);
+      ring(0.345, NAVY);
+      wheel(16, 0.265, 0, (i) => petal(i % 2 ? '#b8343a' : GOLD, 0, 0, 0.034, 0.072));
+      wheel(16, 0.265, 0, (i) => petal(i % 2 ? '#e0686a' : CREAM, 0, 0.004, 0.013, 0.045));
+      ring(0.185, GOLD);
+      ring(0.17, RED);
+      wheel(8, 0.0, 0, (i) => poly(i % 2 ? GOLD : CREAM, [[-0.034, 0], [0, i % 2 ? -0.105 : -0.155], [0.034, 0]]));
+      ring(0.04, NAVY);
+      ring(0.022, GOLD);
+      // Ворс: мелкие ряды узелков, потёртости
+      for (let y = 0; y < s; y += 3) {
+        g.fillStyle = `rgba(0,0,0,${0.05 + 0.05 * r.next()})`;
+        g.fillRect(0, y, s, 1);
       }
-      ring(c * 0.08, '#d8a848');
-      ring(c * 0.045, '#8e1e26');
-      // Ворс: мелкий шум яркости и потёртость к центру
-      const img = g.getImageData(0, 0, s, s);
-      const d = img.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const n = 0.86 + r.next() * 0.2;
-        d[i] = Math.min(255, d[i] * n);
-        d[i + 1] = Math.min(255, d[i + 1] * n);
-        d[i + 2] = Math.min(255, d[i + 2] * n);
+      for (let i = 0; i < 9000; i++) {
+        g.fillStyle = r.next() < 0.5 ? 'rgba(255,240,210,.07)' : 'rgba(0,0,0,.09)';
+        g.fillRect(r.next() * s, r.next() * s, 2, 3);
       }
-      g.putImageData(img, 0, 0);
-      const wear = g.createRadialGradient(c, c, 0, c, c, c * 0.5);
-      wear.addColorStop(0, 'rgba(255,230,200,0.12)');
-      wear.addColorStop(1, 'rgba(255,230,200,0)');
-      g.fillStyle = wear;
-      g.fillRect(0, 0, s, s);
     },
     false,
   );
@@ -1777,6 +1981,25 @@ export function shingleTex() {
       }
     }
     blotches(g, s, r, 22, 0.7, 1, [0.05, 0.16]);
+  });
+}
+
+/** Плетение корзины: прутья через один, тени в просветах. */
+export function basketTex() {
+  return make('basket', 128, (g, s) => {
+    g.fillStyle = grey(0.6);
+    g.fillRect(0, 0, s, s);
+    const n = 8, c = s / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const over = (x + y) % 2 === 0;
+      const gr = over ? g.createLinearGradient(x * c, 0, (x + 1) * c, 0) : g.createLinearGradient(0, y * c, 0, (y + 1) * c);
+      gr.addColorStop(0, grey(over ? 0.8 : 0.66));
+      gr.addColorStop(0.5, grey(over ? 1 : 0.86));
+      gr.addColorStop(1, grey(over ? 0.8 : 0.66));
+      g.fillStyle = gr;
+      if (over) g.fillRect(x * c - 1, y * c + 2, c + 2, c - 4);
+      else g.fillRect(x * c + c * 0.32, y * c, c * 0.36, c);
+    }
   });
 }
 
@@ -2387,4 +2610,70 @@ export function streamTex() {
       }
     g.putImageData(im, 0, 0);
   });
+}
+
+/** Ночь за окном таверны: луна в дымке, звёзды, холмы с ёлками и огонёк далёкого дома. */
+export function nightTex() {
+  return make('night', 256, (g, s, r) => {
+    const sky = g.createLinearGradient(0, 0, 0, s);
+    sky.addColorStop(0, '#101c44');
+    sky.addColorStop(0.55, '#2a4a86');
+    sky.addColorStop(1, '#5a7eb0');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = `rgba(255,250,230,${r.range(0.25, 1)})`;
+      g.beginPath();
+      g.arc(r.next() * s, r.next() * s * 0.66, r.range(0.4, 1.4), 0, Math.PI * 2);
+      g.fill();
+    }
+    const mx = s * 0.74, my = s * 0.26;
+    const halo = g.createRadialGradient(mx, my, 6, mx, my, 74);
+    halo.addColorStop(0, 'rgba(255,244,200,.75)');
+    halo.addColorStop(0.35, 'rgba(200,220,255,.28)');
+    halo.addColorStop(1, 'rgba(160,190,255,0)');
+    g.fillStyle = halo;
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#fff6d8';
+    g.beginPath();
+    g.arc(mx, my, 21, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = 'rgba(216,200,160,.55)';
+    for (const [x, y, q] of [[-7, -5, 5], [6, 4, 4], [-2, 9, 3], [9, -8, 2.5]]) {
+      g.beginPath();
+      g.arc(mx + x, my + y, q, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Облака полосами
+    for (let i = 0; i < 7; i++) {
+      g.fillStyle = `rgba(190,210,240,${r.range(0.07, 0.16)})`;
+      g.beginPath();
+      g.ellipse(r.next() * s, r.range(0.2, 0.6) * s, r.range(30, 70), r.range(3, 8), 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (const [base, amp, col] of [[0.74, 0.05, '#22406a'], [0.83, 0.045, '#172c4c']] as const) {
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(0, s);
+      for (let x = 0; x <= s; x += 4) g.lineTo(x, s * (base + amp * Math.sin((x / s) * 6.283 + base * 40) + amp * 0.4 * Math.sin((x / s) * 18.85)));
+      g.lineTo(s, s);
+      g.fill();
+    }
+    g.fillStyle = '#0e1c32';
+    for (let i = 0; i < 15; i++) {
+      const x = ((i + r.next() * 0.8) / 15) * s, h = r.range(24, 52), y = s * 0.96;
+      for (let k = 0; k < 4; k++) {
+        const w = (1 - k * 0.2) * h * 0.24, yy = y - k * h * 0.22;
+        g.beginPath();
+        g.moveTo(x - w, yy);
+        g.lineTo(x, yy - h * 0.38);
+        g.lineTo(x + w, yy);
+        g.fill();
+      }
+    }
+    g.fillRect(0, s * 0.95, s, s);
+    g.fillStyle = '#ffc860';
+    g.fillRect(s * 0.31, s * 0.845, 4, 5);
+    g.fillRect(s * 0.34, s * 0.85, 3, 4);
+  }, false);
 }

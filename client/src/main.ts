@@ -428,7 +428,7 @@ class App {
       },
       me?.c ?? 'warrior',
     );
-    this.controls.setClass(me?.c ?? 'warrior', me?.pt);
+    this.controls.setClass(me?.c ?? 'warrior', me?.pt, me?.pk);
     this.ui.appendChild(this.controls.el);
   }
 
@@ -699,7 +699,7 @@ class App {
       this.controls.el.style.display = hide ? 'none' : '';
     }
     hud.el.style.display = App.noHud(ph) ? 'none' : '';
-    if (this.st.me && this.controls) this.controls.setClass(this.st.me.c, this.st.me.pt);
+    if (this.st.me && this.controls) this.controls.setClass(this.st.me.c, this.st.me.pt, this.st.me.pk);
     this.updatePresence();
     switch (ph) {
       case 'intro': {

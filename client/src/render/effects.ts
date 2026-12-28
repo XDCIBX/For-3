@@ -1122,6 +1122,10 @@ export class Effects {
     if (st.includes('v') && r() < dt * 18) {
       this.fx.glow({ shape: 'flame', x: x + (r() - 0.5) * 1.4, y: 0.2 + r() * 2, z: z + (r() - 0.5) * 1.4, vy: 1.8, life: 0.55, size: 0.26, grow: -0.25, color: r() < 0.6 ? 0xff7a2a : 0xffc070 });
     }
+    // «Ужас» оборотня в дуэли: соперник уязвим
+    if (st.includes('u') && r() < dt * 9) {
+      this.fx.glow({ x: x + (r() - 0.5) * 0.9, y: 1.9 + r() * 0.3, z: z + (r() - 0.5) * 0.9, vy: -0.7, life: 0.7, size: 0.19, color: r() < 0.5 ? 0xb05aff : 0xff5ad0 });
+    }
     if ((st.includes('c') || st.includes('r')) && r() < dt * 10) {
       const a = r() * Math.PI * 2;
       this.fx.glow({ x: x + Math.cos(a) * 0.7, y: 0.15, z: z + Math.sin(a) * 0.7, vy: 1.6 + r(), life: 0.6, size: 0.13, color: st.includes('c') ? 0xffa040 : 0xff5a3a });

@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { WALL_C, type MinionKind } from '@game/shared';
 import { G, blobShadow, part, haloGlow } from './toon';
-import { barkTex, boardTex, chainTex, clothTex, hairTex, hideTex, leatherTex, metalTex, quiltTex, shingleTex, stoneTex, woodTex } from './textures';
+import { barkTex, boardTex, chainTex, clothTex, hairTex, leatherTex, metalTex, quiltTex, rockTex, shingleTex, woodTex } from './textures';
 import { bake, bakePiece, bakeStatic, releaseBaked } from './bake';
-import { blade, block, lathe, plate, tube } from './forge';
-import { earShape, footShape, gait, gripShape, handShape, headShape, legHeight, limb, noseShape, palmStub, torsoFrontZ, torsoShape, type LegPose } from './anatomy';
+import { blade, block, cached, forged, lathe, plate, tube } from './forge';
+import { STAR8 } from './innprops';
+import { buildSteed } from './steed';
+import { footShape, gait, gripShape, handShape, legHeight, limb, palmStub, torsoFrontZ, torsoShape, type LegPose } from './anatomy';
 import { sheet } from './bodywork';
-import { beardGeo } from './garments';
+import { archerHood, folkHead, hat, hatFeather } from './folk';
+import { beardGeo, lockBundle } from './garments';
 import { DETAIL, seg } from './detail';
 import { fine, foldedSkirt, skirtBand, strands } from './details';
 import { IRON, doorPart, roundTower, wbox } from './architecture';
 import { Flame } from './fire';
+import { flagCloth, ropeCoil, spokedWheel } from './props';
+import { boulderGeo } from './rocks';
 
 /**
  * Войска поселения и осадные сооружения: копейщики, лучники, рыцари на конях, катапульты;
@@ -65,6 +70,10 @@ export function archer(color = 0x3f8f3a): THREE.Group {
 function beam(w: number, h: number, len: number, color = BEAM, o: { pos?: [number, number, number]; rot?: [number, number, number] } = {}): THREE.Mesh {
   return part(block(w, h, len, Math.min(w, h) * 0.12), color, { ...o, map: woodTex(), outline: false });
 }
+
+/** Каменное ядро: окатанный валун радиуса r. */
+const shot = (r: number, x: number, y: number, z: number, seed = 1) =>
+  part(boulderGeo(seed, false, true), 0xa09a90, { pos: [x, y, z], scale: [r, r * 0.94, r], rot: [seed, seed * 2.3, 0], map: rockTex(), vertexColors: true, outline: false });
 
 /** Башня лучников уровня lvl в начале координат; ang — куда смотрит лучник (наружу от стен). */
 export function towerModel(lvl: number, color: number, ang: number, a: Anim): THREE.Group {
@@ -126,7 +135,7 @@ export function towerModel(lvl: number, color: number, ang: number, a: Anim): TH
   if (lvl >= 5) {
     t.add(part(G.cyl(0.035, 0.035, 1.0, 5), DARK_WOOD, { pos: [0, flagY + 0.4, 0], outline: false }));
     const fl = new THREE.Group();
-    fl.add(part(G.box(0.62, 0.4, 0.03), color, { pos: [0.33, 0, 0], map: clothTex() }));
+    fl.add(flagCloth('pole', 0.85, 0.46, color));
     fl.position.set(0, flagY + 0.7, 0);
     t.add(fl);
     a.flags.push(fl);
@@ -142,21 +151,22 @@ export function towerModel(lvl: number, color: number, ang: number, a: Anim): TH
 
 /** Требушет (на первом уровне — лёгкий): рама на салазках, А-образные стойки с раскосами, рычаг с противовесом и пращой; метает в сторону +z. */
 export function trebModel(lvl: number, a: Anim): THREE.Group {
-  const k = 0.75 + lvl * 0.1;
+  // Крупнее, чем 0,96, задний край основания выходил бы сквозь стену
+  const k = 0.71 + lvl * 0.05;
   const t = new THREE.Group();
   const iron = metalTex();
   // Основание: два продольных бруса и поперечины, колёса-катки
   for (const s of [-1, 1]) t.add(beam(0.2, 0.22, 2.9, BEAM, { pos: [s * 0.72, 0.32, 0] }));
   for (const z of [-1.2, 0, 1.2]) t.add(beam(0.16, 0.16, 1.7, BEAM, { pos: [0, 0.4, z], rot: [0, Math.PI / 2, 0] }));
   for (const s of [-1, 1]) for (const z of [-1.0, 1.0]) {
-    t.add(part(G.cyl(0.3, 0.3, 0.12, 14), WOOD, { pos: [s * 0.88, 0.3, z], rot: [0, 0, Math.PI / 2], map: woodTex(), outline: false }));
-    t.add(part(G.torus(0.29, 0.03, Math.PI * 2, 4, 16), IRON, { pos: [s * 0.95, 0.3, z], rot: [0, Math.PI / 2, 0], metal: 0.7, outline: false }));
-    if (fine()) for (const r of [0, Math.PI / 2]) t.add(part(G.box(0.04, 0.5, 0.06), DARK_WOOD, { pos: [s * 0.95, 0.3, z], rot: [r, 0, 0], outline: false }));
+    const w = spokedWheel(0.31, 0.11, 6);
+    w.position.set(s * 0.9, 0.31, z);
+    t.add(w);
   }
   // А-образные стойки с раскосами
   const H = 2.55;
   for (const s of [-1, 1]) {
-    for (const zz of [-1, 1]) t.add(beam(0.15, 0.15, 2.5, WOOD, { pos: [s * 0.62, 1.48, zz * 0.48], rot: [Math.PI / 2 + zz * 0.38, 0, 0] }));
+    for (const zz of [-1, 1]) t.add(beam(0.15, 0.15, 2.5, WOOD, { pos: [s * 0.62, 1.48, zz * 0.48], rot: [Math.PI / 2 - zz * 0.38, 0, 0] }));
     t.add(beam(0.1, 0.1, 1.2, WOOD, { pos: [s * 0.62, 1.0, 0], rot: [0, 0, 0] }));
     t.add(beam(0.1, 0.12, 0.6, WOOD, { pos: [s * 0.62, H - 0.05, 0], rot: [0, 0, 0] }));
     if (fine()) t.add(part(G.box(0.18, 0.18, 0.18), IRON, { pos: [s * 0.62, H, 0], metal: 0.7, outline: false }));
@@ -165,7 +175,9 @@ export function trebModel(lvl: number, a: Anim): THREE.Group {
   // Ворот для взвода сзади
   t.add(part(G.cyl(0.12, 0.12, 1.2, 10), WOOD, { pos: [0, 0.62, -1.15], rot: [0, 0, Math.PI / 2], map: woodTex(), outline: false }));
   if (fine()) for (const s of [-1, 1]) for (const r of [0, Math.PI / 2]) t.add(part(G.box(0.04, 0.6, 0.05), DARK_WOOD, { pos: [s * 0.62, 0.62, -1.15], rot: [r, 0, 0], outline: false }));
-  t.add(part(G.cyl(0.13, 0.13, 0.6, 10), 0xc8b088, { pos: [0, 0.62, -1.15], rot: [0, 0, Math.PI / 2], outline: false }));
+  const reel = ropeCoil(0.16, 0.62);
+  reel.position.set(0, 0.62, -1.15);
+  t.add(reel);
   // Рычаг с противовесом и пращой
   const arm = new THREE.Group();
   const long = lvl >= 2;
@@ -178,25 +190,29 @@ export function trebModel(lvl: number, a: Anim): THREE.Group {
     cw.add(part(G.box(0.05, 0.4, 0.05), IRON, { pos: [0, -0.2, 0], metal: 0.7, outline: false }));
     cw.add(part(block(0.62, 0.55, 0.62, 0.03), 0x7a5230, { pos: [0, -0.62, 0], map: boardTex(), outline: false }));
     for (const y of [-0.45, -0.8]) cw.add(part(G.box(0.66, 0.05, 0.66), IRON, { pos: [0, y, 0], metal: 0.7, outline: false }));
-    for (let i = 0; i < 4; i++) cw.add(part(G.dodeca(0.13), 0x8a847c, { pos: [-0.15 + (i % 2) * 0.3, -0.3, -0.15 + Math.floor(i / 2) * 0.3], map: stoneTex(), outline: false }));
+    for (let i = 0; i < 4; i++) cw.add(shot(0.15, -0.14 + (i % 2) * 0.28, -0.32, -0.14 + Math.floor(i / 2) * 0.28, i + 1));
     cw.position.set(0, 0, -1.4);
     arm.add(cw);
     // Праща с камнем
     arm.add(part(tube('sling', [[0, 0, 2.34], [0, -0.35, 2.3], [0, -0.75, 2.15]], 0.012, 0.012, 4, 8), 0xd8c8a0, { outline: false }));
     arm.add(part(G.sphere(0.12, 8, 6), 0x6a4a2a, { pos: [0, -0.8, 2.15], scale: [1, 0.6, 1], map: leatherTex(), outline: false }));
-    arm.add(part(G.dodeca(0.1), 0x8a847c, { pos: [0, -0.74, 2.15], map: stoneTex(), outline: false }));
+    arm.add(shot(0.12, 0, -0.74, 2.15));
   } else {
     arm.add(part(G.cyl(0.24, 0.16, 0.18, 12), 0x6a4024, { pos: [0, 0.1, 1.65], map: woodTex(), outline: false }));
-    arm.add(part(G.dodeca(0.15), 0x8a847c, { pos: [0, 0.22, 1.65], map: stoneTex(), outline: false }));
+    arm.add(shot(0.17, 0, 0.24, 1.65));
     // Скрученные жгуты у оси
-    for (const s of [-1, 1]) arm.add(part(G.cyl(0.13, 0.13, 0.25, 10), 0xc8b088, { pos: [s * 0.22, 0, 0], rot: [0, 0, Math.PI / 2], outline: false }));
+    for (const s of [-1, 1]) {
+      const c = ropeCoil(0.14, 0.26);
+      c.position.x = s * 0.22;
+      arm.add(c);
+    }
   }
   arm.position.y = H;
   arm.rotation.x = long ? -0.5 : 0.3;
   arm.userData.base = arm.rotation.x;
   t.add(arm);
   a.arms.push(arm);
-  if (lvl >= 4) for (let r = 0; r < 5; r++) t.add(part(G.dodeca(0.2), 0x7a7068, { pos: [1.15 + (r % 2) * 0.38, 0.2 + Math.floor(r / 3) * 0.3, 1.3 - (r % 3) * 0.3], rot: [r, r * 2, 0], map: stoneTex(), outline: false }));
+  if (lvl >= 4) for (let r = 0; r < 5; r++) t.add(shot(0.21, 1.22 + (r % 2) * 0.36, 0.17 + Math.floor(r / 3) * 0.28, 1.3 - (r % 3) * 0.32, r + 1));
   t.scale.setScalar(k);
   return t;
 }
@@ -223,17 +239,21 @@ export function gateModel(lvl: number, color: number): THREE.Group {
       leaf.add(part(G.cone(0.05, 0.25, 5), 0x9a6a3a, { pos: [-s * w * 0.5, hgt + 0.1, 0], outline: false }));
     } else {
       for (const y of [0.4, hgt * 0.5, hgt - 0.4]) {
-        // Кованая петля: полоса с завитком на конце
-        leaf.add(part(G.box(w * 0.85, 0.12, 0.04), IRON, { pos: [-s * w * 0.42, y, 0.09], metal: 0.75, map: ironM, outline: false }));
-        if (fine()) leaf.add(part(G.torus(0.09, 0.025, Math.PI * 1.5, 4, 10), IRON, { pos: [-s * w * 0.84, y + 0.04, 0.09], rot: [0, 0, s > 0 ? Math.PI : 0], metal: 0.75, outline: false }));
+        // Кованая петля: полоса сужается от навеса и кончается листом; у навеса — втулка
+        const L = w * 0.86;
+        leaf.add(part(plate(`gateStrap${w}`, [[0, -0.075], [L * 0.78, -0.045], [L * 0.83, -0.1], [L * 0.9, -0.085], [L, 0], [L * 0.9, 0.085], [L * 0.83, 0.1], [L * 0.78, 0.045], [0, 0.075]], 0.045, 0.012), IRON, { pos: [0, y, 0.09], rot: [0, 0, s > 0 ? Math.PI : 0], metal: 0.75, rough: 0.5, map: ironM, outline: false }));
+        if (fine()) leaf.add(part(G.cyl(0.05, 0.05, 0.24, 10), IRON, { pos: [0, y, 0.1], metal: 0.75, rough: 0.45, outline: false }));
         const n = fine() ? 5 : 3;
         for (let i = 0; i < n; i++) leaf.add(part(G.sphere(0.035, 6, 4), 0x2a2a30, { pos: [-s * (0.12 + (i * w * 0.72) / (n - 1)), y, 0.12], metal: 0.8, outline: false }));
       }
       // Заклёпки по полю
       if (fine() && lvl >= 4) for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) leaf.add(part(G.sphere(0.03, 6, 4), 0x2a2a30, { pos: [-s * (0.3 + c * w * 0.28), 0.75 + r * (hgt - 1.3) / 3 + (hgt - 1.3) / 6, 0.09], metal: 0.8, outline: false }));
     }
-    leaf.add(part(G.torus(0.1, 0.022, Math.PI * 2, 4, 12), IRON, { pos: [-s * w * 0.15, hgt * 0.45, 0.13], metal: 0.8, outline: false }));
-    leaf.add(part(G.sphere(0.05, 6, 4), IRON, { pos: [-s * w * 0.15, hgt * 0.45 + 0.1, 0.11], metal: 0.8, outline: false }));
+    // Кольцо-ручка у края, где створки сходятся
+    const ry = hgt * (lvl <= 2 ? 0.52 : 0.33), rx = -s * (w - 0.2);
+    if (lvl >= 3) leaf.add(part(plate('gateBoss', [[0, -0.13], [0.09, 0], [0, 0.13], [-0.09, 0]], 0.03, 0.01), IRON, { pos: [rx, ry + 0.1, 0.085], metal: 0.75, rough: 0.5, outline: false }));
+    leaf.add(part(G.torus(0.1, 0.02, Math.PI * 2, 8, 20), IRON, { pos: [rx, ry, 0.125], rot: [0.12, 0, 0], metal: 0.8, rough: 0.4, outline: false }));
+    leaf.add(part(G.sphere(0.04, 10, 8), IRON, { pos: [rx, ry + 0.1, 0.11], metal: 0.8, rough: 0.4, outline: false }));
     if (lvl >= 5) {
       // Герб хозяина — на каждой створке
       const at = (z: number): [number, number, number] => [-s * w * 0.5, hgt * 0.64, z];
@@ -301,6 +321,10 @@ export interface InfOpts {
   helm?: boolean;
   /** Без волос на затылке (закрыты капюшоном или кольчугой). */
   bald?: boolean;
+  /** Женщина: мягкое лицо без бороды, длинная юбка. */
+  woman?: boolean;
+  /** Свой цвет волос (иначе — по «зерну» v). */
+  hair?: number;
   /** Толщина древка в кулаке (левом, правом); 0 — раскрытая ладонь. */
   hold?: [number, number];
 }
@@ -344,12 +368,12 @@ export function cowl(key: string, prof: [number, number][], open: number, cap = 
 }
 
 /** Фартук: полотнище по груди, ремню и подолу, а не плоская доска перед телом. hw — полуширина. */
-export function apron(key: string, hw: number, top: number, low: number): THREE.BufferGeometry {
+export function apron(key: string, hw: number, top: number, low: number, flare = 0): THREE.BufferGeometry {
   return sheet(`apron|${key}|${DETAIL.level}`, 8, 10, (u, v) => {
     const y = top + (low - top) * v;
     const x = (u * 2 - 1) * hw * (0.88 + 0.12 * v);
     const t = Math.min(1, Math.max(0, (0.12 - y) / 0.38));
-    const rs = 0.29 + 0.075 * t;
+    const rs = 0.29 + 0.075 * t + flare * Math.max(0, 0.1 - y);
     const skirt = 0.86 * Math.sqrt(Math.max(0, rs * rs - x * x)) + 0.02;
     const chest = Math.max(torsoFrontZ(x, y, 1, 1.08, 0), y < 0.2 ? 0.24 * Math.sqrt(Math.max(0, 1 - (x / 0.29) ** 2)) : 0) + 0.02;
     const k = Math.min(1, Math.max(0, (y - 0.06) / 0.1));
@@ -406,11 +430,12 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
   torso.position.y = HIP;
   B.add(torso);
   torso.add(part(torsoShape(1, 1.08), o.tunic, { map: o.tunicMap ?? cloth, outline: false }));
-  torso.add(part(G.cyl(0.272, 0.272, 0.09, 18), 0x4a3020, { pos: [0, 0.12, 0], scale: [1.03, 1, 0.84], map: leather, outline: false }));
-  torso.add(part(G.box(0.1, 0.08, 0.03), GOLD, { pos: [0, 0.12, 0.235], metal: 0.85, outline: false }));
-  torso.add(part(foldedSkirt(0.27, 0.34, 0.38, 9, 0.03), o.skirt ?? shade(o.tunic, 0.9), { pos: [0, -0.07, 0], scale: [1, 1, 0.86], map: cloth, outline: false }));
+  torso.add(part(G.cyl(0.284, 0.288, 0.09, 20), 0x4a3020, { pos: [0, 0.12, 0], scale: [1.03, 1, 0.84], map: leather, outline: false }));
+  torso.add(part(G.box(0.1, 0.08, 0.03), GOLD, { pos: [0, 0.12, 0.247], metal: 0.85, outline: false }));
+  const [hem, len] = o.woman ? [0.42, 0.66] : [0.34, 0.38];
+  torso.add(part(foldedSkirt(0.27, hem, len, 9, 0.03), o.skirt ?? shade(o.tunic, 0.9), { pos: [0, 0.12 - len / 2, 0], scale: [1, 1, 0.86], map: cloth, outline: false }));
   // Кайма по подолу
-  torso.add(part(skirtBand(0.27, 0.34, 0.38, 9, 0.03, 0.91, 1, 0, Math.PI * 2, 0.007), shade(o.skirt ?? shade(o.tunic, 0.9), 0.6), { pos: [0, -0.07, 0], scale: [1, 1, 0.86], outline: false }));
+  torso.add(part(skirtBand(0.27, hem, len, 9, 0.03, 0.91, 1, 0, Math.PI * 2, 0.007), shade(o.skirt ?? shade(o.tunic, 0.9), 0.6), { pos: [0, 0.12 - len / 2, 0], scale: [1, 1, 0.86], outline: false }));
   // Поясная сумка
   torso.add(part(G.box(0.12, 0.13, 0.08), 0x6a4428, { pos: [-0.27, 0.04, 0.12], rot: [0, -0.8, 0], map: leather, outline: false }));
   // Шея, трапеции
@@ -423,25 +448,8 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
   head.scale.setScalar(0.5);
   torso.add(head);
   if (!o.helm) {
-    head.add(part(headShape('human'), skin, { rough: 0.6, outline: false }));
-    for (const s of [-1, 1]) {
-      head.add(part(earShape(), skin, { pos: [s * 0.355, 0, -0.03], rot: [0, s * 0.35, 0], outline: false }));
-      head.add(part(G.sphere(0.055, 8, 6), 0xece6dc, { pos: [s * 0.14, 0.03, 0.34], scale: [1, 0.55, 0.45], outline: false }));
-      head.add(part(G.sphere(0.03, 6, 5), 0x2a1a10, { pos: [s * 0.14, 0.03, 0.36], outline: false }));
-      head.add(part(G.box(0.13, 0.03, 0.03), HAIRS[Math.floor(o.v * 13) % HAIRS.length], { pos: [s * 0.14, 0.12, 0.36], rot: [0, 0, s * -0.12], outline: false }));
-    }
-    head.add(part(noseShape(1), shade(skin, 0.92), { pos: [0, -0.01, 0.385], rot: [0.15, 0, 0], outline: false }));
-    head.add(part(G.box(0.1, 0.022, 0.02), 0x6a2a1a, { pos: [0, -0.18, 0.37], outline: false }));
-    const hair = HAIRS[Math.floor(o.v * 13) % HAIRS.length];
-    if (o.v > 0.55) {
-      // Окладистая борода и усы: сплошные, по форме подбородка
-      const long = o.v > 0.8 ? 0.12 : 0;
-      // Борода по нижней челюсти — от висков к подбородку, рот и щёки открыты
-      head.add(part(lathe(`beard2${long}`, [[0.375, -0.12], [0.385, -0.24], [0.33, -0.37 - long * 0.5], [0.18, -0.49 - long], [0, -0.53 - long]], 14, -Math.PI * 0.5, Math.PI), hair, { pos: [0, 0, 0.015], map: hairTex(), outline: false }));
-      head.add(part(G.capsule(0.035, 0.16), hair, { pos: [0, -0.11, 0.38], rot: [0, 0, Math.PI / 2], map: hairTex(), outline: false }));
-    } else if (o.v > 0.3) head.add(part(G.capsule(0.03, 0.15), hair, { pos: [0, -0.12, 0.385], rot: [0, 0, Math.PI / 2], outline: false }));
-    // Волосы из-под шлема на висках и затылке
-    if (!o.bald) head.add(part(cowl('hair', [[0.36, -0.28], [0.405, -0.14], [0.425, 0.0], [0.415, 0.14], [0.36, 0.28], [0.2, 0.41], [0.001, 0.45]], Math.PI * 0.32, 0.1), hair, { map: hairTex(), outline: false }));
+    // Бороды и усы — по «зерну»: половина бритых, остальные с усами или бородой
+    head.add(folkHead({ v: o.v, skin, hair: o.hair ?? HAIRS[Math.floor(o.v * 13) % HAIRS.length], covered: o.bald, woman: o.woman, beard: o.woman ? 0 : o.v > 0.8 ? 2 : o.v > 0.55 ? 1 : 0, whisker: !o.woman && o.v > 0.3 }));
   }
   const arms: THREE.Group[] = [];
   const hands: THREE.Group[] = [];
@@ -459,7 +467,8 @@ export function infantry(B: THREE.Group, o: InfOpts): Rig {
     elbow.rotation.x = o.bend[i];
     arm.add(elbow);
     elbow.add(part(limb(0.066, 0.05, 0.3, 0.14), o.sleeve, { map: o.sleeveMap ?? cloth, outline: false }));
-    elbow.add(part(G.torus(0.055, 0.016, Math.PI * 2, 4, 12), 0x5a3a22, { pos: [0, -0.27, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
+    // Манжета
+    elbow.add(part(lathe('infCuff', [[0.046, -0.302], [0.06, -0.3], [0.066, -0.262], [0.064, -0.222], [0.052, -0.21]], 12), shade(o.sleeve, 0.72), { map: o.sleeveMap ?? cloth, outline: false }));
     const held = fine() ? (o.hold?.[i] ?? 0) : 0;
     elbow.add(part(held ? palmStub(1) : handShape(1), skin, { pos: [0, -0.31, 0], rot: [0, s < 0 ? Math.PI : 0, 0], outline: false }));
     const hand = new THREE.Group();
@@ -504,11 +513,18 @@ function scabbard(len = 0.55): THREE.Group {
   return g;
 }
 
+/** Звезда дома на груди (та же, что на знамёнах): лучи ложатся по выпуклости торса. */
+const chestStar = (r: number, w: number, d: number) => cached(`chestStar|${r}|${w}|${d}`, () => {
+  const g = plate(`chestStarFlat${r}`, STAR8(r, r * 0.455), 0.012, 0.003).clone(), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + torsoFrontZ(p.getX(i), 0.48 + p.getY(i), w, d) + 0.008);
+  return g;
+});
+
 /** Копейщик: стёганка, сюрко в цвет хозяина с гербом, кольчужный капюшон и шлем-шапель, круглый щит, копьё. */
 function buildSpearman(B: THREE.Group, color: number, v = Math.random()): Rig {
   const r = infantry(B, { tunic: color, sleeve: 0xc8b48a, sleeveMap: quiltTex(), legs: 0x5a4a3a, boots: 0x3a2a1e, bend: [-0.35, -0.3], v, bald: true, hold: [0, 0.03], skirt: shade(color, 0.85) });
   // Герб на груди
-  r.torso.add(part(plate('emb', [[0, 0.14], [0.11, 0], [0, -0.14], [-0.11, 0]], 0.02, 0.005), GOLD, { pos: [0, 0.48, 0.255], metal: 0.8, outline: false }));
+  r.torso.add(part(chestStar(0.12, 1, 1.08), GOLD, { pos: [0, 0.48, 0], metal: 0.8, rough: 0.35, outline: false }));
   // Наплечники
   for (const s of [-1, 1]) r.torso.add(part(G.halfSphere(0.12), STEEL, { pos: [s * 0.34, 0.66, 0], scale: [1.1, 0.7, 1.1], rot: [0, 0, s * -0.3], metal: 0.8, map: metalTex(), outline: false }));
   // Кольчужный капюшон и шапель
@@ -519,11 +535,14 @@ function buildSpearman(B: THREE.Group, color: number, v = Math.random()): Rig {
     r.head.add(part(lathe('kettle', [[0.62, 0.04], [0.6, 0.08], [0.46, 0.14], [0.44, 0.3], [0.36, 0.45], [0.18, 0.54], [0, 0.56]], 18), STEEL, { pos: [0, 0.06, 0], metal: 0.85, map: metalTex(), outline: false }));
     r.head.add(part(G.torus(0.45, 0.02, Math.PI * 2, 4, 20), shade(STEEL, 0.8), { pos: [0, 0.22, 0], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
   } else if (hv === 1) {
-    // Остроконечный шлем с наносником и клёпаными полосами
-    r.head.add(part(lathe('nasal', [[0.47, 0.06], [0.47, 0.14], [0.44, 0.32], [0.32, 0.5], [0.14, 0.64], [0, 0.7]], 16), STEEL, { metal: 0.85, map: metalTex(), outline: false }));
-    r.head.add(part(G.torus(0.47, 0.025, Math.PI * 2, 4, 20), shade(STEEL, 0.75), { pos: [0, 0.08, 0], rot: [Math.PI / 2, 0, 0], metal: 0.8, outline: false }));
-    r.head.add(part(G.box(0.07, 0.3, 0.05), shade(STEEL, 0.85), { pos: [0, -0.04, 0.46], metal: 0.85, outline: false }));
-    if (fine()) for (let i = 0; i < 4; i++) r.head.add(part(G.box(0.04, 0.5, 0.03), shade(STEEL, 0.7), { pos: [Math.sin((i * Math.PI) / 2) * 0.36, 0.36, Math.cos((i * Math.PI) / 2) * 0.36], rot: [Math.cos((i * Math.PI) / 2) * -0.62, 0, Math.sin((i * Math.PI) / 2) * 0.62], metal: 0.8, outline: false }));
+    // Остроконечный шлем с наносником и клёпаными полосами по швам
+    const cone: [number, number][] = [[0.462, 0.04], [0.472, 0.1], [0.462, 0.2], [0.43, 0.33], [0.34, 0.49], [0.2, 0.62], [0.07, 0.71], [0.001, 0.73]];
+    r.head.add(part(lathe('nasal2', cone, 20), STEEL, { metal: 0.85, map: metalTex(), outline: false }));
+    r.head.add(part(lathe('nasalBand', [[0.466, 0.035], [0.486, 0.045], [0.486, 0.125], [0.466, 0.135]], 22), shade(STEEL, 0.72), { metal: 0.82, rough: 0.35, outline: false }));
+    const rib = cone.slice(2).map(([a, y]): [number, number] => [a + 0.012, y + 0.004]);
+    for (let i = 0; i < 4; i++) r.head.add(part(lathe('nasalRib', rib, 2, -0.075, 0.15), shade(STEEL, 0.72), { rot: [0, (i * Math.PI) / 2, 0], metal: 0.82, rough: 0.35, side: THREE.DoubleSide, outline: false }));
+    r.head.add(part(plate('nasalBar', [[-0.034, 0.1], [0.034, 0.1], [0.026, -0.05], [0.046, -0.13], [0, -0.17], [-0.046, -0.13], [-0.026, -0.05]], 0.03, 0.009), shade(STEEL, 0.72), { pos: [0, 0, 0.482], rot: [0.02, 0, 0], metal: 0.82, rough: 0.35, outline: false }));
+    if (fine()) for (let i = 0; i < 12; i++) r.head.add(part(G.sphere(0.014, 5, 4), GOLD, { pos: [Math.sin((i + 0.5) * 0.5236) * 0.488, 0.085, Math.cos((i + 0.5) * 0.5236) * 0.488], metal: 0.85, outline: false }));
   } else {
     // Круглый шлем-цервельер с назатыльником и плюмажем-кисточкой в цвет хозяина
     r.head.add(part(lathe('cerv', [[0.475, 0.1], [0.47, 0.16], [0.44, 0.3], [0.33, 0.46], [0.16, 0.55], [0, 0.57]], 16), STEEL, { metal: 0.88, map: metalTex(), outline: false }));
@@ -565,9 +584,8 @@ function buildBowman(B: THREE.Group, color: number, v = Math.random()): Rig {
   // Шнуровка куртки
   if (fine()) for (let i = 0; i < 4; i++) r.torso.add(part(G.box(0.1, 0.012, 0.012), 0xd8c8a0, { pos: [0, 0.25 + i * 0.1, 0.25], rot: [0, 0, (i % 2 ? 1 : -1) * 0.4], outline: false }));
   // Капюшон с длинным хвостом и накидка на плечи
-  r.head.add(part(cowl('hood', [[0.35, -0.48], [0.43, -0.27], [0.455, 0.0], [0.45, 0.16]], Math.PI * 0.29), color, { map: clothTex(), outline: false }));
-  r.head.add(part(lathe('hoodTop', [[0.45, 0.1], [0.45, 0.2], [0.35, 0.38], [0.16, 0.49], [0, 0.51]], 16), color, { map: clothTex(), outline: false }));
-  r.head.add(part(tube('liripipe', [[0, 0.4, -0.3], [0, 0.2, -0.55], [0, -0.2, -0.62], [0, -0.6, -0.55]], 0.09, 0.03, 6, 10), color, { map: clothTex(), outline: false }));
+  r.head.add(archerHood(color));
+  r.torso.add(part(lathe('bowCollar', [[0.27, 0.66], [0.235, 0.72], [0.205, 0.79], [0.2, 0.86]], 18), color, { map: clothTex(), side: THREE.DoubleSide, outline: false }));
   // Короткая оплечье-пелерина с фестонами по краю (ложится на плечи, а не торчит конусом)
   r.torso.add(part(foldedSkirt(0.2, 0.39, 0.24, 12, 0.03), color, { pos: [0, 0.69, -0.01], scale: [1, 1, 0.86], map: clothTex(), outline: false }));
   r.torso.add(part(skirtBand(0.2, 0.39, 0.24, 12, 0.03, 0.88, 1, 0, Math.PI * 2, 0.007), shade(color, 0.7), { pos: [0, 0.69, -0.01], scale: [1, 1, 0.86], outline: false }));
@@ -623,180 +641,191 @@ function buildBowman(B: THREE.Group, color: number, v = Math.random()): Rig {
   return r;
 }
 
-/** Рыцарь на коне: боевой конь с попоной и налобником, всадник в латах и сюрко, топфхельм с плюмажем, каплевидный щит и меч. */
-function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[], lows: THREE.Group[] = []): { armR: THREE.Group; armL: THREE.Group; head: THREE.Group; neck: THREE.Group; hhead: THREE.Group; rider: THREE.Group; tail: THREE.Group } {
-  const horse = 0x6a4a32;
-  const mane = 0x2a1a10;
-  const hide = hideTex();
-  const cloth = clothTex();
-  // Туловище коня: бочка, круп и грудь
-  B.add(part(lathe('horse', [[0, -0.84], [0.2, -0.8], [0.33, -0.64], [0.37, -0.42], [0.35, -0.12], [0.33, 0.12], [0.36, 0.4], [0.33, 0.62], [0.2, 0.78], [0, 0.82]], 18), horse, { pos: [0, 1.15, 0], rot: [Math.PI / 2, 0, 0], scale: [0.82, 1, 1], map: hide, outline: false }));
-  B.add(part(G.sphere(0.34, 14, 10), horse, { pos: [0, 1.2, -0.5], scale: [0.86, 0.95, 1.05], map: hide, outline: false }));
-  B.add(part(G.sphere(0.32, 14, 10), horse, { pos: [0, 1.17, 0.48], scale: [0.8, 0.95, 1], map: hide, outline: false }));
-  // Попона с золотой каймой
-  B.add(part(foldedSkirt(0.43, 0.5, 0.55, 16, 0.035), color, { pos: [0, 1.0, -0.02], scale: [0.92, 1, 1.72], map: cloth, outline: false }));
-  B.add(part(G.torus(0.5, 0.025, Math.PI * 2, 4, 28), GOLD, { pos: [0, 0.73, -0.02], rot: [Math.PI / 2, 0, 0], scale: [0.92, 1.72, 1], metal: 0.8, outline: false }));
-  if (fine()) for (const s of [-1, 1]) {
-    B.add(part(plate('kiteSmall', [[0, 0.16], [0.12, 0.12], [0.12, 0], [0, -0.18], [-0.12, 0], [-0.12, 0.12]], 0.02, 0.006), GOLD, { pos: [s * 0.44, 1.02, -0.1], rot: [0, s * Math.PI / 2, 0], metal: 0.8, outline: false }));
-  }
-  // Седло, стремена
-  B.add(part(block(0.4, 0.08, 0.55, 0.02), 0x5a3a22, { pos: [0, 1.53, -0.05], map: leatherTex(), outline: false }));
-  B.add(part(G.box(0.34, 0.16, 0.06), 0x5a3a22, { pos: [0, 1.57, -0.3], rot: [-0.3, 0, 0], map: leatherTex(), outline: false }));
-  B.add(part(G.box(0.22, 0.12, 0.06), 0x5a3a22, { pos: [0, 1.58, 0.2], rot: [0.3, 0, 0], map: leatherTex(), outline: false }));
-  // Шея и голова коня
-  const neck = new THREE.Group();
-  neck.userData.anim = true;
-  neck.position.set(0, 1.3, 0.6);
-  neck.add(part(limb(0.21, 0.13, 0.66, 0.08), horse, { rot: [Math.PI + 0.6, 0, 0], scale: [0.75, 1, 1], map: hide, outline: false }));
-  // Голова коня — своя кость на макушке шеи: череп вдоль −y, морда, ноздри, глаза, уши, налобник и уздечка
-  const hhead = new THREE.Group();
-  hhead.userData.anim = true;
-  hhead.position.set(0, 0.55, 0.36);
-  hhead.rotation.x = -0.72;
-  neck.add(hhead);
-  hhead.add(part(limb(0.15, 0.09, 0.56, 0.05), horse, { scale: [0.7, 1, 0.95], map: hide, outline: false }));
-  hhead.add(part(G.sphere(0.13, 12, 8), horse, { pos: [0, -0.06, -0.02], scale: [0.78, 1, 1.05], map: hide, outline: false }));
-  hhead.add(part(G.sphere(0.1, 10, 8), shade(horse, 0.82), { pos: [0, -0.56, -0.01], scale: [0.8, 0.85, 1.1], outline: false }));
-  // Нижняя челюсть и щёки
-  hhead.add(part(G.sphere(0.1, 10, 8), horse, { pos: [0, -0.2, -0.07], scale: [0.95, 1.3, 0.8], map: hide, outline: false }));
-  for (const s of [-1, 1]) {
-    hhead.add(part(G.sphere(0.034, 8, 6), 0x0a0806, { pos: [s * 0.1, -0.14, 0.05], outline: false }));
-    hhead.add(part(G.sphere(0.012, 5, 4), 0xffffff, { pos: [s * 0.122, -0.13, 0.07], outline: false }));
-    hhead.add(part(G.cone(0.045, 0.18, 6), horse, { pos: [s * 0.065, 0.1, -0.02], rot: [-0.25, 0, s * -0.3], map: hide, outline: false }));
-    hhead.add(part(G.cone(0.025, 0.12, 5), 0x3a2416, { pos: [s * 0.065, 0.09, 0.0], rot: [-0.25, 0, s * -0.3], outline: false }));
-    hhead.add(part(G.sphere(0.022, 6, 4), 0x0a0806, { pos: [s * 0.045, -0.64, 0.04], outline: false }));
-    // Кольца удил
-    hhead.add(part(G.torus(0.035, 0.008, Math.PI * 2, 4, 10), IRON, { pos: [s * 0.075, -0.52, -0.05], rot: [0, Math.PI / 2, 0], metal: 0.8, outline: false }));
-  }
-  // Налобник (шанфрон) на лицевой стороне, оголовье
-  hhead.add(part(plate('chanfron', [[-0.09, 0.08], [0.09, 0.08], [0.07, -0.3], [0.035, -0.44], [-0.035, -0.44], [-0.07, -0.3]], 0.02, 0.006), STEEL, { pos: [0, -0.04, 0.085], rot: [0.06, 0, 0], metal: 0.88, map: metalTex(), outline: false }));
-  hhead.add(part(G.cone(0.025, 0.1, 6), GOLD, { pos: [0, -0.02, 0.11], rot: [Math.PI / 2, 0, 0], metal: 0.85, outline: false }));
-  hhead.add(part(G.torus(0.1, 0.012, Math.PI * 2, 4, 14), 0x3a2414, { pos: [0, -0.02, 0], rot: [Math.PI / 2, 0, 0], scale: [0.85, 1.1, 1], outline: false }));
-  hhead.add(part(G.torus(0.085, 0.011, Math.PI * 2, 4, 14), 0x3a2414, { pos: [0, -0.47, 0.0], rot: [Math.PI / 2, 0, 0], scale: [0.95, 1.15, 1], outline: false }));
-  for (const s of [-1, 1]) neck.add(part(tube(`rein${s}`, [[s * 0.08, 0.14, 0.72], [s * 0.15, 0.15, 0.35], [s * 0.16, 0.3, -0.05]], 0.008, 0.008, 3, 6), 0x3a2414, { outline: false }));
-  // Грива
-  if (fine()) for (let i = 0; i < 5; i++) {
-    const t = i / 4;
-    neck.add(part(strands('mane', 7, 0.2, 0.025, 0.1, { fan: 0.15, curl: 0.1 }), mane, { pos: [-0.05, 0.08 + t * 0.48, -0.08 + t * 0.32], rot: [0, 0, -0.5], outline: false }));
-  } else neck.add(part(G.box(0.05, 0.5, 0.18), mane, { pos: [-0.02, 0.32, 0.06], rot: [0.6, 0, 0], outline: false }));
-  hhead.add(part(strands('forelock', 5, 0.14, 0.02, 0.08), mane, { pos: [0, 0.07, 0.07], rot: [0.5, 0, 0], outline: false }));
-  B.add(neck);
-  // Хвост — своя кость у репицы: на ходу приподнимается и покачивается, на месте помахивает
-  const tail = new THREE.Group();
-  tail.userData.anim = true;
-  tail.position.set(0, 1.3, -0.82);
-  tail.add(part(tube('tail', [[0, 0, 0], [0, -0.08, -0.18], [0, -0.35, -0.28], [0, -0.68, -0.24]], 0.085, 0.03, 6, 10), mane, { outline: false }));
-  if (fine()) tail.add(part(strands('tailEnd', 8, 0.3, 0.025, 0.12, { fan: 0.15 }), mane, { pos: [0, -0.6, -0.24], outline: false }));
-  B.add(tail);
-  // Нагрудник коня (пейтраль) с золотым кантом и умбоном
-  B.add(part(lathe('peytral', [[0.35, 0.16], [0.375, 0.02], [0.37, -0.12], [0.34, -0.24]], 12, -1.05, 2.1), STEEL, { pos: [0, 1.04, 0.47], scale: [0.86, 1, 1], metal: 0.85, map: metalTex(), outline: false, side: THREE.DoubleSide }));
-  B.add(part(G.torus(0.35, 0.014, 2.1, 4, 14), GOLD, { pos: [0, 0.8, 0.47], rot: [Math.PI / 2, 0, Math.PI / 2 - 1.05], scale: [0.86, 1, 1], metal: 0.85, outline: false }));
-  B.add(part(G.sphere(0.045, 8, 6), GOLD, { pos: [0, 1.06, 0.85], scale: [1, 1, 0.6], metal: 0.85, outline: false }));
-  // Ноги: бедро, пясть, щётка над копытом, копыто
-  for (const [x, z] of [[-0.19, 0.46], [0.19, 0.46], [-0.19, -0.5], [0.19, -0.5]]) {
-    const hind = z < 0;
-    const leg = new THREE.Group();
-    leg.userData.anim = true;
-    leg.position.set(x, 0.92, z);
-    leg.add(part(limb(hind ? 0.14 : 0.12, 0.068, 0.44, 0.18), horse, { map: hide, outline: false }));
-    // Пясть с копытом — своя кость: нога сгибается в запястье (скакательном суставе)
-    const low = new THREE.Group();
-    low.userData.anim = true;
-    low.position.set(0, -0.44, hind ? -0.03 : 0);
-    leg.add(low);
-    low.add(part(G.sphere(0.066, 8, 6), horse, { map: hide, outline: false }));
-    low.add(part(limb(0.058, 0.05, 0.34, 0.05), horse, { map: hide, outline: false }));
-    low.add(part(G.sphere(0.065, 8, 6), shade(horse, 0.9), { pos: [0, -0.34, 0], outline: false }));
-    if (fine()) low.add(part(G.cone(0.08, 0.1, 8), 0xe8dcc8, { pos: [0, -0.38, 0], rot: [Math.PI, 0, 0], outline: false }));
-    low.add(part(G.cyl(0.065, 0.085, 0.1, 10), 0x2a2420, { pos: [0, -0.43, 0.01], outline: false }));
-    B.add(leg);
-    legs.push(leg);
-    lows.push(low);
-  }
+/** Выпуклая пластина: края по x отогнуты назад (щиты, гербы на них). */
+function bowed(key: string, pts: [number, number][], thick: number, bevel: number, k: number, z = 0): THREE.BufferGeometry {
+  return cached(`bowed|${key}`, () => {
+    // Сетка по контуру: полосы по высоте от левого края к правому — плоская пластина гнулась бы гранями
+    const ys = pts.map((q) => q[1]), y0 = Math.min(...ys), y1 = Math.max(...ys), n = fine() ? 22 : 10, m = fine() ? 10 : 4;
+    const span = (y: number): [number, number] => {
+      let a = 9, b = -9;
+      for (let i = 0; i < pts.length; i++) {
+        const [p, q] = [pts[i], pts[(i + 1) % pts.length]];
+        if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue;
+        const x = p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]);
+        a = Math.min(a, x);
+        b = Math.max(b, x);
+      }
+      return a > b ? [0, 0] : [a, b];
+    };
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], w = m + 1;
+    for (const f of [1, -1]) {
+      const base = pos.length / 3;
+      for (let r = 0; r <= n; r++) {
+        const y = y1 + (y0 - y1) * Math.min(0.9995, Math.max(0.0005, r / n)), [a, b] = span(y);
+        for (let c = 0; c <= m; c++) {
+          const x = a + (b - a) * (c / m), rim = c === 0 || c === m || r === 0 || r === n ? bevel : 0;
+          pos.push(x, y, z - k * x * x + (f * thick) / 2 - f * rim);
+          uv.push(x * 1.4 + 0.5, y * 1.4);
+        }
+      }
+      for (let r = 0; r < n; r++) for (let c = 0; c < m; c++) {
+        const q = base + r * w + c;
+        if (f > 0) idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
+        else idx.push(q, q + 1, q + w, q + 1, q + w + 1, q + w);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/** Рыцарь на коне: боевой конь (`steed.ts`) и всадник — латы, сюрко со звездой, шлем с латунным крестом, намётом и плюмажем, щит и меч. */
+function buildKnight(B: THREE.Group, color: number, legs: THREE.Group[], lows: THREE.Group[] = [], v = Math.random()): { armR: THREE.Group; armL: THREE.Group; head: THREE.Group; neck: THREE.Group; hhead: THREE.Group; rider: THREE.Group; tail: THREE.Group } {
+  const cloth = clothTex(), leather = leatherTex();
+  const st = buildSteed(B, color, v);
+  legs.push(...st.legs);
+  lows.push(...st.lows);
   // Всадник в пропорциях героя
   const rider = new THREE.Group();
   rider.userData.anim = true;
   rider.position.set(0, 1.66, -0.05);
   rider.scale.setScalar(0.8);
   B.add(rider);
-  const steel = metalTex();
-  rider.add(part(torsoShape(1, 1.08), STEEL, { map: steel, metal: 0.8, outline: false }));
-  rider.add(part(torsoShape(1.04, 1.14), color, { pos: [0, -0.02, 0], scale: [1, 0.86, 1], map: cloth, outline: false }));
-  rider.add(part(foldedSkirt(0.3, 0.44, 0.42, 12, 0.03), color, { pos: [0, -0.12, 0], scale: [1, 1, 0.9], map: cloth, outline: false }));
-  rider.add(part(G.cyl(0.272, 0.272, 0.08, 18), 0x3a2414, { pos: [0, 0.1, 0], scale: [1.07, 1, 0.9], map: leatherTex(), outline: false }));
-  // Крест на сюрко
-  rider.add(part(G.box(0.08, 0.34, 0.02), GOLD, { pos: [0, 0.44, 0.27], metal: 0.8, outline: false }));
-  rider.add(part(G.box(0.26, 0.08, 0.02), GOLD, { pos: [0, 0.5, 0.27], metal: 0.8, outline: false }));
-  for (const s of [-1, 1]) rider.add(part(G.halfSphere(0.13), STEEL, { pos: [s * 0.34, 0.66, 0], scale: [1.1, 0.7, 1.1], rot: [0, 0, s * -0.35], metal: 0.85, map: steel, outline: false }));
-  rider.add(part(G.cyl(0.13, 0.16, 0.14, 12), STEEL, { pos: [0, 0.8, 0], metal: 0.85, map: steel, outline: false }));
-  // Ноги в латах вдоль боков коня
+  const steel = metalTex(), dark = shade(STEEL, 0.78);
+  const S = { map: steel, metal: 0.82, rough: 0.32, outline: false } as const;
+  const gilt = { metal: 0.85, rough: 0.3, outline: false } as const;
+  // Под сюрко — кираса (видна в пройме), сюрко на всю грудь, подол с каймой
+  rider.add(part(torsoShape(1, 1.08), STEEL, S));
+  rider.add(part(torsoShape(1.05, 1.15), color, { map: cloth, outline: false }));
+  rider.add(part(foldedSkirt(0.29, 0.45, 0.36, 9, 0.034), color, { pos: [0, -0.02, 0], scale: [1, 1, 0.92], map: cloth, outline: false }));
+  rider.add(part(skirtBand(0.29, 0.45, 0.36, 9, 0.034, 0.86, 1.01, 0, Math.PI * 2, 0.008), GOLD, { pos: [0, -0.02, 0], scale: [1, 1, 0.92], map: cloth, outline: false }));
+  rider.add(part(lathe('knBelt', [[0.3, 0], [0.318, 0.02], [0.316, 0.06], [0.298, 0.08]], 24), 0x3a2414, { pos: [0, -0.01, 0], scale: [1.02, 1, 0.94], map: leather, outline: false }));
+  rider.add(part(G.torus(0.036, 0.011, Math.PI * 2, 6, 14), GOLD, { pos: [0, 0.03, 0.306], ...gilt }));
+  // Звезда хозяина на груди — та же, что на знамёнах
+  rider.add(part(chestStar(0.145, 1.05, 1.15), GOLD, { pos: [0, 0.48, 0], ...gilt }));
+  // Горжет и наплечники в три ламы с золотым кантом
+  rider.add(part(lathe('knGorget', [[0.2, 0.66], [0.19, 0.74], [0.15, 0.8], [0.14, 0.88], [0.155, 0.895]], 24), STEEL, { ...S, scale: [1.05, 1, 0.92] }));
   for (const s of [-1, 1]) {
-    rider.add(part(tube(`kthigh2${s}`, [[s * 0.17, 0, 0.02], [s * 0.42, -0.12, 0.3], [s * 0.55, -0.2, 0.42]], 0.11, 0.08, 8, 6), STEEL, { map: steel, metal: 0.8, outline: false }));
-    rider.add(part(G.sphere(0.09, 8, 6), STEEL, { pos: [s * 0.55, -0.2, 0.44], metal: 0.85, outline: false }));
-    rider.add(part(tube(`kshin2${s}`, [[s * 0.55, -0.2, 0.42], [s * 0.58, -0.48, 0.3], [s * 0.6, -0.72, 0.2]], 0.075, 0.06, 8, 6), STEEL, { map: steel, metal: 0.8, outline: false }));
-    rider.add(part(footShape(0.95), STEEL, { pos: [s * 0.6, -0.74, 0.18], metal: 0.8, outline: false }));
-    // Стремя на путлище от седла
-    rider.add(part(tube(`stirstrap${s}`, [[s * 0.33, -0.16, -0.02], [s * 0.5, -0.5, 0.1], [s * 0.6, -0.8, 0.16]], 0.014, 0.014, 3, 4), 0x3a2414, { outline: false }));
-    rider.add(part(G.torus(0.075, 0.014, Math.PI * 2, 4, 10), IRON, { pos: [s * 0.6, -0.83, 0.18], rot: [0, Math.PI / 2, 0], scale: [1, 0.7, 1], metal: 0.85, outline: false }));
+    for (let i = 0; i < 3; i++) rider.add(part(lathe(`knPauld${i}`, [[0.142 - i * 0.008, -0.02], [0.14 - i * 0.008, 0.045], [0.1, 0.1], [0.045, 0.128], [0, 0.133]], 22), i % 2 ? dark : STEEL, { ...S, pos: [s * (0.315 + i * 0.02), 0.625 - i * 0.05, 0], rot: [0, 0, -s * (0.5 + i * 0.1)], scale: [1, 1, 1.05] }));
+    rider.add(part(G.torus(0.126, 0.011, Math.PI * 2, 6, 24), GOLD, { pos: [s * 0.342, 0.51, 0], rot: [Math.PI / 2, -s * 0.7, 0], scale: [1, 1.05, 1], ...gilt }));
   }
-  // Топфхельм с прорезью и плюмажем
+  // Ноги в латах вдоль боков коня: набедренник, наколенник с раковиной, поножи, сабатон
+  for (const s of [-1, 1]) {
+    rider.add(part(tube(`kthigh3${s}`, [[s * 0.16, 0.0, 0.0], [s * 0.36, -0.06, 0.2], [s * 0.53, -0.18, 0.42]], 0.115, 0.084, 12, 10), STEEL, S));
+    rider.add(part(lathe('knCop', [[0, -0.1], [0.07, -0.07], [0.105, 0], [0.07, 0.07], [0, 0.1]], 16), STEEL, { ...S, pos: [s * 0.55, -0.2, 0.44], rot: [0.5, 0, s * 0.35] }));
+    rider.add(part(lathe('knFan', [[0.098, 0], [0.1, 0.008], [0.085, 0.014], [0.04, 0.03], [0, 0.034]], 18), dark, { ...S, pos: [s * 0.632, -0.2, 0.43], rot: [0, 0, -s * Math.PI / 2] }));
+    rider.add(part(G.sphere(0.02, 8, 6), GOLD, { pos: [s * 0.668, -0.2, 0.43], ...gilt }));
+    rider.add(part(tube(`kshin3${s}`, [[s * 0.55, -0.24, 0.42], [s * 0.6, -0.4, 0.33], [s * 0.6, -0.56, 0.26], [s * 0.6, -0.74, 0.2]], 0.088, 0.056, 12, 12), STEEL, S));
+    rider.add(part(footShape(0.95), dark, { ...S, pos: [s * 0.6, -0.76, 0.18] }));
+    // Стремя на путлище от седла, шпора
+    rider.add(part(tube(`stirstrap${s}`, [[s * 0.36, -0.16, -0.02], [s * 0.5, -0.5, 0.1], [s * 0.6, -0.8, 0.16]], 0.014, 0.014, 4, 6), 0x3a2414, { outline: false }));
+    rider.add(part(G.torus(0.082, 0.014, Math.PI * 2, 5, 14), IRON, { pos: [s * 0.6, -0.84, 0.2], rot: [0, Math.PI / 2, 0], scale: [1, 0.72, 1], metal: 0.85, outline: false }));
+    if (fine()) rider.add(part(G.cone(0.014, 0.1, 6), GOLD, { pos: [s * 0.6, -0.76, 0.05], rot: [-Math.PI / 2 - 0.2, 0, 0], ...gilt }));
+  }
+  // Шлем: сахарная голова с ребром, латунный крест со смотровой щелью, дыхала, валик-бурлет, намёт и плюмаж
   const head = new THREE.Group();
   head.userData.anim = true;
   head.position.y = 1.0;
   head.scale.setScalar(0.43);
-  head.add(part(lathe('greathelm', [[0.4, -0.5], [0.44, -0.3], [0.45, 0.0], [0.44, 0.22], [0.4, 0.38], [0.22, 0.46], [0, 0.47]], 18), STEEL, { metal: 0.9, map: steel, outline: false }));
-  head.add(part(G.box(0.62, 0.05, 0.06), 0x101014, { pos: [0, 0.06, 0.42], outline: false }));
-  head.add(part(G.box(0.07, 0.6, 0.04), shade(STEEL, 0.85), { pos: [0, -0.1, 0.44], metal: 0.85, outline: false }));
-  if (fine()) for (let i = 0; i < 6; i++) head.add(part(G.sphere(0.018, 5, 4), 0x101014, { pos: [0.12 + (i % 3) * 0.06, -0.12 - Math.floor(i / 3) * 0.07, 0.42], outline: false }));
-  head.add(part(G.torus(0.45, 0.025, Math.PI * 2, 4, 20), GOLD, { pos: [0, 0.3, 0], rot: [Math.PI / 2, 0, 0], metal: 0.85, outline: false }));
-  head.add(part(G.cyl(0.05, 0.07, 0.14, 8), GOLD, { pos: [0, 0.5, 0], metal: 0.85, outline: false }));
-  head.add(part(strands('plume', 9, 0.55, 0.05, 0.3, { fan: 0.3, curl: 0.4 }), color, { pos: [0, 0.56, 0], rot: [-2.5, 0, 0], map: cloth, outline: false }));
+  const helm = (key: string, prof: [number, number][], a0 = -Math.PI, a1 = Math.PI) => cached(`knHelm|${key}`, () => {
+    const n = fine() ? 32 : 16, m = prof.length;
+    return sheet(`knHelm|${key}|${n}`, n, m - 1, (u, q) => {
+      const [r, y] = prof[Math.round((1 - q) * (m - 1))], a = a0 + (a1 - a0) * u, f = Math.max(0, Math.cos(a));
+      const keel = 0.055 * Math.max(0, 1 - Math.abs(a) / 0.7) * Math.min(1, r / 0.3);
+      return [Math.sin(a) * r * 0.94, y, Math.cos(a) * r + keel * f];
+    }, [4, 2]);
+  });
+  head.add(part(helm('bowl', [[0.36, -0.56], [0.4, -0.46], [0.435, -0.28], [0.445, -0.05], [0.44, 0.14], [0.415, 0.3], [0.35, 0.45], [0.24, 0.56], [0.11, 0.625], [0.001, 0.645]]), STEEL, S));
+  head.add(part(helm('sight', [[0.449, 0.045], [0.449, 0.1]], -1.02, 1.02), 0x0c0c10, { outline: false }));
+  for (const y of [0.025, 0.122]) head.add(part(helm(`bar${y}`, [[0.446, y - 0.022], [0.458, y], [0.446, y + 0.022]], -1.15, 1.15), GOLD, gilt));
+  head.add(part(helm('keel', [[0.405, -0.46], [0.452, -0.26], [0.458, -0.05], [0.456, 0.14], [0.43, 0.3], [0.365, 0.45]], -0.085, 0.085), GOLD, gilt));
+  if (fine()) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) {
+    const a = s * (0.24 + (i % 3) * 0.13), y = -0.1 - Math.floor(i / 3) * 0.085;
+    head.add(part(G.sphere(0.017, 5, 4), 0x0c0c10, { pos: [Math.sin(a) * 0.42, y, Math.cos(a) * 0.446 + 0.036 * Math.max(0, 1 - Math.abs(a) / 0.7)], outline: false }));
+  }
+  // Бурлет: два жгута — цвет хозяина и золото
+  for (const k of [0, 1]) {
+    const pts: [number, number, number][] = [];
+    for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2, w = a * 7 + k * Math.PI; pts.push([Math.sin(a) * (0.405 + Math.cos(w) * 0.024) * 0.94, 0.335 + Math.sin(w) * 0.026, Math.cos(a) * (0.405 + Math.cos(w) * 0.024)]); }
+    head.add(part(tube(`knTorse${k}`, pts, 0.034, 0.034, 6, fine() ? 90 : 30), k ? GOLD : color, k ? { map: cloth, outline: false } : { map: cloth, outline: false }));
+  }
+  // Намёт: ткань спадает с затылка на плечи, край резной
+  // (складки глубже книзу, край — пять острых языков с золотой каймой, изнанка золотая)
+  const mantle = (key: string, q0: number, q1: number, nq: number, off: number) => sheet(`knMantle|${key}|${DETAIL.level}`, fine() ? 40 : 15, nq, (u, qq) => {
+    const q = q0 + (q1 - q0) * qq, k = u * 2 - 1, a = Math.PI + k * 1.3;
+    const tongue = Math.abs(Math.sin(u * Math.PI * 5)), L = 0.42 + 0.3 * tongue ** 0.75 - 0.06 * k * k;
+    const fold = Math.cos(u * Math.PI * 10) * 0.03 * Math.min(1, q * 1.6);
+    const r = 0.432 + 0.03 * Math.sin(q * 2.4) + 0.13 * q ** 2.2 + fold + off;
+    return [Math.sin(a) * r * 0.97, 0.33 - q * L, Math.cos(a) * r];
+  }, [3, 1.5]);
+  head.add(part(mantle('cloth', 0, 1, fine() ? 9 : 5, 0), shade(color, 0.94), { map: cloth, outline: false }));
+  head.add(part(mantle('lining', 0, 1, fine() ? 9 : 5, -0.012), GOLD, { map: cloth, side: THREE.BackSide, outline: false }));
+  head.add(part(mantle('hem', 0.9, 1.005, 1, 0.006), GOLD, { map: cloth, metal: 0.3, rough: 0.5, side: THREE.DoubleSide, outline: false }));
+  head.add(part(lathe('knSocket', [[0.075, 0], [0.05, 0.05], [0.045, 0.1], [0.06, 0.14]], 12), GOLD, { pos: [0, 0.62, 0], ...gilt }));
+  // Перья плюмажа: пышные, дугой назад
+  head.add(part(lockBundle('knPlume', Array.from({ length: fine() ? 9 : 5 }, (_, i) => {
+    const n = fine() ? 9 : 5, u = i / (n - 1) - 0.5, L = 1 - Math.abs(u) * 0.5;
+    return { pts: [[0, 0, 0], [u * 0.16, 0.24 * L, -0.02], [u * 0.36, 0.42 * L, -0.2], [u * 0.52, 0.34 * L, -0.46 * L], [u * 0.6, 0.06, -0.66 * L]] as [number, number, number][], facing: [u * 0.8, 1, -0.2] as [number, number, number], w: 0.17, thick: 0.75 };
+  })), shade(color, 1.12), { pos: [0, 0.72, 0], map: hairTex(), outline: false }));
   rider.add(head);
+  // Рука в латах: плечо, налокотник с раковиной, предплечье, раструб
+  const armour = (s: number) => {
+    const arm = new THREE.Group();
+    arm.userData.anim = true;
+    arm.position.set(s * 0.34, 0.6, 0);
+    arm.add(part(limb(0.09, 0.07, 0.32, 0.16), STEEL, S));
+    const el = new THREE.Group();
+    el.position.y = -0.32;
+    el.rotation.x = -0.6;
+    el.add(part(lathe('knElbow', [[0, -0.075], [0.055, -0.05], [0.083, 0], [0.055, 0.05], [0, 0.075]], 14), dark, S));
+    el.add(part(limb(0.07, 0.054, 0.28, 0.12), STEEL, S));
+    el.add(part(lathe('knCuff', [[0.056, -0.3], [0.064, -0.26], [0.088, -0.16], [0.09, -0.152], [0.08, -0.156]], 16), dark, S));
+    el.add(part(G.torus(0.088, 0.008, Math.PI * 2, 5, 18), GOLD, { pos: [0, -0.155, 0], rot: [Math.PI / 2, 0, 0], ...gilt }));
+    arm.add(el);
+    rider.add(arm);
+    return { arm, el };
+  };
+  const GAUNT = 0x6a6e78;
   // Левая рука держит поводья, щит на предплечье
-  const armL = new THREE.Group();
-  armL.userData.anim = true;
-  armL.position.set(-0.34, 0.6, 0);
+  const { arm: armL, el: elL } = armour(-1);
   armL.rotation.x = -0.7;
-  armL.add(part(limb(0.09, 0.068, 0.32, 0.16), STEEL, { map: steel, metal: 0.8, outline: false }));
-  const elL = new THREE.Group();
-  elL.position.y = -0.32;
-  elL.rotation.x = -0.6;
-  elL.add(part(limb(0.068, 0.052, 0.3, 0.12), STEEL, { map: steel, metal: 0.8, outline: false }));
-  elL.add(part(handShape(1.1), 0x5a5a62, { pos: [0, -0.31, 0], rot: [0, Math.PI, 0], metal: 0.7, outline: false }));
-  const kite = plate('kite', [[0, 0.48], [0.26, 0.4], [0.28, 0.05], [0, -0.58], [-0.28, 0.05], [-0.26, 0.4]], 0.05, 0.012);
+  elL.add(part(palmStub(1.1), GAUNT, { pos: [0, -0.31, 0], rot: [0, Math.PI, 0], metal: 0.7, outline: false }));
+  const lf = fistOn(0.02, GAUNT, true, [0, 0, 0], [0, -0.38, 0.01]);
+  lf.rotation.set(1.4, 0, 0);
+  elL.add(lf);
+  const kite: [number, number][] = [[-0.27, 0.42], [-0.13, 0.45], [0, 0.47], [0.13, 0.45], [0.27, 0.42], [0.285, 0.1], [0.23, -0.18], [0.12, -0.42], [0, -0.58], [-0.12, -0.42], [-0.23, -0.18], [-0.285, 0.1]];
+  const big = kite.map(([x, y]): [number, number] => [x * 1.09, y * 1.055]);
   const sh = new THREE.Group();
-  sh.add(part(kite, GOLD, { scale: [1.07, 1.05, 1], metal: 0.85, outline: false }));
-  sh.add(part(kite, color, { pos: [0, 0, 0.02], map: woodTex(), outline: false }));
-  sh.add(part(G.box(0.08, 0.7, 0.02), 0xf0e8d8, { pos: [0, -0.04, 0.05], outline: false }));
-  sh.add(part(G.box(0.4, 0.08, 0.02), 0xf0e8d8, { pos: [0, 0.18, 0.05], outline: false }));
-  sh.position.set(-0.14, -0.1, 0.02);
+  sh.add(part(bowed('kiteRim', big, 0.05, 0.012, 0.9), GOLD, gilt));
+  sh.add(part(bowed('kiteFace', kite, 0.05, 0.01, 0.9, 0.012), color, { map: woodTex(), outline: false }));
+  sh.add(part(bowed('kiteBack', kite, 0.03, 0.004, 0.9, -0.016), 0x6a4a2c, { map: woodTex(), outline: false }));
+  // Белая перевязь и звезда поверх неё
+  sh.add(part(bowed('kiteBend', [[-0.27, 0.42], [-0.09, 0.455], [0.262, -0.04], [0.19, -0.27]], 0.05, 0.004, 0.9, 0.018), 0xf0e8d8, { map: cloth, outline: false }));
+  sh.add(part(plate('kiteStar', STAR8(0.125, 0.055), 0.016, 0.004), GOLD, { pos: [0.01, 0.09, 0.05], ...gilt }));
+  if (fine()) for (const [x, y] of kite) sh.add(part(G.sphere(0.013, 5, 4), GOLD, { pos: [x * 1.045, y * 1.03, 0.03 - 0.9 * x * x], ...gilt }));
+  sh.position.set(-0.235, -0.15, 0.035);
   sh.rotation.set(1.3, -1.0, 0);
   elL.add(sh);
-  armL.add(elL);
-  rider.add(armL);
   // Правая рука с мечом
-  const armR = new THREE.Group();
-  armR.userData.anim = true;
-  armR.position.set(0.34, 0.6, 0);
-  armR.add(part(limb(0.09, 0.068, 0.32, 0.16), STEEL, { map: steel, metal: 0.8, outline: false }));
-  const elR = new THREE.Group();
-  elR.position.y = -0.32;
-  elR.rotation.x = -0.6;
-  elR.add(part(limb(0.068, 0.052, 0.3, 0.12), STEEL, { map: steel, metal: 0.8, outline: false }));
-  elR.add(part(handShape(1.1), 0x5a5a62, { pos: [0, -0.31, 0], metal: 0.7, outline: false }));
+  const { arm: armR, el: elR } = armour(1);
+  elR.add(part(palmStub(1.1), GAUNT, { pos: [0, -0.31, 0], metal: 0.7, outline: false }));
   const sword = new THREE.Group();
-  sword.add(part(blade(1.05, 0.085, 0.024, { taper: 0.6, tip: 0.16 }), 0xdde4ec, { pos: [0, 0.12, 0], metal: 0.95, outline: false }));
-  sword.add(part(block(0.36, 0.05, 0.06, 0.012), GOLD, { pos: [0, 0.1, 0], metal: 0.85, outline: false }));
-  sword.add(part(G.cyl(0.026, 0.026, 0.2, 6), 0x3a2414, { pos: [0, -0.02, 0], map: leatherTex(), outline: false }));
-  sword.add(part(G.sphere(0.045, 8, 6), GOLD, { pos: [0, -0.14, 0], metal: 0.85, outline: false }));
+  const bw = (u: number) => (u > 0.88 ? 0.036 * Math.sqrt(Math.max(0, (1 - u) / 0.12)) : 0.047 - 0.011 * u);
+  sword.add(part(forged('knSword', { c: (u) => [0, 0.12 + 1.05 * u], wl: bw, wr: bw, th: 0.022, fuller: [0.02, 0.6, 0.3], segs: 16 }), 0xdde4ec, { metal: 0.95, rough: 0.22, vertexColors: true, outline: false }));
+  sword.add(part(tube('knGuard', [[-0.17, 0.14, 0], [-0.09, 0.1, 0], [0.09, 0.1, 0], [0.17, 0.14, 0]], 0.024, 0.024, 8, 12), GOLD, gilt));
+  sword.add(part(G.cyl(0.024, 0.026, 0.22, 10), 0x3a2414, { pos: [0, -0.02, 0], map: leather, outline: false }));
+  sword.add(part(G.sphere(0.042, 12, 10), GOLD, { pos: [0, -0.15, 0], scale: [1, 0.9, 0.7], ...gilt }));
+  sword.add(fistOn(0.026, GAUNT, false, [0, Math.PI / 2, 0], [0, -0.02, 0]));
   sword.position.set(0, -0.38, 0.02);
   // Кромкой вперёд, а не плашмя
   sword.rotation.set(1.4, -Math.PI / 2, 0);
   elR.add(sword);
-  armR.add(elR);
   armR.rotation.x = -0.3;
-  rider.add(armR);
-  return { armR, armL, head, neck, hhead, rider, tail };
+  return { armR, armL, head, neck: st.neck, hhead: st.hhead, rider, tail: st.tail };
 }
 
 /** Катапульта на колёсах: рама на брусьях с фаской, колёса со спицами и ободом, жгут у оси, ложка с камнем, ворот, вымпел. */
@@ -808,10 +837,7 @@ function buildCatapult(B: THREE.Group, color: number, wheels: THREE.Group[]): TH
     const w = new THREE.Group();
     w.userData.anim = true;
     w.position.set(s * 0.74, 0.42, z);
-    w.add(part(G.cyl(0.42, 0.42, 0.1, 16), WOOD, { rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
-    w.add(part(G.torus(0.41, 0.035, Math.PI * 2, 4, 18), IRON, { rot: [0, Math.PI / 2, 0], metal: 0.7, outline: false }));
-    w.add(part(G.cyl(0.1, 0.1, 0.18, 10), DARK_WOOD, { rot: [0, 0, Math.PI / 2], outline: false }));
-    for (let k = 0; k < (fine() ? 4 : 2); k++) w.add(part(G.box(0.05, 0.74, 0.06), DARK_WOOD, { pos: [s * 0.03, 0, 0], rot: [(k * Math.PI) / (fine() ? 4 : 2), 0, 0], outline: false }));
+    w.add(spokedWheel(0.42, 0.11, 8));
     B.add(w);
     wheels.push(w);
   }
@@ -822,25 +848,44 @@ function buildCatapult(B: THREE.Group, color: number, wheels: THREE.Group[]): TH
   }
   B.add(beam(1.04, 0.16, 0.18, WOOD, { pos: [0, 1.68, 0.38] }));
   B.add(part(G.cyl(0.1, 0.1, 0.7, 8), 0x8a3a2a, { pos: [0, 1.68, 0.5], rot: [0, 0, Math.PI / 2], map: leatherTex(), outline: false }));
-  // Скрученный жгут у оси
-  B.add(part(G.cyl(0.18, 0.18, 0.9, 12), 0xb8a888, { pos: [0, 0.8, -0.45], rot: [0, 0, Math.PI / 2], outline: false }));
-  if (fine()) for (let i = 0; i < 5; i++) B.add(part(G.torus(0.18, 0.02, Math.PI * 2, 4, 12), 0x9a8a6a, { pos: [-0.36 + i * 0.18, 0.8, -0.45], rot: [0, Math.PI / 2, 0], outline: false }));
+  // Скрученные жгуты у оси и железные шайбы с воротками на концах
+  for (const s of [-1, 1]) {
+    const c = ropeCoil(0.17, 0.34);
+    c.position.set(s * 0.26, 0.8, -0.45);
+    B.add(c);
+    B.add(part(G.cyl(0.2, 0.2, 0.035, 14), IRON, { pos: [s * 0.45, 0.8, -0.45], rot: [0, 0, Math.PI / 2], metal: 0.75, rough: 0.45, outline: false }));
+    B.add(part(G.box(0.04, 0.36, 0.05), IRON, { pos: [s * 0.49, 0.8, -0.45], rot: [0.5, 0, 0], metal: 0.75, rough: 0.45, outline: false }));
+  }
+  // Оси колёс, скобы на стыках бруса
+  for (const z of [-0.78, 0.78]) B.add(part(G.cyl(0.05, 0.05, 1.6, 8), DARK_WOOD, { pos: [0, 0.42, z], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+  if (fine()) for (const s of [-1, 1]) for (const z of [-0.95, 0.38, 0.95]) {
+    B.add(part(G.box(0.012, 0.16, 0.1), IRON, { pos: [s * 0.636, 0.57, z], metal: 0.7, rough: 0.5, outline: false }));
+    for (const y of [-0.05, 0.05]) B.add(part(G.sphere(0.017, 6, 4), IRON, { pos: [s * 0.645, 0.57 + y, z], metal: 0.7, outline: false }));
+  }
   // Ворот сзади
   B.add(part(G.cyl(0.09, 0.09, 1.0, 10), WOOD, { pos: [0, 0.7, -1.05], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
-  for (const s of [-1, 1]) B.add(part(G.box(0.04, 0.4, 0.04), DARK_WOOD, { pos: [s * 0.55, 0.7, -1.05], outline: false }));
+  const reel = ropeCoil(0.125, 0.4, 0.024);
+  reel.position.set(0, 0.7, -1.05);
+  B.add(reel);
+  for (const s of [-1, 1]) for (const r of [0, Math.PI / 2]) B.add(part(G.cyl(0.018, 0.022, 0.46, 7), DARK_WOOD, { pos: [s * 0.58, 0.7, -1.05], rot: [r + 0.4, 0, 0], outline: false }));
   const arm = new THREE.Group();
   arm.userData.anim = true;
   arm.position.set(0, 0.8, -0.45);
   arm.add(part(block(0.13, 0.15, 1.8, 0.02), 0x9a6a3a, { pos: [0, 0, -0.8], map: wood, outline: false }));
   arm.add(part(lathe('cup', [[0.0, -0.06], [0.22, -0.04], [0.27, 0.06], [0.24, 0.1]], 12), 0x6a4024, { pos: [0, 0.06, -1.7], map: wood, outline: false }));
-  arm.add(part(G.dodeca(0.17), 0x8a8478, { pos: [0, 0.22, -1.7], map: stoneTex(), outline: false }));
+  arm.add(shot(0.19, 0, 0.2, -1.7, 2));
+  if (fine()) for (const z of [-0.12, -0.8, -1.42]) arm.add(part(G.box(0.145, 0.165, 0.05), IRON, { pos: [0, 0, z], metal: 0.7, rough: 0.5, outline: false }));
   arm.rotation.x = 0.1;
   B.add(arm);
   // Вымпел и ящик со снарядами
-  B.add(part(G.cyl(0.03, 0.03, 1.4, 5), DARK_WOOD, { pos: [-0.55, 1.3, -1.0], outline: false }));
-  B.add(part(G.box(0.03, 0.32, 0.55), color, { pos: [-0.55, 1.82, -1.29], map: clothTex(), outline: false }));
+  B.add(part(G.cyl(0.024, 0.032, 1.5, 8), DARK_WOOD, { pos: [-0.55, 1.35, -1.0], map: wood, outline: false }));
+  B.add(part(G.sphere(0.045, 10, 8), GOLD, { pos: [-0.55, 2.12, -1.0], metal: 0.85, rough: 0.35, outline: false }));
+  const pennant = flagCloth('pole', 0.62, 0.36, color);
+  pennant.position.set(-0.55, 1.88, -1.0);
+  pennant.rotation.y = Math.PI / 2;
+  B.add(pennant);
   B.add(part(wbox(0.4, 0.25, 0.35, 0.8), 0x8a5a2b, { pos: [0.3, 0.8, 0.85], map: boardTex(), outline: false }));
-  for (let i = 0; i < 3; i++) B.add(part(G.dodeca(0.09), 0x8a8478, { pos: [0.22 + i * 0.09, 0.97, 0.85], outline: false }));
+  for (let i = 0; i < 3; i++) B.add(shot(0.105, [0.2, 0.39, 0.3][i], 0.96 + (i === 2 ? 0.09 : 0), [0.79, 0.83, 0.93][i], i + 3));
   return arm;
 }
 
@@ -849,7 +894,7 @@ export function soldierFigure(kind: 'spearman' | 'bowman' | 'knight' | 'catapult
   const B = new THREE.Group();
   if (kind === 'spearman') buildSpearman(B, color, v);
   else if (kind === 'bowman') buildBowman(B, color, v);
-  else if (kind === 'knight') buildKnight(B, color, []);
+  else if (kind === 'knight') buildKnight(B, color, [], [], v);
   else buildCatapult(B, color, []);
   B.scale.setScalar(kind === 'catapult' ? 1 : kind === 'knight' ? 0.9 : 0.9 * INF_K);
   return B;
@@ -1243,7 +1288,7 @@ export class UnitModel {
       this.legs[i].rotation.x = -buckle * (0.55 + i * 0.25) * (1 - lie * 0.7) + (i ? lie * 0.25 : -lie * 0.1);
     }
     const sink = d > 1.9 ? (d - 1.9) * 0.45 : 0;
-    B.position.set(0, -buckle * 0.22 * (1 - fall) + fall * 0.1 - sink, dir * fall * 0.2);
+    B.position.set(0, -buckle * 0.22 * (1 - fall) + fall * 0.2 - sink, dir * fall * 0.2);
     B.rotation.set(dir * (fall * 1.5 - land * 0.12), 0, this.dieSide * fall);
     T.rotation.set(-recoil * 0.35 * (dir < 0 ? 1 : 0.5) + dir * buckle * 0.25 * (1 - fall), recoil * 0.2 * this.dieSide * 3, 0);
     T.position.z = 0;
@@ -1358,7 +1403,7 @@ export class KeeperModel {
 
   constructor() {
     const B = new THREE.Group();
-    const r = infantry(B, { tunic: 0x3a5a8c, sleeve: 0xe8ddc4, legs: 0x4a3a2a, boots: 0x3a2a1e, bend: [-1.5, -1.35], v: 0.2, hold: [0.02, 0.02], skirt: 0x34507c, bald: true });
+    const r = infantry(B, { tunic: 0x3a5a8c, sleeve: 0xe8ddc4, legs: 0x4a3a2a, boots: 0x3a2a1e, bend: [-1.5, -1.35], v: 0.2, hold: [0.02, 0.02], skirt: 0x34507c, hair: 0xa8501e });
     const linen = 0xe8e0cc;
     r.torso.add(part(apron('keeper', 0.23, 0.5, -0.3), linen, { map: clothTex(), side: THREE.DoubleSide, outline: false }));
     for (const k of [-1, 1]) r.torso.add(part(tube(`kpstrap${k}`, [[k * 0.17, 0.49, torsoFrontZ(0.17, 0.49, 1, 1.08, 0) + 0.02], [k * 0.17, 0.62, torsoFrontZ(0.17, 0.62, 1, 1.08, 0) + 0.035], [k * 0.17, 0.71, torsoFrontZ(0.17, 0.7, 1, 1.08, 0) + 0.02], [k * 0.17, 0.76, 0.02]], 0.02, 0.018, 5, 14), linen, { map: clothTex(), outline: false }));
@@ -1367,7 +1412,6 @@ export class KeeperModel {
     const hair = hairTex();
     r.head.add(part(beardGeo('keeper', { w: 0.31, len: 0.34, n: 16, taper: 0.72, jut: 0.05, y0: -0.2, rise: 0.2, z0: 0.34, back: 0.2, seed: 5 }), red, { map: hair, outline: false }));
     for (const k of [-1, 1]) r.head.add(part(tube(`kpmst${k}`, [[k * 0.015, -0.1, 0.42], [k * 0.12, -0.13, 0.41], [k * 0.22, -0.2, 0.33]], 0.045, 0.012, 6, 8), red, { map: hair, outline: false }));
-    r.head.add(part(cowl('kphair', [[0.36, -0.28], [0.405, -0.14], [0.425, 0], [0.415, 0.14], [0.36, 0.28], [0.2, 0.41], [0.001, 0.45]], Math.PI * 0.34, 0.1), red, { map: hair, outline: false }));
     r.head.add(part(lathe('kpcap', [[0.4, 0.14], [0.45, 0.16], [0.455, 0.25], [0.42, 0.27], [0.4, 0.38], [0.28, 0.5], [0, 0.55]], 20), 0x6a4a2a, { map: clothTex(), outline: false }));
     // Кружка в левой руке, полотенце в правой
     const mug = new THREE.Group();
@@ -1436,14 +1480,14 @@ export class MerchantModel {
     r.torso.add(part(tube('goldchain', chain, 0.012, 0.012, 5, 20), GOLD, { metal: 0.85, outline: false }));
     r.torso.add(part(G.cyl(0.042, 0.042, 0.015, 12), GOLD, { pos: [0, 0.49, torsoFrontZ(0, 0.49, 1, 1.08, 0) + 0.026], rot: [Math.PI / 2, 0, 0], metal: 0.9, outline: false }));
     // Широкополая шляпа с лентой и пером (голова в масштабе 0,5)
-    const hat = new THREE.Group();
-    hat.position.y = 0.3;
-    hat.rotation.x = -0.08;
-    hat.add(part(G.cyl(0.66, 0.68, 0.05, 22), 0x3a2a4a, { map: clothTex(), outline: false }));
-    hat.add(part(G.cyl(0.34, 0.4, 0.42, 18), 0x3a2a4a, { pos: [0, 0.22, 0], map: clothTex(), outline: false }));
-    hat.add(part(G.cyl(0.405, 0.405, 0.09, 18), 0xc8a040, { pos: [0, 0.07, 0], outline: false }));
-    hat.add(part(G.capsule(0.05, 0.6), 0xe84a3a, { pos: [0.34, 0.36, -0.12], rot: [0.5, 0, -0.9], outline: false }));
-    r.head.add(hat);
+    const cap = hat({ r: 0.72, crown: 0.43, h: 0.36, wave: 0.07, pinch: 0.09 }, 0x3a2a4a, 0xc8a040);
+    cap.position.y = 0.22;
+    cap.rotation.set(-0.1, 0, 0.05);
+    const plume = hatFeather(0xe84a3a);
+    plume.position.set(0.42, 0.1, 0.05);
+    plume.rotation.set(0, 0.4, -0.35);
+    cap.add(plume);
+    r.head.add(cap);
     // Весы в левой руке
     const sc = new THREE.Group();
     sc.add(part(G.cyl(0.012, 0.012, 0.36, 5), 0x8a6a3a, { pos: [0, 0, 0], rot: [0, 0, Math.PI / 2], outline: false }));

@@ -2,6 +2,7 @@
 // Запуск из shared/: npx tsx ../tools/sim/duels.ts
 //   CELLS=15:epic,20:legendary — волна:редкость (по умолчанию все разумные); REPS — дуэлей на пару;
 //   ODD=10 — ещё столько пар дуэлей со случайными вещами той же редкости (SETS=0 — только они);
+//   15:live — вещи и дома как в настоящих играх (duel-gear.ts), у обоих одни и те же редкости;
 //   PAIRS=1 — показать самые перекошенные пары; SETS=1|2 — сколько комплектов на бойца.
 import { HERO_CLASSES, PATH_IDS, runAll, clsOf, type Job, type Spec } from './duel-lab';
 import { BUILDS } from './duel-sets';
@@ -14,7 +15,7 @@ const ORDER = ['weapon', 'helmet', 'armor', 'boots', 'amulet', 'ring'];
 export const specsAt = (round: number): Spec[] => (round > 10 ? PATH_IDS : HERO_CLASSES);
 
 /** Все пары одной ячейки (без зеркальных: свой путь против себя; два пути одного класса — играют). */
-export function cellJobs(round: number, rarity: Rarity, reps: number, seed: number, sets = 2, odd = 0): Job[] {
+export function cellJobs(round: number, rarity: Rarity | 'live', reps: number, seed: number, sets = 2, odd = 0): Job[] {
   const sp = specsAt(round);
   const jobs: Job[] = [];
   for (let i = 0; i < sp.length; i++)
@@ -35,7 +36,7 @@ export function cellJobs(round: number, rarity: Rarity, reps: number, seed: numb
 }
 
 async function main() {
-  const cells = (process.env.CELLS ?? ALL_CELLS).split(',').map((c) => c.split(':') as [string, Rarity]);
+  const cells = (process.env.CELLS ?? ALL_CELLS).split(',').map((c) => c.split(':') as [string, Rarity | 'live']);
   const REPS = +(process.env.REPS ?? 20);
   const sets = +(process.env.SETS ?? 2);
   const all = cells.map(([r, q], i) => cellJobs(+r, q, REPS, 1e6 + i * 5e5 + +(process.env.SEED ?? 0) * 1e8, sets, +(process.env.ODD ?? 0)));

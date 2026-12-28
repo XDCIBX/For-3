@@ -1336,3 +1336,94 @@ test('баланс: поправки есть у всех бойцов, пары
   const ratio = tough(plate) / tough(robe);
   assert.ok(ratio > 1.2 && ratio < 3, `латы против мантии: ${ratio.toFixed(2)}`);
 });
+
+/** Один герой с карточкой в бою, без лишних мобов. */
+function cardHero(cls: HeroClass, perks: Record<string, number>, round = 8): [Game, Player] {
+  const g = new Game(777);
+  const p = g.addPlayer('Герой') as Player;
+  p.cls = cls;
+  g.startGame();
+  run(g, 4, () => g.phase === 'battle');
+  g.round = round;
+  g.mobs.clear();
+  g.spawnQueue.length = 0;
+  Object.assign(p.perks, perks);
+  p.x = p.z = 0;
+  p.cds.fill(0);
+  return [g, p];
+}
+const mark = (g: Game, x: number, z: number, kind: 'goblin' | 'troll' = 'goblin') => {
+  const m = g.spawnMob(kind, x, z);
+  m.spawnT = 0;
+  m.hp = m.maxHp = 1e6;
+  m.stunT = 99;
+  return m;
+};
+
+test('«Вторая турель»: одно нажатие ставит сразу две, и обе стреляют', () => {
+  const [g, p] = cardHero('dwarf', { d_twin: 1 });
+  mark(g, 0, 6);
+  g.handle(p.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 3 } as never);
+  run(g, 0.3);
+  const t = [...g.minions.values()].filter((n) => n.owner === p.id && n.kind === 'turret');
+  assert.equal(t.length, 2, 'две турели с одного нажатия');
+  assert.ok(Math.hypot(t[0].x - t[1].x, t[0].z - t[1].z) > 1, 'стоят порознь');
+  // Враг стоит посередине: ядра левой турели летят слева, правой — справа
+  const from = new Set<number>();
+  run(g, 3, () => {
+    for (const q of g.projs.values()) if (q.kind === 'pellet' && Math.abs(q.x) > 0.3) from.add(Math.sign(q.x));
+    return from.size === 2;
+  });
+  assert.equal(from.size, 2, 'стреляют обе');
+  // Новое нажатие заменяет обе, а не копит
+  p.cds.fill(0);
+  g.handle(p.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 3 } as never);
+  run(g, 0.3);
+  assert.equal([...g.minions.values()].filter((n) => n.owner === p.id && n.kind === 'turret').length, 2);
+});
+
+test('прыжок и рывок в большого босса доходят до удара', () => {
+  for (const [cls, slot] of [['werewolf', 1], ['warrior', 1]] as [HeroClass, number][]) {
+    const [g, p] = cardHero(cls, {});
+    const boss = mark(g, 0, 4, 'troll');
+    g.handle(p.id, { t: 'cast', s: slot, dx: 0, dz: 1, d: 4 } as never);
+    run(g, 1.2);
+    assert.ok(boss.hp < 1e6, `${cls}: босс получил урон от рывка`);
+  }
+});
+
+test('карточки, у которых описание раньше расходилось с делом', () => {
+  // Полумесяц без новых врагов возвращается к прежнему
+  const hits = (perks: Record<string, number>) => {
+    const [g, p] = cardHero('hunter', perks);
+    const m = mark(g, 0, 4);
+    p.stats.crit = 0;
+    let n = 0;
+    let hp = m.hp;
+    g.handle(p.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 5 } as never);
+    run(g, 2.5, () => {
+      if (m.hp < hp) n++;
+      hp = m.hp;
+      return false;
+    });
+    return n;
+  };
+  assert.equal(hits({}), 1);
+  assert.ok(hits({ h_bounce: 1 }) >= 3, 'полумесяц вернулся к той же цели');
+  // Эхо поднимает урон, облик ворона с карточкой бьёт сильнее и длится дольше
+  const dealt = (cls: HeroClass, perks: Record<string, number>, setup: (p: Player) => void) => {
+    const [g, p] = cardHero(cls, perks);
+    const m = mark(g, 0, 1.5);
+    p.stats.crit = 0;
+    setup(p);
+    let sum = 0;
+    for (let i = 0; i < 60; i++) {
+      const h = m.hp;
+      g.hit(p, { kind: 'm', m, x: m.x, z: m.z, rad: m.radius }, 1);
+      sum += h - m.hp;
+    }
+    return sum;
+  };
+  assert.ok(dealt('mage', { g_echo: 3 }, (p) => (p.echoT = 3)) > dealt('mage', { g_echo: 3 }, () => {}) * 1.15);
+  assert.ok(dealt('hunter', { h_soul: 3 }, (p) => (p.demonT = 5)) > dealt('hunter', {}, (p) => (p.demonT = 5)) * 1.1);
+});

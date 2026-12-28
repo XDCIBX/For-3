@@ -3,6 +3,8 @@ import { smoothNormals } from './anatomy';
 import { DETAIL } from './detail';
 import { fine } from './details';
 import { G, part, toon } from './toon';
+import { boxFlowers } from './plants';
+import { lanternHead } from './props';
 import { ashlarTex, boardTex, shingleTex, woodTex } from './textures';
 
 /**
@@ -149,13 +151,16 @@ export function coneRoofGeo(r: number, h: number, flare = 0.25, tile = 1.4): THR
 
 /** Полукруг (верх арки окна или двери) толщиной d. */
 export function halfDisc(r: number, d: number): THREE.BufferGeometry {
-  return cached(`half|${k3(r, d)}`, () => new THREE.CylinderGeometry(r, r, d, 14, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2));
+  return cached(`half|${k3(r, d)}`, () => new THREE.CylinderGeometry(r, r, d, DETAIL.level > 1 ? 24 : 14, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2));
 }
 
 /** Полукольцо арки (обрамление) радиуса r. */
 export function archRing(r: number, t: number): THREE.BufferGeometry {
-  return cached(`archr|${k3(r, t)}`, () => new THREE.TorusGeometry(r, t, 5, 14, Math.PI));
+  return cached(`archr|${k3(r, t)}`, () => new THREE.TorusGeometry(r, t, 6, DETAIL.level > 1 ? 24 : 14, Math.PI));
 }
+
+/** Очередной ящик с цветами — своей расцветки. */
+let flowerBox = 0;
 
 export interface WindowOpts {
   w: number;
@@ -177,7 +182,6 @@ export interface WindowOpts {
   glow?: number;
 }
 
-const FLOWERS = [0xff5a7a, 0xffd54a, 0xffffff, 0xb07aff, 0xff8a3a];
 
 /** Окно на стене: центр в начале координат, наружу — +z (ставить на поверхность стены). */
 export function windowPart(o: WindowOpts): THREE.Group {
@@ -221,12 +225,8 @@ export function windowPart(o: WindowOpts): THREE.Group {
   // Ящик с цветами
   if (o.flowers) {
     g.add(part(wbox(w + 0.1, 0.14, 0.18, 0.8), o.frame, { pos: [0, -h / 2 - 0.15, 0.14], map: boardTex(), outline: false }));
-    const n = fine() ? 6 : 3;
-    for (let i = 0; i < n; i++) {
-      const x = -w / 2 + ((i + 0.5) / n) * w;
-      g.add(part(G.sphere(0.055, 6, 5), 0x4a8a3a, { pos: [x, -h / 2 - 0.06, 0.15], scale: [1.3, 0.8, 1], outline: false }));
-      g.add(part(G.sphere(0.04, 6, 4), FLOWERS[i % FLOWERS.length], { pos: [x + 0.02, -h / 2 - 0.01, 0.18], outline: false }));
-    }
+    const seed = flowerBox++ % 5;
+    g.add(part(cached(`wflow|${k3(w)}|${seed}`, () => boxFlowers(w + 0.02, seed)), 0xffffff, { pos: [0, -h / 2 - 0.08, 0.16], vertexColors: true, outline: false }));
   }
   return g;
 }
@@ -275,9 +275,9 @@ export function doorPart(o: DoorOpts): THREE.Group {
   }
   if (o.lamp) {
     g.add(part(G.box(0.04, 0.04, 0.22), IRON, { pos: [w / 2 + 0.3, h * 0.82, 0.12], metal: 0.7, outline: false }));
-    g.add(part(G.cone(0.1, 0.1, 4), IRON, { pos: [w / 2 + 0.3, h * 0.82 + 0.02, 0.24], rot: [0, Math.PI / 4, 0], metal: 0.7, outline: false }));
-    const l = new THREE.Mesh(G.box(0.12, 0.16, 0.12), toon(0xffd890, { emissive: 0xffa040, emissiveIntensity: 1.6 }));
-    l.position.set(w / 2 + 0.3, h * 0.82 - 0.1, 0.24);
+    const l = lanternHead();
+    l.scale.setScalar(0.8);
+    l.position.set(w / 2 + 0.3, h * 0.82 - 0.2, 0.24);
     g.add(l);
   }
   return g;
@@ -370,6 +370,8 @@ export function arcWallGeo(r0: number, r1: number, h: number, a0: number, a1: nu
       quad([P(aa, r0, y0), P(ab, r0, y0), P(ab, r0, y0 + h), P(aa, r0, y0 + h)], [[ua(r0), v0], [ub(r0), v0], [ub(r0), v1], [ua(r0), v1]]);
       // Верх
       quad([P(aa, r0, y0 + h), P(ab, r0, y0 + h), P(ab, r1, y0 + h), P(aa, r1, y0 + h)], [[ua(r0), 0], [ub(r0), 0], [ub(r1), (r1 - r0) / tile], [ua(r1), (r1 - r0) / tile]]);
+      // Низ — только у поднятых над землёй: иначе снизу карниз и парапет просвечивают
+      if (y0 > 0) quad([P(aa, r1, y0), P(ab, r1, y0), P(ab, r0, y0), P(aa, r0, y0)], [[ua(r1), (r1 - r0) / tile], [ub(r1), (r1 - r0) / tile], [ub(r0), 0], [ua(r0), 0]]);
     }
     // Торцы
     for (const [a, s] of [[a0, -1], [a1, 1]] as const) {
@@ -384,6 +386,17 @@ export function arcWallGeo(r0: number, r1: number, h: number, a0: number, a1: nu
     g.computeVertexNormals();
     return g;
   });
+}
+
+/** Бойница: тёмная щель в каменной раме. Плоскость стены — z = 0, наружу — +z. */
+export function loophole(color: number): THREE.Group {
+  const g = new THREE.Group(), st = ashlarTex();
+  g.add(part(G.box(0.1, 0.56, 0.02), 0x1c1a18, { outline: false }));
+  for (const s of [-1, 1]) {
+    g.add(part(wbox(0.1, 0.6, 0.09, 1), color, { pos: [s * 0.1, 0, 0.01], map: st, outline: false }));
+    g.add(part(wbox(s > 0 ? 0.38 : 0.44, 0.11, 0.13, 1), color, { pos: [0, s * 0.35, 0.015], map: st, outline: false }));
+  }
+  return g;
 }
 
 export interface TowerOpts {
@@ -409,7 +422,7 @@ export function roundTower(o: TowerOpts): { g: THREE.Group; top: number; roofTop
   const st = ashlarTex();
   const { r, h } = o;
   const rt = r * 0.9;
-  const n = 14;
+  const n = fine() ? 26 : 14;
   // Цоколь с откосом
   g.add(part(wcyl(r * 1.04, r * 1.2, 0.9, n, 2), shadeHex(o.color, 0.85), { pos: [0, 0.45, 0], map: st }));
   g.add(part(wcyl(rt, r * 1.02, h - 0.9, n, 2), o.color, { pos: [0, 0.9 + (h - 0.9) / 2, 0], map: st }));
@@ -421,8 +434,10 @@ export function roundTower(o: TowerOpts): { g: THREE.Group; top: number; roofTop
     const a = (i / slits) * Math.PI * 2 + 0.4;
     for (const y of h > 4 ? [h * 0.38, h * 0.7] : [h * 0.55]) {
       const rr = THREE.MathUtils.lerp(r * 1.02, rt, (y - 0.9) / (h - 0.9));
-      g.add(part(G.box(0.12, 0.5, 0.06), 0x1c1a18, { pos: [Math.cos(a) * rr, y, Math.sin(a) * rr], rot: [0, -a + Math.PI / 2, 0], outline: false }));
-      g.add(part(G.box(0.24, 0.07, 0.1), shadeHex(o.color, 0.9), { pos: [Math.cos(a) * (rr + 0.02), y + 0.29, Math.sin(a) * (rr + 0.02)], rot: [0, -a + Math.PI / 2, 0], map: st, outline: false }));
+      const l = loophole(shadeHex(o.color, 1.08));
+      l.position.set(Math.cos(a) * rr, y, Math.sin(a) * rr);
+      l.rotation.y = -a + Math.PI / 2;
+      g.add(l);
     }
   }
   // Консоли под парапетом
@@ -444,7 +459,7 @@ export function roundTower(o: TowerOpts): { g: THREE.Group; top: number; roofTop
   let roofTop = top + 0.85;
   const roofCol = o.roofColor ?? 0x9a3a2a;
   if (o.roof === 'posts' || o.roof === 'cone') {
-    const base = o.roof === 'posts' ? top + 1.75 : top + 0.55;
+    const base = o.roof === 'posts' ? top + 1.75 : top + 0.72; // ниже — углы зубцов протыкают черепицу
     if (o.roof === 'posts') for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       g.add(part(G.cyl(0.07, 0.08, base - top, 6), TIMBER, { pos: [Math.cos(a) * (pr - 0.18), (top + base) / 2, Math.sin(a) * (pr - 0.18)], map: woodTex(), outline: false }));

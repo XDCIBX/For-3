@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
   p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text().slice(0, 300)); });
-  await p.goto(`http://localhost:5173/?shots=1&round=${E.R ?? 6}`, { waitUntil: 'domcontentloaded' });
+  await p.goto(`http://localhost:${E.PORT ?? 5173}/?shots=1&round=${E.R ?? 6}`, { waitUntil: 'domcontentloaded' });
   await p.click('#solo');
   await p.waitForTimeout(1000);
   await p.click('#ready');

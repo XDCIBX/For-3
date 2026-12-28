@@ -148,7 +148,7 @@ export const GATE_POS = { x: WALL_C.x, z: WALL_C.z + WALL_R };
 /** Места башен лучников в порядке постройки (угол на кольце стен). */
 export const TOWER_ANGLES = [Math.PI * 1.15, Math.PI * 1.85, Math.PI * 1.5, Math.PI * 0.06, Math.PI * 0.94];
 /** Места требушетов внутри стен. */
-export const TREB_SPOTS: readonly { x: number; z: number }[] = [{ x: -6.8, z: -12.6 }, { x: 6.8, z: -12.6 }, { x: -3.2, z: -14.0 }];
+export const TREB_SPOTS: readonly { x: number; z: number }[] = [{ x: -6.2, z: -12.0 }, { x: 6.2, z: -12.0 }, { x: -2.9, z: -13.5 }];
 
 /** Сколько требушетов на уровне. */
 export const trebCount = (l: number) => (l >= 5 ? 3 : l >= 3 ? 2 : l >= 1 ? 1 : 0);

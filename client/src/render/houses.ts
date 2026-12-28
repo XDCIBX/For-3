@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { BuildingId } from '@game/shared';
+import { boxFlowers } from './plants';
+import { barrelProp, flagCloth, streetLamp } from './props';
+import { anvilProp, armourStand, bellows, coinPiles, coinSign, crystalGeo, forgeHearth, grindstone, quenchTub, rackSword, runeStone, strongChest, wallShield, weaponRack } from './yardprops';
+import { block } from './forge';
 import { G, glow, part, toon, haloGlow } from './toon';
-import { ashlarTex, boardTex, clothTex, leatherTex, metalTex, plasterTex, shingleTex, thatchTex, woodTex } from './textures';
+import { ashlarTex, boardTex, plasterTex, rockTex, shingleTex, thatchTex, woodTex } from './textures';
 import { fine } from './details';
 import { Flame } from './fire';
 import { IRON, LIGHT_STONE, TIMBER, chimney, doorPart, gableGeo, gableRoof, halfTimber, quoins, shadeHex, wbox, wcyl, windowPart, coneRoofGeo, archRing } from './architecture';
@@ -242,8 +246,7 @@ export function buildHouse(g: THREE.Group, b: BuildingId, lvl: number, a: Anim, 
     g.add(part(G.cyl(0.035, 0.045, 1.5, 6), DARK_WOOD, { pos: [0, ridge + 0.75, D / 2], map: wood }));
     g.add(part(G.sphere(0.07, 8, 6), GOLD, { pos: [0, ridge + 1.52, D / 2], metal: 0.9, outline: false }));
     const fl = new THREE.Group();
-    fl.add(part(G.box(0.75, 0.45, 0.03), color, { pos: [0.39, 0, 0], map: clothTex() }));
-    if (fine()) fl.add(part(G.box(0.75, 0.06, 0.035), GOLD, { pos: [0.39, -0.2, 0], metal: 0.8, outline: false }));
+    fl.add(flagCloth('pole', 0.95, 0.52, color));
     fl.position.set(0, ridge + 1.25, D / 2);
     g.add(fl);
     a.flags.push(fl);
@@ -263,11 +266,9 @@ export function buildHouse(g: THREE.Group, b: BuildingId, lvl: number, a: Anim, 
 
 /** Бочка с обручами. */
 function barrel(x: number, z: number, s = 1): THREE.Group {
-  const g = new THREE.Group();
-  g.add(part(wcyl(0.26 * s, 0.24 * s, 0.62 * s, 12, 1), 0x8a5a2b, { pos: [0, 0.31 * s, 0], map: woodTex(), outline: false }));
-  g.add(part(G.cyl(0.29 * s, 0.29 * s, 0.1 * s, 12), 0x8a5a2b, { pos: [0, 0.31 * s, 0], map: woodTex(), outline: false }));
-  for (const y of [0.08, 0.54]) g.add(part(G.torus(0.25 * s, 0.018 * s, Math.PI * 2, 4, 16), IRON, { pos: [0, y * s, 0], rot: [Math.PI / 2, 0, 0], metal: 0.7, outline: false }));
+  const g = barrelProp(s * 0.76);
   g.position.set(x, 0, z);
+  g.rotation.y = x * 3 + z;
   return g;
 }
 
@@ -278,7 +279,6 @@ function woodpile(g: THREE.Group, x: number, z: number) {
 }
 
 function forgeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number, W: number, D: number, top: number, rise: number, y1: number, h1: number) {
-  const ash = ashlarTex();
   const wood = woodTex();
   // Большая труба горна
   const ch = chimney(0.62, rise * 0.7 + 1.0 + lvl * 0.15, 0x7a6e64);
@@ -294,51 +294,42 @@ function forgeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number,
   const lean = shedRoof(1.75, 0.62, d + 0.3, 0x5e5450);
   lean.position.set(w / 2, leanHi, 0.1);
   g.add(lean);
-  // Горн: каменный, с аркой и огнём
-  const furnace = new THREE.Group();
-  furnace.add(part(wbox(1.0, 0.95, 0.8, 1.2), 0x7a7068, { pos: [0, 0.48, 0], map: ash }));
-  furnace.add(part(wbox(1.08, 0.1, 0.88, 1.2), 0x6a625a, { pos: [0, 0.98, 0], map: ash, outline: false }));
-  const mouth = new THREE.Mesh(G.box(0.46, 0.3, 0.05), toon(0xff7a20, { emissive: 0xff5010, emissiveIntensity: 2.4 }));
-  mouth.position.set(0, 0.42, 0.41);
-  furnace.add(mouth);
-  furnace.add(part(archRing(0.25, 0.05), 0x5a524a, { pos: [0, 0.55, 0.42], outline: false }));
-  furnace.add(part(G.cyl(0.14, 0.2, 0.9, 8), 0x6a625a, { pos: [0, 1.45, -0.15], map: ash, outline: false }));
+  // Горн лицом во двор
+  const furnace = forgeHearth();
   furnace.position.set(sx, 0, -0.1);
   furnace.rotation.y = -Math.PI / 2 + 0.2;
   g.add(furnace);
   const fire = new Flame(0.32);
-  fire.group.position.set(sx + 0.35, 0.45, -0.05);
+  fire.group.position.set(sx + 0.12, 0.4, -0.08);
   g.add(fire.group);
   a.flames.push(fire);
   a.sparks.push(new THREE.Vector3(sx + 0.4, 0.55, 0));
-  // Меха
   if (fine()) {
-    g.add(part(G.cone(0.28, 0.7, 4), 0x6a4024, { pos: [sx, 0.45, -0.75], rot: [Math.PI / 2, Math.PI / 4, 0], scale: [1, 1, 0.35], map: leatherTex(), outline: false }));
-    g.add(part(G.cyl(0.03, 0.03, 0.5, 5), TIMBER, { pos: [sx, 0.55, -1.15], rot: [Math.PI / 2, 0, 0], outline: false }));
+    const bel = bellows();
+    bel.position.set(sx + 0.05, 0, -1.15);
+    g.add(bel);
   }
-  // Наковальня на колоде
-  const anv = new THREE.Group();
-  anv.add(part(wcyl(0.3, 0.36, 0.5, 10, 1), 0x6a4428, { pos: [0, 0.25, 0], map: wood, outline: false }));
-  anv.add(part(G.box(0.24, 0.16, 0.2), 0x44444c, { pos: [0, 0.58, 0], metal: 0.85, map: metalTex(), outline: false }));
-  anv.add(part(G.box(0.5, 0.12, 0.24), 0x4a4a52, { pos: [0, 0.72, 0], metal: 0.85, map: metalTex(), outline: false }));
-  anv.add(part(G.cone(0.1, 0.32, 6), 0x4a4a52, { pos: [0.4, 0.73, 0], rot: [0, 0, -Math.PI / 2], scale: [1, 1, 0.8], metal: 0.85, outline: false }));
-  anv.add(part(G.box(0.05, 0.05, 0.3), 0x5a3a22, { pos: [-0.1, 0.8, 0.05], rot: [0, 0.6, 0], outline: false }));
-  anv.add(part(G.box(0.12, 0.08, 0.08), 0x3a3a40, { pos: [-0.1, 0.82, -0.08], metal: 0.8, outline: false }));
+  const anv = anvilProp();
   anv.position.set(w / 2 + 0.5, 0, d / 2 + 0.85);
+  anv.rotation.y = -0.35;
   g.add(anv);
-  // Бочка для закалки и точильный круг
-  g.add(barrel(-w / 2 - 0.5, d / 2 + 0.2, 1.1));
-  g.add(part(G.cyl(0.3, 0.3, 0.02, 12), 0x3a5a7a, { pos: [-w / 2 - 0.5, 0.66, d / 2 + 0.2], outline: false }));
+  // Кадка для закалки и точильный круг
+  const tub = quenchTub();
+  tub.position.set(-w / 2 - 0.5, 0, d / 2 + 0.2);
+  g.add(tub);
   if (lvl >= 2) {
-    const gs = new THREE.Group();
-    for (const s of [-1, 1]) gs.add(part(G.box(0.07, 0.6, 0.07), TIMBER, { pos: [s * 0.16, 0.3, 0], outline: false }));
-    gs.add(part(G.cyl(0.26, 0.26, 0.1, 14), 0xb0a898, { pos: [0, 0.6, 0], rot: [0, 0, Math.PI / 2], map: ash, outline: false }));
-    gs.add(part(G.box(0.4, 0.06, 0.6), TIMBER, { pos: [0, 0.3, 0.25], map: wood, outline: false }));
+    const gs = grindstone();
     gs.position.set(w / 2 + 1.4, 0, d / 2 + 0.3);
+    gs.rotation.y = 0.3;
     g.add(gs);
   }
-  // Готовое оружие у стены
-  if (fine()) for (let i = 0; i < 3 + Math.min(lvl, 3); i++) g.add(part(G.box(0.06, 0.6, 0.02), 0xb8c0c8, { pos: [-w / 2 + 0.35 + i * 0.18, y1 + 0.34, d / 2 + 0.06], rot: [0, 0, 0.08], metal: 0.9, outline: false }));
+  // Готовый меч прислонён к колоде
+  if (fine()) {
+    const sw = rackSword(2);
+    sw.position.set(w / 2 + 0.12, 0.02, d / 2 + 1.05);
+    sw.rotation.set(-0.12, 0.5, -0.22);
+    g.add(sw);
+  }
   if (lvl >= 3) {
     const ch2 = chimney(0.42, rise * 0.5 + 0.8, 0x6a6058);
     ch2.position.set(W * 0.26, top, D * 0.2);
@@ -348,21 +339,7 @@ function forgeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number,
 }
 
 function armoryExtras(g: THREE.Group, lvl: number, w: number, d: number, y1: number, h1: number) {
-  const wood = woodTex();
-  // Стойка с копьями и мечами
-  const rack = new THREE.Group();
-  for (const y of [0.3, 1.1]) rack.add(part(wbox(1.6, 0.08, 0.12, 1), TIMBER, { pos: [0, y, 0], map: wood, outline: false }));
-  for (const x of [-0.75, 0.75]) rack.add(part(G.box(0.1, 1.3, 0.1), TIMBER, { pos: [x, 0.65, 0], outline: false }));
-  for (let i = 0; i < 5; i++) {
-    const x = -0.56 + i * 0.28;
-    if (i % 2) {
-      rack.add(part(G.cyl(0.02, 0.02, 1.6, 5), 0x8a6a3a, { pos: [x, 0.8, 0.07], outline: false }));
-      rack.add(part(G.cone(0.04, 0.16, 5), 0xc8d0d8, { pos: [x, 1.66, 0.07], metal: 0.9, outline: false }));
-    } else {
-      rack.add(part(G.box(0.06, 0.8, 0.015), 0xc7ced6, { pos: [x, 0.78, 0.08], metal: 0.9, outline: false }));
-      rack.add(part(G.box(0.2, 0.04, 0.04), GOLD, { pos: [x, 0.36, 0.08], metal: 0.8, outline: false }));
-    }
-  }
+  const rack = weaponRack();
   rack.position.set(-w / 2 - 0.3, 0, d / 2 + 0.7);
   rack.rotation.y = 0.5;
   g.add(rack);
@@ -372,19 +349,12 @@ function armoryExtras(g: THREE.Group, lvl: number, w: number, d: number, y1: num
     const x = -w * 0.4 + (i / Math.max(1, shields - 1)) * w * 0.8;
     if (Math.abs(x) < 0.55) continue;
     const y = y1 + h1 * 0.9;
-    g.add(part(G.cyl(0.24, 0.24, 0.05, 16), i % 2 ? 0x2a5aa8 : 0xa83a2a, { pos: [x, y, d / 2 + 0.08], rot: [Math.PI / 2, 0, 0], map: wood, outline: false }));
-    g.add(part(G.torus(0.235, 0.022, Math.PI * 2, 4, 18), IRON, { pos: [x, y, d / 2 + 0.1], metal: 0.7, outline: false }));
-    g.add(part(G.sphere(0.06, 8, 6), GOLD, { pos: [x, y, d / 2 + 0.12], metal: 0.9, outline: false }));
+    const sh = wallShield(i);
+    sh.position.set(x, y, d / 2 + 0.05);
+    g.add(sh);
   }
   // Манекен в доспехе
-  const dummy = new THREE.Group();
-  const steel = lvl >= 3;
-  dummy.add(part(G.cyl(0.04, 0.05, 1.2, 6), TIMBER, { pos: [0, 0.6, 0], outline: false }));
-  dummy.add(part(G.box(0.5, 0.04, 0.3), TIMBER, { pos: [0, 0.03, 0], outline: false }));
-  dummy.add(part(G.capsule(0.24, 0.32), steel ? 0xa8b2bc : 0x9a7a52, { pos: [0, 1.32, 0], scale: [1, 1, 0.75], metal: steel ? 0.8 : 0, map: steel ? metalTex() : clothTex(), outline: false }));
-  for (const s of [-1, 1]) dummy.add(part(G.sphere(0.12, 8, 6), steel ? 0xa8b2bc : 0x8a6a4a, { pos: [s * 0.28, 1.55, 0], scale: [1, 0.7, 1], metal: steel ? 0.8 : 0, outline: false }));
-  dummy.add(part(G.sphere(0.16, 10, 8), steel ? 0xa8b2bc : 0xd8b880, { pos: [0, 1.88, 0], metal: steel ? 0.8 : 0, outline: false }));
-  if (steel) dummy.add(part(G.box(0.2, 0.025, 0.02), 0x1a1a1a, { pos: [0, 1.9, 0.15], outline: false }));
+  const dummy = armourStand(lvl >= 3, 0xa83a2a);
   dummy.position.set(w / 2 + 0.75, 0, d / 2 + 0.55);
   dummy.rotation.y = -0.4;
   g.add(dummy);
@@ -441,24 +411,14 @@ function templeExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number
   for (const s of [-1, 1]) {
     g.add(part(wbox(0.9, 0.22, 0.5, 1), 0x9a9088, { pos: [s * (w / 2 + 0.3), 0.11, d / 2 + 0.7], map: ash, outline: false }));
     g.add(part(G.box(0.8, 0.04, 0.42), 0x4a3424, { pos: [s * (w / 2 + 0.3), 0.22, d / 2 + 0.7], outline: false }));
-    const n = fine() ? 8 : 4;
-    for (let i = 0; i < n; i++) {
-      const x = s * (w / 2 + 0.3) - 0.32 + (i % 4) * 0.21;
-      const z = d / 2 + 0.6 + Math.floor(i / 4) * 0.2;
-      g.add(part(G.sphere(0.07, 6, 5), 0x4a8a3a, { pos: [x, 0.28, z], outline: false }));
-      g.add(part(G.sphere(0.05, 6, 4), [0xff6a8a, 0xffd54a, 0xffffff, 0xb07aff][i % 4], { pos: [x + 0.02, 0.34, z + 0.02], outline: false }));
-    }
+    for (const z of [0.6, 0.82]) g.add(part(boxFlowers(0.78, s + (z > 0.7 ? 3 : 1)), 0xffffff, { pos: [s * (w / 2 + 0.3), 0.25, d / 2 + z], vertexColors: true, outline: false }));
   }
 }
 
 function bankExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number, y1: number, h1: number, stoneCol: number) {
-  const wood = woodTex();
   const ash = ashlarTex();
   // Вывеска-монета на кронштейне
-  const coin = new THREE.Group();
-  coin.add(part(G.cyl(0.36, 0.36, 0.08, 20), GOLD, { rot: [Math.PI / 2, 0, 0], metal: 0.95, rough: 0.25 }));
-  coin.add(part(G.torus(0.33, 0.025, Math.PI * 2, 4, 20), 0xc89a20, { pos: [0, 0, 0.045], metal: 0.9, outline: false }));
-  coin.add(part(G.box(0.1, 0.34, 0.03), 0xc89a20, { pos: [0, 0, 0.05], metal: 0.9, outline: false }));
+  const coin = coinSign();
   coin.position.set(w / 2 + 0.35, y1 + h1 * 0.8, d / 2 + 0.2);
   g.add(coin);
   a.spin.push(coin);
@@ -472,24 +432,21 @@ function bankExtras(g: THREE.Group, lvl: number, a: Anim, w: number, d: number, 
   // Сундуки, окованные железом
   const chests = Math.min(3, 1 + Math.floor(lvl / 2));
   for (let i = 0; i < chests; i++) {
-    const c = new THREE.Group();
-    c.add(part(wbox(0.6, 0.36, 0.4, 0.8), 0x7a4a26, { pos: [0, 0.18, 0], map: wood }));
-    c.add(part(G.cyl(0.2, 0.2, 0.6, 10), 0x7a4a26, { pos: [0, 0.36, 0], rot: [0, 0, Math.PI / 2], scale: [1, 1, 1], map: wood }));
-    for (const x of [-0.22, 0.22]) c.add(part(G.box(0.05, 0.4, 0.42), IRON, { pos: [x, 0.2, 0], metal: 0.7, outline: false }));
-    c.add(part(G.box(0.08, 0.1, 0.03), GOLD, { pos: [0, 0.3, 0.21], metal: 0.9, outline: false }));
-    if (lvl >= 3 && i === 0) for (let k = 0; k < 5; k++) c.add(part(G.cyl(0.05, 0.05, 0.02, 8), GOLD, { pos: [-0.15 + k * 0.08, 0.5 + (k % 2) * 0.02, 0], rot: [0.4 * k, 0, 0.3], metal: 0.95, outline: false }));
+    const c = strongChest(lvl >= 3 && i === 0, i);
     c.position.set(w / 2 + 0.6, 0, d / 2 - 0.3 - i * 0.7);
-    c.rotation.y = -0.3 + i * 0.2;
+    c.rotation.y = 0.5 + i * 0.35;
     g.add(c);
   }
-  for (let i = 0; i < lvl * 2; i++) g.add(part(G.cyl(0.11, 0.11, 0.03, 10), GOLD, { pos: [-w / 2 - 0.4 + (i % 3) * 0.18, 0.02 + Math.floor(i / 3) * 0.035, d / 2 + 0.5 + (i % 2) * 0.1], metal: 0.95, outline: false }));
+  const coins = coinPiles(2 + lvl);
+  coins.position.set(-w / 2 - 0.25, 0, d / 2 + 0.5);
+  g.add(coins);
   // Фонари по сторонам двери
   for (const s of [-1, 1]) {
-    g.add(part(G.cyl(0.05, 0.06, 1.6, 6), IRON, { pos: [s * 0.75, 0.8, d / 2 + 0.75], metal: 0.6, outline: false }));
-    const l = new THREE.Mesh(G.box(0.16, 0.22, 0.16), toon(0xffd890, { emissive: 0xffa030, emissiveIntensity: 1.6 }));
-    l.position.set(s * 0.75, 1.7, d / 2 + 0.75);
-    g.add(l);
-    g.add(part(G.cone(0.14, 0.14, 4), IRON, { pos: [s * 0.75, 1.88, d / 2 + 0.75], rot: [0, Math.PI / 4, 0], metal: 0.6, outline: false }));
+    const lamp = streetLamp();
+    lamp.scale.setScalar(0.74);
+    lamp.position.set(s * 0.8, 0, d / 2 + 0.85);
+    lamp.rotation.y = s > 0 ? 0 : Math.PI;
+    g.add(lamp);
   }
   void stoneCol;
   a.sparks.push(new THREE.Vector3(w / 2 + 0.35, y1 + h1 * 0.8, d / 2 + 0.3));
@@ -501,19 +458,13 @@ export function buildShrine(g: THREE.Group, lvl: number, a: Anim) {
   g.add(part(wcyl(1.7 + lvl * 0.12, 1.9 + lvl * 0.12, 0.3, 28, 2), 0x8a8078, { pos: [0, 0.15, 0], map: ash }));
   g.add(part(wcyl(1.2, 1.3, 0.22, 24, 2), 0xa89e94, { pos: [0, 0.41, 0], map: ash }));
   g.add(part(wcyl(0.7, 0.8, 0.18, 20, 2), 0xb8aea4, { pos: [0, 0.6, 0], map: ash }));
-  g.add(new THREE.Mesh(new THREE.RingGeometry(0.85, 1.05, 40).rotateX(-Math.PI / 2), glow(0xb08aff, 0.7)).translateY(0.53));
+  g.add(new THREE.Mesh(new THREE.RingGeometry(0.85, 1.05, 40).rotateX(-Math.PI / 2), glow(0x8a56ff, 0.55)).translateY(0.53));
   const stones = 3 + lvl;
   for (let i = 0; i < stones; i++) {
     const ang = (i / stones) * Math.PI * 2 + 0.3;
     const r = 1.9 + lvl * 0.15;
-    const hgt = 1.2 + lvl * 0.18 + (i % 2) * 0.3;
-    const st = new THREE.Group();
-    st.add(part(wbox(0.42, hgt, 0.3, 1.2), 0x9a948c, { pos: [0, hgt / 2, 0], map: ash }));
-    st.add(part(G.cone(0.26, 0.3, 4), 0x9a948c, { pos: [0, hgt + 0.13, 0], rot: [0, Math.PI / 4, 0], scale: [1, 1, 0.7], map: ash, outline: false }));
-    const rune = new THREE.Mesh(G.box(0.16, 0.22, 0.02), toon(0xc8a0ff, { emissive: 0x9a6aff, emissiveIntensity: 1.6 }));
-    rune.position.set(0, hgt * 0.62, 0.16);
-    st.add(rune);
-    if (fine()) st.add(part(G.sphere(0.16, 6, 5), 0x5a7a3a, { pos: [0.12, 0.08, 0.1], scale: [1, 0.5, 1], outline: false }));
+    const hgt = 1.2 + lvl * 0.18 + (lvl >= 4 ? 0 : (i % 2) * 0.3);
+    const st = runeStone(hgt, i, lvl >= 4);
     st.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
     st.rotation.set(0, -ang - Math.PI / 2, ((i % 3) - 1) * 0.05);
     g.add(st);
@@ -522,22 +473,21 @@ export function buildShrine(g: THREE.Group, lvl: number, a: Anim) {
       const mx = (Math.cos(ang) + Math.cos(ang2)) / 2;
       const mz = (Math.sin(ang) + Math.sin(ang2)) / 2;
       const len = 2 * r * Math.sin(Math.PI / stones) + 0.5;
-      g.add(part(wbox(len, 0.24, 0.34, 1.2), 0x8a847c, { pos: [mx * r, hgt + 0.1, mz * r], rot: [0, -Math.atan2(mz, mx) - Math.PI / 2, 0], map: ash }));
+      g.add(part(block(Math.round(len * 100) / 100, 0.24, 0.36, 0.035), 0x928c84, { pos: [mx * r, hgt + 0.14, mz * r], rot: [0, -Math.atan2(mz, mx) - Math.PI / 2, 0.02], map: rockTex(), outline: false }));
     }
   }
   // Кристалл и кольца рун над алтарём
   const crystal = new THREE.Group();
   const cr = 0.35 + lvl * 0.08;
-  const cm = toon(0xd8c0ff, { emissive: 0x8a5aff, emissiveIntensity: 1.8 });
-  crystal.add(new THREE.Mesh(G.cone(cr, cr * 2.6, 6), cm).translateY(cr * 1.3));
-  const lower = new THREE.Mesh(G.cone(cr, cr * 1.4, 6), cm);
-  lower.rotation.x = Math.PI;
-  lower.position.y = -cr * 0.7;
-  crystal.add(lower);
-  for (let i = 0; i < 3; i++) {
-    const sm = new THREE.Mesh(G.cone(cr * 0.35, cr * 1.1, 5), cm);
-    sm.position.set(Math.cos(i * 2.1) * cr * 0.9, -cr * 0.1, Math.sin(i * 2.1) * cr * 0.9);
-    sm.rotation.set(Math.sin(i * 2.1) * 0.5, 0, -Math.cos(i * 2.1) * 0.5);
+  const cm = toon(0xffffff, { vertexColors: true, rough: 0.14, metal: 0.1, emissive: 0x6a3ae0, emissiveIntensity: 0.55 });
+  const main = new THREE.Mesh(crystalGeo(0), cm);
+  main.scale.set(cr, cr * 1.25, cr);
+  crystal.add(main);
+  for (let i = 0; i < 4; i++) {
+    const sm = new THREE.Mesh(crystalGeo(i + 1), cm), a2 = i * 1.62 + 0.4;
+    sm.scale.setScalar(cr * (0.3 + (i % 2) * 0.1));
+    sm.position.set(Math.cos(a2) * cr * 1.05, -cr * (0.35 + (i % 2) * 0.3), Math.sin(a2) * cr * 1.05);
+    sm.rotation.set(Math.sin(a2) * 0.45, i, -Math.cos(a2) * 0.45);
     crystal.add(sm);
   }
   crystal.add(new THREE.Mesh(G.sphere(cr * 2.5, 20, 14), haloGlow(0xa070ff, 0.18)).translateY(cr * 0.4));
@@ -546,7 +496,7 @@ export function buildShrine(g: THREE.Group, lvl: number, a: Anim) {
   a.bob.push(crystal);
   a.spin.push(crystal);
   for (let i = 0; i < Math.min(3, Math.ceil(lvl / 2)); i++) {
-    const ring = new THREE.Mesh(G.torus(0.9 + i * 0.35, 0.025, Math.PI * 1.6, 4, 32), glow(0xc8a0ff, 0.6));
+    const ring = new THREE.Mesh(G.torus(0.9 + i * 0.35, 0.025, Math.PI * 1.6, 4, 32), glow(0x9a62ff, 0.6));
     ring.position.y = 1.6 + lvl * 0.12;
     ring.rotation.set(Math.PI / 2 + i * 0.5, i, 0);
     g.add(ring);

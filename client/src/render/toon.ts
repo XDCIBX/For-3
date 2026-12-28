@@ -283,6 +283,9 @@ export function swayToon(color: THREE.ColorRepresentation, amount: number, opts:
   const m = new THREE.MeshStandardMaterial({ color: natural(new THREE.Color(color)), roughness: 0.82, metalness: 0, envMapIntensity: 0.7, ...opts });
   // Качается на ветру в шейдере — в проход затенения (AO) не идёт: там оно стоит неподвижно
   m.userData.noAO = true;
+  // Листва и трава: нормаль общая у обеих сторон листа (иначе изнанка чернеет), край — сглаженный, вдали не редеет
+  const leafy = opts.side === THREE.DoubleSide, cut = !!opts.alphaTest && !!opts.map;
+  if (cut) m.alphaToCoverage = true;
   if (opts.map && !opts.normalMap) {
     m.normalMap = normalFor(opts.map);
     m.normalScale.set(0.5, 0.5);
@@ -319,13 +322,24 @@ export function swayToon(color: THREE.ColorRepresentation, amount: number, opts:
           vWPos = (modelMatrix * wp).xyz;
         }`,
         );
+    if (leafy) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#undef DOUBLE_SIDED\n#include <normal_fragment_begin>');
+    if (cut)
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          vec2 tc = vMapUv * vec2(textureSize(map, 0));
+          vec2 tx = dFdx(tc), ty = dFdy(tc);
+          diffuseColor.a *= 1.0 + 0.25 * max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
+        }`,
+      );
     if (fade) {
       sh.fragmentShader =
         'uniform vec3 focus;\nuniform float fadeR;\nvarying vec3 vWPos;\n' +
         sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${FADE_GLSL}`);
     }
   };
-  m.customProgramCacheKey = () => `sway${amount}|${fade}`;
+  m.customProgramCacheKey = () => `sway${amount}|${fade}|${leafy}|${cut}`;
   return m;
 }
 
@@ -436,5 +450,56 @@ export function blobShadow(size = 1.2): THREE.Mesh {
   m.scale.setScalar(size);
   m.position.y = 0.03;
   m.renderOrder = 1;
+  return m;
+}
+
+/** Листва карточками: изнанка освещается как лицо — иначе половина листьев чёрная. */
+export function leafy<T extends THREE.Material>(m: T): T {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#undef DOUBLE_SIDED\n#include <normal_fragment_begin>');
+  };
+  m.customProgramCacheKey = () => 'leafy';
+  return m;
+}
+
+let flagM: THREE.MeshStandardMaterial | null = null;
+/**
+ * Ткань флагов: полотнище колышется, золотая кайма и восьмилучевая звезда рисуются прямо в шейдере — без лишней
+ * геометрии и мерцания. Атрибут fl: [вдоль 0…1 от крепления, поперёк −1…1, длина, ширина] в метрах; цвет — в вершинах.
+ */
+export function flagMat(map: THREE.Texture): THREE.MeshStandardMaterial {
+  if (flagM) return flagM;
+  const m = (flagM = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.7 }));
+  m.userData.noAO = true;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.time = TIME;
+    sh.vertexShader = 'uniform float time;\nattribute vec4 fl;\nvarying vec4 vFl;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vFl = fl;
+        float fPh = position.x * 5.2 + position.y * 2.1 - time * 4.2 + modelMatrix[3].x * 1.7 + modelMatrix[3].z;
+        float fW = min(0.09, fl.z * 0.085) * pow(fl.x, 0.8);
+        objectNormal.xy -= fW * (cos(fPh) + 0.8 * cos(fPh * 2.3 + 1.0)) * vec2(5.2, 2.1);
+        objectNormal = normalize(objectNormal);`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed.z += fW * (sin(fPh) + 0.35 * sin(fPh * 2.3 + 1.0));`);
+    sh.fragmentShader = 'varying vec4 vFl;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float along = vFl.x * vFl.z, across = vFl.y * vFl.w * 0.5, B = vFl.w * 0.075;
+          float edge = min(vFl.w * 0.5 - abs(across), (1.0 - vFl.x) * vFl.z);
+          float R = vFl.w * 0.3, C = min(0.44 * vFl.z, vFl.w * 0.55);
+          vec2 p = vec2(along - C, across);
+          float a = atan(p.y, p.x), k = mod(a, 0.7853982) - 0.3926991, big = step(0.0, cos(a * 4.0));
+          float tip = R * mix(0.72, 1.0, big), at = abs(mod(a + 0.3926991, 0.7853982) - 0.3926991);
+          // Луч — отрезок от острия (угол 0) до впадины (угол π/8)
+          vec2 T = vec2(tip, 0.0), V = R * 0.42 * vec2(0.9238795, 0.3826834), P = length(p) * vec2(cos(at), sin(at));
+          vec2 E = V - T;
+          float d = (E.x * (P.y - T.y) - E.y * (P.x - T.x)) / length(E);
+          float w = fwidth(along) + fwidth(across);
+          float mask = max(1.0 - smoothstep(B - w, B + w, edge), smoothstep(-w, w, d));
+          float cloth = dot(diffuseColor.rgb, vec3(0.33)) / max(0.001, dot(vColor.rgb, vec3(0.33)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.53, 0.08) * cloth, mask);
+        }`);
+  };
+  m.customProgramCacheKey = () => 'flag';
   return m;
 }

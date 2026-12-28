@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { G, blobShadow, part } from './toon';
-import { boardTex, clothTex, thatchTex, woodTex } from './textures';
+import { boardTex, clothTex, woodTex } from './textures';
 import { bake, releaseBaked } from './bake';
 import { INF_K, apron, fistOn, infantry, type Rig } from './soldiers';
 import { fine } from './details';
+import { hat, kerchief } from './folk';
 
 /**
  * Жители хуторов открытого мира: крестьяне за работой (мотыга в огороде, вёдра от колодца, топор у колоды)
@@ -48,23 +49,19 @@ export class PeasantModel {
     const B = this.body;
     const tunic = TUNICS[Math.floor(v * 37) % TUNICS.length];
     const bend: [number, number] = job === 'water' ? [-0.15, -0.2] : [-0.6, -0.6];
-    const r = infantry(B, { tunic, sleeve: 0xd8ccb0, legs: 0x5a4a38, boots: 0x4a3422, bend, v, hold: job === 'water' ? [0, 0.014] : [0.03, 0.03], skirt: tunic });
+    const r = infantry(B, { tunic, sleeve: 0xd8ccb0, legs: 0x5a4a38, boots: 0x4a3422, bend, v, bald: v >= 0.55, woman: v >= 0.55, hold: job === 'water' ? [0, 0.014] : [0.03, 0.03], skirt: tunic });
     this.rig = r;
     const cloth = clothTex();
     // Фартук и закатанные рукава
-    r.torso.add(part(apron('farm', 0.2, 0.3, -0.24), 0xd8c8a0, { map: cloth, side: THREE.DoubleSide, outline: false }));
+    r.torso.add(part(v < 0.55 ? apron('farm', 0.2, 0.3, -0.24) : apron('farmW', 0.2, 0.3, -0.44, 0.06), 0xd8c8a0, { map: cloth, side: THREE.DoubleSide, outline: false }));
     // Голова: соломенная шляпа или платок
     if (v < 0.55) {
-      const hat = new THREE.Group();
-      hat.position.y = 0.3;
-      hat.rotation.x = -0.1;
-      hat.add(part(G.cyl(0.72, 0.74, 0.04, 20), 0xd8b860, { map: thatchTex(), outline: false }));
-      hat.add(part(G.cone(0.42, 0.42, 16), 0xd0b058, { pos: [0, 0.22, 0], map: thatchTex(), outline: false }));
-      hat.add(part(G.cyl(0.4, 0.42, 0.07, 16), 0x8a3a2a, { pos: [0, 0.06, 0], outline: false }));
-      r.head.add(hat);
+      const straw = hat({ r: 0.76, crown: 0.43, h: 0.32, wave: 0.045, pinch: 0.03 }, 0xe0c068, 0x8a3a2a, true);
+      straw.position.y = 0.22;
+      straw.rotation.x = -0.1;
+      r.head.add(straw);
     } else {
-      r.head.add(part(G.halfSphere(0.43), 0xc84a3a, { pos: [0, 0.06, -0.02], scale: [1, 1.05, 1.05], map: cloth, outline: false }));
-      r.head.add(part(G.cone(0.12, 0.3, 6), 0xc84a3a, { pos: [0, -0.05, -0.42], rot: [-2.2, 0, 0], map: cloth, outline: false }));
+      r.head.add(kerchief(0xc84a3a));
     }
     // Инструмент в правой руке: древко вдоль +z «инструмента», рабочая часть — к −y
     const T = this.tool;

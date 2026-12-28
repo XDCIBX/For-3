@@ -5,6 +5,8 @@ import { FLOW_TIME, releaseFlow } from './flow';
 import { releaseBaked } from './bake';
 import { powerFx } from './powerfx';
 import { MinionModel } from './minions';
+import { sculptAhead } from './sculpt';
+import { shadeGeo, spectralAhead } from './spectral';
 import type { Particles } from './particles';
 
 /**
@@ -89,12 +91,14 @@ export function* rehearse(who: { cls: HeroClass; path: PathId | null }[], fx: Pa
     }
   }
   const views: THREE.Object3D[] = [];
+  yield* sculptAhead(() => void shadeGeo());
   for (const p of parts) {
     for (const run of p.fx) {
       run(E);
       yield;
     }
     for (const k of p.proj ?? []) {
+      if (k === 'hunt' || k === 'phoenix') yield* spectralAhead(k);
       const v = new ProjView(k);
       views.push(v.obj);
       group.add(v.obj);
@@ -107,6 +111,8 @@ export function* rehearse(who: { cls: HeroClass; path: PathId | null }[], fx: Pa
       yield;
     }
     for (const k of p.minion ?? []) {
+      // Лепка тела дорогая — порциями, между кадрами
+      yield* sculptAhead(() => new MinionModel(k).dispose());
       const m = new MinionModel(k);
       keep.push(m);
       group.add(m.root);

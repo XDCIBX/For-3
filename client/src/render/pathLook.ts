@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import type { HeroClass, PathId } from '@game/shared';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FACE } from './face';
-import { G, part } from './toon';
+import { leafy, G, part } from './toon';
 import { cloudTex, leafCardTex, rimTex, softTex, swirlTex } from './textures';
 import { featherGeo } from './garments';
 import { plate, tube, type Pt } from './forge';
 import { flameMat } from './companions';
 import { glowSprite, texMat } from './fxkit';
-import { GhostWolf, rocketModel } from './powers';
+import { rocketModel } from './powers';
+import { GhostWolf } from './spectral';
 import { boulderGeo, leafCards } from './rocks';
 import type { Particles } from './particles';
 
@@ -103,6 +104,9 @@ interface LookState {
   run: number;
 }
 
+const Q1 = new THREE.Quaternion();
+const Q2 = new THREE.Quaternion();
+
 export class PathLook {
   readonly path: PathId;
   /** Всё парящее: гаснет, когда герой падает. */
@@ -172,6 +176,9 @@ export class PathLook {
       f.renderOrder = 4;
       g.add(f);
       this.steps.push(({ t, blaze, run }) => {
+        // Огонь тянется вверх, как бы ни махнула рука и ни наклонился герой, — иначе в рывке он закрывал лицо
+        arm.getWorldQuaternion(Q1).invert();
+        g.quaternion.copy(Q1).multiply(this.rig.root.getWorldQuaternion(Q2));
         f.scale.set(1, (1 + Math.sin(t * 7 + s) * 0.08) * (1 + blaze * 0.7), 1);
         f.rotation.x = -0.25 - run * 0.75;
         f.rotation.z = -s * 0.12;
@@ -539,7 +546,7 @@ export class PathLook {
   /** Вожак духов: призрачный волк бежит вокруг хозяина. */
   private wildcaller(cls: HeroClass) {
     const orb = this.float(this.rig.root, new THREE.Group());
-    const w = new GhostWolf();
+    const w = new GhostWolf(true);
     w.g.scale.setScalar(0.5);
     orb.add(w.g);
     w.g.traverse((o) => {
@@ -594,7 +601,7 @@ export class PathLook {
       this.solid(this.rig.torso, g);
       balls.push([s * 0.44, 1.62, -0.3, 0.15], [s * 0.76, 1.24, -0.36, 0.14], [s * 0.28, 1.56, -0.46, 0.12], [s * 0.5, 1.12, -0.42, 0.11]);
     }
-    const leaves = this.mesh(leafCards(balls, 84, 0.2, 7), this.own(new THREE.MeshStandardMaterial({ map: leafCardTex(), alphaTest: 0.42, color: 0xa8dc62, vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, emissive: 0x3a7a14, emissiveIntensity: 0.3 })));
+    const leaves = this.mesh(leafCards(balls, 84, 0.2, 7), this.own(leafy(new THREE.MeshStandardMaterial({ map: leafCardTex(), alphaTest: 0.42, color: 0xa8dc62, vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, emissive: 0x3a7a14, emissiveIntensity: 0.3 }))));
     this.solid(this.rig.torso, leaves);
     // Цветы света в листве
     const bud = this.lit(0xfff0c0, 0xc8ff5a, 0.9);

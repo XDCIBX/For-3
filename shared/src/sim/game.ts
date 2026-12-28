@@ -20,7 +20,7 @@ import { CLASSES } from '../data/classes';
 import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
 import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, SHOP_REROLL_COST, WORLD_SHOP_LAST, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
-import { PATHS, PATH_ROUND, PERK_MAX, PERK_TIME, pathsOf, rollPerks, type HitTag, type PathId } from '../data/perks';
+import { PATHS, PATH_ROUND, PERK_MAX, PERK_TIME, TWIN_GAP, pathsOf, rollPerks, type HitTag, type PathId } from '../data/perks';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
 import { Rng } from '../rng';
@@ -31,7 +31,7 @@ import { navigate, newNav, type Nav } from '../path';
 import { updateBot } from './bot';
 import { DUEL_DMG, DUEL_STEADY, duelEven, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
-import { SKILL_TAGS, afterCast, castPath, comboOf, dashEnd, dot, fireCombo, has, onKill, perkTick, projEnd, projHit, pull, pv, updateDots, updatePerkZone } from './perks';
+import { SKILL_TAGS, afterCast, castPath, comboOf, dashEnd, dot, duelCard, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, pv, updateDots, updatePerkZone } from './perks';
 
 export interface Player {
   id: string;
@@ -66,12 +66,21 @@ export interface Player {
   frozenT: number;
   /** Соперник в дуэли только что был оглушён или заморожен: повторно — не сразу. */
   steadyT: number;
+  /** Соперник в дуэли помечен («Метка вожака») или уязвим («Ужас»). */
+  markT: number;
+  markBy: string | null;
+  vulnT: number;
+  vulnAmt: number;
   slowT: number;
   slowAmt: number;
   invulnT: number;
   warcryT: number;
   rageT: number;
   hasteT: number;
+  /** Стенд карточек (tools/sim/cards.ts): бот всегда пользуется рывком для удара — иначе карточка рывка мерила бы его привычки. */
+  habits?: boolean;
+  /** Эхо умений: весь урон выше, с. */
+  echoT: number;
   whirlT: number;
   whirlTick: number;
   /** Облик ворона. */
@@ -206,8 +215,12 @@ export interface Proj {
   basic?: boolean;
   /** Взрыв, когда снаряд кончился. */
   end?: { r: number; mult: number; k: string };
-  /** Глефа не слабеет от отскоков. */
-  keen?: boolean;
+  /** «Голодная сталь»: сколько ещё отскоков сверх обычных — к новым врагам или обратно к тем же. */
+  keen?: number;
+  /** Полумесяц пролетел цель и разворачивается: через сколько секунд. */
+  turn?: number;
+  /** Возвращается к прежним врагам — уже вполсилы. */
+  back?: boolean;
   /** Осколок другого снаряда: сам уже не делится. */
   child?: boolean;
   poison?: number;
@@ -232,7 +245,7 @@ export const TEST_WORLD_TIME = 120;
 const MINION_POWER = 0.9;
 const MINION_POWER_DUEL = 1.3;
 /** Выстрел турели гнома (доля урона гнома). */
-const TURRET_SHOT = 0.6;
+const TURRET_SHOT = 1.2;
 
 /** Призванный помощник (волк, голем, тотем). */
 export interface Minion {
@@ -490,12 +503,17 @@ export class Game {
       stunT: 0,
       frozenT: 0,
       steadyT: 0,
+      markT: 0,
+      markBy: null,
+      vulnT: 0,
+      vulnAmt: 0,
       slowT: 0,
       slowAmt: 0,
       invulnT: 0,
       warcryT: 0,
       rageT: 0,
       hasteT: 0,
+      echoT: 0,
       whirlT: 0,
       whirlTick: 0,
       demonT: 0,
@@ -742,7 +760,7 @@ export class Game {
 
   /** Снять временные состояния героя: вихрь, рывок, формы, оглушения, баффы. */
   private clearStatus(p: Player) {
-    p.stunT = p.frozenT = p.steadyT = p.slowT = p.invulnT = p.warcryT = p.rageT = p.hasteT = p.whirlT = p.demonT = p.beastT = 0;
+    p.stunT = p.frozenT = p.steadyT = p.markT = p.vulnT = p.vulnAmt = p.slowT = p.invulnT = p.warcryT = p.rageT = p.hasteT = p.echoT = p.whirlT = p.demonT = p.beastT = 0;
     p.slowAmt = 0;
     p.guard = p.guardMax = p.guardT = p.stormT = p.beamT = p.drawT = p.rv = 0;
     p.massacre = null;
@@ -1051,7 +1069,9 @@ export class Game {
           } else {
             const row = kind === 'knight' ? 0 : kind === 'spearman' ? 1 : kind === 'bowman' ? 2 : 3;
             const col = i - (n - 1) / 2;
-            this.spawnUnit(p, kind, side, SIEGE_CAMP.x + col * 1.6, SIEGE_CAMP.z - 5 + row * 2, 1);
+            // Катапульты шире пехоты: стоят свободнее, чтобы не задевать друг друга колёсами
+            const gap = kind === 'catapult' ? 3.2 : 1.6;
+            this.spawnUnit(p, kind, side, SIEGE_CAMP.x + col * gap, SIEGE_CAMP.z - 5 + row * 2 + (kind === 'catapult' ? 0.5 : 0), 1);
           }
         }
       }
@@ -1765,7 +1785,8 @@ export class Game {
     let v = (this.basicAttack ? p.stats.damage : p.stats.skillPower * (this.minionStrike ? (this.phase === 'duel' ? MINION_POWER_DUEL : MINION_POWER) : 1)) * mult * this.rng.range(0.9, 1.1);
     if (p.warcryT > 0) v *= this.phase === 'duel' ? 1.12 : 1.3;
     else if (p.rageT > 0) v *= 1.25;
-    if (p.demonT > 0) v *= 1.1;
+    if (p.demonT > 0) v *= 1.1 + kv(this, p, 'h_soul', 1) / 100;
+    if (p.echoT > 0) v *= 1 + kv(this, p, 'g_echo', 1) / 100;
     if (p.beastT > 0) v *= this.phase === 'duel' ? 1.2 : 1.25;
     // Зов крови оборотня
     if (p.cls === 'werewolf' && p.hp < p.stats.maxHp * 0.4) v *= 1.15;
@@ -1793,8 +1814,9 @@ export class Game {
       const combo = comboOf(this, p, m, this.tag, !!fx?.freeze);
       v *= wavePower(p.path ?? p.cls, p.cls, p.stats);
       if (m.vulnT > 0) v *= 1 + m.vulnAmt;
-      if (m.frozenT > 0 && p.cls === 'mage') v *= 1 + (p.path === 'frost' ? 0.15 : 0) + (this.tag === 'spark' ? pv(p, 'm_rime') / 100 : 0);
-      if (this.minionStrike && m.markT > 0 && m.markBy === p.id) v *= 1 + pv(p, 's_mark') / 100;
+      if (m.frozenT > 0 && p.cls === 'mage') v *= 1 + (p.path === 'frost' ? 0.15 : 0);
+      if (p.cls === 'mage' && this.tag === 'spark' && (m.frozenT > 0 || m.slowT > 0)) v *= 1 + kv(this, p, 'm_rime') / 100;
+      if (this.minionStrike && m.markT > 0 && m.markBy === p.id) v *= 1 + kv(this, p, 's_mark') / 100;
       // Боссов с характером не удержать: короткое оцепенение и передышка
       const def = MOBS[m.kind];
       const hold = def.hold;
@@ -1820,6 +1842,9 @@ export class Game {
       dealt = this.damageMinion(t.n, v * build * (t.n.u ? 0.75 : this.versus(p, this.players.get(t.n.owner), true)), crit);
     } else {
       const o = t.p;
+      if (o.vulnT > 0) v *= 1 + o.vulnAmt;
+      if (this.minionStrike && o.markT > 0 && o.markBy === p.id) v *= 1 + kv(this, p, 's_mark') / 100;
+      if (p.cls === 'mage' && this.tag === 'spark' && (o.frozenT > 0 || o.slowT > 0)) v *= 1 + kv(this, p, 'm_rime') / 100;
       // В ПвП контроль слабее и не складывается в цепочку: после него соперник какое-то время держится на ногах
       const firm = o.steadyT > 0;
       if (fx?.stun && !firm) {
@@ -1865,7 +1890,7 @@ export class Game {
   }
 
   /** Уязвимость: враг получает больше урона. */
-  expose(m: Mob, dur: number, amt: number) {
+  expose(m: Mob | Player, dur: number, amt: number) {
     m.vulnT = Math.max(m.vulnT, dur);
     m.vulnAmt = Math.max(m.vulnAmt, amt);
   }
@@ -1999,7 +2024,7 @@ export class Game {
     if (n.kind === 'wolf' && o && has(o, 's_burst') && isCombatPhase(this.phase)) {
       this.minionStrike = true;
       this.tagged('feral', () => {
-        for (const t of this.targetsFor(o)) if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 2.8) this.hit(o, t, pv(o, 's_burst') / 100);
+        for (const t of this.targetsFor(o)) if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 2.8) this.hit(o, t, kv(this, o, 's_burst') / 100);
       });
       this.minionStrike = false;
       this.events.push({ e: 'fx', k: 'wolfburst', x: r2(n.x), z: r2(n.z), r: 2.8, pid: o.id });
@@ -2089,7 +2114,7 @@ export class Game {
     // Лучник в дуэли стреляет реже и слабее ускоряется кувырком: иначе он расстреливает
     // соперника на бегу почти без пауз
     if (duel && p.cls === 'archer' && s === 0) p.cdMax[s] *= 1.1;
-    if (s === 4) p.cdMax[s] *= 1 - pv(p, 'p_haste') / 100;
+    if (s === 4) p.cdMax[s] *= 1 - Math.min(0.6, kv(this, p, 'p_haste') / 100);
     p.cds[s] = p.cdMax[s];
     this.events.push({ e: 'cast', pid: p.id, s, r: r2(p.rot), x: r2(tx), z: r2(tz) });
 
@@ -2112,7 +2137,7 @@ export class Game {
           if (d - t.rad > reach) continue;
           if (d > 0.8 && (ox * dx + oz * dz) / d < Math.cos((65 * Math.PI) / 180)) continue;
           this.hit(p, t, 1.1);
-          dot(this, p, t, 'bleed', 3, (pv(p, 'w_bleed') / 100) * 1.1);
+          dot(this, p, t, 'bleed', 3, (kv(this, p, 'w_bleed') / 100) * 1.1, true);
         }
         this.events.push({ e: 'fx', k: 'slash', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
         break;
@@ -2166,8 +2191,8 @@ export class Game {
       case 'archer:0': {
         const blast = has(p, 'a_blast') && (p.nth + 1) % 4 === 0;
         const pr = this.fireProj(p, blast ? 'blastarrow' : 'arrow', dx, dz, 27, def.range, 0.9, 0.32, 0);
-        if (blast) pr.end = { r: 2.2, mult: pv(p, 'a_blast') / 100, k: 'arrowpop' };
-        else pr.pierce = pv(p, 'a_pierce');
+        if (blast) pr.end = { r: 2.2, mult: kv(this, p, 'a_blast') / 100, k: 'arrowpop' };
+        pr.pierce = pv(p, 'a_pierce');
         break;
       }
       case 'archer:1': {
@@ -2176,7 +2201,7 @@ export class Game {
         const step = Math.min(0.2, 1.25 / (n - 1));
         for (let i = 0; i < n; i++) {
           const a = base + (i - (n - 1) / 2) * step;
-          this.fireProj(p, 'arrow', Math.sin(a), Math.cos(a), 25, def.range, 0.75, 0.32, 0).poison = pv(p, 'a_poison') / 100;
+          this.fireProj(p, 'arrow', Math.sin(a), Math.cos(a), 25, def.range, 0.75, 0.32, 0).poison = kv(this, p, 'a_poison') / 100;
         }
         break;
       }
@@ -2205,7 +2230,7 @@ export class Game {
         if (has(p, 'h_brand') && (p.nth + 1) % 3 === 0) {
           const t = this.nearestTarget(p, def.range + 0.4);
           if (t) {
-            for (const q of this.targetsFor(p)) if (Math.hypot(q.x - t.x, q.z - t.z) - q.rad < 2.4) this.hit(p, q, pv(p, 'h_brand') / 100);
+            for (const q of this.targetsFor(p)) if (Math.hypot(q.x - t.x, q.z - t.z) - q.rad < 2.4) this.hit(p, q, kv(this, p, 'h_brand') / 100);
             this.events.push({ e: 'fx', k: 'brand', x: r2(t.x), z: r2(t.z), r: 2.4, pid: p.id });
           }
         }
@@ -2218,13 +2243,14 @@ export class Game {
         this.events.push({ e: 'fx', k: 'shadow', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
         break;
       case 'hunter:2': {
-        const pr = this.fireProj(p, 'glaive', dx, dz, 20, def.range, p.path === 'voidlord' ? 1.2 : 1.0, 0.45, 0);
-        pr.bounces = 3 + pv(p, 'h_bounce');
-        pr.keen = has(p, 'h_bounce');
+        const pr = this.fireProj(p, 'glaive', dx, dz, 20, def.range, p.path === 'voidlord' ? 1.65 : 1.4, 0.45, 0);
+        pr.bounces = 3;
+        pr.keen = pv(p, 'h_bounce');
+        pr.dmg *= 1 + kv(this, p, 'h_bounce', 1) / 100;
         break;
       }
       case 'hunter:3':
-        p.demonT = 7;
+        p.demonT = 7 + kv(this, p, 'h_soul');
         this.events.push({ e: 'fx', k: 'demon', x: r2(p.x), z: r2(p.z), r: 3, pid: p.id });
         break;
       // ---------------- Призыватель
@@ -2265,7 +2291,7 @@ export class Game {
           if (d - t.rad > def.range) continue;
           if (d > 0.8 && (ox * dx + oz * dz) / d < Math.cos((70 * Math.PI) / 180)) continue;
           this.hit(p, t, 1.1);
-          dot(this, p, t, 'bleed', 3, (pv(p, 'b_bleed') / 100) * 1.1);
+          dot(this, p, t, 'bleed', 3, (kv(this, p, 'b_bleed') / 100) * 1.1, true);
         }
         this.events.push({ e: 'fx', k: 'rend', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
         break;
@@ -2286,16 +2312,18 @@ export class Game {
         break;
       }
       case 'werewolf:3':
-        p.beastT = 8;
+        p.beastT = 8 + kv(this, p, 'b_feast');
         this.events.push({ e: 'fx', k: 'beast', x: r2(p.x), z: r2(p.z), r: 3, pid: p.id });
         break;
       // ---------------- Гном
       case 'dwarf:0': {
         const base = Math.atan2(dx, dz);
-        const n = 3 + pv(p, 'd_shot');
-        for (let i = 0; i < n; i++) {
-          const off = (i - (n - 1) / 2) * (n > 3 ? 0.62 / (n - 1) : 0.22);
-          this.fireProj(p, 'pellet', Math.sin(base + off), Math.cos(base + off), 24, def.range, 0.6, 0.32, 0);
+        // «Крупная картечь»: лишние дробины мельче и летят между обычными
+        const more = pv(p, 'd_shot');
+        for (let i = 0; i < 3 + more; i++) {
+          const extra = i >= 3;
+          const off = extra ? (more === 1 ? 0 : (i - 3 - (more - 1) / 2) * 0.22) : (i - 1) * 0.22;
+          this.fireProj(p, 'pellet', Math.sin(base + off), Math.cos(base + off), extra ? 21 : 24, def.range, 0.6 * (extra ? 0.45 * duelCard(this, 'd_shot') : 1), 0.32, 0);
         }
         this.events.push({ e: 'fx', k: 'blast', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
         break;
@@ -2305,9 +2333,10 @@ export class Game {
         this.addZone('bomb', p.id, tx, tz, p.path === 'gunner' ? 3.6 : 3, 0, 0.8, 2.4);
         break;
       case 'dwarf:2': {
-        const old = [...this.minions.values()].filter((n) => n.owner === p.id && n.kind === 'turret');
-        while (old.length > (has(p, 'd_twin') ? 1 : 0)) this.killMinion(old.shift()!, false);
-        this.summon(p, 'turret', tx, tz);
+        for (const n of [...this.minions.values()]) if (n.owner === p.id && n.kind === 'turret') this.killMinion(n, false);
+        // «Вторая турель»: обе сразу, бок о бок — поперёк взгляда, чтобы не заслоняли друг друга
+        if (has(p, 'd_twin')) for (const side of [-1, 1]) this.summon(p, 'turret', tx + dz * side * TWIN_GAP, tz - dx * side * TWIN_GAP);
+        else this.summon(p, 'turret', tx, tz);
         break;
       }
       case 'dwarf:3': {
@@ -2422,11 +2451,12 @@ export class Game {
           }
           if (best) {
             n.atkCd = 0.6 / (1 + pv(owner, 'd_twin') / 100);
+            const twin = has(owner, 'd_twin') ? duelCard(this, 'd_twin') : 1;
             const ddx = best.x - n.x;
             const ddz = best.z - n.z;
             const l = Math.hypot(ddx, ddz) || 1;
             this.minionStrike = true;
-            const pr = this.fireProj(owner, 'pellet', ddx / l, ddz / l, 22, 11, TURRET_SHOT, 0.3, 0);
+            const pr = this.fireProj(owner, 'pellet', ddx / l, ddz / l, 22, 11, TURRET_SHOT * twin, 0.3, 0);
             this.minionStrike = false;
             pr.fromMinion = true;
             pr.tag = 'spark';
@@ -2440,7 +2470,7 @@ export class Game {
               rk.tag = 'heavy';
               rk.x = pr.x;
               rk.z = pr.z;
-              rk.end = { r: owner.path === 'gunner' ? 2.8 : 2.3, mult: pv(owner, 'd_rocket') / 100, k: 'rocketpop' };
+              rk.end = { r: owner.path === 'gunner' ? 2.8 : 2.3, mult: (kv(this, owner, 'd_rocket') / 100) * twin, k: 'rocketpop' };
             }
             n.rot = Math.atan2(ddx, ddz);
             this.events.push({ e: 'natk', id: n.id });
@@ -2453,7 +2483,7 @@ export class Game {
         for (const q of this.players.values()) {
           if (!q.alive || q.spectator) continue;
           if ((this.phase === 'duel' || this.phase === 'siege') && q.id !== owner.id) continue;
-          if (Math.hypot(q.x - n.x, q.z - n.z) < 5.5) q.hp = Math.min(q.stats.maxHp, q.hp + q.stats.maxHp * (this.phase === 'duel' ? 0.012 : 0.025) * (1 + pv(owner, 's_spring') / 100) * dt);
+          if (Math.hypot(q.x - n.x, q.z - n.z) < 5.5) q.hp = Math.min(q.stats.maxHp, q.hp + q.stats.maxHp * (this.phase === 'duel' ? 0.012 : 0.025) * (1 + kv(this, owner, 's_spring') / 100) * dt);
         }
         if (has(owner, 's_spring')) for (const t of enemies) if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < TOTEM_R) this.slow(owner, t, 0.35, 0.3);
         // Волна духов: каждые полсекунды ранит всех врагов в круге тотема
@@ -2488,7 +2518,7 @@ export class Game {
             const cnt = Math.max(1, pv(owner, 's_choir'));
             for (let i = 0; i < cnt; i++) {
               const a = Math.atan2(ddx, ddz) + (i - (cnt - 1) / 2) * 0.3;
-              const pr = this.fireProj(owner, 'spirit', Math.sin(a), Math.cos(a), 16, 10, 0.45, 0.35, 0);
+              const pr = this.fireProj(owner, 'spirit', Math.sin(a), Math.cos(a), 16, 10, 0.45 * (cnt > 1 ? duelCard(this, 's_choir') : 1), 0.35, 0);
               pr.fromMinion = true;
               pr.tag = 'spark';
               pr.x = n.x + Math.sin(a) * 0.5;
@@ -2541,7 +2571,9 @@ export class Game {
           if (n.kind === 'wolf') {
             n.atkCd = 0.75;
             const v = tgt;
-            this.tagged('feral', () => this.hit(owner, v, 0.85, { slow: 0.2, slowT: 0.6 }));
+            // Большая стая кусает числом; призрачные волки оборотня — своя карточка
+            const bite = 0.85 * (owner.cls === 'werewolf' ? 2.2 * duelCard(this, 'b_ghost') : has(owner, 's_pack') ? (1 - pv(owner, 's_pack', 1) / 100) * duelCard(this, 's_pack') : 1);
+            this.tagged('feral', () => this.hit(owner, v, bite, { slow: 0.2, slowT: 0.6 }));
           } else {
             n.atkCd = 1.5;
             this.tagged('heavy', () => {
@@ -2573,7 +2605,7 @@ export class Game {
       n.lavaT = 0.5;
       for (const t of enemies) {
         if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 2.8) {
-          this.hit(owner, t, pv(owner, 's_lava') / 100);
+          this.hit(owner, t, kv(this, owner, 's_lava') / 100);
           this.kindle(owner, t, 0.7);
         }
       }
@@ -2581,7 +2613,7 @@ export class Game {
     if (has(owner, 's_titan') && n.quakeT <= 0 && enemies.some((t) => Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 3.4)) {
       n.quakeT = 4;
       this.tagged('heavy', () => {
-        for (const t of enemies) if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 4) this.hit(owner, t, pv(owner, 's_titan') / 100, { stun: this.phase === 'duel' ? 0.3 : 0.7 });
+        for (const t of enemies) if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 4) this.hit(owner, t, kv(this, owner, 's_titan') / 100, { stun: this.phase === 'duel' ? 0.3 : 0.7 });
       });
       this.events.push({ e: 'natk', id: n.id });
       this.events.push({ e: 'fx', k: 'titan', x: r2(n.x), z: r2(n.z), r: 4, id: n.id });
@@ -2660,12 +2692,15 @@ export class Game {
       p.stunT = Math.max(0, p.stunT - dt);
       p.frozenT = Math.max(0, p.frozenT - dt);
       p.steadyT = Math.max(0, p.steadyT - dt);
+      p.markT = Math.max(0, p.markT - dt);
+      if (p.vulnT > 0 && (p.vulnT -= dt) <= 0) p.vulnAmt = 0;
       p.slowT = Math.max(0, p.slowT - dt);
       if (p.slowT <= 0) p.slowAmt = 0;
       p.invulnT = Math.max(0, p.invulnT - dt);
       p.warcryT = Math.max(0, p.warcryT - dt);
       p.rageT = Math.max(0, p.rageT - dt);
       p.hasteT = Math.max(0, p.hasteT - dt);
+      p.echoT = Math.max(0, p.echoT - dt);
       p.demonT = Math.max(0, p.demonT - dt);
       p.beastT = Math.max(0, p.beastT - dt);
       p.beamT = Math.max(0, p.beamT - dt);
@@ -2710,8 +2745,8 @@ export class Game {
           this.tagged('wind', () => {
             for (const t of this.targetsFor(p)) {
               if (Math.hypot(t.x - p.x, t.z - p.z) - t.rad >= 3) continue;
-              this.hit(p, t, 0.55);
-              if (has(p, 'w_fire')) dot(this, p, t, 'burn', 3, pv(p, 'w_fire') / 100);
+              this.hit(p, t, 0.55 * (1 + kv(this, p, 'w_vortex', 1) / 100));
+              if (has(p, 'w_fire')) dot(this, p, t, 'burn', 3, kv(this, p, 'w_fire') / 100);
             }
           });
         }
@@ -2741,7 +2776,7 @@ export class Game {
         // Горящий след теневого рывка
         if (dash.kind === 'shadow' && has(p, 'h_trail') && (dash.trail = (dash.trail ?? 0) - dt) <= 0) {
           dash.trail = 0.07;
-          const zn = this.addZone('lava', p.id, pos.x, pos.z, 1.2, 2.5, 0.1, 0.2 * pv(p, 'h_trail'));
+          const zn = this.addZone('lava', p.id, pos.x, pos.z, 1.2, 2.5, 0.1, kv(this, p, 'h_trail') / 100);
           zn.tag = 'fire';
         }
         if (dash.t <= 0) {
@@ -2750,7 +2785,7 @@ export class Game {
             // Приземление прыжка: удар по площади
             const big = has(p, 'b_crater');
             const R = big ? 3.6 : 2.6;
-            const k = (this.phase === 'duel' ? 1.3 : 1.7) * (1 + pv(p, 'b_crater') / 100);
+            const k = (this.phase === 'duel' ? 1.3 : 1.7) * (1 + kv(this, p, 'b_crater') / 100);
             this.tagged('heavy', () => {
               for (const t of this.targetsFor(p)) {
                 if (Math.hypot(t.x - pos.x, t.z - pos.z) - t.rad >= R) continue;
@@ -2838,7 +2873,7 @@ export class Game {
       p.respawn = 0;
       this.clearStatus(p);
       p.picked = '';
-      p.offer = !p.path && this.round >= PATH_ROUND ? pathsOf(p.cls) : rollPerks(this.perkRng, p.cls, p.perks, p.path);
+      p.offer = !p.path && this.round >= PATH_ROUND ? pathsOf(p.cls) : rollPerks(this.perkRng, p.cls, p.perks, p.path, this.active().length < 2);
       p.ai.tavernT = 0.8 + Math.random() * 1.6;
     }
     this.setPhase('perk', PERK_TIME);
@@ -2862,7 +2897,7 @@ export class Game {
   /** Случайные карточки за rounds прошедших волн (старт с середины, проверки). */
   grantPerks(p: Player, rounds: number) {
     for (let r = 1; r <= Math.min(rounds, MAX_ROUNDS - 1); r++) {
-      const list = !p.path && r >= PATH_ROUND ? pathsOf(p.cls) : rollPerks(this.perkRng, p.cls, p.perks, p.path);
+      const list = !p.path && r >= PATH_ROUND ? pathsOf(p.cls) : rollPerks(this.perkRng, p.cls, p.perks, p.path, this.active().length < 2);
       if (list.length) this.applyPerk(p, this.perkRng.pick(list));
     }
     this.dirty = true;
@@ -3142,7 +3177,8 @@ export class Game {
         if (d2 >= min * min) continue;
         const d = Math.sqrt(d2) || 0.01;
         if (boss) {
-          p.dash = null;
+          // Рывок кончается у края туши, но приземление и удар в конце — как обычно (следующим тиком)
+          if (p.dash) p.dash.vx = p.dash.vz = p.dash.t = 0;
           const pos = { x: a.x - (dx / d) * min, z: a.z - (dz / d) * min };
           resolveCollision(pos, PLAYER_RADIUS, obs, bound);
           p.x = pos.x;
@@ -3301,6 +3337,30 @@ export class Game {
           this.projs.delete(pr.id);
           continue;
         }
+        // Полумесяц описал дугу и возвращается к ближайшему врагу
+        if (pr.turn !== undefined) {
+          pr.turn -= dt;
+          if (pr.turn > 0) continue;
+          pr.turn = undefined;
+          let q: Target | null = null;
+          let bd = 7;
+          for (const t of this.targetsFor(owner)) {
+            const d = Math.hypot(t.x - pr.x, t.z - pr.z);
+            if (d < bd) {
+              bd = d;
+              q = t;
+            }
+          }
+          if (!q) {
+            this.projs.delete(pr.id);
+            continue;
+          }
+          const sp = Math.hypot(pr.vx, pr.vz);
+          pr.vx = ((q.x - pr.x) / (bd || 1)) * sp;
+          pr.vz = ((q.z - pr.z) / (bd || 1)) * sp;
+          pr.life = bd / sp + 0.25;
+          pr.hit.clear();
+        }
         for (const t of this.targetsFor(owner)) {
           const tid = this.targetId(t);
           if (pr.hit.has(tid)) continue;
@@ -3320,8 +3380,8 @@ export class Game {
               this.events.push({ e: 'hit', x: r2(pr.x), z: r2(pr.z), k: pr.kind });
             }
             done = true;
-            // Глефа отскакивает к ближайшему новому врагу
-            if (pr.bounces && pr.bounces > 0) {
+            // Полумесяц отскакивает к ближайшему новому врагу
+            if ((pr.bounces ?? 0) + (pr.keen ?? 0) > 0) {
               let next: Target | null = null;
               let bd = 6.5;
               for (const q of this.targetsFor(owner)) {
@@ -3337,8 +3397,15 @@ export class Game {
                 pr.vx = ((next.x - pr.x) / bd) * sp;
                 pr.vz = ((next.z - pr.z) / bd) * sp;
                 pr.life = bd / sp + 0.2;
-                pr.bounces--;
-                if (!pr.keen) pr.dmg *= 0.85;
+                if (pr.bounces) pr.bounces--;
+                else pr.keen!--;
+                if (!has(owner, 'h_bounce')) pr.dmg *= 0.85;
+                done = false;
+              } else if (pr.keen) {
+                pr.keen--;
+                pr.turn = 0.12;
+                if (!pr.back) pr.dmg *= 0.6 * duelCard(this, 'h_bounce');
+                pr.back = true;
                 done = false;
               }
             }
@@ -3346,6 +3413,14 @@ export class Game {
             if (pr.pierce && pr.pierce > 0) {
               pr.pierce--;
               done = false;
+              // «Сквозной выстрел»: каждому следующему — на треть меньше
+              if (pr.kind === 'arrow' || pr.kind === 'blastarrow') pr.dmg *= 0.67;
+              // Разрывная стрела рвётся о первого же врага, а древко летит дальше
+              if (pr.kind === 'blastarrow') {
+                projEnd(this, owner, pr);
+                pr.end = undefined;
+                pr.kind = 'arrow';
+              }
               continue;
             }
             break;
@@ -3416,14 +3491,14 @@ export class Game {
     const small = pr.kind === 'firelet';
     this.tagged('fire', () => {
       for (const t of this.targetsFor(owner)) {
-        if (Math.hypot(t.x - pr.x, t.z - pr.z) - t.rad < pr.explodeR) this.hit(owner, t, small ? pv(owner, 'm_split') / 100 : 2.0);
+        if (Math.hypot(t.x - pr.x, t.z - pr.z) - t.rad < pr.explodeR) this.hit(owner, t, small ? kv(this, owner, 'm_split') / 100 : 2.0);
       }
     });
     this.events.push({ e: 'fx', k: small ? 'lavapop' : 'explode', x: r2(pr.x), z: r2(pr.z), r: pr.explodeR });
     if (small) return;
     // Паутину паучихи выжигает взрывом
     for (const z of [...this.zones.values()]) if (z.kind === 'web' && Math.hypot(z.x - pr.x, z.z - pr.z) < z.r + pr.explodeR * 0.7) burnWeb(this, z);
-    const sea = pv(owner, 'm_inferno') / 100;
+    const sea = kv(this, owner, 'm_inferno') / 100;
     this.addZone('burn', owner.id, pr.x, pr.z, 2.2 + sea * 0.7, 2.5 + sea * 0.5, 0, 0.22 * (1 + sea) * (owner.path === 'pyro' ? 1.5 : 1)).tag = 'fire';
     // Тройное пламя: шар раскалывается, осколки летят дальше веером
     if (has(owner, 'm_split')) {
@@ -3461,7 +3536,7 @@ export class Game {
             if (owner) for (const t of this.targetsFor(owner)) if (Math.hypot(t.x - zn.x, t.z - zn.z) - t.rad < zn.r) this.hit(owner, t, 0, { stun: 1.2 }, this.rollDamage(owner, zn.dmg, false));
             this.events.push({ e: 'fx', k: 'meteor', x: r2(zn.x), z: r2(zn.z), r: zn.r });
             for (const z of [...this.zones.values()]) if (z.kind === 'web' && Math.hypot(z.x - zn.x, z.z - zn.z) < z.r + zn.r) burnWeb(this, z);
-            if (owner && has(owner, 'm_gravity')) this.addZone('lava', owner.id, zn.x, zn.z, 3.2, 3.5, 0.1, 0.25 * (owner.path === 'pyro' ? 1.5 : 1)).tag = 'fire';
+            if (owner && has(owner, 'm_gravity')) this.addZone('lava', owner.id, zn.x, zn.z, 3.2, 3.5, 0.1, 0.13 * duelCard(this, 'm_gravity') * (owner.path === 'pyro' ? 1.5 : 1)).tag = 'fire';
           }
           if (zn.t > zn.delay + 0.15) this.zones.delete(zn.id);
           break;
@@ -3475,7 +3550,7 @@ export class Game {
             const n = owner ? pv(owner, 'd_cluster') : 0;
             for (let i = 0; i < n; i++) {
               const a = (i / n) * Math.PI * 2 + 0.4;
-              this.addZone('rocketfall', owner!.id, zn.x + Math.cos(a) * 3.1, zn.z + Math.sin(a) * 3.1, 1.8, 0, 0.45 + i * 0.07, 0.9).tag = 'heavy';
+              this.addZone('rocketfall', owner!.id, zn.x + Math.cos(a) * 3.1, zn.z + Math.sin(a) * 3.1, 1.8, 0, 0.45 + i * 0.07, 0.9 * duelCard(this, 'd_cluster')).tag = 'heavy';
               this.events.push({ e: 'fx', k: 'bomblet', fx: r2(zn.x), fz: r2(zn.z), x: r2(zn.x + Math.cos(a) * 3.1), z: r2(zn.z + Math.sin(a) * 3.1), pid: owner!.id });
             }
           }
@@ -3569,7 +3644,7 @@ export class Game {
               if (near.length) {
                 const t = this.rng.pick(near);
                 this.events.push({ e: 'fx', k: 'bolt', x: r2(t.x), z: r2(t.z), r: 1.2, pid: owner.id });
-                this.hit(owner, t, pv(owner, 'a_storm') / 100);
+                this.hit(owner, t, kv(this, owner, 'a_storm') / 100);
               }
             }
             if (owner) {
@@ -3758,6 +3833,7 @@ export class Game {
       if (p.massacre) st += 'y';
       if (p.beamT > 0) st += 'b';
       if (p.drawT > 0) st += 'a';
+      if (p.vulnT > 0) st += 'u';
       const ps: PlayerSnap = {
         id: p.id,
         n: p.name,

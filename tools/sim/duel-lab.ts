@@ -3,13 +3,16 @@
 // случайные по правилам игры. Пользуются duels.ts (замер), duel-tune.ts (подбор), duel-builds.ts (комплекты).
 import { fork } from 'node:child_process';
 import { cpus } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { Game, type Player } from '../../shared/src/sim/game';
 import { DUEL_GROW, DUEL_PAIR, DUEL_PATH, DUEL_POWER } from '../../shared/src/data/balance';
 import { DT } from '../../shared/src/constants';
 import { HERO_CLASSES, type HeroClass, type Rarity } from '../../shared/src/types';
-import { COMPANION_OF, makeItem, TEMPLATE_BY_ID } from '../../shared/src/data/items';
+import { COMPANION_OF, computeStats, ITEM_TEMPLATES, makeItem, RARITY, SKILL_POWER, TEMPLATE_BY_ID } from '../../shared/src/data/items';
 import { PATHS, PATH_IDS, PATH_ROUND, PERK_BY_ID, rollPerks, type PathId } from '../../shared/src/data/perks';
 import { Rng } from '../../shared/src/rng';
+import { BUILDS } from './duel-sets';
+import type { Shape } from './duel-gear';
 
 /** Боец: путь или (до 10-й волны) просто класс. */
 export type Spec = PathId | HeroClass;
@@ -23,7 +26,29 @@ export type Build = string[];
 export interface Fighter {
   s: Spec;
   build: Build;
-  rarity: Rarity;
+  /** 'live' — вещи и дома как в настоящих играх (duel-gear.json): у обоих одни и те же редкости, волны покупки и места. */
+  rarity: Rarity | 'live';
+}
+
+let shapes: Record<string, Shape[]> | null = null;
+export const gearShapes = (): Record<string, Shape[]> => (shapes ??= JSON.parse(readFileSync(new URL('./duel-gear.json', 'file://' + process.argv[1]).pathname, 'utf8')));
+
+/** Сила «живых» вещей волны — в тех же единицах, что gearLevel в balance.ts. */
+export function liveLevel(round: number): number {
+  const sum = Object.entries(SKILL_POWER).reduce((q, [k, v]) => (k === 'companion' ? q : q + v), 0);
+  const a = gearShapes()[round];
+  return a.reduce((q, x) => q + Object.entries(x.gear).reduce((w, [slot, [rar, at]]) => w + SKILL_POWER[slot as keyof typeof SKILL_POWER] * RARITY[rar].mult * (1 + 0.14 * (at - 1)), 0), 0) / a.length / sum;
+}
+
+/** Одеть героя по образцу: места, редкости и волны покупки — из игры, сами вещи — из подходящего комплекта или случайные. */
+function dressLive(p: Player, s: Spec, sh: Shape, rng: Rng) {
+  const build = BUILDS[s][rng.int(0, BUILDS[s].length - 1)];
+  for (const [slot, [rarity, at]] of Object.entries(sh.gear)) {
+    if (slot === 'companion') { p.equip.companion = makeItem(COMPANION_OF[p.cls], 'relic', at, rng); continue; }
+    const own = build.map((id) => TEMPLATE_BY_ID[id]).find((t) => t.slot === slot);
+    const tpl = own && rng.next() < 0.4 ? own : rng.pick(ITEM_TEMPLATES.filter((t) => t.slot === slot && !t.only && (!t.cls || t.cls === p.cls)));
+    p.equip[tpl.slot] = makeItem(tpl, rarity, at, rng);
+  }
 }
 export interface Job {
   a: Fighter;
@@ -66,6 +91,11 @@ export function duel(a: Fighter, b: Fighter, round: number, seed: number, nCards
   const ps = order.map((f) => {
     const p = g.addBot() as Player;
     p.cls = clsOf(f.s);
+    if (f.rarity === 'live') {
+      const all = gearShapes()[round];
+      dressLive(p, f.s, all[(seed * 31) % all.length], rng);
+      return p;
+    }
     for (const id of f.build) {
       const it = makeItem(TEMPLATE_BY_ID[id], f.rarity, round);
       p.equip[it.slot] = it;
@@ -74,9 +104,20 @@ export function duel(a: Fighter, b: Fighter, round: number, seed: number, nCards
     if (round > 10 && f.rarity === 'relic') p.equip.companion = makeItem(COMPANION_OF[p.cls], 'relic', round);
     return p;
   });
+  // Третий герой смотрит с трибуны — как в игре: его не должны задевать ни умения, ни прицел
+  if (process.env.WATCH) (g.addBot() as Player).cls = HERO_CLASSES[seed % 7];
   g.startRound = round;
   g.startGame();
-  ps.forEach((p, i) => cards(p, nCards, pathOf(order[i].s), rng));
+  ps.forEach((p, i) => {
+    // Дома — после старта: игра начинает с пустого поселения
+    if (order[i].rarity === 'live') {
+      const all = gearShapes()[round], keys = Object.keys(p.town) as (keyof typeof p.town)[];
+      all[(seed * 31) % all.length].town.forEach((v, k) => (p.town[keys[k]] = v));
+      p.stats = computeStats(p.cls, p.equip, p.town);
+      p.hp = p.stats.maxHp;
+    }
+    cards(p, nCards, pathOf(order[i].s), rng);
+  });
   g.timer = Math.min(g.timer, 0.05);
   let time = 0;
   while (g.phase !== 'duel_end' && time < 60) {

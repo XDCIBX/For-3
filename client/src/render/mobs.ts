@@ -1,24 +1,25 @@
 import * as THREE from 'three';
 import type { MobKind } from '@game/shared';
 import { HitFlash, Jolt, PUSH } from './impact';
-import { G, blobShadow, glow, part, toon } from './toon';
+import { leafy, G, blobShadow, glow, part, toon } from './toon';
 import { bake, releaseBaked } from './bake';
 import { MOB_ATTACKS, MOB_KEYS, chunkAt, pickDeath, type Chunk, type DieKind, type MobAttack, type MobPose } from './mobMoves';
 import { EDGE_TURN } from './edge';
 import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { buildCreature, type Creature } from './dragons';
-import { footShape, gait, handShape, headShape, legHeight, limb, smoothNormals, torsoShape, type LegPose } from './anatomy';
-import { cape, fine, finest, ribcage, rivetRing, strands } from './details';
+import { footShape, gait, handShape, legHeight, limb, smoothNormals, torsoShape, type LegPose } from './anatomy';
+import { cape, fine, finest, rivetRing, strands } from './details';
 import { barkTex, chainTex, clothTex, hairTex, leafCardTex, leafTex, leatherTex, metalTex, texturize } from './textures';
-import { buildWild } from './wilds';
-import { bootGeo, bootShaft, clothLimb } from './garments';
+import { buildWild, wildParts } from './wilds';
+import { bootGeo, bootShaft, clothLimb, raggedSkirt } from './garments';
+import { boneTorso, buildSlime, eyeLights, femur, forearm, rustHelm, rustPlate, shinBone, skull, tatters, upperArm } from './undead';
 import { banditHead, goblinHead, mobArm, mobFoot, goblinClub, trophy, orcHead, orcTorso } from './brutes';
 import { buildBoss } from './bosses';
 import { PAD_K, buildTroll } from './trolls';
 import { sculptAhead, sketching } from './sculpt';
 import { iceBlock } from './ice';
 import { dragonHideTex, hideTex, thickHideTex } from './textures';
-import { lathe, tube } from './forge';
+import { tube } from './forge';
 import { sheet, torsoSurf } from './bodywork';
 import { leafCards } from './rocks';
 
@@ -78,7 +79,7 @@ function shrinkHead(r: Rig, headR: number, k: number) {
  * Узловатый ствол: цилиндр с продольными бороздами коры, наплывами и лёгким скручиванием.
  * prof(t) — радиус по высоте (t = 0 снизу … 1 сверху); y0..y1 — высота.
  */
-function gnarled(y0: number, y1: number, prof: (t: number) => number, seed: number, ridges = 9, twist = 0.6, capTop = false): THREE.BufferGeometry {
+export function gnarled(y0: number, y1: number, prof: (t: number) => number, seed: number, ridges = 9, twist = 0.6, capTop = false): THREE.BufferGeometry {
   const nv = fine() ? 28 : 12;
   const ny = fine() ? 16 : 6;
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
@@ -111,7 +112,7 @@ function gnarled(y0: number, y1: number, prof: (t: number) => number, seed: numb
 }
 
 /** Ветка от точки a к b: сужающийся узловатый цилиндр. */
-function branchTo(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, col: number, seed: number): THREE.Mesh {
+export function branchTo(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, col: number, seed: number): THREE.Mesh {
   const len = a.distanceTo(b);
   const m = part(gnarled(0, len, (t) => THREE.MathUtils.lerp(r0, r1, t), seed, 6, 0.4), col, { map: barkTex(), outline: false });
   m.position.copy(a);
@@ -127,7 +128,7 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
   const shin = o.legLen - thigh;
   const hipY = o.legLen + ankle;
   const r = o.armR;
-  const bulge = o.bones ? 0 : 0.14;
+  const bulge = 0.14;
   const legL = new THREE.Group();
   const legR = new THREE.Group();
   const kneeL = new THREE.Group();
@@ -138,11 +139,16 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
   ] as const) {
     leg.position.set(s * o.hipW, hipY, 0);
     const P = o.pants ? { map: o.pants, rough: 0.85, outline: false as const } : {};
-    leg.add(part(o.pants ? clothLimb(r * 1.6, r * 1.2, thigh, { seed: s }) : limb(r * (o.bones ? 0.8 : 1.55), r * (o.bones ? 0.7 : 1.1), thigh, bulge), o.legCol, P));
     knee.position.y = -thigh;
     leg.add(knee);
-    knee.add(part(limb(r * (o.bones ? 0.7 : 1.1), r * (o.bones ? 0.6 : 0.8), shin, bulge * 1.4), o.legCol, P));
-    if (o.bones) knee.add(part(G.sphere(r * 1.1, 8, 6), o.legCol, {}));
+    if (o.bones) {
+      leg.add(femur(thigh, r * 0.56, s));
+      knee.add(shinBone(shin, r * 0.54, s, ankle));
+      body.add(leg);
+      continue;
+    }
+    leg.add(part(o.pants ? clothLimb(r * 1.6, r * 1.2, thigh, { seed: s }) : limb(r * 1.55, r * 1.1, thigh, bulge), o.legCol, P));
+    knee.add(part(limb(r * 1.1, r * 0.8, shin, bulge * 1.4), o.legCol, P));
     if (!o.shoulders) knee.add(part(footShape(fs, !o.barefoot), o.barefoot ? o.skin : o.legCol === o.skin ? o.skin : 0x3a2a1c, { pos: [0, -shin, 0] }));
     else if (o.barefoot) knee.add(part(mobFoot(fs), o.skin, { map: fine() ? hideTex() : undefined, rough: 0.62, outline: false, pos: [0, -shin, 0] }));
     else {
@@ -174,12 +180,13 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
     [armR, elbowR, handR, 1],
   ] as const) {
     arm.position.set(s * (o.bodyR * 1.02 + r * 0.5), shoulderY, 0);
-    if (!o.shoulders) arm.add(part(limb(r * (o.bones ? 0.75 : 1.2), r * (o.bones ? 0.65 : 0.95), upper, bulge * 1.2), o.skin, {}));
+    if (o.bones) arm.add(upperArm(upper, r * 0.5));
+    else if (!o.shoulders) arm.add(part(limb(r * 1.2, r * 0.95, upper, bulge * 1.2), o.skin, {}));
     elbow.position.y = -upper;
     arm.add(elbow);
-    if (!o.shoulders) elbow.add(part(limb(r * (o.bones ? 0.65 : 0.95), r * (o.bones ? 0.55 : 0.75), fore, bulge), o.skin, {}));
-    if (o.bones) elbow.add(part(G.sphere(r, 8, 6), o.skin, {}));
-    elbow.add(part(handShape(fs * 0.85), o.skin, { pos: [0, -fore, 0], rot: [0, s < 0 ? Math.PI : 0, 0] }));
+    if (!o.bones && !o.shoulders) elbow.add(part(limb(r * 0.95, r * 0.75, fore, bulge), o.skin, {}));
+    if (o.bones) elbow.add(forearm(fore, r * 0.5, s, fs * 0.95));
+    else elbow.add(part(handShape(fs * 0.85), o.skin, { pos: [0, -fore, 0], rot: [0, s < 0 ? Math.PI : 0, 0] }));
     hand.position.y = -fore - 0.06 * fs;
     elbow.add(hand);
     arm.rotation.z = s * 0.12;
@@ -192,7 +199,7 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
     }
   }
   // Шея
-  torso.add(part(G.cyl(o.bodyR * 0.32, o.bodyR * 0.42, 0.14, 10), o.skin, { pos: [0, ty + 0.78 * sy, 0] }));
+  if (!o.bones) torso.add(part(G.cyl(o.bodyR * 0.32, o.bodyR * 0.42, 0.14, 10), o.skin, { pos: [0, ty + 0.78 * sy, 0] }));
   const head = new THREE.Group();
   head.position.y = ty + 0.785 * sy + o.headR * 0.85;
   torso.add(head);
@@ -263,12 +270,13 @@ let trollN = 0;
 /** Боссы волн 4, 9, 14: свои модели и анимации (bosses.ts). */
 const BOSSY = new Set<string>(['spider', 'necro', 'dawn', 'dusk']);
 
+const ss01 = (x: number) => Math.min(1, Math.max(0, x));
 const _dv = new THREE.Vector3();
 const _dq = new THREE.Quaternion();
 const _dq2 = new THREE.Quaternion();
 
-/** Обычные мобы с лепными телами (brutes.ts). */
-const SCULPTED = new Set<string>(['goblin', 'orc', 'bandit']);
+/** Обычные мобы с лепными телами (brutes.ts, undead.ts). */
+const SCULPTED = new Set<string>(['goblin', 'orc', 'bandit', 'skeleton', 'slime']);
 
 /** Вылепить тело моба заранее, порциями между кадрами: после этого `new MobModel(kind)` собирается без задержки. */
 export function* forgeMob(kind: MobKind): Generator<void> {
@@ -280,6 +288,10 @@ export function* forgeMob(kind: MobKind): Generator<void> {
     // Торс — сначала: по нему ложатся ремни и юбка
     if (kind === 'orc') yield* sculptAhead(orcTorso);
     yield* sculptAhead(() => void new MobModel(kind));
+  } else if (kind === 'necro' || kind === 'spider' || kind === 'spiderling' || kind === 'dawn' || kind === 'dusk') {
+    yield* sculptAhead(() => void new MobModel(kind));
+  } else if (kind === 'direwolf' || kind === 'boar') {
+    for (const f of wildParts(kind)) yield* sculptAhead(() => void f());
   } else if (kind === 'dragon' || kind === 'drake' || kind === 'spitter' || kind === 'ember') {
     if (kind !== 'ember') dragonHideTex();
     yield;
@@ -292,6 +304,10 @@ export class MobModel {
   readonly root = new THREE.Group();
   private rig: Rig | null = null;
   private slime: THREE.Group | null = null;
+  /** Проглоченное слизнем: качается внутри. */
+  private slimeIn: THREE.Group | null = null;
+  /** Челюсть черепа. */
+  private jaw: THREE.Group | null = null;
   /** Обитатели логова и дракон — свои модели. */
   private creature: Creature | null = null;
   private inner = new THREE.Group();
@@ -367,42 +383,12 @@ export class MobModel {
     }
     switch (kind) {
       case 'slime': {
-        const hue = [0x5a8a3a, 0x3a7290, 0x7a4a6a][Math.floor(Math.random() * 3)];
-        const g = new THREE.Group();
-        // Студенистая масса: блестящая, полупрозрачная, с ядром и обломками внутри
-        const blob = new THREE.Mesh(G.sphere(0.55, 24, 16), toon(hue, { transparent: true, opacity: 0.78, rough: 0.12 }));
-        blob.scale.set(1, 0.8, 1);
-        blob.position.y = 0.44;
-        const core = new THREE.Mesh(G.sphere(0.25, 12, 8), toon(new THREE.Color(hue).multiplyScalar(0.45).getHex(), { rough: 0.4 }));
-        core.position.y = 0.36;
-        g.add(blob, core);
-        for (let i = 0; i < 4; i++) {
-          const a = i * 1.7;
-          const bit = new THREE.Mesh(i % 2 ? G.box(0.1, 0.04, 0.04) : G.ico(0.05, 0), toon(i % 2 ? 0xcfc4a8 : 0x5a5248));
-          bit.position.set(Math.cos(a) * 0.28, 0.3 + (i % 3) * 0.12, Math.sin(a) * 0.28);
-          bit.rotation.set(a, a * 0.7, 0);
-          g.add(bit);
-        }
-        // Злые глаза внутри студня, пузырьки, натёки у основания
-        for (const sd of [-1, 1]) {
-          // Глаза на поверхности студня (внутри полупрозрачного тела они читались как пятна)
-          g.add(part(G.sphere(0.08, 10, 8), 0xf4f0e0, { pos: [sd * 0.15, 0.6, 0.47], scale: [1, 1.1, 0.6], rough: 0.2, outline: false }));
-          g.add(part(G.sphere(0.038, 8, 6), 0x1a1210, { pos: [sd * 0.14, 0.59, 0.52], rough: 0.1, outline: false }));
-          g.add(part(G.box(0.11, 0.024, 0.03), new THREE.Color(hue).multiplyScalar(0.4).getHex(), { pos: [sd * 0.15, 0.7, 0.5], rot: [0, 0, sd * 0.45], outline: false }));
-        }
-        if (fine()) {
-          for (let i = 0; i < 6; i++) {
-            const a = i * 2.1;
-            g.add(part(G.sphere(0.03 + (i % 3) * 0.015, 6, 5), new THREE.Color(hue).lerp(new THREE.Color(0xffffff), 0.45).getHex(), { pos: [Math.cos(a) * 0.3, 0.3 + (i % 3) * 0.13, Math.sin(a) * 0.3], rough: 0.1, outline: false }));
-          }
-          for (let i = 0; i < 7; i++) {
-            const a = (i / 7) * Math.PI * 2 + 0.3;
-            g.add(part(G.sphere(0.09, 8, 6), hue, { pos: [Math.cos(a) * 0.5, 0.05, Math.sin(a) * 0.5], scale: [1, 0.45, 1], rough: 0.15, outline: false }));
-          }
-        }
-        g.userData.anim = true;
-        this.slime = g;
-        this.inner.add(g);
+        const hue = [0x4f9a34, 0x2f7fa6, 0x8e4a86][Math.floor(Math.random() * 3)];
+        const sl = buildSlime(hue);
+        this.slime = sl.group;
+        this.slimeIn = sl.inner;
+        this.jaw = sl.jaw;
+        this.inner.add(sl.group);
         shadow = 1.3;
         height = 1.0;
         break;
@@ -458,32 +444,13 @@ export class MobModel {
         // Скелет-лучник: голые кости (позвоночник, грудная клетка, таз), ржавый шлем с полями,
         // истлевшие лоскуты, колчан за спиной и ремень через грудь
         const bone = 0xd8ceb4;
-        const boneDk = 0xb4a888;
-        const rag = 0x3a3228;
-        const rust = 0x6a5a4c;
+        const rag = 0x6a3428;
         const strap = 0x4a3020;
         const r = biped({ skin: bone, torsoCol: bone, legCol: bone, bodyR: 0.16, bodyH: 0.32, headR: 0.28, legLen: 0.64, armLen: 0.58, armR: 0.045, hipW: 0.1, bones: true, noTorso: true });
-        shrinkHead(r, 0.28, 0.7);
+        shrinkHead(r, 0.28, 0.84);
         const T = r.torso;
         const cy = r.chestY;
-        // Грудная клетка с грудиной и грудными позвонками
-        T.add(part(ribcage(0.15, 0.27, fine() ? 6 : 4), bone, { pos: [0, cy - 0.15, 0.01], outline: false }));
-        // Поясничные позвонки и диски
-        for (let i = 0; i < 4; i++) {
-          T.add(part(G.cyl(0.026, 0.028, 0.045, 7), bone, { pos: [0, 0.03 + i * 0.055, -0.07], outline: false }));
-          if (fine()) T.add(part(G.cone(0.016, 0.05, 4), boneDk, { pos: [0, 0.035 + i * 0.055, -0.1], rot: [-1.9, 0, 0], outline: false }));
-        }
-        // Таз: подвздошные крылья и лобковая дуга
-        for (const sd of [-1, 1]) T.add(part(G.sphere(0.085, 10, 8), bone, { pos: [sd * 0.08, 0.02, -0.02], rot: [0, 0, sd * 0.5], scale: [1, 0.75, 0.38], outline: false }));
-        T.add(part(G.torus(0.08, 0.022, Math.PI, 5, 12), bone, { pos: [0, -0.02, 0.03], rot: [Math.PI / 2 + 0.3, 0, Math.PI], outline: false }));
-        // Ключицы, лопатки, плечевые суставы
-        for (const sd of [-1, 1]) {
-          T.add(part(G.cyl(0.014, 0.017, 0.19, 5), bone, { pos: [sd * 0.095, cy + 0.01, 0.07], rot: [0.25, 0, sd * 1.4], outline: false }));
-          T.add(part(G.sphere(0.075, 8, 6), boneDk, { pos: [sd * 0.09, cy - 0.06, -0.1], scale: [0.9, 1.1, 0.25], rot: [0, sd * 0.4, 0], outline: false }));
-          T.add(part(G.sphere(0.036, 8, 6), bone, { pos: [sd * 0.18, cy, 0], outline: false }));
-        }
-        // Шейные позвонки
-        for (let i = 0; i < 3; i++) T.add(part(G.cyl(0.022, 0.024, 0.03, 6), bone, { pos: [0, cy + 0.07 + i * 0.04, -0.01], outline: false }));
+        T.add(boneTorso(cy, 0.186));
         // Ремень колчана через грудь с пряжкой и истлевшая набедренная повязка
         {
           // Ремень — замкнутая лента: от бедра через грудь, поверх плеча и по спине к колчану
@@ -500,11 +467,11 @@ export class MobModel {
           }, [8, 1], true), strap, { outline: false, map: leatherTex(), side: THREE.DoubleSide }));
         }
         T.add(part(G.box(0.05, 0.045, 0.02), 0x9a8a5a, { pos: [-0.045, cy - 0.21, 0.155], rot: [0.1, -0.2, -0.68], outline: false, metal: 0.8, rough: 0.4 }));
-        T.add(part(G.torus(0.105, 0.016, Math.PI * 2, 6, 24), strap, { pos: [0, 0.07, 0], rot: [Math.PI / 2, 0, 0], scale: [1, 0.8, 1], outline: false }));
-        for (const [z, ry] of [[0.08, Math.PI], [-0.08, 0]] as const) T.add(part(cape(0.17, 0.24, { wrap: -0.02, folds: 2, amp: 0.015, flare: 0.35, lift: -0.02 }), rag, { pos: [0, 0.08, z], rot: [0, ry, 0], outline: false, map: clothTex() }));
+        T.add(part(G.torus(0.135, 0.016, Math.PI * 2, 6, 24), strap, { pos: [0, 0.07, 0], rot: [Math.PI / 2, 0, 0], scale: [1.1, 0.82, 1], outline: false }));
+        T.add(part(raggedSkirt('skel', 0.132, 0.172, 0.075, -0.25, 7, 3), rag, { scale: [1.12, 1, 0.82], outline: false, map: clothTex(), side: THREE.DoubleSide }));
         if (fine()) {
           // Клочья истлевшего плаща на одном плече
-          T.add(part(cape(0.26, 0.42, { wrap: 0.05, folds: 3, amp: 0.025, flare: 0.4, lift: 0.06 }), rag, { pos: [-0.04, cy + 0.04, -0.13], rot: [0.06, 0, 0.12], outline: false, map: clothTex() }));
+          T.add(part(tatters(cy, 0.186), rag, { outline: false, map: clothTex(), side: THREE.DoubleSide }));
         }
         // Колчан за спиной: кожа, обручи, стрелы с красным оперением
         const quiver = new THREE.Group();
@@ -523,35 +490,16 @@ export class MobModel {
         quiver.position.set(0.06, cy - 0.12, -0.17);
         quiver.rotation.set(-0.2, 0, -0.38);
         T.add(quiver);
-        // Череп: глазницы с огоньками, носовая впадина, скулы, челюсть с зубами
-        const skull = part(headShape('skull'), bone, { scale: 0.7 });
-        r.head.add(skull);
-        r.head.add(part(G.box(0.24, 0.07, 0.19), bone, { pos: [0, -0.21, 0.07], outline: false }));
-        r.head.add(part(G.cone(0.035, 0.07, 3), 0x1a1210, { pos: [0, -0.06, 0.27], rot: [0.3, 0, Math.PI], outline: false }));
-        for (const sd of [-1, 1]) {
-          r.head.add(part(G.sphere(0.05, 8, 6), bone, { pos: [sd * 0.15, -0.07, 0.17], scale: [1, 0.7, 0.8], outline: false }));
-          const sock = new THREE.Mesh(G.sphere(0.075, 10, 8), toon(0x1a1210));
-          sock.position.set(sd * 0.1, 0.0, 0.23);
-          sock.scale.set(1, 1.1, 0.5);
-          const glowEye = new THREE.Mesh(G.sphere(0.03, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff4a3a }));
-          glowEye.position.set(sd * 0.1, 0.0, 0.26);
-          r.head.add(sock, glowEye);
-        }
-        const nt = fine() ? 7 : 4;
-        for (let i = 0; i < nt; i++) {
-          const x = (i / (nt - 1) - 0.5) * 0.2;
-          r.head.add(part(G.box(0.024, 0.035, 0.02), 0xf0e8d0, { pos: [x, -0.15, 0.22 - Math.abs(x) * 0.5], outline: false }));
-          r.head.add(part(G.box(0.022, 0.03, 0.02), 0xe8e0c8, { pos: [x * 0.9, -0.185, 0.2 - Math.abs(x) * 0.5], outline: false }));
-        }
-        // Ржавый железный шлем-шапель: купол, широкие опущенные поля, обод с заклёпками
-        const M = { metal: 0.6, rough: 0.55, map: metalTex() };
-        r.head.add(part(lathe('skelhelm', [[0.33, 0], [0.33, 0.06], [0.3, 0.16], [0.22, 0.26], [0.1, 0.31], [0, 0.32]], 18), rust, { pos: [0, 0.07, -0.01], outline: false, ...M }));
-        r.head.add(part(lathe('skelbrim', [[0.31, 0.02], [0.44, -0.04], [0.47, -0.07], [0.31, 0.0]], 20), rust, { pos: [0, 0.07, -0.01], outline: false, side: THREE.DoubleSide, ...M }));
-        r.head.add(part(G.torus(0.33, 0.018, Math.PI * 2, 4, 22), 0x4a4038, { pos: [0, 0.1, -0.01], rot: [Math.PI / 2, 0, 0], outline: false, metal: 0.7, rough: 0.5 }));
-        if (fine()) {
-          r.head.add(part(rivetRing(0.335, 10, 0.016), 0x8a7a68, { pos: [0, 0.1, -0.01], outline: false }));
-          r.head.add(part(G.cyl(0.012, 0.02, 0.06, 5), rust, { pos: [0, 0.4, -0.01], outline: false, ...M }));
-        }
+        // Череп с челюстью, огоньки в глазницах, пробитый ржавый шлем; понож и наруч — остатки доспеха
+        const sk = skull();
+        r.head.add(sk.head, eyeLights('skel', 0xffd08a, 0xff4a2a), rustHelm());
+        this.jaw = sk.jaw;
+        const greave = rustPlate('greave', 0.05, 0.2);
+        greave.position.set(0, -0.12, 0.004);
+        r.kneeL.add(greave);
+        const bracer = rustPlate('bracer', 0.042, 0.15);
+        bracer.position.set(0, -0.12, 0);
+        r.elbowL.add(bracer);
         // Лук — тот же, что у героя-лучника: держится за рукоять посередине, стоит вертикально,
         // тетива натягивается к правой руке (poseBowDraw)
         const bow = buildWeapon('bow', 'common', { parts: [], glow: [], spin: [] });
@@ -769,7 +717,7 @@ export class MobModel {
         const balls: [number, number, number, number][] = [[0, 0.85, 0, 0.5], ...tips.map(([p, rr]) => [p.x, p.y, p.z, rr] as [number, number, number, number])];
         for (const [x, y, z, rr] of balls) crown.add(part(G.ico(rr * (fine() ? 0.82 : 1), 1), 0x44752c, { pos: [x, y, z], scale: [1, 0.8, 1], map: leafTex(), outline: false }));
         if (fine()) {
-          const cards = new THREE.Mesh(leafCards(balls, finest() ? 110 : 70, 0.55, 31), new THREE.MeshStandardMaterial({ color: 0x86b850, map: leafCardTex(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 }));
+          const cards = new THREE.Mesh(leafCards(balls, finest() ? 110 : 70, 0.55, 31), leafy(new THREE.MeshStandardMaterial({ color: 0x86b850, map: leafCardTex(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 })));
           cards.userData.noBake = true;
           crown.add(cards);
           for (let i = 0; i < 10; i++) crown.add(part(G.sphere(0.045, 6, 4), i % 2 ? 0xf0a0c0 : 0xffe080, { pos: [Math.cos(i * 0.8) * 0.55, 0.65 + (i % 3) * 0.18, Math.sin(i * 0.8) * 0.5], outline: false }));
@@ -1333,6 +1281,8 @@ export class MobModel {
     r.body.rotation.set(0, 0, C.roll * 0.5);
     r.torso.rotation.set(C.lean, C.yaw, C.roll * 0.5);
     r.head.rotation.set(C.head - C.lean * 0.5, C.hy - C.yaw * 0.5, Math.sin(t * 1.7) * 0.05 - C.roll);
+    // Скелет клацает челюстью: на замахе раскрывает, на бегу и в покое постукивает
+    if (this.jaw) this.jaw.rotation.x = st.windup ? 0.32 : aiming ? 0.12 : Math.max(0, Math.sin(t * (mvK > 0.3 ? 17 : 9))) * (mvK > 0.3 ? 0.09 : 0.16 * ss01(Math.sin(t * 0.7) * 3 - 2));
     r.armL.rotation.set(C.lx, 0, C.lz);
     r.armR.rotation.set(C.rx, 0, C.rz);
     r.elbowL.rotation.x = -C.el;
@@ -1417,6 +1367,11 @@ export class MobModel {
         this.slime.scale.set(0.85, 1.25, 1.1);
         this.slime.position.z = strike * 0.4;
       } else this.slime.position.z = 0;
+      if (this.slimeIn) {
+        // Нутро отстаёт от тела: плавает, а на прыжке подбрасывается
+        this.slimeIn.position.set(Math.sin(t * 0.9 + this.seed) * 0.03, Math.sin(t * 1.4 + this.seed) * 0.02 - hop * 0.05, Math.cos(t * 1.1 + this.seed) * 0.03);
+        this.slimeIn.rotation.y = Math.sin(t * 0.5 + this.seed) * 0.25;
+      }
     } else if (this.rig) {
       const r = this.rig;
       this.animRig(r, dt, st);

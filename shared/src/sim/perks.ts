@@ -1,7 +1,7 @@
 import { PLAYER_RADIUS } from '../constants';
 import { PATHS, perkVal, type ComboId, type HitTag } from '../data/perks';
 import { MOBS } from '../data/mobs';
-import { DUEL_PATH } from '../data/balance';
+import { DUEL_CARD, DUEL_PATH } from '../data/balance';
 import type { HeroClass } from '../types';
 import { resolveCollision } from '../world';
 import type { Game, Mob, Player, Proj, Target, Zone } from './game';
@@ -29,8 +29,13 @@ export const SKILL_TAGS: Record<HeroClass, HitTag[]> = {
 export const pv = (p: Player, id: string, i = 0): number => perkVal(id, p.perks[id] ?? 0, i);
 export const has = (p: Player, id: string): boolean => (p.perks[id] ?? 0) > 0;
 
+/** Доля силы карточки в дуэли (вне дуэли — 1): см. DUEL_CARD. */
+export const duelCard = (g: Game, id: string): number => (g.phase === 'duel' ? (DUEL_CARD[id] ?? 1) : 1);
+/** Сила карточки сейчас: проценты урона, щита, лечения. Для штук и метров — pv. */
+export const kv = (g: Game, p: Player, id: string, i = 0): number => pv(p, id, i) * duelCard(g, id);
+
 /** Сила умения пути: карточка «Сила пути»; против героев умения путей слабее, у каждого пути по-своему (DUEL_PATH). */
-export const pathPower = (g: Game, p: Player): number => (1 + pv(p, 'p_might') / 100) * (g.phase === 'duel' ? DUEL_PATH[p.path!] : g.phase === 'siege' ? 0.65 : 1);
+export const pathPower = (g: Game, p: Player): number => (1 + kv(g, p, 'p_might') / 100) * (g.phase === 'duel' ? DUEL_PATH[p.path!] : g.phase === 'siege' ? 0.65 : 1);
 
 /** Союзники героя (в дуэли и осаде — только он сам). */
 export function alliesOf(g: Game, p: Player): Player[] {
@@ -102,8 +107,12 @@ export function chain(g: Game, p: Player, from: { x: number; z: number }, first:
   }
 }
 
-/** Кровь, яд, огонь: total — доля силы удара за весь срок, урон идёт раз в секунду. */
-export function dot(g: Game, p: Player, t: Target, kind: 'burn' | 'bleed' | 'poison', dur: number, total: number) {
+/**
+ * Кровь, яд, огонь: total — доля силы удара за весь срок, урон идёт раз в секунду. stack — раны от частых ударов
+ * складываются: недополученное с прошлого раза прибавляется к новому (иначе быстрые удары лишь обновляли бы срок и
+ * «ещё 50 % урона» превращались бы в 10 %).
+ */
+export function dot(g: Game, p: Player, t: Target, kind: 'burn' | 'bleed' | 'poison', dur: number, total: number, stack = false) {
   if (total <= 0) return;
   if (kind === 'burn' && p.path === 'pyro') total *= 1.5;
   const id = g.targetId(t);
@@ -111,8 +120,8 @@ export function dot(g: Game, p: Player, t: Target, kind: 'burn' | 'bleed' | 'poi
   const dmg = (g.rollDamage(p, total, false).v / dur) * 1;
   const old = g.dots.get(key);
   if (old) {
+    old.dmg = stack ? dmg + (old.dmg * Math.max(0, old.t)) / dur : Math.max(old.dmg, dmg);
     old.t = dur;
-    old.dmg = Math.max(old.dmg, dmg);
   } else g.dots.set(key, { id, owner: p.id, kind, t: dur, tick: 1, dmg });
   if (t.kind === 'm') {
     if (kind === 'burn') {
@@ -198,10 +207,11 @@ export function fireCombo(g: Game, p: Player, m: Mob, k: ComboId) {
 export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number, tx: number, tz: number) {
   if (s === 0) p.nth++;
   else {
-    if (has(p, 'g_guard')) giveGuard(p, pv(p, 'g_guard') / 100, 5);
+    if (has(p, 'g_guard')) giveGuard(p, kv(g, p, 'g_guard') / 100, 5);
     // Эхо: умение снова готово
-    if (has(p, 'g_echo') && s < 4 && g.rng.next() < pv(p, 'g_echo') / 100) {
+    if (has(p, 'g_echo') && g.rng.next() < pv(p, 'g_echo') / 100) {
       p.cds[s] = Math.min(p.cds[s], 0.35);
+      p.echoT = 3;
       g.events.push({ e: 'fx', k: 'echo', x: r2(p.x), z: r2(p.z), pid: p.id });
     }
   }
@@ -209,12 +219,12 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
   switch (`${p.cls}:${s}`) {
     case 'warrior:0':
       if (has(p, 'w_wave') && p.nth % 3 === 0) {
-        const pr = g.fireProj(p, 'steel', dx, dz, 17, 9, pv(p, 'w_wave') / 100, 1.0, 0);
+        const pr = g.fireProj(p, 'steel', dx, dz, 17, 9, kv(g, p, 'w_wave') / 100, 1.0, 0);
         pr.pierce = 99;
       }
       break;
     case 'warrior:3': {
-      if (has(p, 'w_bulwark')) for (const q of alliesOf(g, p)) if (dist(p, q) < 9) giveGuard(q, pv(p, 'w_bulwark') / 100, 6);
+      if (has(p, 'w_bulwark')) for (const q of alliesOf(g, p)) if (dist(p, q) < 9) giveGuard(q, kv(g, p, 'w_bulwark') / 100, 6);
       if (has(p, 'w_thunder')) {
         const near = around(g, p, p.x, p.z, 9).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, pv(p, 'w_thunder'));
         near.forEach((t, i) => {
@@ -223,7 +233,7 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
             const q = g.targetsFor(p).find((x) => g.targetId(x) === id);
             if (!q) return;
             g.events.push({ e: 'fx', k: 'bolt', x: r2(q.x), z: r2(q.z), r: 1.2, pid: p.id });
-            g.hit(p, q, 1.1, { stun: 0.4 });
+            g.hit(p, q, 3 * duelCard(g, 'w_thunder'), { stun: 0.4 });
           });
         });
       }
@@ -233,7 +243,7 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
       if (has(p, 'm_wave')) {
         const at = { x: p.x, z: p.z };
         g.after(0.75, () => {
-          for (const t of around(g, p, at.x, at.z, 7)) g.hit(p, t, 0.9 * (pv(p, 'm_wave') / 100), { freeze: 1.2 });
+          for (const t of around(g, p, at.x, at.z, 7)) g.hit(p, t, 0.9 * (kv(g, p, 'm_wave') / 100), { freeze: 1.2 });
           g.events.push({ e: 'fx', k: 'nova', x: r2(at.x), z: r2(at.z), r: 7, pid: p.id });
         });
       }
@@ -242,10 +252,10 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
         for (const t of around(g, p, p.x, p.z, 5)) {
           const id = g.targetId(t);
           let last = { x: t.x, z: t.z };
-          g.after(1.6, () => {
+          g.after(g.phase === 'duel' ? 0.9 : 2.1, () => {
             const q = g.targetsFor(p).find((x) => g.targetId(x) === id);
             if (q) last = { x: q.x, z: q.z };
-            blast(g, p, last.x, last.z, 2.2, pv(p, 'm_shatter') / 100, 'icepop');
+            blast(g, p, last.x, last.z, 2.2, kv(g, p, 'm_shatter') / 100, 'icepop');
           });
         }
       }
@@ -256,13 +266,13 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
       for (let i = 0; i < pv(p, 'm_shower'); i++) {
         const a = g.rng.range(0, Math.PI * 2);
         const r = g.rng.range(2.4, 5);
-        const zn = g.addZone('minimeteor', p.id, tx + Math.cos(a) * r, tz + Math.sin(a) * r, 2, 0, (duel ? 1.1 : 1.4) + i * 0.22, 0.9);
+        const zn = g.addZone('minimeteor', p.id, tx + Math.cos(a) * r, tz + Math.sin(a) * r, 2, 0, (duel ? 1.1 : 1.4) + i * 0.22, 0.9 * duelCard(g, 'm_shower'));
         zn.tag = 'fire';
       }
       break;
     }
     case 'archer:2':
-      if (has(p, 'a_trap')) g.addZone('trap', p.id, p.x, p.z, 1.3, 14, 0.3, pv(p, 'a_trap') / 100).tag = 'heavy';
+      if (has(p, 'a_trap')) g.addZone('trap', p.id, p.x, p.z, 1.3, 14, 0.3, kv(g, p, 'a_trap') / 100).tag = 'heavy';
       if (has(p, 'a_volley')) {
         const n = pv(p, 'a_volley');
         const near = around(g, p, p.x, p.z, 11).sort((a, b) => dist(a, p) - dist(b, p));
@@ -270,7 +280,7 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
           g.after(0.05 + i * 0.05, () => {
             const t = near.length ? near[i % near.length] : null;
             const a = t ? Math.atan2(t.x - p.x, t.z - p.z) + (i >= near.length ? g.rng.range(-0.1, 0.1) : 0) : rot + (i - n / 2) * 0.5;
-            g.fireProj(p, 'arrow', Math.sin(a), Math.cos(a), 26, 12, 0.7, 0.32, 0);
+            g.fireProj(p, 'arrow', Math.sin(a), Math.cos(a), 26, 12, 0.85 * duelCard(g, 'a_volley'), 0.32, 0);
           });
         }
       }
@@ -278,7 +288,7 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
     case 'hunter:0':
       if (has(p, 'h_rift') && p.nth % 4 === 0) {
         for (const off of [-0.16, 0.16]) {
-          const pr = g.fireProj(p, 'dark', Math.sin(rot + off), Math.cos(rot + off), 16, 8.5, pv(p, 'h_rift') / 100, 0.7, 0);
+          const pr = g.fireProj(p, 'dark', Math.sin(rot + off), Math.cos(rot + off), 16, 8.5, kv(g, p, 'h_rift') / 100, 0.7, 0);
           pr.pierce = 99;
         }
       }
@@ -287,27 +297,28 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
       const from = { x: p.x, z: p.z };
       if (has(p, 'h_echo')) {
         g.events.push({ e: 'fx', k: 'shade', x: r2(from.x), z: r2(from.z), rot: r2(rot), pid: p.id });
-        g.after(0.55, () => blast(g, p, from.x, from.z, 2.8, pv(p, 'h_echo') / 100, 'darkpop'));
+        g.after(0.55, () => blast(g, p, from.x, from.z, 2.8, kv(g, p, 'h_echo') / 100, 'darkpop'));
       }
       break;
     }
     case 'hunter:2':
       for (let i = 0; i < pv(p, 'h_twin'); i++) {
         const off = (i % 2 ? -1 : 1) * 0.28 * (1 + Math.floor(i / 2));
-        const pr = g.fireProj(p, 'glaive', Math.sin(rot + off), Math.cos(rot + off), 20, 11, 0.7 * (p.path === 'voidlord' ? 1.2 : 1), 0.45, 0);
-        pr.bounces = 3 + pv(p, 'h_bounce');
-        pr.keen = has(p, 'h_bounce');
+        const pr = g.fireProj(p, 'glaive', Math.sin(rot + off), Math.cos(rot + off), 20, 11, (p.path === 'voidlord' ? 1.65 : 1.4) * duelCard(g, 'h_twin'), 0.45, 0);
+        pr.bounces = 3;
+        pr.keen = pv(p, 'h_bounce');
+        pr.dmg *= 1 + kv(g, p, 'h_bounce', 1) / 100;
       }
       break;
     case 'werewolf:0':
-      if (has(p, 'b_spin') && p.nth % 4 === 0) blast(g, p, p.x, p.z, 3.4, pv(p, 'b_spin') / 100, 'clawring');
+      if (has(p, 'b_spin') && p.nth % 4 === 0) blast(g, p, p.x, p.z, 3.4, kv(g, p, 'b_spin') / 100, 'clawring');
       break;
     case 'werewolf:2': {
       for (let i = 0; i < pv(p, 'b_ghost'); i++) {
         const a = rot + Math.PI + (i - (pv(p, 'b_ghost') - 1) / 2) * 0.9;
-        g.summon(p, 'wolf', p.x + Math.sin(a) * 1.8, p.z + Math.cos(a) * 1.8, 8);
+        g.summon(p, 'wolf', p.x + Math.sin(a) * 1.8, p.z + Math.cos(a) * 1.8, 14);
       }
-      if (has(p, 'b_terror')) for (const t of around(g, p, p.x, p.z, 6)) if (t.kind === 'm') g.expose(t.m, 4, pv(p, 'b_terror') / 100);
+      if (has(p, 'b_terror')) for (const t of around(g, p, p.x, p.z, 6)) if (t.kind !== 'n') g.expose(t.kind === 'm' ? t.m : t.p, 6, kv(g, p, 'b_terror') / 100);
       if (p.path === 'alpha') for (const q of alliesOf(g, p)) if (dist(p, q) < 9) q.rageT = Math.max(q.rageT, 4);
       break;
     }
@@ -315,11 +326,11 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
       const at = { x: p.x, z: p.z };
       if (has(p, 'd_spikes')) {
         g.after(0.35, () => {
-          for (const t of around(g, p, at.x, at.z, 8)) if (dist(t, at) + t.rad > 4.6) g.hit(p, t, pv(p, 'd_spikes') / 100, { stun: g.phase === 'duel' ? 0.2 : 0.5 });
+          for (const t of around(g, p, at.x, at.z, 8)) if (dist(t, at) + t.rad > 4.6) g.hit(p, t, kv(g, p, 'd_spikes') / 100, { stun: g.phase === 'duel' ? 0.2 : 0.5 });
           g.events.push({ e: 'fx', k: 'spikering', x: r2(at.x), z: r2(at.z), r: 8, pid: p.id });
         });
       }
-      if (has(p, 'd_lava')) g.addZone('lava', p.id, at.x, at.z, 4.6, 3.2, 0.15, pv(p, 'd_lava') / 100).tag = 'fire';
+      if (has(p, 'd_lava')) g.addZone('lava', p.id, at.x, at.z, 4.6, 3.2, 0.15, kv(g, p, 'd_lava') / 100).tag = 'fire';
       break;
     }
   }
@@ -329,20 +340,20 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
 export function dashEnd(g: Game, p: Player, kind: string, hits: number, pos: { x: number; z: number }) {
   if (kind === 'charge') {
     if (has(p, 'w_crush')) {
-      g.tagged('heavy', () => blast(g, p, pos.x, pos.z, 3, pv(p, 'w_crush') / 100, 'crush', { stun: g.phase === 'duel' ? 0.3 : 0.7 }));
+      g.tagged('heavy', () => blast(g, p, pos.x, pos.z, 3, kv(g, p, 'w_crush') / 100, 'crush', { stun: g.phase === 'duel' ? 0.3 : 0.7 }));
     }
-    if (hits > 0) p.cds[1] = Math.max(0, p.cds[1] - (p.cdMax[1] * pv(p, 'w_rush')) / 100);
-  } else if (kind === 'pounce' && hits > 0) p.cds[1] = Math.max(0, p.cds[1] - (p.cdMax[1] * pv(p, 'b_leap')) / 100);
+    if (hits > 0) p.cds[1] = Math.max(0, p.cds[1] - p.cdMax[1] * Math.min(0.9, kv(g, p, 'w_rush') / 100));
+  } else if (kind === 'pounce' && hits > 0) p.cds[1] = Math.max(0, p.cds[1] - p.cdMax[1] * Math.min(0.9, kv(g, p, 'b_leap') / 100));
 }
 
 /** Убийство: облик ворона и зверя длится дольше и лечит. */
 export function onKill(g: Game, p: Player) {
   if (p.demonT > 0 && has(p, 'h_soul')) {
-    p.demonT = Math.min(12, p.demonT + pv(p, 'h_soul'));
+    p.demonT = Math.min(13, p.demonT + 0.7);
     heal(g, p, 0.03);
   }
   if (p.beastT > 0 && has(p, 'b_feast')) {
-    p.beastT = Math.min(13, p.beastT + pv(p, 'b_feast'));
+    p.beastT = Math.min(14, p.beastT + 0.7);
     heal(g, p, 0.03);
   }
 }
@@ -358,7 +369,7 @@ export function perkTick(g: Game, p: Player, dt: number) {
   if (p.auraT <= 0) {
     p.auraT = 0.5;
     if (p.demonT > 0 && has(p, 'h_flame')) g.tagged('fire', () => around(g, p, p.x, p.z, 3.4).forEach((t) => {
-      g.hit(p, t, pv(p, 'h_flame') / 100);
+      g.hit(p, t, kv(g, p, 'h_flame') / 100);
       g.kindle(p, t, 0.7);
     }));
     if (p.beastT > 0 && has(p, 'b_moon')) {
@@ -366,7 +377,7 @@ export function perkTick(g: Game, p: Player, dt: number) {
       if (near.length) {
         const t = near[g.rng.int(0, near.length - 1)];
         g.events.push({ e: 'fx', k: 'moonray', x: r2(t.x), z: r2(t.z), r: 1.1, pid: p.id });
-        g.hit(p, t, pv(p, 'b_moon') / 100);
+        g.hit(p, t, kv(g, p, 'b_moon') / 100);
       }
     }
   }
@@ -412,7 +423,11 @@ export function perkTick(g: Game, p: Player, dt: number) {
         p.faceT = 0.3;
         g.events.push({ e: 'fx', k: 'massacre', fx: r2(from.x), fz: r2(from.z), x: r2(best.x), z: r2(best.z), rot: r2(p.rot), pid: p.id });
         const t = best;
-        g.tagged('feral', () => g.hit(p, t, 1.3 * pathPower(g, p)));
+        // Когти достают и соседей
+        g.tagged('feral', () => {
+          g.hit(p, t, 1.3 * pathPower(g, p));
+          for (const q of around(g, p, t.x, t.z, 2.4)) if (g.targetId(q) !== k.last) g.hit(p, q, 0.8 * pathPower(g, p));
+        });
       }
     }
   }
@@ -449,7 +464,7 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
       g.events.push({ e: 'fx', k: 'draw', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), r: sk.range, pid: p.id });
       g.after(0.6, () => {
         if (!p.alive) return;
-        const pr = g.fireProj(p, 'dawnarrow', dx, dz, 62, sk.range, 4.2 * pw, 1.1, 0);
+        const pr = g.fireProj(p, 'dawnarrow', dx, dz, 62, sk.range, 8 * pw, 1.1, 0);
         pr.pierce = 99;
         pr.ghost = true;
         g.events.push({ e: 'fx', k: 'dawnshot', x: r2(p.x), z: r2(p.z), rot: r2(Math.atan2(dx, dz)), r: sk.range, pid: p.id });
@@ -459,10 +474,10 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
       g.addZone('storm', p.id, tx, tz, R, 5, 0.6, 0.85 * pw).tag = 'spark';
       break;
     case 'voidlord':
-      g.addZone('rift', p.id, tx, tz, R, 2.6, 0.35, 0.3 * pw);
+      g.addZone('rift', p.id, tx, tz, R, 2.6, 0.35, 0.75 * pw);
       break;
     case 'avenger': {
-      const zn = g.addZone('beam', p.id, p.x, p.z, sk.range, 2.2, 0.3, 0.4 * pw);
+      const zn = g.addZone('beam', p.id, p.x, p.z, sk.range, 2.2, 0.3, 1.7 * pw);
       zn.a = p.rot;
       zn.arc = 0.3;
       zn.tag = 'fire';
@@ -482,7 +497,7 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
       g.events.push({ e: 'fx', k: 'wildhunt', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
       break;
     case 'grove':
-      g.addZone('grove', p.id, tx, tz, R, 7, 0.5, 0.75 * pw);
+      g.addZone('grove', p.id, tx, tz, R, 7, 0.5, 0.5 * pw);
       break;
     case 'alpha':
       g.addZone('moon', p.id, p.x, p.z, R, 6, 0.6, 0.75 * pw);
@@ -496,7 +511,7 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
       for (let i = 0; i < 12; i++) {
         const a = i * 2.4;
         const r = R * Math.sqrt((i + 0.5) / 12) * g.rng.range(0.85, 1.05);
-        g.addZone('rocketfall', p.id, tx + Math.cos(a) * r, tz + Math.sin(a) * r, 2.1, 0, 0.75 + i * 0.13 + (duel ? 0 : 0), 0.85 * pw).tag = 'heavy';
+        g.addZone('rocketfall', p.id, tx + Math.cos(a) * r, tz + Math.sin(a) * r, 2.1, 0, 0.75 + i * 0.13 + (duel ? 0 : 0), 1.05 * pw).tag = 'heavy';
       }
       g.events.push({ e: 'fx', k: 'barrage', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
       break;
@@ -638,7 +653,7 @@ export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
         if (near.length) {
           const t = near[g.rng.int(0, near.length - 1)];
           g.events.push({ e: 'fx', k: 'moonray', x: r2(t.x), z: r2(t.z), r: 1.6, pid: p.id });
-          for (const q of around(g, p, t.x, t.z, 1.3)) g.hit(p, q, zn.dmg);
+          for (const q of around(g, p, t.x, t.z, 2.2)) g.hit(p, q, zn.dmg);
         }
         for (const q of alliesOf(g, p)) if (dist(q, zn) < zn.r) heal(g, q, 0.012 * pathPower(g, p));
       });
@@ -699,11 +714,12 @@ export function projHit(g: Game, p: Player, pr: Proj, t: Target) {
   const id = g.targetId(t);
   if (pr.kind === 'bolt') {
     if (has(p, 'm_rime') || p.path === 'frost') g.slow(p, t, 0.28, 1.6);
-    if (has(p, 'm_chain')) chain(g, p, t, null, pv(p, 'm_chain'), 0.57, 5.5, new Set([id]));
+    if (has(p, 'm_chain')) chain(g, p, t, null, pv(p, 'm_chain'), 0.57 * duelCard(g, 'm_chain'), 5.5, new Set([id]));
   } else if (pr.kind === 'spirit') {
-    if (has(p, 's_mark') && t.kind === 'm') {
-      t.m.markBy = p.id;
-      t.m.markT = 6;
+    if (has(p, 's_mark') && t.kind !== 'n') {
+      const o = t.kind === 'm' ? t.m : t.p;
+      o.markBy = p.id;
+      o.markT = 6;
     }
     if (has(p, 's_fork') && !pr.child) {
       const near = g.targetsFor(p).filter((q) => g.targetId(q) !== id && dist(q, t) < 8).sort((a, b) => dist(a, t) - dist(b, t));
@@ -711,7 +727,7 @@ export function projHit(g: Game, p: Player, pr: Proj, t: Target) {
       for (let i = 0; i < 2; i++) {
         const q = near[i];
         const a = q ? Math.atan2(q.x - t.x, q.z - t.z) : base + (i ? 0.7 : -0.7);
-        const c = g.fireProj(p, 'spirit', Math.sin(a), Math.cos(a), 15, 8, pv(p, 's_fork') / 100, 0.4, 0);
+        const c = g.fireProj(p, 'spirit', Math.sin(a), Math.cos(a), 15, 8, kv(g, p, 's_fork') / 100, 0.4, 0);
         c.x = t.x + Math.sin(a) * 0.4;
         c.z = t.z + Math.cos(a) * 0.4;
         c.hit.add(id);
@@ -720,11 +736,11 @@ export function projHit(g: Game, p: Player, pr: Proj, t: Target) {
     }
   } else if (pr.kind === 'arrow') {
     if (pr.poison) {
-      dot(g, p, t, 'poison', 4, pr.poison);
+      dot(g, p, t, 'poison', 4, pr.poison, true);
       g.slow(p, t, 0.3, 2);
     }
   } else if (pr.kind === 'pellet') {
-    if (has(p, 'd_burn')) dot(g, p, t, 'burn', 3, (pv(p, 'd_burn') / 100) * 0.6);
+    if (has(p, 'd_burn')) dot(g, p, t, 'burn', 3, (kv(g, p, 'd_burn') / 100) * 0.6, true);
   } else if (pr.kind === 'phoenix') dot(g, p, t, 'burn', 3, 0.6);
 }
 

@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   const [width, height] = size.split('x').map(Number);
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width, height } });
-  p.on('console', (m) => m.text().startsWith('кадр') && console.log(m.text()));
+  p.on('console', (m) => m.text().match(/^(кадр|вид)/) && console.log(m.text()));
   p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   await p.goto(`http://localhost:${process.env.PORT ?? 5173}/dev/${query.startsWith('s=') ? 'scene' : 'studio'}.html?` + query);
   await p.waitForFunction(() => window.__ready, null, { timeout: 90000 }).catch((e) => console.log(e.message.slice(0, 100)));

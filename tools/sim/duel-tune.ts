@@ -7,14 +7,14 @@ import { DUEL_GROW, DUEL_PAIR, DUEL_PATH, DUEL_POWER } from '../../shared/src/da
 import { RARITY } from '../../shared/src/data/items';
 import type { Rarity } from '../../shared/src/types';
 import { PATHS, type PathId } from '../../shared/src/data/perks';
-import { HERO_CLASSES, PATH_IDS, runAll, type Spec } from './duel-lab';
+import { HERO_CLASSES, liveLevel, PATH_IDS, runAll, type Spec } from './duel-lab';
 import { cellJobs } from './duels';
 
 const EARLY = '5:common,5:rare,10:common,10:rare,10:epic';
 const LATE = '15:common,15:rare,15:epic,15:legendary,15:relic,20:rare,20:epic,20:legendary,20:relic,24:epic,24:legendary,24:relic';
 
 /** Сила вещей ячейки — как gearLevel. */
-const level = (q: Rarity, round: number) => RARITY[q].mult * (1 + 0.14 * (round - 1));
+const level = (q: Rarity | 'live', round: number) => q === 'live' ? liveLevel(round) : RARITY[q].mult * (1 + 0.14 * (round - 1));
 
 async function main() {
   const IT = +(process.env.IT ?? 8);
@@ -23,9 +23,9 @@ async function main() {
   const PATHK = +(process.env.PATHK ?? 0);
   const LIM = +(process.env.LIM ?? 1.35);
   if (process.env.ZERO) for (const t of [DUEL_POWER, DUEL_PAIR, DUEL_GROW]) for (const k of Object.keys(t)) delete t[k];
-  const groups: [readonly Spec[], [string, Rarity][]][] = [
-    [HERO_CLASSES, (process.env.EARLY ?? EARLY).split(',').map((c) => c.split(':') as [string, Rarity])],
-    [PATH_IDS, (process.env.LATE ?? LATE).split(',').map((c) => c.split(':') as [string, Rarity])],
+  const groups: [readonly Spec[], [string, Rarity | 'live'][]][] = [
+    [HERO_CLASSES, (process.env.EARLY ?? EARLY).split(',').map((c) => c.split(':') as [string, Rarity | 'live'])],
+    [PATH_IDS, (process.env.LATE ?? LATE).split(',').map((c) => c.split(':') as [string, Rarity | 'live'])],
   ];
   // GROUP=early|late — подбирать только бойцов без пути или с путём
   if (process.env.GROUP) groups.splice(process.env.GROUP === 'early' ? 1 : 0, 1);

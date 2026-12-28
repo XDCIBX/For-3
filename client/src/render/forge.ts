@@ -382,8 +382,8 @@ const RUNES: [number, number, number, number][][] = [
   [[-0.35, 1, 0.3, 0.33], [0.3, 0.33, -0.3, -0.33], [-0.3, -0.33, 0.35, -1]],
 ];
 /** Строка рун вдоль оси y с обеих сторон плоскости z = ±z: один меш на весь клинок. x — смещение оси (сабля). */
-export function runeLine(key: string, n: number, y0: number, y1: number, size: number, z: number | ((y: number) => number), x: (y: number) => number = () => 0): THREE.BufferGeometry {
-  return cached(`runes|${key}|${n}|${y0}|${y1}|${size}`, () => {
+export function runeLine(key: string, n: number, y0: number, y1: number, size: number, z: number | ((y: number) => number), x: (y: number) => number = () => 0, first = 0): THREE.BufferGeometry {
+  return cached(`runes|${key}|${first}|${n}|${y0}|${y1}|${size}`, () => {
     const pos: number[] = [];
     const nor: number[] = [];
     const w = size * 0.19;
@@ -391,7 +391,7 @@ export function runeLine(key: string, n: number, y0: number, y1: number, size: n
       const cy = y0 + ((y1 - y0) * (i + 0.5)) / n;
       const zz = typeof z === 'number' ? z : z(cy);
       const cx = x(cy);
-      for (const [ax, ay, bx, by] of RUNES[(i * 3 + n) % RUNES.length])
+      for (const [ax, ay, bx, by] of RUNES[(i * 3 + n + first) % RUNES.length])
         for (const s of [1, -1]) {
           const [x1, y1b, x2, y2] = [cx + ax * size * s, cy + ay * size, cx + bx * size * s, cy + by * size];
           const l = Math.hypot(x2 - x1, y2 - y1b);

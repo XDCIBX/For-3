@@ -308,10 +308,15 @@ export function waterMaterial(o: { deep: number; mid: number; shallow: number; s
           float tail = smoothstep(0.08, 0.16, sf.y) * smoothstep(0.75, 0.15, sf.y) * sf.z * lc * (1.0 - smoothstep(2.5, 6.0, d));
           float foam = max(max(edge * 0.95, wash * 0.85), max(mane * 0.95, tail * 0.75));
           #if Q > 0
-            // Барашки в открытом море — там, где порыв
-            vec2 cq = R1 * p;
-            float cap = smoothstep(0.6, 0.8, gust) * smoothstep(0.7, 0.86, nd(cq * vec2(0.42, 1.25) + time * vec2(0.3, 0.12)).x) * (0.35 + 0.65 * smoothstep(0.4, 0.7, nd(cq * vec2(2.2, 4.4)).x));
-            foam = max(foam, cap * 0.55 * smoothstep(8.0, 14.0, d) * calm);
+            // Барашки в открытом море: рваный гребешок на верхушке длинной волны, там, где порыв. Координаты искривлены
+            // двумя слоями шума — иначе в пятнах проступает его квадратная сетка
+            vec2 cq = p + nd(R1 * p * 0.31 + vec2(0.0, time * 0.06)).yz * R1 * 1.5 + nd(R2 * p * 1.15 - time * 0.1).yz * R2 * 0.32;
+            float cr = dot(cq, vec2(0.8, 0.6)) * 1.35 + time * 0.75;
+            float crest = pow(0.5 + 0.5 * sin(cr), 26.0) + 0.3 * pow(0.5 + 0.5 * sin(cr - 0.55), 7.0);
+            float bits = nd(R2 * cq * 2.9 + time * 0.2).x * 0.6 + nd(R1 * cq * 6.7).x * 0.4;
+            float where = smoothstep(0.52, 0.8, nd(R1 * cq * vec2(0.33, 0.27) + vec2(time * 0.07, 5.0)).x) * smoothstep(0.42, 0.72, gust);
+            float cap = crest * where * smoothstep(0.22, 0.74, bits + crest * 0.1);
+            foam = max(foam, cap * 0.65 * smoothstep(8.0, 14.0, d) * calm);
             // Пена вокруг камней и островков
             float rf = rockF + 0.14 * sin(time * 1.2 + p.x) - wob * 0.2;
             foam = max(foam, (1.0 - smoothstep(0.02, 0.16, rf)) * 0.95);

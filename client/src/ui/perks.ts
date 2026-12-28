@@ -13,7 +13,8 @@ const num = (v: number) => (getLang() === 'en' ? String(v) : String(v).replace('
 /** Описание карточки с числом ступени; если ступень растёт — «было → стало». */
 export function perkText(id: string, rank: number, grow = false): string {
   const d = PERK_BY_ID[id];
-  return esc(perkDesc(id)).replace(/\{(\d)\}/g, (_m, i: string) => {
+  // Знак «%», «м» и «с» не отрываются от своего числа
+  return esc(perkDesc(id)).replace(/(\d|\}) (?=\S{1,2}(?:[\s.,;:]|$))/g, '$1\u00a0').replace(/\{(\d)\}/g, (_m, i: string) => {
     const v = d?.v[Number(i)] ?? [0];
     const at = (r: number) => num(v[Math.min(r, v.length) - 1]);
     return grow && rank > 1 && at(rank - 1) !== at(rank) ? `<s>${at(rank - 1)}</s><b>${at(rank)}</b>` : `<b>${at(rank)}</b>`;

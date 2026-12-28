@@ -5,7 +5,7 @@ const [W, H] = (process.argv[3] ?? '1920x1080').split('x').map(Number);
 const LANG = process.env.LANG_UI ?? 'en';
 // Тайм-аут кадра: «ультра» на программной графике снимается долго — TMO=600000
 const TMO = Number(process.env.TMO) || 180000;
-const ROUND = { island: 9, troll: 19, tavern: 18, duel: 5, lair: 22, dragon: 25, dragon2: 25, lobby: 1, menu: 1, spider: 4, knights: 14 }[scene];
+const ROUND = { island: 9, troll: 19, tavern: 18, duel: 5, lair: 22, dragon: 25, dragon2: 25, lobby: 1, menu: 1, spider: 4, knights: 14, perks: 8 }[scene];
 const CLS = {
   island: ['mage', 'warrior', 'archer'],
   troll: ['werewolf', 'dwarf', 'summoner'],
@@ -18,6 +18,7 @@ const CLS = {
   menu: ['warrior', 'mage', 'archer'],
   spider: ['hunter', 'archer', 'dwarf'],
   knights: ['archer', 'hunter', 'warrior'],
+  perks: ['dwarf', 'mage', 'archer'],
 }[scene];
 const NAMES = ['Lyra', 'Bram', 'Kestrel'];
 
@@ -31,7 +32,7 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
   p.setDefaultTimeout(TMO);
   const errs = [];
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
-  await p.goto(`http://localhost:5173/?shots=1&round=${ROUND}`, { waitUntil: 'domcontentloaded', timeout: TMO });
+  await p.goto(`http://localhost:${process.env.PORT ?? 5173}/?shots=1&round=${ROUND}`, { waitUntil: 'domcontentloaded', timeout: TMO });
   await p.waitForSelector('#solo', { timeout: TMO });
   const wait = (ms) => p.waitForTimeout(ms);
   const shot = async (name) => {
@@ -209,6 +210,8 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
       });
     }, kinds);
     await wait(3500);
+    // Камера успела сдвинуться к боссу — иначе он под табличкой волны
+    await p.waitForFunction(() => window.__app.engine.bossCam > 0.9, null, { polling: 300, timeout: TMO });
     await cast(3);
     await wait(900);
     await cast(0);
@@ -233,6 +236,25 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     await p.hover('.items .item:nth-child(2)');
     await wait(1500);
     await shot('tavern');
+  } else if (scene === 'perks') {
+    // Окно выбора усиления: предложение и уже взятые карточки — заданные
+    await wait(1500);
+    await clearMobs();
+    await p.waitForFunction(() => window.__app.conn.room.game.phase === 'perk', null, { polling: 300, timeout: TMO });
+    await p.evaluate(() => {
+      const A = window.__app;
+      const g = A.conn.room.game;
+      const me = g.players.get(A.st.myId);
+      me.perks = { d_shot: 2, d_cluster: 1, d_twin: 1, g_guard: 1 };
+      me.offer = ['d_twin', 'd_rocket', 'd_cluster'];
+      me.picked = '';
+      g.dirty = true;
+      setInterval(() => { if (g.phase === 'perk') g.timer = 24; }, 20);
+      // Напарники думают до снимка
+      for (const q of g.players.values()) if (q.bot) q.ai.tavernT = 1e9;
+    });
+    await wait(3000);
+    await shot('perks');
   } else if (scene === 'duel') {
     // Ждём свою дуэль; чужие заканчиваем быстрее
     await until(async () => {
@@ -255,6 +277,8 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
       const foe = g.players.get(d.find((id) => id !== A.st.myId));
       foe.x = me.x + 1.5;
       foe.z = me.z - 4.2;
+      // Метеор мага упал бы прямо на героя и закрыл его
+      foe.cds[3] = 99;
     });
     // Кадр снимается долго — оба бойца должны дожить до него
     await p.evaluate(() => setInterval(() => {

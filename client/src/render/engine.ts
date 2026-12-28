@@ -30,6 +30,7 @@ import { LairStage } from './lair';
 import { FxBatch, batchSamples } from './fxbatch';
 import { MinionModel } from './minions';
 import { rehearse } from './rehearse';
+import { spectralAhead } from './spectral';
 import { BladeTrail } from './trail';
 import { MobModel, forgeMob } from './mobs';
 import { Particles } from './particles';
@@ -38,7 +39,7 @@ import type { GateEvent } from './gate';
 import { SiegeStage, TownStage } from './town';
 import { UnitModel, isUnitKind } from './soldiers';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
-import { DRAGON_ROUND, LAIR_ROUND, Rng, isPvpRound, roundComposition } from '@game/shared';
+import { DRAGON_ROUND, LAIR_ROUND, PATH_ROUND, Rng, isPvpRound, roundComposition } from '@game/shared';
 import { islandWorld, lairWorld, openWorld } from './worlds';
 import { StagePrep, warmScene } from './prep';
 
@@ -138,6 +139,8 @@ export interface AimState {
   dist: number;
   range: number;
   radius: number;
+  /** Две точки бок о бок («Вторая турель»): на сколько каждая отстоит от прицела. */
+  twin?: number;
   color: number;
 }
 
@@ -197,6 +200,7 @@ export class Engine {
   private aimGroup = new THREE.Group();
   private aimArrow: THREE.Mesh;
   private aimCircle: THREE.Mesh;
+  private aimTwin: THREE.Mesh;
   private aimRange: THREE.Mesh;
   private selfRing: THREE.Mesh;
   /** Доли экрана слева (лавка) и справа (панель героя), закрытые интерфейсом таверны. */
@@ -240,7 +244,8 @@ export class Engine {
     this.aimArrow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), glow(0xffffff, 0.25));
     this.aimCircle = new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 64).rotateX(-Math.PI / 2), glow(0xffffff, 0.4));
     this.aimRange = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 72).rotateX(-Math.PI / 2), glow(0xffffff, 0.2));
-    this.aimGroup.add(this.aimArrow, this.aimCircle, this.aimRange);
+    this.aimTwin = new THREE.Mesh(this.aimCircle.geometry, this.aimCircle.material);
+    this.aimGroup.add(this.aimArrow, this.aimCircle, this.aimTwin, this.aimRange);
     this.aimGroup.position.y = 0.1;
     this.aimGroup.visible = false;
     this.selfRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.78, 32).rotateX(-Math.PI / 2), glow(0x5aff7a, 0.6));
@@ -833,17 +838,26 @@ export class Engine {
     if (!want.length || !this.prepOn || !st.myId) return;
     this.seed = st.seed;
     if (!this.prep.key) {
+      // Мобы — для следующей волны; на заставке — для этой, если в лобби не успели (сразу нажали «Старт»)
+      const calm = st.phase !== 'intro';
+      const next = st.phase === 'lobby' ? 1 : calm ? st.round + 1 : st.round;
+      const mk = `mobs|${this.seed}|${next}|${this.quality}`;
+      const mobs = () => {
+        if (!this.prep.key && next <= DRAGON_ROUND && !this.prep.done.has(mk)) this.prep.start(mk, this.prepMobs(next, Math.max(1, st.players.size)));
+      };
+      if (!calm) mobs();
       for (const [ph, round] of want) {
+        if (this.prep.key) break;
         const s = this.stageForPhase(ph, round, true);
         const key = this.stageKey(s);
         if (this.prep.done.has(key) || s === this.stage) continue;
         this.prep.start(key, this.prepStage(ph, round, st));
         break;
       }
-      const calm = st.phase !== 'intro';
-      const next = st.phase === 'lobby' ? 1 : st.round + 1;
-      const mk = `mobs|${this.seed}|${next}|${this.quality}`;
-      if (!this.prep.key && calm && next <= DRAGON_ROUND && !this.prep.done.has(mk)) this.prep.start(mk, this.prepMobs(next, Math.max(1, st.players.size)));
+      if (calm) mobs();
+      // Призыватель скоро выберет путь: волка духов лепим заранее, а не в миг показа карточек
+      const gh = `ghost|${this.quality}`;
+      if (!this.prep.key && calm && st.round >= PATH_ROUND - 3 && !this.prep.done.has(gh) && [...st.players.values()].some((p) => p.c === 'summoner')) this.prep.start(gh, spectralAhead('hunt'));
       // Умения этих героев: для острова — на заставке волны, для арены — как только она готова
       const arena = this.arenaStage && this.prep.done.has(this.stageKey(this.arenaStage)) ? this.arenaStage : null;
       const field = st.phase === 'intro' || st.phase === 'clear' ? this.stage : null;
@@ -2038,6 +2052,7 @@ export class Engine {
     const p = me.model.root.position;
     this.aimGroup.position.set(p.x, 0.1, p.z);
     for (const m of [this.aimArrow, this.aimCircle, this.aimRange]) (m.material as THREE.MeshBasicMaterial).color.setHex(a.color);
+    this.aimTwin.visible = a.aim === 'point' && !!a.twin;
     this.aimRange.visible = a.range > 0;
     this.aimRange.scale.setScalar(Math.max(0.01, a.range));
     if (a.aim === 'dir') {
@@ -2048,8 +2063,11 @@ export class Engine {
     } else if (a.aim === 'point') {
       this.aimArrow.visible = false;
       this.aimCircle.visible = true;
-      this.aimCircle.position.set(a.dx * a.dist, 0, a.dz * a.dist);
+      const k = a.twin ?? 0;
+      this.aimCircle.position.set(a.dx * a.dist + a.dz * k, 0, a.dz * a.dist - a.dx * k);
       this.aimCircle.scale.setScalar(a.radius);
+      this.aimTwin.position.set(a.dx * a.dist - a.dz * k, 0, a.dz * a.dist + a.dx * k);
+      this.aimTwin.scale.setScalar(a.radius);
     } else {
       this.aimArrow.visible = false;
       this.aimCircle.visible = true;

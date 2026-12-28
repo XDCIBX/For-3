@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { BUILDINGS, GATE_ARC, Rng, YARD_PROPS, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
-import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex,  repeated, rockTex, stoneTex, thatchTex, trackTex, woodTex } from './textures';
-import { IRON, arcWallGeo, gableRoof, roundTower, wbox, wcyl } from './architecture';
-import { plate } from './forge';
+import { ashlarTex, barkTex, clothTex, cobbleTex, repeated, rockTex, trackTex, woodTex } from './textures';
+import { IRON, arcWallGeo, gableRoof, loophole, roundTower, wbox, wcyl } from './architecture';
+import { cached, plate, tube } from './forge';
+import { barrelProp, crateProp, firePit, flagCloth, hayHeap, logProp, spokedWheel, streetLamp, wellRing } from './props';
+import { sackProp } from './camps';
+import { buildingSite, weaponRack } from './yardprops';
+import { marketStall } from './innprops';
 import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
 import { bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
@@ -14,6 +18,8 @@ import { groundMat, plantBushes, plantFlowers, plantGrass, plantTrees, type Plan
 import { finishStage, makeSun, motes, skyTexture, type Stage } from './env';
 import { Flame } from './fire';
 import type { Particles } from './particles';
+import { forgeFolk } from './folk';
+import { sculptAhead } from './sculpt';
 import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 import { buildTent } from './tent';
 import { CityGate, type GateEvent } from './gate';
@@ -43,39 +49,44 @@ const SPOTS: Record<BuildingId, { x: number; z: number; rot: number }> = {
 };
 const ARMY = new Set<BuildingId>(['spearmen', 'bowmen', 'knights', 'catapults']);
 
-/** Рыночная лавка: столбы, полосатый навес, прилавок с товаром. */
-function stall(x: number, z: number, ry: number, col: number): THREE.Group {
-  const g = new THREE.Group();
-  const wood = woodTex();
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(part(G.box(0.08, 1.9, 0.08), DARK_WOOD, { pos: [sx * 0.75, 0.95, sz * 0.5], map: wood, outline: false }));
-  const roof = gableRoof(1.2, 0.35, 1.7, { color: col, map: clothTex(), ov: 0.12, thick: 0.03, tile: 0.5 });
-  roof.position.y = 1.9;
-  roof.rotation.y = Math.PI / 2;
-  g.add(roof);
-  if (fine()) for (let i = 0; i < 6; i++) g.add(part(G.box(0.29, 0.14, 0.02), i % 2 ? col : 0xf0e8d8, { pos: [-0.72 + i * 0.29, 1.84, 0.62], map: clothTex(), outline: false }));
-  g.add(part(wbox(1.6, 0.08, 0.7, 1), WOOD, { pos: [0, 0.8, 0.05], map: wood, outline: false }));
-  g.add(part(wbox(1.5, 0.75, 0.08, 1), DARK_WOOD, { pos: [0, 0.4, 0.38], map: boardTex(), outline: false }));
-  // Товар: корзины с яблоками, хлеб, кувшины
-  for (let i = 0; i < 3; i++) {
-    const bx = -0.5 + i * 0.5;
-    g.add(part(G.cyl(0.18, 0.14, 0.14, 10), 0xb08848, { pos: [bx, 0.91, 0.05], map: wood, outline: false }));
-    const fc = [0xc83a2a, 0xe8a040, 0x7ab03a][i];
-    const n = fine() ? 5 : 2;
-    for (let k = 0; k < n; k++) g.add(part(G.sphere(0.055, 6, 5), fc, { pos: [bx - 0.08 + (k % 3) * 0.08, 1.0 + Math.floor(k / 3) * 0.05, 0.02 + (k % 2) * 0.06], outline: false }));
-  }
-  g.add(part(G.cyl(0.06, 0.09, 0.22, 8), 0xa0583a, { pos: [0.65, 0.95, -0.15], outline: false }));
+/** Рыночная лавка на площади. */
+function stall(x: number, z: number, ry: number, col: number, kind: 0 | 1): THREE.Group {
+  const g = marketStall(col, kind);
   g.position.set(x, 0, z);
   g.rotation.y = ry;
   return g;
+}
+
+/** Контрфорс: столб кладки, у которого верх скошен наружу на drop. Низ — в нуле, наружу — +z. */
+function buttressGeo(w: number, h: number, d: number, drop: number): THREE.BufferGeometry {
+  return cached(`buttress|${w}|${h.toFixed(3)}|${d}|${drop}`, () => {
+    const g = wbox(w, h, d, 2).clone();
+    const p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0 && p.getZ(i) > 0) {
+      p.setY(i, p.getY(i) - drop);
+      // У боковых и передней граней кладка не растягивается
+      if (Math.abs(g.attributes.normal.getY(i)) < 0.5) uv.setY(i, uv.getY(i) - drop / 2);
+    }
+    g.translate(0, h / 2, 0);
+    g.computeVertexNormals();
+    return g;
+  });
 }
 
 /** Скамья у дорожки и фонарь рядом. */
 function bench(x: number, z: number, ry: number): THREE.Group {
   const g = new THREE.Group();
   const wood = woodTex();
-  g.add(part(wbox(1.3, 0.07, 0.36, 1), WOOD, { pos: [0, 0.45, 0], map: wood, outline: false }));
-  g.add(part(wbox(1.3, 0.3, 0.05, 1), WOOD, { pos: [0, 0.72, -0.17], rot: [-0.15, 0, 0], map: wood, outline: false }));
-  for (const s of [-1, 1]) g.add(part(G.box(0.08, 0.45, 0.32), 0x6a6258, { pos: [s * 0.55, 0.22, 0], map: ashlarTex(), outline: false }));
+  // Сиденье и спинка из реек на кованых боковинах
+  for (let i = 0; i < 3; i++) g.add(part(G.box(0.045, 1.36, 0.105), i % 2 ? 0x96683c : WOOD, { pos: [0, 0.46, -0.11 + i * 0.118], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+  for (let i = 0; i < 2; i++) g.add(part(G.box(0.12, 1.36, 0.035), i ? 0x96683c : WOOD, { pos: [0, 0.65 + i * 0.145, -0.2 - i * 0.03], rot: [-0.18, 0, Math.PI / 2], map: wood, outline: false }));
+  for (const s of [-1, 1]) {
+    const x = s * 0.56;
+    g.add(part(tube('benchLeg', [[0, 0, 0.2], [0, 0.05, 0.16], [0, 0.3, 0.15], [0, 0.43, 0.17]], 0.024, 0.022, 7, 12), IRON, { pos: [x, 0, 0], metal: 0.7, rough: 0.5, outline: false }));
+    g.add(part(tube('benchBack', [[0, 0, -0.26], [0, 0.05, -0.2], [0, 0.42, -0.17], [0, 0.66, -0.225], [0, 0.88, -0.27], [0, 0.93, -0.32]], 0.024, 0.018, 7, 18), IRON, { pos: [x, 0, 0], metal: 0.7, rough: 0.5, outline: false }));
+    g.add(part(tube('benchArm', [[0, 0.43, 0.17], [0, 0.6, 0.22], [0, 0.66, 0.14], [0, 0.63, -0.02], [0, 0.66, -0.22]], 0.02, 0.018, 7, 18), IRON, { pos: [x, 0, 0], metal: 0.7, rough: 0.5, outline: false }));
+    g.add(part(G.box(0.03, 0.03, 0.36), IRON, { pos: [x, 0.42, 0], metal: 0.7, rough: 0.5, outline: false }));
+  }
   const lamp = lampPost(0.95, 0);
   g.add(lamp);
   g.position.set(x, 0, z);
@@ -87,17 +98,31 @@ function bench(x: number, z: number, ry: number): THREE.Group {
 function cart(x: number, z: number, ry: number): THREE.Group {
   const g = new THREE.Group();
   const wood = woodTex();
-  g.add(part(wbox(1.0, 0.08, 1.6, 1), WOOD, { pos: [0, 0.55, 0], map: boardTex(), outline: false }));
-  for (const s of [-1, 1]) g.add(part(wbox(0.05, 0.3, 1.6, 1), DARK_WOOD, { pos: [s * 0.5, 0.72, 0], map: boardTex(), outline: false }));
+  // Дно из досок поперёк, решётчатые борта, ось, оглобли с перекладиной
+  for (let i = 0; i < 7; i++) g.add(part(G.box(0.05, 1.02, 0.215), i % 2 ? 0x9a6a3c : WOOD, { pos: [0, 0.56, -0.69 + i * 0.23], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
   for (const s of [-1, 1]) {
-    g.add(part(G.cyl(0.36, 0.36, 0.06, 14), WOOD, { pos: [s * 0.58, 0.36, 0.15], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
-    g.add(part(G.torus(0.35, 0.03, Math.PI * 2, 4, 16), IRON, { pos: [s * 0.6, 0.36, 0.15], rot: [0, Math.PI / 2, 0], metal: 0.7, outline: false }));
-    for (let k = 0; k < 3; k++) g.add(part(G.box(0.03, 0.66, 0.04), DARK_WOOD, { pos: [s * 0.6, 0.36, 0.15], rot: [(k * Math.PI) / 3, 0, 0], outline: false }));
+    g.add(part(G.box(0.08, 0.1, 1.66), DARK_WOOD, { pos: [s * 0.42, 0.49, 0], map: wood, outline: false }));
+    for (const y of [0.72, 0.92]) g.add(part(G.box(0.035, 0.09, 1.66), y > 0.8 ? 0x96683c : WOOD, { pos: [s * (0.52 + (y - 0.58) * 0.18), y, 0], rot: [0, 0, -s * 0.18], map: wood, outline: false }));
+    for (const zz of [-0.78, -0.26, 0.26, 0.78]) g.add(part(G.box(0.05, 0.5, 0.055), DARK_WOOD, { pos: [s * 0.545, 0.76, zz], rot: [0, 0, -s * 0.18], map: wood, outline: false }));
+    const w = spokedWheel(0.38, 0.09, 8);
+    w.position.set(s * 0.66, 0.38, 0.12);
+    g.add(w);
+    g.add(part(tube(`shaft${s}`, [[s * 0.4, 0.5, 0.7], [s * 0.36, 0.36, 1.3], [s * 0.3, 0.12, 2.0]], 0.036, 0.028, 8, 10), DARK_WOOD, { map: wood, outline: false }));
   }
-  for (const s of [-1, 1]) g.add(part(G.cyl(0.03, 0.035, 1.3, 6), DARK_WOOD, { pos: [s * 0.3, 0.45, 1.3], rot: [Math.PI / 2 + 0.25, 0, 0], outline: false }));
-  g.add(part(G.sphere(0.5, 10, 8), 0xd8b860, { pos: [0, 0.75, -0.25], scale: [0.85, 0.5, 1.2], map: thatchTex(), outline: false }));
-  const barrel = part(wcyl(0.22, 0.2, 0.5, 10, 1), 0x8a5a2b, { pos: [0.1, 0.84, 0.45], map: wood, outline: false });
-  g.add(barrel);
+  g.add(part(G.cyl(0.04, 0.04, 1.36, 8), DARK_WOOD, { pos: [0, 0.38, 0.12], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+  g.add(part(G.box(0.05, 0.98, 0.3), WOOD, { pos: [0, 0.75, -0.82], rot: [0, 0, Math.PI / 2], map: wood, outline: false }));
+  g.add(part(G.cyl(0.026, 0.026, 0.66, 8), DARK_WOOD, { pos: [0, 0.14, 1.94], rot: [0, 0, Math.PI / 2], outline: false }));
+  const hay = hayHeap(3);
+  hay.position.set(0, 0.7, -0.22);
+  hay.scale.set(0.5, 0.42, 0.58);
+  g.add(hay);
+  const keg = barrelProp(0.62);
+  keg.position.set(0.16, 0.585, 0.53);
+  g.add(keg);
+  const sack = sackProp(2);
+  sack.position.set(-0.24, 0.585, 0.55);
+  sack.scale.multiplyScalar(0.8);
+  g.add(sack);
   g.position.set(x, 0, z);
   g.rotation.y = ry;
   return g;
@@ -105,15 +130,7 @@ function cart(x: number, z: number, ry: number): THREE.Group {
 
 /** Фонарный столб: кованый кронштейн и фонарь с тёплым светом. */
 function lampPost(x: number, z: number): THREE.Group {
-  const g = new THREE.Group();
-  g.add(part(G.cyl(0.13, 0.16, 0.2, 8), 0x6a6258, { pos: [0, 0.1, 0], map: ashlarTex(), outline: false }));
-  g.add(part(G.cyl(0.045, 0.06, 2.3, 8), IRON, { pos: [0, 1.25, 0], metal: 0.6, outline: false }));
-  g.add(part(G.box(0.45, 0.04, 0.04), IRON, { pos: [0.18, 2.3, 0], metal: 0.6, outline: false }));
-  g.add(part(G.cone(0.15, 0.16, 4), IRON, { pos: [0.38, 2.2, 0], rot: [0, Math.PI / 4, 0], metal: 0.6, outline: false }));
-  const l = new THREE.Mesh(G.box(0.17, 0.22, 0.17), toon(0xffd070, { emissive: 0xffa030, emissiveIntensity: 1.6 }));
-  l.position.set(0.38, 2.01, 0);
-  g.add(l);
-  g.add(part(G.box(0.2, 0.03, 0.2), IRON, { pos: [0.38, 1.89, 0], metal: 0.6, outline: false }));
+  const g = streetLamp();
   g.position.set(x, 0, z);
   return g;
 }
@@ -289,8 +306,8 @@ export class CityModel {
     // Знамя героя на площади — цвет класса
     this.banner.add(part(G.cyl(0.07, 0.09, 4.2, 8), DARK_WOOD, { pos: [0, 2.1, 0], map: woodTex() }));
     this.banner.add(part(G.sphere(0.13, 10, 8), GOLD, { pos: [0, 4.25, 0], metal: 0.9 }));
-    this.bannerCloth = new THREE.Mesh(G.box(1.1, 1.5, 0.04), toon(this.classColor, { map: clothTex() }));
-    this.bannerCloth.position.set(0.6, 3.3, 0);
+    this.bannerCloth = flagCloth('pole', 1.7, 1.15, this.classColor);
+    this.bannerCloth.position.set(0.06, 3.45, 0);
     this.banner.add(this.bannerCloth);
     this.banner.position.set(-1.7, 0, 0.6);
     this.banner.userData.dynamic = true;
@@ -313,7 +330,7 @@ export class CityModel {
     const recolor = color !== this.classColor;
     if (recolor) {
       this.classColor = color;
-      this.bannerCloth.material = toon(color, { map: clothTex() });
+      this.bannerCloth.geometry = flagCloth('pole', 1.7, 1.15, color).geometry;
     }
     for (const b of BUILDINGS) {
       const lvl = town ? town[b] : this.levels[b];
@@ -324,6 +341,9 @@ export class CityModel {
       // «Вырастает» только улучшенный на глазах дом, а не весь город при первом показе
       const up = !first && lvl > this.levels[b];
       this.levels[b] = lvl;
+      // Боевого коня лепим заранее, порциями: отряд рыцарей встаёт без запинки
+      if (ARMY.has(b) && lvl > 0 && this.opts.army) yield* forgeFolk();
+      if (b === 'knights' && lvl > 0 && this.opts.army) yield* sculptAhead(() => void soldierFigure('knight', color, 0.4));
       this.rebuild(b);
       if (up) {
         this.pop.set(b, 0);
@@ -413,9 +433,7 @@ export class CityModel {
     path(0, 4.6, 0, roadEnd, 2.4, toon(0xa89e90, { map: repeated(cobbleTex(), 1.5, Math.round((roadEnd - 4.6) / 1.6)) }));
     // Колодец на площади: каменный сруб, навес, ворот с ведром
     const well = new THREE.Group();
-    well.add(part(wcyl(0.78, 0.84, 0.85, 18, 1.5), STONE, { pos: [0, 0.42, 0], map: ash }));
-    well.add(part(G.torus(0.78, 0.07, Math.PI * 2, 5, 24), 0x8a8078, { pos: [0, 0.86, 0], rot: [Math.PI / 2, 0, 0], outline: false }));
-    well.add(part(G.cyl(0.66, 0.66, 0.05, 18), 0x2a4a6a, { pos: [0, 0.6, 0], outline: false }));
+    well.add(wellRing(0.8, 0.85, 0xa8a298));
     for (const x of [-0.7, 0.7]) well.add(part(wbox(0.12, 1.55, 0.12, 1), DARK_WOOD, { pos: [x, 1.2, 0], map: woodTex(), outline: false }));
     const wr = gableRoof(1.7, 0.6, 1.2, { color: 0x9a3a2a, ov: 0.12, thick: 0.07, tile: 1.1, edge: DARK_WOOD });
     wr.position.y = 1.95;
@@ -457,7 +475,7 @@ export class CityModel {
     plantFlowers(this.base, flowers);
     plantGrass(this.base, grass, 19);
     // Рыночные лавки по сторонам площади
-    for (const [x, z, ry, col] of [[-4.6, -2.0, 1.0, 0xc84a3a], [4.6, -2.0, -1.0, 0x3a6ac8]] as const) this.base.add(stall(x, z, ry, col));
+    for (const [x, z, ry, col, kind] of [[-4.6, -2.0, 1.0, 0xc84a3a, 0], [4.6, -2.0, -1.0, 0x3a6ac8, 1]] as const) this.base.add(stall(x, z, ry, col, kind));
     // Скамья и фонарь у храмовой дорожки, бочки и ящики у алтарной
     this.base.add(bench(-1.7, -4.4, 0.3));
     this.base.add(cart(1.8, -4.6, -0.4));
@@ -487,7 +505,7 @@ export class CityModel {
     else {
       const sp = SPOTS[b];
       const inner = new THREE.Group();
-      if (lvl === 0) this.buildSite(inner, b);
+      if (lvl === 0) inner.add(buildingSite(b, b === 'temple' ? 3.2 : 2.6));
       else if (b === 'shrine') buildShrine(inner, lvl, a);
       else buildHouse(inner, b, lvl, a, this.classColor);
       inner.position.set(sp.x, 0, sp.z);
@@ -536,28 +554,17 @@ export class CityModel {
       // Знаменосец отряда
       const pole = new THREE.Group();
       pole.add(part(G.cyl(0.04, 0.04, 2.6, 5), DARK_WOOD, { pos: [0, 1.3, 0], outline: false }));
-      pole.add(part(G.box(0.03, 0.6, 0.8), this.classColor, { pos: [0, 2.25, 0.42], map: clothTex(), outline: false }));
+      const cloth = flagCloth('pole', 0.95, 0.6, this.classColor);
+      cloth.position.set(0, 2.25, 0.03);
+      cloth.rotation.y = -Math.PI / 2;
+      cloth.userData.dynamic = true;
+      pole.add(cloth, part(G.sphere(0.06, 8, 6), GOLD, { pos: [0, 2.63, 0], metal: 0.85, outline: false }));
       pole.position.set(((Math.min(n, cols) - 1) / 2) * dx + 0.7, 0, 0.2);
       sq.add(pole);
     }
     sq.position.set(sp.x, 0, sp.z);
     sq.rotation.y = sp.rot;
     g.add(sq);
-  }
-
-  /** Стройплощадка: фундамент из камней, колышки с верёвкой, доски и табличка. */
-  private buildSite(g: THREE.Group, b: BuildingId) {
-    const w = b === 'temple' ? 3.2 : 2.6;
-    const st = stoneTex();
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      g.add(part(G.dodeca(0.22), 0x9a948c, { pos: [Math.cos(a) * w * 0.7, 0.12, Math.sin(a) * w * 0.55], rot: [a, a * 2, 0], map: st }));
-    }
-    for (const [x, z] of [[-w / 2, -w / 2.4], [w / 2, -w / 2.4], [-w / 2, w / 2.4], [w / 2, w / 2.4]]) g.add(part(G.cyl(0.05, 0.05, 0.8, 5), WOOD, { pos: [x, 0.4, z], map: woodTex() }));
-    for (const z of [-w / 2.4, w / 2.4]) g.add(part(G.box(w, 0.02, 0.02), 0xe8dcc0, { pos: [0, 0.7, z], outline: false }));
-    for (let i = 0; i < 4; i++) g.add(part(G.box(1.6, 0.1, 0.3), 0xb07a40, { pos: [0.6, 0.06 + i * 0.1, 0.9 - (i % 2) * 0.05], rot: [0, 0.1 * i, 0], map: woodTex() }));
-    g.add(part(G.cyl(0.05, 0.05, 1.1, 5), DARK_WOOD, { pos: [-0.9, 0.55, 1.0] }));
-    g.add(part(G.box(0.7, 0.45, 0.06), 0xd8b880, { pos: [-0.9, 1.05, 1.03], map: woodTex() }));
   }
 
   /** Стены по кругу с воротами спереди: колышки → частокол → высокий частокол с настилом → камень → зубцы, контрфорсы и надвратные башни → знамёна и факелы. */
@@ -568,9 +575,9 @@ export class CityModel {
     const A1 = GATE_ARC[0] + Math.PI * 2;
     const arcLen = (A1 - A0) * WALL_R;
     const at = (ang: number, r = WALL_R): [number, number] => [WALL_C.x + Math.cos(ang) * r, WALL_C.z + Math.sin(ang) * r];
-    const each = (step: number, fn: (ang: number, i: number) => void) => {
+    const each = (step: number, fn: (ang: number, i: number, end: boolean) => void) => {
       const n = Math.floor(arcLen / step);
-      for (let i = 0; i <= n; i++) fn(A0 + (i / n) * (A1 - A0), i);
+      for (let i = 0; i <= n; i++) fn(A0 + (i / n) * (A1 - A0), i, i === 0 || i === n);
     };
     const hash = (i: number) => {
       const x = Math.sin(i * 12.9898) * 43758.5453;
@@ -635,8 +642,8 @@ export class CityModel {
       }
       // Ворота: два толстых столба и бревно-перекладина, на втором уровне — навес
       for (const s of [-1, 1]) {
-        g.add(part(G.cyl(0.3, 0.34, hgt + 1.0, 9), 0x6a4628, { pos: [s * gx, (hgt + 1.0) / 2, gz], map: bark, outline: false }));
-        g.add(part(G.cone(0.3, 0.4, 9), 0xa87a48, { pos: [s * gx, hgt + 1.2, gz], map: wood, outline: false }));
+        g.add(part(G.cyl(0.3, 0.34, lvl < 2 ? hgt + 1.0 : leafH + 0.6, 14), 0x6a4628, { pos: [s * gx, (lvl < 2 ? hgt + 1.0 : leafH + 0.6) / 2, gz], map: bark, outline: false }));
+        if (lvl < 2) g.add(part(G.cone(0.3, 0.4, 9), 0xa87a48, { pos: [s * gx, hgt + 1.2, gz], map: wood, outline: false }));
       }
       g.add(part(G.cyl(0.2, 0.2, gx * 2 + 0.6, 9), 0x7a5230, { pos: [0, leafH + 0.35, gz], rot: [0, 0, Math.PI / 2], map: bark, outline: false }));
       if (lvl === 2) {
@@ -652,35 +659,37 @@ export class CityModel {
       ring(arcWallGeo(WALL_R - 0.55, WALL_R + 0.62, 0.6, A0, A1, 2), 0x857b72, ash);
       ring(arcWallGeo(WALL_R - 0.45, WALL_R + 0.45, hgt, A0, A1, 2), sc, ash);
       ring(arcWallGeo(WALL_R + 0.4, WALL_R + 0.56, 0.14, A0, A1, 2, hgt - 0.2), 0x8a8078, ash);
-      ring(arcWallGeo(WALL_R + 0.18, WALL_R + 0.5, 0.32, A0, A1, 2, hgt), sc, ash);
+      ring(arcWallGeo(WALL_R + 0.18, WALL_R + 0.5, 0.4, A0, A1, 2, hgt - 0.08), sc, ash);
       // Настил по верху стены
       ring(arcWallGeo(WALL_R - 0.45, WALL_R + 0.18, 0.04, A0, A1, 1.2, hgt), 0x9a7a52, woodTex());
       if (lvl >= 4) {
-        each(1.05, (ang, i) => {
-          if (i === 0) return;
+        each(1.05, (ang, i, end) => {
+          if (end) return;
           const [mx, mz] = at(ang, WALL_R + 0.34);
           g.add(part(wbox(0.55, 0.5, 0.32, 1), i % 2 ? sc : 0x948a80, { pos: [mx, hgt + 0.32 + 0.25, mz], rot: [0, -ang + Math.PI / 2, 0], map: ash, outline: false }));
           if (i % 2 === 0 && fine()) {
-            const [sx, sz] = at(ang, WALL_R + 0.46);
-            g.add(part(G.box(0.1, 0.55, 0.04), 0x1c1a18, { pos: [sx, hgt * 0.55, sz], rot: [0, -ang + Math.PI / 2, 0], outline: false }));
+            const slit = loophole(0xa39990), [sx, sz] = at(ang, WALL_R + 0.45);
+            slit.position.set(sx, hgt * 0.55, sz);
+            slit.rotation.y = -ang + Math.PI / 2;
+            g.add(slit);
           }
         });
         // Контрфорсы снаружи
-        each(4.2, (ang, i) => {
-          if (i === 0) return;
-          const [bx, bz] = at(ang, WALL_R + 0.72);
-          const bh = hgt * 0.78;
-          g.add(part(wbox(0.6, bh, 0.55, 2), 0x8f857c, { pos: [bx, bh / 2, bz], rot: [0, -ang + Math.PI / 2, 0], map: ash, outline: false }));
-          const [tx, tz] = at(ang, WALL_R + 0.62);
-          const cap = part(wbox(0.64, 0.12, 0.8, 2), 0x9a9088, { map: ash, outline: false });
-          cap.rotation.order = 'YXZ';
-          cap.rotation.set(0.62, -ang + Math.PI / 2, 0);
-          cap.position.set(tx, bh + 0.02, tz);
-          g.add(cap);
+        each(4.2, (ang, _i, end) => {
+          if (end) return;
+          const but = new THREE.Group(), [bx, bz] = at(ang, WALL_R + 0.68);
+          const bh = hgt * 0.84;
+          but.add(part(buttressGeo(0.62, bh, 0.62, 0.46), 0x8f857c, { pos: [0, 0, 0], map: ash, outline: false }));
+          but.add(part(buttressGeo(0.8, bh * 0.36, 0.86, 0.16), 0x857b72, { pos: [0, 0, 0.06], map: ash, outline: false }));
+          // Покатая плита сверху — вода стекает от стены
+          but.add(part(wbox(0.72, 0.09, 0.82, 1.4), 0xa39990, { pos: [0, bh - 0.2, 0.02], rot: [Math.atan2(0.46, 0.62), 0, 0], map: ash, outline: false }));
+          but.position.set(bx, 0, bz);
+          but.rotation.y = -ang + Math.PI / 2;
+          g.add(but);
         });
       } else {
-        each(1.6, (ang, i) => {
-          if (i === 0) return;
+        each(1.6, (ang, _i, end) => {
+          if (end) return;
           const [mx, mz] = at(ang, WALL_R + 0.34);
           g.add(part(wbox(0.6, 0.28, 0.32, 1), 0x948a80, { pos: [mx, hgt + 0.32 + 0.14, mz], rot: [0, -ang + Math.PI / 2, 0], map: ash, outline: false }));
         });
@@ -694,12 +703,14 @@ export class CityModel {
         }
       }
       if (lvl >= 5) {
-        each(2.0, (ang, i) => {
-          if (i % 5 !== 2) return;
+        // Знамёна — посередине между контрфорсами, через один пролёт
+        const nb = Math.floor(arcLen / 4.2);
+        each(4.2, (edge, i) => {
+          if (i % 2 === 0 || i >= nb) return;
+          const ang = edge + (A1 - A0) / nb / 2;
           // Знамя в цвет героя снаружи и факел на стене
           const fl = new THREE.Group();
-          fl.add(part(G.box(0.7, 1.4, 0.04), this.classColor, { pos: [0, -0.7, 0], map: clothTex() }));
-          fl.add(part(G.cone(0.35, 0.3, 3), this.classColor, { pos: [0, -1.5, 0], rot: [Math.PI, 0, 0], scale: [1, 1, 0.1], outline: false }));
+          fl.add(flagCloth('hang', 0.74, 1.7, this.classColor));
           fl.add(part(G.box(0.8, 0.08, 0.08), GOLD, { metal: 0.9, outline: false }));
           const [bx, bz] = at(ang, WALL_R + 0.62);
           fl.position.set(bx, hgt - 0.1, bz);
@@ -719,18 +730,20 @@ export class CityModel {
       const T = Math.max(hgt, leafH) + (lvl >= 4 ? 1.3 : 0.8);
       const L = gx * 2;
       g.add(part(wbox(L, T - leafH - 0.05, 1.1, 2), sc, { pos: [0, (T + leafH + 0.05) / 2, gz], map: ash }));
-      for (const s of [-1, 1]) g.add(part(wbox(gx - hw + 0.02, T, 1.1, 2), sc, { pos: [s * (hw + (gx - hw) / 2), T / 2, gz], map: ash }));
+      // Пилоны заходят за торец стены: иначе сбоку от ворот просвет
+      const pw = gx - hw + 0.5;
+      for (const s of [-1, 1]) g.add(part(wbox(pw, T, 1.1, 2), sc, { pos: [s * (hw + pw / 2), T / 2, gz], map: ash }));
       // Арка-обрамление и замковый камень
       for (const zf of [0.56, -0.56]) {
-        // Клинчатые камни пологой арки лежат на стене, а не висят перед ней
-        const nk = 9;
-        const rise = 0.5;
+        // Пологая арка из настоящих клинчатых камней: швы сходятся к центру дуги
+        const w = hw + 0.12, rise = 0.5, R = (w * w + rise * rise) / (2 * rise), half = Math.asin(w / R);
+        const nk = lvl >= 4 ? 9 : 13;
         for (let k = 0; k < nk; k++) {
-          const u = ((k + 0.5) / nk) * 2 - 1;
-          const key = k === (nk - 1) / 2;
-          const slope = Math.atan((-2 * u * rise) / (hw + 0.12));
-          g.add(part(wbox(((hw + 0.12) * 2) / nk - 0.02, key ? 0.52 : 0.36, 0.12, 1), key ? 0xc8bfb2 : k % 2 ? 0xaaa196 : 0xb8afa2, {
-            pos: [u * (hw + 0.12), leafH + 0.22 + rise * (1 - u * u) - rise * 0.5, gz + zf], rot: [0, 0, slope], map: ash, outline: false,
+          const a0 = ((k / nk) * 2 - 1) * half + 0.004, a1 = (((k + 1) / nk) * 2 - 1) * half - 0.004;
+          const key = k === nk >> 1, r1 = R + (key ? 0.56 : k % 2 ? 0.4 : 0.35);
+          const at = (r: number, q: number): [number, number] => [Math.sin(q) * r, Math.cos(q) * r - R];
+          g.add(part(plate(`gateV${nk}|${k}`, [at(R, a0), at(r1, a0), at(r1, a1), at(R, a1)], 0.16, 0.022), key ? 0xd8cfc0 : k % 2 ? 0xb4aa9e : 0xc4bbad, {
+            pos: [0, leafH - 0.2 + rise, gz + zf], map: rockTex(), outline: false,
           }));
         }
       }
@@ -753,7 +766,7 @@ export class CityModel {
           g.add(tw.g);
           if (lvl >= 5) {
             const fl = new THREE.Group();
-            fl.add(part(G.box(0.6, 0.38, 0.03), this.classColor, { pos: [0.32, 0, 0], map: clothTex() }));
+            fl.add(flagCloth('pole', 0.85, 0.46, this.classColor));
             fl.position.set(s * gx, tw.roofTop + 0.2, gz);
             g.add(part(G.cyl(0.03, 0.03, 0.7, 5), DARK_WOOD, { pos: [s * gx, tw.roofTop, gz], outline: false }));
             g.add(fl);
@@ -795,7 +808,8 @@ export class CityModel {
     for (let i = 0; i < trebCount(lvl); i++) {
       const t = trebModel(lvl, a);
       t.position.set(TREB_SPOTS[i].x, 0, TREB_SPOTS[i].z);
-      t.rotation.y = (i - 1) * 0.25;
+      // Метает к воротам
+      t.rotation.y = Math.atan2(GATE_POS.x - TREB_SPOTS[i].x, GATE_POS.z - TREB_SPOTS[i].z);
       g.add(t);
     }
   }
@@ -805,8 +819,7 @@ export class CityModel {
   update(dt: number, fx: Particles) {
     this.t += dt;
     const t = this.t;
-    this.bannerCloth.rotation.y = Math.sin(t * 2.2) * 0.25;
-    this.bannerCloth.position.x = 0.6 * Math.cos(Math.sin(t * 2.2) * 0.25);
+    this.bannerCloth.rotation.y = Math.sin(t * 2.2) * 0.16;
     if (this.ring.visible) (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(t * 5) * 0.2;
     for (const [b, a] of this.anim) {
       for (const f of a.flames) f.update(dt);
@@ -949,6 +962,8 @@ export class SiegeStage implements Stage {
   private *build(): Generator<void> {
     this.sun = yield* countryside(this.scene, true, 11);
     yield;
+    yield* forgeFolk();
+    yield* sculptAhead(() => void soldierFigure('knight', 0xffffff, 0.4));
     this.city = new CityModel({ structures: false, army: false, outerRoad: false }, true);
     this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
     this.scene.add(this.city.root, this.camp);
@@ -981,21 +996,36 @@ export class SiegeStage implements Stage {
       tent.rotation.y = r;
       this.camp.add(tent);
     }
-    // Костёр и ящики со снарядами
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      this.camp.add(part(G.dodeca(0.18), 0x8f8a84, { pos: [c.x + 3 + Math.cos(a) * 0.55, 0.1, c.z + 5 + Math.sin(a) * 0.55], outline: 0.02 }));
+    // Кострище с брёвнами-скамьями, припасы и ядра для катапульт — позади строя, у бойцов под ногами ничего нет
+    const put = (o: THREE.Object3D, x: number, z: number, ry = 0, y = 0) => {
+      o.position.set(c.x + x, y, c.z + z);
+      o.rotation.y = ry;
+      this.camp.add(o);
+    };
+    put(firePit(0.6, 6), 3, 5);
+    for (const [x, z, a] of [[3.1, 6.5, 1.5], [4.5, 5.3, 0.2]]) {
+      const log = logProp(0.2, 1.4, Math.round(a * 10) + 3);
+      log.rotation.order = 'YXZ';
+      put(log, x, z, -a, 0.19);
+      log.rotation.x = Math.PI / 2;
     }
     const f = new Flame(0.9);
     f.group.position.set(c.x + 3, 0.1, c.z + 5);
     f.group.userData.dynamic = true;
     this.camp.add(f.group);
     this.flames.push(f);
-    for (const [x, z] of [[-3.5, 5.5], [-2.7, 6.1]]) this.camp.add(part(G.box(0.7, 0.6, 0.7), 0xb07a3a, { pos: [c.x + x, 0.3, c.z + z], rot: [0, x, 0], map: woodTex() }));
-    for (let r = 0; r < 5; r++) this.camp.add(part(G.sphere(0.24, 8, 6), 0x7a7068, { pos: [c.x - 3 + (r % 3) * 0.5, 0.24 + Math.floor(r / 3) * 0.38, c.z + 6.5], map: stoneTex() }));
+    put(crateProp(0.95), -3.6, 5.4, 0.3);
+    put(crateProp(0.8), -2.75, 6.1, -0.35);
+    put(barrelProp(0.95), -4.3, 6.3, 0.8);
+    put(sackProp(2), -2.5, 5.1, 0.6);
+    put(sackProp(5), -4.6, 5.2, -0.9);
+    put(weaponRack(), 1.5, 6.9, Math.PI);
+    for (const [x, y, z, k] of [[0, 0.2, 0, 0.25], [0.48, 0.2, 0.06, 0.24], [0.24, 0.2, 0.42, 0.25], [-0.26, 0.18, 0.4, 0.22], [0.2, 0.52, 0.16, 0.23]])
+      put(part(boulderGeo(1 + Math.round(k * 100 + x * 10 + 9) % 9, false, true), 0x8a857e, { scale: [k, k, k], map: rockTex(), vertexColors: true, outline: false }), x - 1.5, z + 6.7, x * 5, y);
     // Большое знамя штурмующих
     this.camp.add(part(G.cyl(0.08, 0.1, 5, 8), DARK_WOOD, { pos: [c.x, 2.5, c.z + 7], map: woodTex() }));
-    const big = part(G.box(1.6, 2.2, 0.05), color, { pos: [c.x + 0.85, 3.7, c.z + 7], map: clothTex() });
+    const big = flagCloth('pole', 2.3, 1.5, color);
+    big.position.set(c.x + 0.07, 4.1, c.z + 7);
     big.userData.dynamic = true;
     this.camp.add(big);
     this.flags.push(big);

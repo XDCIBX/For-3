@@ -5,6 +5,7 @@ import type { Game, Player, Target } from './game';
 import { isCombatPhase } from './game';
 import { PLAYER_RADIUS, REVIVE_R } from '../constants';
 import { PATHS, PERK_BY_ID } from '../data/perks';
+import { has } from './perks';
 import { navigate, newNav } from '../path';
 import { siegePlan, type SiegePlan } from './siegeBot';
 
@@ -356,11 +357,13 @@ export function updateBot(g: Game, p: Player, dt: number) {
     if (dist - target.rad < reach && (big || crowd >= 4)) return cast(4, aim(0.04), dist);
   }
 
+  // Карточки меняют привычки: рывком и кувырком бот бьёт, а не только сближается или убегает
+  const press = (...ids: string[]) => p.habits || ids.some((id) => has(p, id));
   switch (p.cls) {
     case 'warrior':
       if (ready(3) && (near(8) >= 4 || (target.kind === 'p' && dist < 6))) cast(3);
       else if (ready(2) && (near(3.2) >= 2 || (target.kind === 'p' && dist < 3))) cast(2);
-      else if (ready(1) && dist > 3 && dist < 7.5) cast(1);
+      else if (ready(1) && ((dist > 3 && dist < 7.5) || (press('w_crush', 'w_rush') && near(3) >= 2))) cast(1);
       else if (ready(0) && dist - target.rad < sk[0].range) cast(0);
       break;
     case 'mage':
@@ -370,7 +373,7 @@ export function updateBot(g: Game, p: Player, dt: number) {
       else if (ready(0) && dist < sk[0].range) cast(0);
       break;
     case 'archer':
-      if (ready(2) && near(2.6) >= 1) {
+      if (ready(2) && near(press('a_trap') ? 4.5 : press('a_volley') ? 9 : 2.6) >= 1) {
         const a = Math.atan2(-nx, -nz) + (Math.random() - 0.5) * 1.2;
         cast(2, { dx: Math.sin(a), dz: Math.cos(a) });
       } else if (ready(3) && dist < sk[3].range && (near(12) >= 3 || target.kind === 'p')) cast(3, aim(0.05), dist);
@@ -379,19 +382,19 @@ export function updateBot(g: Game, p: Player, dt: number) {
       break;
     case 'hunter':
       if (ready(3) && (near(5) >= 3 || target.kind === 'p')) cast(3);
-      else if (ready(1) && dist > 3 && dist < 7) cast(1);
+      else if (ready(1) && ((dist > 3 && dist < 7) || (press('h_echo', 'h_trail') && near(2.8) >= (target.kind === 'p' ? 1 : 2)))) cast(1);
       else if (ready(2) && dist < sk[2].range) cast(2);
       else if (ready(0) && dist - target.rad < sk[0].range) cast(0);
       break;
     case 'werewolf':
       if (ready(3) && (near(5) >= 3 || target.kind === 'p')) cast(3);
       else if (ready(2) && (near(6) >= 3 || (target.kind === 'p' && dist < 5))) cast(2);
-      else if (ready(1) && dist > 3 && dist < sk[1].range) cast(1, aim(0.05), dist);
+      else if (ready(1) && dist < sk[1].range && (dist > 3 || (press('b_crater', 'b_leap') && near(3) >= 2))) cast(1, aim(0.05), dist);
       else if (ready(0) && dist - target.rad < sk[0].range) cast(0);
       break;
     case 'dwarf': {
       const turret = [...g.minions.values()].some((n) => n.owner === p.id && n.kind === 'turret');
-      if (ready(3) && (near(5) >= 3 || (target.kind === 'p' && dist < 4.5))) cast(3);
+      if (ready(3) && (near(press('d_spikes') ? 7.5 : 5) >= 3 || (target.kind === 'p' && dist < (press('d_spikes') ? 7 : 4.5)))) cast(3);
       else if (ready(2) && !turret && dist < 12) cast(2, aim(0.05), Math.min(dist, 4));
       else if (ready(1) && dist < sk[1].range && (near(9) >= 2 || target.kind === 'p')) cast(1, aim(0.05), dist);
       else if (ready(0) && dist < sk[0].range) cast(0);
@@ -399,7 +402,7 @@ export function updateBot(g: Game, p: Player, dt: number) {
     }
     case 'summoner': {
       const mine = [...g.minions.values()].filter((n) => n.owner === p.id);
-      if (ready(1) && !mine.some((n) => n.kind === 'wolf')) cast(1);
+      if (ready(1) && (press('s_burst') || !mine.some((n) => n.kind === 'wolf'))) cast(1);
       else if (ready(2) && !mine.some((n) => n.kind === 'golem') && (near(10) >= 2 || target.kind === 'p')) cast(2);
       else if (ready(3) && dist < sk[3].range && (near(9) >= 2 || target.kind === 'p')) cast(3, aim(0.05), dist);
       else if (ready(0) && dist < sk[0].range) cast(0);

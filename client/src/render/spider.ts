@@ -2,10 +2,9 @@ import * as THREE from 'three';
 import { G, glow, part } from './toon';
 import { furTex, hideTex } from './textures';
 import { fine, finest } from './details';
-import { limb } from './anatomy';
 import { lathe, tube } from './forge';
-import { lockBundle, type LockSpec } from './garments';
-import { sheet } from './bodywork';
+import { LEG_ANG, SPIDER_EYES, abdomenFur, chinFur, legFur, spiderAbdomen, spiderCarapace, spiderClutch, spiderFemur, spiderHead, spiderJaw, spiderPalp, spiderShin, waistFur } from './arachnid';
+import { beastEye, horn } from './sculpt';
 import { ease, solve2, span, ss } from './rigik';
 import type { Creature, CreatureInput } from './dragons';
 
@@ -16,12 +15,6 @@ import type { Creature, CreatureInput } from './dragons';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const CHITIN = 0x3e3050;
-const CHITIN_HI = 0x6e5284;
-const BAND = 0xc06a30;
-const FUR = 0x4c3660;
-const FUR_HI = 0x8a62a0;
-const FUR_LO = 0x34243f;
-const MARK = 0xd8541c;
 const VENOM = 0x9dff4a;
 
 interface SpiderLeg {
@@ -41,14 +34,8 @@ interface SpiderLeg {
   group: number;
 }
 
-/** Эллипсоид брюшка: точка на поверхности по углу вокруг оси z (0 — верх) и доле длины (0 — у талии, 1 — кончик). */
-const AB = { rx: 0.98, ry: 0.86, rz: 1.24, cz: -1.12 };
-function abPoint(a: number, v: number, off: number): [number, number, number] {
-  const t = v * Math.PI;
-  // Чуть грушевидное: шире к концу
-  const r = Math.sin(t) * (0.9 + 0.22 * v) + off / 0.95;
-  return [Math.sin(a) * r * AB.rx, Math.cos(a) * r * AB.ry, AB.cz + Math.cos(t) * (AB.rz + off)];
-}
+/** Брюшко: середина и полудлина. */
+const AB = { rz: 1.24, cz: -1.12 };
 
 export class SpiderModel implements Creature {
   readonly group = new THREE.Group();
@@ -103,56 +90,40 @@ export class SpiderModel implements Creature {
     for (const o of [this.body, this.abd, this.abdPulse, this.head]) o.userData.anim = true;
     this.group.add(this.body);
     const B = this.body;
-    // Головогрудь: щит-карапакс из гладкого хитина, снизу — мохнатая грудь
-    B.add(part(G.sphere(0.72, 22, 16), CHITIN, { scale: [1, 0.62, 1.12], rough: 0.34, map: skin, outline: false }));
-    B.add(part(G.sphere(0.6, 18, 12), FUR, { pos: [0, -0.16, 0.02], scale: [1, 0.6, 1.1], map, outline: false }));
-    B.add(part(G.sphere(0.42, 16, 12), CHITIN_HI, { pos: [0, 0.2, 0.34], scale: [1, 0.62, 1.15], rough: 0.3, map: skin, outline: false }));
-    // Борозды карапакса — лучами от ямки к лапам
-    if (!mini)
-      for (let i = 0; i < 4; i++)
-        for (const s of [-1, 1]) {
-          const a = 0.75 + i * 0.52;
-          const p = (r: number): [number, number, number] => [Math.sin(a) * r * s * 0.74, 0.45 * Math.sqrt(Math.max(0, 1 - r * r * 0.98)) + 0.012, Math.cos(a) * r * 0.8];
-          B.add(part(tube(`spGroove${i}${s}`, [p(0.18), p(0.5), p(0.82)], 0.035, 0.016, 5, 8), CHITIN_HI, { rough: 0.3, outline: false }));
-        }
+    const shell = { map: skin, rough: 0.36, outline: false as const };
+    // Головогрудь: щит с бороздами, основания лап
+    B.add(part(spiderCarapace(mini), 0xffffff, shell));
     // Корона матки: загнутые рога по краю карапакса
     if (!mini) {
       const horns: [number, number, number][] = [[0, 0.62, 0.05], [0.34, 0.5, 0.22], [-0.34, 0.5, 0.22], [0.52, 0.34, 0.5], [-0.52, 0.34, 0.5]];
       horns.forEach(([x, h, tilt], i) => {
         const z = i === 0 ? -0.12 : i < 3 ? -0.05 : 0.12;
         const y0 = 0.42 - Math.abs(x) * 0.35;
-        B.add(part(tube(`spHorn${i}`, [[x, y0 - 0.06, z], [x * 1.18, y0 + h * 0.5, z - 0.16], [x * 1.15 + Math.sign(x) * tilt * 0.12, y0 + h, z - 0.02]], 0.085, 0.008, 7, 12), 0x241b2c, { rough: 0.28, outline: false }));
-        B.add(part(G.torus(0.075, 0.018, Math.PI * 2, 5, 14), BAND, { pos: [x, y0 + 0.02, z], rot: [Math.PI / 2 - 0.3, 0, 0], outline: false }));
+        B.add(part(horn(`spHorn|${i}`, [[x, y0 - 0.06, z], [x * 1.18, y0 + h * 0.5, z - 0.16], [x * 1.15 + Math.sign(x) * tilt * 0.12, y0 + h, z - 0.02]], 0.085, 0.006, { rings: 7, ridge: 0.12, seg: 18, round: 12, base: 0x6a3a26, tip: 0x181020 }), 0xffffff, { rough: 0.3, outline: false }));
       });
     }
     // Голова: восемь глаз, хелицеры с клыками, щупики
     this.head.position.set(0, 0.02, 0.62);
     B.add(this.head);
     const H = this.head;
-    H.add(part(G.sphere(0.36, 16, 12), CHITIN, { pos: [0, 0.02, 0.08], scale: [1.1, 0.86, 0.95], rough: 0.32, map: skin, outline: false }));
-    const eyes: [number, number, number, number][] = [
-      [0.13, 0.13, 0.38, 0.092], [0.3, 0.17, 0.27, 0.06], [0.1, 0.29, 0.27, 0.05], [0.24, 0.3, 0.16, 0.045],
-    ];
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a2408, emissive: VENOM, emissiveIntensity: 1.5, roughness: 0.1 });
-    for (const [x, y, z, r] of eyes)
+    H.add(part(spiderHead(mini), 0xffffff, shell));
+    SPIDER_EYES.forEach(([x, y, z, r], i) => {
       for (const s of [-1, 1]) {
-        H.add(part(G.sphere(r * 1.25, 10, 8), 0x120c16, { pos: [x * s, y, z - r * 0.35], rough: 0.25, outline: false }));
-        const e = new THREE.Mesh(G.sphere(r, 12, 10), eyeMat);
+        const e = part(beastEye(r, i ? 0x4f9a14 : 0x6cc01c, i ? 0xd8ff80 : 0xe6ff90, { slit: i === 0, glow: 1.55, white: 0x0e1406, pupil: i ? 0 : 0.36 }), 0xffffff, { rough: 0.06, outline: false });
         e.position.set(x * s, y, z);
+        e.rotation.set(-0.12 - (y - 0.13) * 1.6, Math.atan2(x, z) * s * 0.75, 0);
         H.add(e);
-        if (r > 0.08 && !mini) H.add(part(G.sphere(r * 0.28, 6, 5), 0xffffff, { pos: [x * s + 0.025, y + 0.035, z + r * 0.86], rough: 0.1, outline: false }));
       }
-    // Надбровный гребень — злой взгляд
-    if (!mini) for (const s of [-1, 1]) H.add(part(tube(`spBrow${s}`, [[0.03 * s, 0.2, 0.44], [0.2 * s, 0.27, 0.38], [0.38 * s, 0.32, 0.18]], 0.035, 0.02, 6, 8), 0x241b2c, { rough: 0.3, outline: false }));
+    });
     for (const s of [-1, 1]) {
       const j = new THREE.Group();
       j.userData.anim = true;
       j.position.set(0.15 * s, -0.06, 0.3);
-      j.add(part(G.sphere(0.17, 12, 10), CHITIN_HI, { pos: [0, -0.1, 0.06], scale: [0.85, 1.35, 0.95], rough: 0.35, map, outline: false }));
-      j.add(part(tube(`spFang${s}`, [[0, -0.26, 0.12], [0.02 * s, -0.46, 0.16], [-0.05 * s, -0.66, 0.04]], 0.07, 0.006, 7, 12), 0x140e18, { rough: 0.18, outline: false }));
+      j.add(part(spiderJaw(s, mini), 0xffffff, { map, rough: 0.42, outline: false }));
+      j.add(part(horn(`spFang|${s}`, [[0, -0.27, 0.12], [0.03 * s, -0.46, 0.18], [0, -0.6, 0.13], [-0.05 * s, -0.7, 0.02]], 0.066, 0.004, { seg: 16, round: 10, base: 0x5a1a1c, tip: 0x0c080e }), 0xffffff, { rough: 0.14, outline: false }));
       // Капля яда на клыке
       const drop = new THREE.Mesh(G.sphere(0.034, 8, 6), new THREE.MeshStandardMaterial({ color: 0x2a4408, emissive: VENOM, emissiveIntensity: 1.2, roughness: 0.1 }));
-      drop.position.set(-0.05 * s, -0.66, 0.045);
+      drop.position.set(-0.05 * s, -0.715, 0.02);
       drop.scale.y = 1.5;
       j.add(drop);
       H.add(j);
@@ -160,11 +131,11 @@ export class SpiderModel implements Creature {
       const p = new THREE.Group();
       p.userData.anim = true;
       p.position.set(0.34 * s, -0.08, 0.26);
-      p.add(part(tube(`spPalp${s}`, [[0, 0, 0], [0.14 * s, 0.12, 0.3], [0.1 * s, -0.22, 0.52], [0.04 * s, -0.42, 0.5]], 0.075, 0.035, 7, 14), FUR, { map, outline: false }));
-      p.add(part(G.sphere(0.075, 8, 6), BAND, { pos: [0.12 * s, 0.02, 0.42], outline: false }));
+      p.add(part(spiderPalp(s, mini), 0xffffff, { map, rough: 0.5, outline: false }));
       H.add(p);
       this.palps.push(p);
     }
+    if (rich) H.add(part(chinFur(), 0xffffff, { rough: 0.6, outline: false }));
     this.mouth.position.set(0, -0.35, 0.5);
     H.add(this.mouth);
 
@@ -174,62 +145,24 @@ export class SpiderModel implements Creature {
     this.abd.add(part(G.sphere(0.17, 10, 8), CHITIN, { rough: 0.3, outline: false }));
     this.abd.add(this.abdPulse);
     const A = this.abdPulse;
-    A.add(part(sheet('spAbd', fine() ? 32 : 16, fine() ? 22 : 11, (u, v) => abPoint(-u * Math.PI * 2, v, 0), [5, 4], true), FUR, { map, rough: 0.6, outline: false }));
-    // Узор: цепочка шевронов, сужается к кончику; в центре — «песочные часы»
-    const band = (key: string, v0: (a: number) => number, w: (a: number) => number, a0: number, col: number, off = 0.02, em = 0) =>
-      A.add(
-        part(sheet(`spMark${key}`, 14, 3, (u, v) => abPoint((0.5 - u) * 2 * a0, v0((u - 0.5) * 2) + v * w((u - 0.5) * 2), off), [1, 1]), col, { rough: 0.55, outline: false, ...(em ? { emissive: 0xff4a10, emissiveIntensity: em } : {}) }),
-      );
-    if (!mini) {
-      for (let i = 0; i < 4; i++) band(`${i}`, (a) => 0.3 + i * 0.135 + Math.abs(a) * 0.075, (a) => 0.062 * (1 - Math.abs(a) * 0.78), 0.78 - i * 0.12, MARK, 0.022, 0.32);
-      band('hg1', (a) => 0.2 - Math.abs(a) * 0.05, (a) => 0.085 * (1 - Math.abs(a) * 0.4), 0.42, 0xe88a2c, 0.024, 0.3);
-      // Шипы вдоль хребта между шевронами
-      for (let i = 0; i < 4; i++) {
-        const [, y, z] = abPoint(0, 0.27 + i * 0.135, -0.02);
-        A.add(part(tube(`spSpine${i}`, [[0, 0, 0], [0, 0.16 - i * 0.02, -0.07], [0, 0.24 - i * 0.03, -0.22]], 0.06 - i * 0.007, 0.005, 6, 8), 0x241b2c, { pos: [0, y, z], rough: 0.28, outline: false }));
+    A.add(part(spiderAbdomen(mini), 0xffffff, { map, rough: 0.5, outline: false }));
+    // Шипы вдоль хребта
+    if (!mini)
+      for (let i = 0; i < 5; i++) {
+        const z = -0.72 - i * 0.29, y = 0.6 + Math.sin(0.55 + i * 0.52) * 0.26;
+        A.add(part(horn(`spSpine|${i}`, [[0, -0.07, 0.02], [0, 0.13 - i * 0.012, -0.05], [0, 0.22 - i * 0.025, -0.2]], 0.058 - i * 0.005, 0.004, { rings: 4, ridge: 0.1, seg: 12, round: 9, base: 0x7a3a1c, tip: 0x181020 }), 0xffffff, { pos: [0, y, z], rough: 0.3, outline: false }));
       }
-      // Пятна по бокам
-      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
-        const [x, y, z] = abPoint(s * 1.25, 0.32 + i * 0.13, 0.0);
-        A.add(part(G.sphere(0.075 - i * 0.008, 8, 6), BAND, { pos: [x, y, z], scale: [0.6, 1, 1.3], outline: false }));
-      }
-    } else band('mini', () => 0.3, (a) => 0.3 * (1 - Math.abs(a) * 0.7), 0.6, MARK, 0.03);
-    // Паутинные бородавки
-    for (const [x, y] of [[0, 0.08], [-0.12, -0.05], [0.12, -0.05]]) A.add(part(G.cone(0.08, 0.26, 8), 0x241b2c, { pos: [x, y, AB.cz - AB.rz - 0.04], rot: [-Math.PI / 2, 0, 0], outline: false }));
     this.spinner.position.set(0, 0, AB.cz - AB.rz - 0.2);
     A.add(this.spinner);
     if (rich) {
-      // Шерсть: черепицей от талии к кончику, гуще по бокам и снизу; по хребту — короткая, чтобы узор был виден
-      const L: LockSpec[][] = [[], [], []];
-      const n = finest() ? 24 : 18;
-      for (let r = 0; r < 9; r++)
-        for (let i = 0; i < n; i++) {
-          const a = ((i + (r % 2) * 0.5) / n) * Math.PI * 2;
-          const v = 0.1 + r * 0.092;
-          const top = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.9 - r * 0.045;
-          if (top && r > 0) continue;
-          const j = ((i * 7 + r * 3) % 5) * 0.014;
-          const len = 0.15 + j;
-          const p0 = abPoint(a, v, -0.03);
-          const p1 = abPoint(a + j, Math.min(0.96, v + len * 0.45), 0.045);
-          const p2 = abPoint(a + j * 2, Math.min(0.995, v + len), 0.075 + j);
-          L[(i * 5 + r * 2) % 3].push({ pts: [p0, p1, p2], facing: [Math.sin(a), Math.cos(a), 0], w: 0.1, thick: 0.45 });
-        }
-      [FUR, FUR_HI, FUR_LO].forEach((c, i) => A.add(part(lockBundle(`spFur${i}${n}`, L[i]), c, { map, outline: false })));
-      // Воротник щетины вокруг талии
-      const C: LockSpec[] = [];
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const [s, c] = [Math.sin(a), Math.cos(a)];
-        C.push({ pts: [[s * 0.42, c * 0.26, -0.5], [s * 0.58, c * 0.4 + 0.04, -0.66], [s * 0.66, c * 0.46 + 0.05, -0.92]], facing: [s, c, 0], w: 0.07, thick: 0.5 });
-      }
-      B.add(part(lockBundle('spCollar', C), FUR_HI, { map, outline: false }));
+      A.add(part(abdomenFur(finest() ? 2800 : 1400), 0xffffff, { rough: 0.62, outline: false }));
+      B.add(part(waistFur(finest() ? 150 : 90), 0xffffff, { rough: 0.62, outline: false }));
       // Гроздь яиц в шёлке под брюшком
-      for (let i = 0; i < 7; i++) A.add(part(G.sphere(0.13 + (i % 3) * 0.02, 8, 6), 0xd8d2c0, { pos: [Math.sin(i * 2.4) * 0.26, -0.72 - (i % 2) * 0.07, AB.cz - 0.15 + Math.cos(i * 2.4) * 0.34], rough: 0.5, outline: false }));
+      A.add(part(spiderClutch(), 0xffffff, { pos: [0, -0.8, AB.cz - 0.12], rough: 0.5, outline: false }));
     }
 
     // Лапы: 4 пары. Бедро вверх и наружу, голень дугой вниз, на конце коготь
-    const ang = [0.55, 1.18, 1.86, 2.58];
+    const ang = LEG_ANG;
     const reach = [2.35, 2.2, 2.2, 2.55];
     for (let i = 0; i < 4; i++)
       for (const s of [-1, 1]) {
@@ -241,35 +174,14 @@ export class SpiderModel implements Creature {
         hip.add(knee);
         B.add(hip);
         const fr = i === 0 ? 1.12 : 1;
-        hip.add(part(G.sphere(0.2, 10, 8), CHITIN, { rough: 0.3, outline: false }));
-        hip.add(part(limb(0.15 * fr, 0.105 * fr, this.L1, 0.35), CHITIN_HI, { map, rough: 0.5, outline: false }));
-        knee.add(part(G.sphere(0.125 * fr, 12, 8), CHITIN, { rough: 0.32, map: skin, scale: [0.92, 1.25, 1], outline: false }));
-        const L2 = this.L2;
-        // Голень: изгиб наружу (колено выше), кончик почти отвесный
-        const curve: [number, number, number][] = [[0, 0, 0], [0, -L2 * 0.33, -0.1], [0, -L2 * 0.68, -0.1], [0, -L2, 0]];
-        knee.add(part(tube('spShin', curve, 0.115, 0.026, 8, 16), CHITIN, { rough: 0.32, map: skin, outline: false }));
-        if (!mini) {
-          for (const [y, r] of [[0.26, 0.128], [0.72, 0.112], [1.2, 0.088]]) knee.add(part(G.cyl(r * 0.94, r * 1.04, 0.17, 10), BAND, { pos: [0, -y, -Math.sin((y / L2) * Math.PI) * 0.108], rough: 0.5, map, outline: false }));
-          hip.add(part(G.cyl(0.132 * fr, 0.15 * fr, 0.16, 10), BAND, { pos: [0, -this.L1 * 0.82, 0], map, outline: false }));
-          knee.add(part(tube('spClaw', [[0, -L2 + 0.05, 0], [0, -L2 - 0.02, 0.07], [0, -L2 - 0.06, 0.18]], 0.032, 0.004, 5, 6), 0x140e18, { rough: 0.2, outline: false }));
-        }
+        hip.add(part(spiderFemur(this.L1, fr, mini), 0xffffff, { map, rough: 0.46, outline: false }));
+        knee.add(part(spiderShin(this.L2, mini), 0xffffff, shell));
+        if (!mini)
+          // Два когтя на конце лапки
+          for (const c of [-1, 1]) knee.add(part(horn(`spClaw|${c}`, [[0.008 * c, -this.L2 + 0.05, 0], [0.024 * c, -this.L2 - 0.01, 0.07], [0.034 * c, -this.L2 - 0.055, 0.17]], 0.024, 0.003, { seg: 9, round: 7, base: 0x3a2030, tip: 0x0c080e }), 0xffffff, { rough: 0.2, outline: false }));
         if (rich) {
-          // Шипы и щетинки по лапе
-          const H1: LockSpec[] = [];
-          for (let q = 0; q < 6; q++)
-            for (const z of [-1, 1]) {
-              const y = -0.2 - q * 0.2;
-              H1.push({ pts: [[0, y, z * 0.1], [z * 0.02, y - 0.09, z * 0.19], [z * 0.02, y - 0.2, z * 0.23]], facing: [1, 0, 0], w: 0.03, thick: 0.6 });
-            }
-          hip.add(part(lockBundle('spLegF', H1), FUR, { map, outline: false }));
-          const H2: LockSpec[] = [];
-          for (let q = 0; q < 7; q++)
-            for (const z of [-1, 1]) {
-              const y = -0.12 - q * 0.2;
-              const zc = -Math.sin((-y / L2) * Math.PI) * 0.108;
-              H2.push({ pts: [[0, y, zc + z * 0.07], [0, y - 0.08, zc + z * 0.16], [0, y - 0.19, zc + z * 0.19]], facing: [1, 0, 0], w: 0.022, thick: 0.6 });
-            }
-          knee.add(part(lockBundle('spShinF', H2), FUR_HI, { map, outline: false }));
+          hip.add(part(legFur(0, this.L1, finest() ? 130 : 80), 0xffffff, { rough: 0.6, outline: false }));
+          knee.add(part(legFur(1, this.L2, finest() ? 150 : 90), 0xffffff, { rough: 0.6, outline: false }));
         }
         const home = V(Math.sin(ang[i]) * reach[i] * s, 0, Math.cos(ang[i]) * reach[i] + (i === 3 ? 0.1 : 0));
         this.legs.push({ hip, knee, side: s, i, home, foot: V(0, 0, 0), from: V(0, 0, 0), to: V(0, 0, 0), k: 1, lift: 0.4, group: (i + (s > 0 ? 1 : 0)) % 2 });

@@ -119,8 +119,8 @@ export const PATH_CAST: Record<PathId, { dur: number; f: (sh: number) => Frames 
     f: (sh) => [
       [0, {}],
       [0.2, { rx: -2.2, er: 0.4, wr: 1.9, lx: -1.6, lz: -0.3, el: 0.6, head: -0.2, y: 0.04 }],
-      [0.36, { rx: -0.75, rz: 0.2, er: 0.35, wr: 0.75, lx: -0.7, lz: -0.3, el: 0.2, lean: 0.6, y: -0.34, stride: 0.45, head: 0.3 }],
-      [0.55, { rx: -0.8, rz: 0.2, er: 0.4, wr: 0.8, lx: -0.8, lz: -0.35, el: 0.25, lean: 0.55, y: -0.32, stride: 0.45, head: 0.2, roll: 0.02 * sh }],
+      [0.36, { rx: -0.75, rz: 0.2, er: 0.35, wr: 0.75, lx: -0.7, lz: -0.3, el: 0.2, lean: 0.52, y: -0.24, stride: 0.45, head: 0.3 }],
+      [0.55, { rx: -0.8, rz: 0.2, er: 0.4, wr: 0.8, lx: -0.8, lz: -0.35, el: 0.25, lean: 0.48, y: -0.23, stride: 0.45, head: 0.2, roll: 0.02 * sh }],
       [0.8, { rx: -1.9, rz: 0.5, er: 0.3, wr: 1.8, lx: -2.1, lz: -0.7, el: 0.3, lean: -0.14, head: -0.35, y: 0.04 }],
       [1, {}],
     ],
@@ -161,8 +161,8 @@ export const PATH_CAST: Record<PathId, { dur: number; f: (sh: number) => Frames 
     f: (sh) => [
       [0, {}],
       [0.18, { lx: -2.95, lz: -0.2, el: 0.7, rx: -1.9, er: 0.5, wr: 1.0, y: 0.35, lean: -0.25, head: -0.3 }],
-      [0.34, { lx: -0.85, lz: 0.05, el: 0.1, rx: -0.6, rz: 0.6, er: 0.6, wr: 0.5, y: -0.36, lean: 0.75, stride: 0.45, head: 0.1 }],
-      [0.62, { lx: -0.85, lz: 0.05, el: 0.1, rx: -0.6, rz: 0.6, er: 0.6, wr: 0.5, y: -0.35, lean: 0.7, stride: 0.45, head: -0.05, roll: 0.03 * sh }],
+      [0.34, { lx: -0.85, lz: 0.05, el: 0.1, rx: -0.6, rz: 0.6, er: 0.6, wr: 0.5, y: -0.1, lean: 0.82, stride: 0.5, head: 0.05 }],
+      [0.62, { lx: -0.85, lz: 0.05, el: 0.1, rx: -0.6, rz: 0.6, er: 0.6, wr: 0.5, y: -0.1, lean: 0.78, stride: 0.5, head: -0.1, roll: 0.03 * sh }],
       [1, {}],
     ],
   },

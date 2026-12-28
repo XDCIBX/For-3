@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { ComboId } from '@game/shared';
 import type { Effects } from './effects';
 import { G, toon } from './toon';
-import { plate } from './forge';
+import { axeHead, runeLine, tube } from './forge';
+import { shadeGeo } from './spectral';
 import { skySword } from './powers';
 import type { PShape } from './particles';
 import { SHAPE, flow, type FlowMesh, type PalId } from './flow';
@@ -292,10 +293,16 @@ function soulStream(E: Effects, a: THREE.Vector3, b: THREE.Vector3, colors: numb
 function bloodStorm(E: Effects, r: number, follow: () => THREE.Vector3 | null, x: number, z: number) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
-  const steel = toon(0x6a5a5e, { metal: 0.6, rough: 0.35, emissive: 0xff2a10, emissiveIntensity: 0.16 });
-  steel.side = THREE.DoubleSide;
-  const edge = new THREE.MeshBasicMaterial({ color: 0xff8a38, side: THREE.DoubleSide });
-  const wood = toon(0x4a2a1e);
+  // Двусторонняя секира: клин с фаской, проушина, обмотка, яблоко; по лезвию — раскалённая кромка и знаки
+  const steel = toon(0x8a7a7e, { vertexColors: true, metal: 0.55, rough: 0.35, emissive: 0xff2a10, emissiveIntensity: 0.12 });
+  const iron = toon(0x5a4a4c, { metal: 0.6, rough: 0.4 });
+  const wood = toon(0x5a3222, { rough: 0.8 });
+  const grip = toon(0x3a1c18, { rough: 0.9 });
+  const hot = new THREE.MeshBasicMaterial({ color: 0xffa048 });
+  const belly = (v: number) => 0.66 - 0.17 * v * v;
+  const blade = axeHead('storm', 0.05, belly, (u) => 0.36 - 0.38 * Math.pow(u, 1.8), (u) => 0.62 + 0.4 * Math.pow(u, 1.8), 0.13);
+  const rimGeo = tube('stormRim', Array.from({ length: 9 }, (_, i): [number, number, number] => { const v = -1 + i / 4; return [belly(v), 0.5 + 0.52 * v, 0]; }), 0.02, 0.02, 6, 20);
+  const signs = runeLine('storm', 1, 0.4, 0.6, 0.09, 0.052, () => 0.3);
   const spin = new THREE.Group();
   g.add(spin);
   const axes = Array.from({ length: 3 }, (_, i) => {
@@ -303,17 +310,24 @@ function bloodStorm(E: Effects, r: number, follow: () => THREE.Vector3 | null, x
     h.rotation.y = (i / 3) * TAU;
     const ax = new THREE.Group();
     ax.position.set(0, 1.1, r * 0.78);
-    const shaft = new THREE.Mesh(G.cyl(0.045, 0.045, 1.5, 8), wood);
-    ax.add(shaft);
-    for (const s of [-1, 1]) {
-      const b = new THREE.Mesh(plate('stormAxe', [[0.03, 0.62], [0.3, 0.72], [0.58, 0.98], [0.7, 0.72], [0.73, 0.48], [0.68, 0.22], [0.54, 0], [0.3, 0.24], [0.03, 0.34]], 0.05, 0.02), steel);
-      b.scale.x = s;
-      ax.add(b);
-      const hot = new THREE.Mesh(plate('stormEdge', [[0.56, 0.99], [0.62, 1.02], [0.77, 0.74], [0.8, 0.48], [0.75, 0.2], [0.58, -0.04], [0.53, 0.01], [0.68, 0.24], [0.72, 0.48], [0.69, 0.72]], 0.055, 0.004), edge);
-      hot.scale.x = s;
-      ax.add(hot);
+    const put = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0, turn = 0) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.y = y;
+      o.rotation.y = turn;
+      ax.add(o);
+    };
+    put(G.cyl(0.04, 0.045, 1.55, 10), wood);
+    put(G.cyl(0.052, 0.052, 0.42, 10), grip, -0.45);
+    for (const y of [-0.66, -0.24]) put(G.cyl(0.06, 0.06, 0.035, 10), iron, y);
+    put(G.sphere(0.075, 12, 9), iron, -0.8);
+    put(G.cyl(0.085, 0.085, 0.36, 12), iron, 0.49);
+    put(G.cone(0.055, 0.26, 10), iron, 0.86);
+    for (const q of [0, Math.PI]) {
+      put(blade, steel, 0, q);
+      put(rimGeo, hot, 0, q);
+      put(signs, hot, 0, q);
     }
-    ax.add(glowSprite(0xff3a18, 2, 0.5));
+    ax.add(glowSprite(0xff3a18, 2.6, 0.2));
     h.add(ax);
     spin.add(h);
     return { h, ax };
@@ -358,7 +372,7 @@ function bloodStorm(E: Effects, r: number, follow: () => THREE.Vector3 | null, x
     spin.rotation.y += dt * 7.5;
     for (const a of axes) {
       a.ax.rotation.x += dt * 13;
-      a.ax.scale.setScalar(Math.max(0.01, 1.15 * f));
+      a.ax.scale.setScalar(Math.max(0.01, 1.35 * f));
       a.ax.position.z = r * 0.78 * f;
     }
     for (const m of L) (m.material as THREE.MeshBasicMaterial).opacity = (m.userData.op as number) * f;
@@ -662,25 +676,13 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       const g = new THREE.Group();
       g.position.set(x, 0, z);
       g.rotation.y = rot;
-      const m = toon(0x1a0a2e, { emissive: 0x7a2ae0, emissiveIntensity: 0.8, transparent: true, opacity: 0.75 });
-      const put = (geo: THREE.BufferGeometry, px: number, py: number, pz: number, rx = 0, rz = 0) => {
-        const o = new THREE.Mesh(geo, m);
-        o.position.set(px, py, pz);
-        o.rotation.set(rx, 0, rz);
-        g.add(o);
-      };
-      put(G.capsule(0.27, 0.5), 0, 1.05, 0, 0.15);
-      put(G.sphere(0.24, 12, 10), 0, 1.68, 0.08);
-      for (const s of [-1, 1]) {
-        put(G.capsule(0.1, 0.5), 0.15 * s, 0.4, 0.1 * s, 0.25 * s);
-        put(G.capsule(0.085, 0.45), 0.42 * s, 1.1, 0.12, -0.5, 0.35 * s);
-        put(G.cone(0.05, 0.34, 6), 0.14 * s, 1.95, 0.04, 0, -0.35 * s);
-      }
-      g.add(glowSprite(0x8a3aff, 2.4, 0.45));
+      const m = toon(0xffffff, { vertexColors: true, emissive: 0x7a2ae0, emissiveIntensity: 0.35, transparent: true, opacity: 0.88 });
+      g.add(new THREE.Mesh(shadeGeo(), m));
+      g.add(glowSprite(0x8a3aff, 2.4, 0.3));
       E.add(g, 0.55, (k) => {
         const q = 1 + Math.sin(k * 60) * 0.05 * k + k * 0.12;
         g.scale.set(q, q, q);
-        m.emissiveIntensity = 0.8 + k * k * 2.4;
+        m.emissiveIntensity = 0.35 + k * k * 2.6;
       });
       inward(E, x, z, 1.8, 0x9a4aff, 0.55, 3);
       return true;
