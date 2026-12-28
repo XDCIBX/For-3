@@ -6,6 +6,7 @@ import { installGrade } from '../src/render/grade';
 import { MOBS, PATHS } from '@game/shared';
 import { BODY, hitKind } from '../src/render/impact';
 import { MobModel } from '../src/render/mobs';
+import { setDetail } from '../src/render/detail';
 import type { ComboId, HeroClass, PathId, MobKind, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
 import { HERO_COLORS, HeroModel } from '../src/render/heroes';
 import { MinionModel } from '../src/render/minions';
@@ -18,6 +19,7 @@ import { sandTex, repeated } from '../src/render/textures';
 
 const q = new URLSearchParams(location.search);
 const quality = (q.get('q') ?? 'high') as 'low' | 'high' | 'ultra';
+setDetail(quality);
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -39,6 +41,11 @@ if (q.has('zoom')) {
   cam.zoom = Number(q.get('zoom'));
   cam.lookAt(1.9, 1.1, 0);
   cam.updateProjectionMatrix();
+}
+// ?eye=x,y,z&at=x,y,z — своя камера
+if (q.has('eye')) {
+  cam.position.fromArray(q.get('eye')!.split(',').map(Number));
+  cam.lookAt(new THREE.Vector3().fromArray((q.get('at') ?? '0,1,0').split(',').map(Number)));
 }
 scene.add(new THREE.HemisphereLight(0xdff2ff, 0x6a5a4a, 0.5));
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
@@ -145,7 +152,22 @@ function setupPower(skill: string): boolean {
       case 'voidlord': at(0, () => Z('rift', X, 0, R, 0.35, 2.6)); at(2.95, () => F('riftend', X, 0, { r: R * 0.8 })); break;
       case 'avenger': stFlags = 'b'; at(0, () => Z('beam', 0, 0, 11, 0.3, 2.2, true)); at(2.4, () => (stFlags = '')); break;
       case 'wildcaller': at(0, () => { F('wildhunt', 0, 0); for (let i = -3; i <= 3; i++) { const q = proj('hunt', ROT, 15 + (i % 2 ? 1.2 : 0), -1.2 - Math.abs(i) * 0.55); const f = ticks.get(q)!; ticks.set(q, () => { f(); q.z += i * 1.25; }); } }); break;
-      case 'grove': at(0, () => Z('grove', X, 0, R, 0.5, 7)); at(0.5, () => F('grove', X, 0, { r: R })); for (let i = 0; i < 6; i++) at(1 + i * 0.7, () => { for (let j = 0; j < 3; j++) F('lash', X + Math.cos(i + j * 2.1) * 4, Math.sin(i + j * 2.1) * 4, { fx: X, fz: 0 }); }); break;
+      case 'grove': {
+        const foes = ([[X + 2.6, 2.4, 'orc'], [X - 1.8, 3.2, 'goblin'], [X + 0.8, 4.3, 'goblin'], [X - 3.6, 0.9, 'orc']] as const).map(([x, z, k]) => {
+          const m = new MobModel(k);
+          m.root.position.set(x, 0, z);
+          m.root.rotation.y = Math.atan2(X - x, -z);
+          scene.add(m.root);
+          extra.push(m.root);
+          foesOf.push(m);
+          return m;
+        });
+        at(0, () => Z('grove', X, 0, R, 0.5, 7));
+        const aim = (k: string, m: MobModel, o: object) => powerFx(effects, { k, x: m.root.position.x, z: m.root.position.z, ...o }, { follow, prey: () => ({ x: m.root.position.x, z: m.root.position.z, r: 0.5, h: m.height }) });
+        at(0.5, () => { F('grove', X, 0, { r: R }); foes.forEach((m) => aim('rootgrip', m, { r: 0.5, rot: 1.6 })); });
+        for (let i = 0; i < 9; i++) at((a1 ? Number(a1) : 0.5) + i * 0.7, () => foes.forEach((m) => aim('lash', m, { r: 0.5, fx: X, fz: 0 })));
+        break;
+      }
       case 'alpha': at(0, () => Z('moon', 0, 0, R, 0.6, 6, true)); for (let i = 0; i < 12; i++) at(0.7 + i * 0.42, () => F('moonray', Math.cos(i * 2.4) * (3 + (i % 3)), Math.sin(i * 2.4) * (3 + (i % 3)), { r: 1.6 })); break;
       case 'bloodfang': {
         stFlags = 'y';
@@ -181,6 +203,8 @@ function setupPower(skill: string): boolean {
   return true;
 }
 let revive: ReviveView | null = null;
+/** Противники на показе умений: стоят и дышат. */
+const foesOf: MobModel[] = [];
 let leaving: ZoneView[] = [];
 
 function setup(skill: string) {
@@ -311,6 +335,7 @@ function reset() {
   revive = null;
   for (const m of minions) drop(m.root);
   for (const o of extra) drop(o);
+  foesOf.length = 0;
   projs = [];
   zones = [];
   minions = [];
@@ -344,6 +369,7 @@ function step(dt: number) {
   revive?.update(dt, true, Math.min(1, time / 2), fx);
   if (flags) powerAura(effects, flags, h.root.position.x, h.root.position.z, dt);
   for (const m of minions) m.update(dt, false);
+  for (const m of foesOf) m.update(dt, { moving: false, windup: false, stun: time > 0.5 && time < 2.1, frozen: false, burn: false, slow: false, spawning: false });
   fx.update(dt);
   effects.update(dt);
   time += dt;

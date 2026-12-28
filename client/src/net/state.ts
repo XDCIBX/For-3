@@ -27,6 +27,8 @@ export class ClientState {
   paused = false;
   /** Сложность комнаты. */
   difficulty: Difficulty = 'easy';
+  /** Лобби сохранённой игры: волна и её герои. */
+  saved: Snapshot['sv'] | null = null;
 
   get me(): PlayerInfo | undefined {
     return this.players.get(this.myId);
@@ -43,6 +45,7 @@ export class ClientState {
     this.mobsTotal = s.mt;
     this.duel = s.duel;
     this.paused = !!s.pz;
+    this.saved = s.sv ?? null;
     if (s.result) this.result = s.result;
     if (s.shop) this.shop = s.shop;
     if (s.df) this.difficulty = s.df;
@@ -67,6 +70,7 @@ export class ClientState {
     this.result = null;
     this.shop = [];
     this.snap = null;
+    this.saved = null;
     this.paused = false;
   }
 }

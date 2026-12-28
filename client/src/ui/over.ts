@@ -4,7 +4,8 @@ import { classIcon } from './icons';
 import { className, playerName, t } from '../i18n';
 
 /** Итоги игры. */
-export function overScreen(st: ClientState, onMenu: () => void): HTMLElement {
+/** retry — вернуться к началу волны, на которой погиб отряд. */
+export function overScreen(st: ClientState, onMenu: () => void, retry?: { round: number; go: () => void } | null): HTMLElement {
   const win = st.result?.win ?? false;
   const players = [...st.players.values()].sort((a, b) => b.g + b.dmg / 10 - (a.g + a.dmg / 10));
   const best = (f: (p: (typeof players)[number]) => number) => Math.max(...players.map(f));
@@ -40,9 +41,13 @@ export function overScreen(st: ClientState, onMenu: () => void): HTMLElement {
             )
             .join('')}
         </table>
-        <button class="btn gold" id="menu">${t('over.menu')}</button>
+        <div class="over-act">
+          ${retry ? `<button class="btn green" id="retry">${t('over.retry', { n: retry.round })}</button>` : ''}
+          <button class="btn gold" id="menu">${t('over.menu')}</button>
+        </div>
       </div>
     </div>`);
   root.querySelector('#menu')!.addEventListener('click', onMenu);
+  if (retry) root.querySelector('#retry')!.addEventListener('click', retry.go);
   return root;
 }

@@ -404,8 +404,16 @@ class Sfx {
         this.noise(0.12, v * 0.2, 3000, 1.4, 'bandpass', 0, 0.5);
         break;
       case 'lash':
-        this.noise(0.13, v * 0.35, 1100, 1.4, 'bandpass', 0, 3);
-        this.noise(0.06, v * 0.35, 2400, 1.5, 'bandpass', 0.1);
+        // Земля трещит, корень скрипит на замахе, свистит и бьёт (через 0,3 с)
+        this.noise(0.16, v * 0.26, 420, 1.1, 'bandpass', 0, 1.7);
+        this.tone(118 + Math.random() * 40, 0.17, 'sawtooth', v * 0.045, 1.5, 0.05);
+        this.noise(0.12, v * 0.3, 1000, 1.4, 'bandpass', 0.19, 3);
+        this.noise(0.07, v * 0.42, 2100, 1.4, 'bandpass', 0.3);
+        this.noise(0.16, v * 0.34, 260, 0.8, 'lowpass', 0.3, 0.5);
+        break;
+      case 'rootgrip':
+        for (let i = 0; i < 4; i++) this.tone(100 + Math.random() * 70, 0.13, 'sawtooth', v * 0.04, 1.35, i * 0.08);
+        this.noise(0.5, v * 0.26, 380, 1.2, 'bandpass', 0, 1.6);
         break;
       // Развязки умений путей
       case 'judge':

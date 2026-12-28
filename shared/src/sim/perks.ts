@@ -74,6 +74,17 @@ export function pull(g: Game, t: Target, x: number, z: number, step: number) {
   o.z = pos.z;
 }
 
+/** Сколько корень замахивается до удара (клиент: render/grove.ts, HIT). */
+const LASH_WIND = 0.3;
+/** За кем следит корень на экране: моб — по номеру, герой — по игроку. */
+const preyId = (t: Target): { id?: number; to?: string } => (t.kind === 'm' ? { id: t.m.id } : t.kind === 'p' ? { to: t.p.id } : {});
+/** Цель ещё в бою; заодно освежает, где она сейчас. */
+function stands(g: Game, t: Target): boolean {
+  const q = t.kind === 'm' ? t.m : t.kind === 'p' ? t.p : t.n;
+  t.x = q.x;
+  t.z = q.z;
+  return t.kind === 'm' ? g.mobs.get(t.m.id) === t.m && t.m.hp > 0 : t.kind === 'p' ? t.p.alive : g.minions.get(t.n.id) === t.n;
+}
 const around = (g: Game, p: Player, x: number, z: number, r: number): Target[] => g.targetsFor(p).filter((t) => Math.hypot(t.x - x, t.z - z) - t.rad < r);
 
 /** Удар по площади с эффектом: k — вид эффекта на клиенте. */
@@ -627,19 +638,27 @@ export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
     case 'grove':
       once(() => {
         if (!p) return;
-        g.tagged('heavy', () => inside().forEach((t) => g.hit(p, t, zn.dmg * 1.9, { stun: duel ? 0.6 : 1.6, slow: 0.4, slowT: 3 })));
+        const hold = duel ? 0.6 : 1.6;
+        const caught = inside();
+        g.tagged('heavy', () => caught.forEach((t) => g.hit(p, t, zn.dmg * 1.9, { stun: hold, slow: 0.4, slowT: 3 })));
         g.events.push({ e: 'fx', k: 'grove', x: r2(zn.x), z: r2(zn.z), r: zn.r, pid: p.id });
+        // Корни обвивают тех, кого держат (рисуем не больше восьми ближних)
+        caught.sort((a, b) => dist(a, zn) - dist(b, zn));
+        for (const t of caught.slice(0, 8)) g.events.push({ e: 'fx', k: 'rootgrip', x: r2(t.x), z: r2(t.z), r: r2(t.rad), rot: hold, pid: p.id, ...preyId(t) });
       });
       every(0.7, () => {
         if (!p) return;
         for (const q of alliesOf(g, p)) if (dist(q, zn) < zn.r + 0.5) heal(g, q, 0.035 * pathPower(g, p));
-        const near = inside().sort((a, b) => dist(a, zn) - dist(b, zn)).slice(0, 4);
-        for (const t of near) {
-          g.events.push({ e: 'fx', k: 'lash', fx: r2(zn.x), fz: r2(zn.z), x: r2(t.x), z: r2(t.z), pid: p.id });
-          g.hit(p, t, zn.dmg, { slow: 0.4, slowT: 0.9 });
-        }
+        // Сначала замах — корень вырывается из земли, — потом удар
+        zn.aim = inside().sort((a, b) => dist(a, zn) - dist(b, zn)).slice(0, 4);
+        zn.hitT = LASH_WIND;
+        for (const t of zn.aim) g.events.push({ e: 'fx', k: 'lash', fx: r2(zn.x), fz: r2(zn.z), x: r2(t.x), z: r2(t.z), r: r2(t.rad), pid: p.id, ...preyId(t) });
       });
-      end();
+      if (zn.aim && (zn.hitT = (zn.hitT ?? 0) - dt) <= 0) {
+        for (const t of zn.aim) if (p && stands(g, t)) g.hit(p, t, zn.dmg, { slow: 0.4, slowT: 0.9 });
+        zn.aim = undefined;
+      }
+      if (!zn.aim) end();
       return true;
     case 'moon':
       if (!p || !p.alive) {

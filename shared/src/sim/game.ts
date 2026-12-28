@@ -26,9 +26,10 @@ import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } fr
 import { Rng } from '../rng';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from '../types';
 import { HERO_CLASSES } from '../types';
-import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, type Camp, type Obstacle, type WorldData } from '../world';
+import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, worldForPhase, type Camp, type Obstacle, type WorldData } from '../world';
 import { navigate, newNav, type Nav } from '../path';
 import { updateBot } from './bot';
+import { canSave, checkpoint, packLive, savedEquip, unpackLive, type Save } from './save';
 import { DUEL_DMG, DUEL_STEADY, duelEven, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
 import { SKILL_TAGS, afterCast, castPath, comboOf, dashEnd, dot, duelCard, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, pv, updateDots, updatePerkZone } from './perks';
@@ -293,6 +294,9 @@ export interface Zone {
   tag?: HitTag;
   n?: number;
   mob?: MobKind;
+  /** Корни древа: на кого замахнулись и сколько до удара. */
+  aim?: Target[];
+  hitT?: number;
 }
 
 /** Кровь, яд, огонь на цели: урон раз в секунду. */
@@ -455,6 +459,12 @@ export class Game {
   private queue: { t: number; f: () => void }[] = [];
   /** Следующий снимок — полный (снаряжение, характеристики, лавка). */
   dirty = true;
+  /** Метка игры: сохранения одной игры сменяют друг друга (save.ts). */
+  gameId = '';
+  /** Лобби сохранённой игры: герои ждут своих игроков; по «Начать» игра продолжится. */
+  saved: Save | null = null;
+  /** Последняя контрольная точка: конец волны, начало волны или сборы к осадам. */
+  point: Save | null = null;
 
   constructor(seed = (Math.random() * 2 ** 31) | 0) {
     this.seed = seed;
@@ -465,11 +475,17 @@ export class Game {
 
   // ------------------------------------------------------------------ лобби
 
-  addPlayer(name: string, bot = false): Player | string {
+  /** want — каким героем сохранённой игры продолжать. */
+  addPlayer(name: string, bot = false, want?: HeroClass): Player | string {
     if (this.phase !== 'lobby') return 'err.started';
     if (this.players.size >= MAX_PLAYERS) return 'err.full';
     const taken = new Set([...this.players.values()].map((p) => p.cls));
-    const cls = HERO_CLASSES.find((c) => !taken.has(c)) ?? 'warrior';
+    // Продолжаем сохранённую игру — новому игроку достаётся один из её героев: свой (по имени), другой живой, затем бот
+    const seats = this.saved?.H.filter((h) => !taken.has(h.c));
+    if (seats && !seats.length) return 'err.full';
+    const seat = seats && (bot ? (seats.find((h) => h.b) ?? seats[0]) : (seats.find((h) => h.c === want) ?? seats.find((h) => !h.b && h.n === name) ?? seats.find((h) => !h.b) ?? seats[0]));
+    const cls = seat?.c ?? HERO_CLASSES.find((c) => !taken.has(c)) ?? 'warrior';
+    if (bot && seat?.b) name = seat.n;
     const id = `p${this.pidCounter++}`;
     const clean = (name || 'Герой').replace(/[<>]/g, '').trim().slice(0, 14) || 'Герой';
     const p: Player = {
@@ -603,11 +619,13 @@ export class Game {
     switch (msg.t) {
       case 'pick': {
         if (this.phase !== 'lobby' || !HERO_CLASSES.includes(msg.cls)) return;
-        if ([...this.players.values()].some((q) => q.id !== pid && q.cls === msg.cls)) return;
-        p.cls = msg.cls;
-        p.stats = computeStats(p.cls, p.equip, p.town);
-        p.hp = p.stats.maxHp;
-        this.dirty = true;
+        const q = [...this.players.values()].find((o) => o.id !== pid && o.cls === msg.cls);
+        if (this.saved) {
+          // В сохранённой игре герои свои; с ботом можно поменяться
+          if (!this.saved.H.some((h) => h.c === msg.cls) || (q && !q.bot)) return;
+          if (q) this.setClass(q, p.cls);
+        } else if (q) return;
+        this.setClass(p, msg.cls);
         break;
       }
       case 'ready':
@@ -623,7 +641,7 @@ export class Game {
         if (this.phase === 'lobby' && p.host) this.addBot();
         break;
       case 'difficulty':
-        if (this.phase === 'lobby' && p.host && DIFFICULTIES.includes(msg.v)) {
+        if (this.phase === 'lobby' && !this.saved && p.host && DIFFICULTIES.includes(msg.v)) {
           this.difficulty = msg.v;
           this.dirty = true;
         }
@@ -632,10 +650,8 @@ export class Game {
         const q = this.players.get(String(msg.id));
         if (this.phase !== 'lobby' || !p.host || !q || !q.bot || !HERO_CLASSES.includes(msg.cls)) return;
         if ([...this.players.values()].some((o) => o.id !== q.id && o.cls === msg.cls)) return;
-        q.cls = msg.cls;
-        q.stats = computeStats(q.cls, q.equip, q.town);
-        q.hp = q.stats.maxHp;
-        this.dirty = true;
+        if (this.saved && !this.saved.H.some((h) => h.c === msg.cls)) return;
+        this.setClass(q, msg.cls);
         break;
       }
       case 'kick': {
@@ -692,6 +708,13 @@ export class Game {
 
   // ------------------------------------------------------------------ фазы
 
+  private setClass(p: Player, cls: HeroClass) {
+    p.cls = cls;
+    p.stats = computeStats(cls, p.equip, p.town);
+    p.hp = p.stats.maxHp;
+    this.dirty = true;
+  }
+
   private setPhase(ph: Phase, timer: number) {
     this.phase = ph;
     this.timer = timer;
@@ -701,6 +724,7 @@ export class Game {
   startGame() {
     if (this.players.size === 0) return;
     this.paused = false;
+    if (this.saved) return this.resume(this.saved);
     this.round = Math.max(1, Math.min(MAX_ROUNDS, this.startRound));
     for (const p of this.players.values()) {
       p.gold = 0;
@@ -720,6 +744,80 @@ export class Game {
     this.beginRound();
   }
 
+  // ------------------------------------------------------------------ сохранение (save.ts)
+
+  rngState(): [number, number] {
+    return [this.rng.state, this.perkRng.state];
+  }
+
+  /** Сохранение прямо сейчас: контрольная точка и точное место. null — сохранять нечего. */
+  save(): Save | null {
+    if (!this.point || !canSave(this.phase)) return null;
+    return { ...this.point, rd: this.round, ph: this.phase, live: packLive(this) };
+  }
+
+  /** Встать на точное место сохранения. false — оно от другой версии игры: продолжаем с контрольной точки. */
+  restore(s: Save): boolean {
+    const g = unpackLive(s.live);
+    if (!g) return false;
+    const { rng, ...rest } = g;
+    Object.assign(this, rest);
+    [this.rng.state, this.perkRng.state] = rng;
+    this.gameId = s.id;
+    this.point = { ...s, live: undefined };
+    const sg = this.sieges[this.siegeIdx];
+    this.world = worldForPhase(this.seed, this.round, this.phase, sg && this.players.get(sg.d)?.town);
+    for (const p of this.players.values()) {
+      if (p.bot) continue;
+      p.input = { mx: 0, mz: 0 };
+      p.connected = false;
+    }
+    // Посреди боя — на паузе: игрок осмотрится и продолжит сам. В таверне и поселении дадим время вспомнить, что хотел
+    if (canMovePhase(this.phase) || isSiegePhase(this.phase) || isArenaPhase(this.phase)) this.paused = true;
+    else if (this.timer > 0) this.timer = Math.max(this.timer, 15);
+    this.dirty = true;
+    return true;
+  }
+
+  /** Лобби сохранённой игры: по «Начать» продолжится с контрольной точки. */
+  load(s: Save) {
+    this.saved = s;
+    this.difficulty = s.df;
+    this.dirty = true;
+  }
+
+  /** Продолжить с контрольной точки: герои — какими были, пустые места занимают боты. */
+  private resume(s: Save) {
+    for (let i = this.players.size; i < s.H.length; i++) if (typeof this.addBot() === 'string') break;
+    this.saved = null;
+    this.gameId = s.id;
+    this.round = s.rd;
+    [this.rng.state, this.perkRng.state] = s.rng;
+    for (const p of this.players.values()) {
+      const h = s.H.find((q) => q.c === p.cls);
+      p.ready = false;
+      if (!h) continue;
+      p.gold = h.g;
+      p.kills = h.k;
+      p.pvpWins = h.w;
+      p.pvpLosses = h.l;
+      p.dmgDealt = h.d;
+      p.equip = savedEquip(h);
+      p.town = { ...emptyTown(), ...h.tw };
+      p.perks = { ...h.pk };
+      p.path = h.pt;
+      p.stats = computeStats(p.cls, p.equip, p.town);
+      p.hp = p.stats.maxHp;
+    }
+    if (s.at === 'start') return this.beginRound();
+    this.world = worldFor(this.seed, this.round);
+    this.point = { ...s, live: undefined };
+    this.placeAtCamp();
+    if (s.at === 'prep') this.enterSiegePrep();
+    else if (this.round >= MAX_ROUNDS) this.enterTavern();
+    else this.enterPerks();
+  }
+
   /** Как после победы над драконом: 25-я волна позади, снаряжение конца игры, 20 000 золота у каждого; сначала поселение. */
   private startEndgameTest() {
     this.round = MAX_ROUNDS;
@@ -733,6 +831,7 @@ export class Game {
       p.hp = p.stats.maxHp;
     }
     this.difficulty = 'easy';
+    this.point = checkpoint(this, 'done');
     // Открытый мир в проверке короче: 2 минуты вместо 5
     this.worldTime = TEST_WORLD_TIME;
     // Сначала минута в своём поселении (улучшения на 20 000), затем — открытый мир
@@ -793,6 +892,7 @@ export class Game {
     if ((this.world.kind ?? 'island') !== kind) this.world = worldFor(this.seed, this.round);
     this.placeAtCamp();
     this.setPhase('intro', INTRO_TIME);
+    this.point = checkpoint(this, 'start');
   }
 
   private startBattle() {
@@ -826,6 +926,7 @@ export class Game {
     }
     this.msg(this.isPvpRound() ? 'm.pvpDone' : 'm.roundDone', null, 'good');
     this.setPhase('clear', CLEAR_TIME);
+    this.point = checkpoint(this, 'done');
   }
 
   private enterTavern() {
@@ -1011,6 +1112,7 @@ export class Game {
     }
     this.msg('m.siegePrep', null, 'info');
     this.setPhase('siege_prep', TOWN_TIME);
+    this.point = checkpoint(this, 'prep');
   }
 
   /** Список осад: каждый штурмует выбранный город (не выбрал — следующего по кругу). */
@@ -3923,6 +4025,7 @@ export class Game {
     if (this.phase === 'siege_prep') snap.tg = Object.fromEntries(this.siegeTargets);
     if (this.result) snap.result = this.result;
     if (this.paused) snap.pz = true;
+    if (this.saved) snap.sv = { rd: this.saved.rd, at: this.saved.at, c: this.saved.H.map((h) => h.c) };
     this.events = [];
     return snap;
   }

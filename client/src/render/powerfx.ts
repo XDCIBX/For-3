@@ -5,6 +5,7 @@ import { G, toon } from './toon';
 import { axeHead, runeLine, tube } from './forge';
 import { shadeGeo } from './spectral';
 import { skySword } from './powers';
+import { eruption, grip, lash, type Prey } from './grove';
 import type { PShape } from './particles';
 import { SHAPE, flow, type FlowMesh, type PalId } from './flow';
 import { edgeTex } from './sigils';
@@ -28,6 +29,8 @@ export interface PowerCtx {
   follow: () => THREE.Vector3 | null;
   /** Высота, с которой вылетает бросок (рука, пасть). */
   y?: number;
+  /** Где сейчас цель эффекта — за ней тянутся корни (null — погибла). */
+  prey?: () => Prey | null;
 }
 
 const R = Math.random;
@@ -451,51 +454,6 @@ function moonRay(E: Effects, x: number, z: number, r: number) {
 }
 
 /** Корень-плеть хлещет из земли к цели. */
-function rootLash(E: Effects, a: THREE.Vector3, x: number, z: number) {
-  const g = new THREE.Group();
-  const d = Math.hypot(x - a.x, z - a.z) || 1;
-  const yaw = Math.atan2(x - a.x, z - a.z);
-  // Плеть встаёт в двух шагах от цели и бьёт сверху
-  const back = Math.min(d * 0.7, 2.2);
-  g.position.set(x - Math.sin(yaw) * back, 0, z - Math.cos(yaw) * back);
-  g.rotation.y = yaw;
-  const bark = toon(0x6a5034, { rough: 0.9 });
-  const thorn = toon(0x9ad84a, { emissive: 0x3a8a10, emissiveIntensity: 0.7 });
-  const n = 9;
-  const seg: THREE.Group[] = [];
-  let p: THREE.Object3D = g;
-  const L = (back + 0.7) / n;
-  for (let i = 0; i < n; i++) {
-    const s = new THREE.Group();
-    if (i) s.position.y = L;
-    const w = 0.2 * (1 - i / (n + 1.5));
-    const m = new THREE.Mesh(G.cyl(w * 0.86, w, 1, 7), bark);
-    m.scale.y = L * 1.12;
-    m.position.y = L / 2;
-    s.add(m);
-    if (i % 2) {
-      const t = new THREE.Mesh(G.cone(0.05, 0.24, 5), thorn);
-      t.position.set(w, L * 0.5, 0);
-      t.rotation.z = -1.1;
-      s.add(t);
-    }
-    p.add(s);
-    seg.push(s);
-    p = s;
-  }
-  E.add(g, 0.62, (k) => {
-    // Вырос, отвёлся назад — хлестнул вперёд — ушёл в землю
-    const up = Math.min(1, k / 0.22);
-    const hit = k < 0.24 ? -0.13 : k < 0.42 ? -0.13 + ((k - 0.24) / 0.18) * 0.34 : 0.21;
-    seg.forEach((s, i) => (s.rotation.x = hit * (0.35 + (i / n) * 1.3)));
-    const dn = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
-    g.scale.set(1, Math.max(0.01, easeOut(up) * dn), Math.max(0.01, dn));
-  });
-  E.fx.burst(g.position.x, 0.1, g.position.z, { n: 6, speed: 2, up: 3, life: 0.6, size: 0.2, colors: [0x6a5a3a, 0x8a7a50], gravity: 10 }, false);
-  E.ring(x, z, 1.1, 0x8ae04a, 0.4);
-  E.fx.burst(x, 0.5, z, { n: 8, speed: 3, up: 2.5, life: 0.5, size: 0.17, colors: [0xa8ff5a, 0xffffff, 0x5ad83a] });
-}
-
 /** Нити паутины обматывают героя. */
 function wrapWeb(E: Effects, x: number, z: number, follow: () => THREE.Vector3 | null) {
   const g = new THREE.Group();
@@ -945,16 +903,18 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       E.flashScreen(0.14);
       return true;
     case 'grove':
-      spikes(E, x, z, { r0: 1.6, r1: r * 0.95, n: 26, h: 1.2, color: 0x6a5034, w: 0.17, lean: -0.55, dur: 1.9, ripple: 0.25, sides: 6 });
-      E.wall(x, z, r, 1.9, 'nature', 0.7);
-      E.vortex(x, z, r, 'nature', 1.2, { out: true, spin: 4 });
+      eruption(E, x, z, r);
+      E.wall(x, z, r, 1.1, 'nature', 0.6);
       E.fx.burst(x, 0.5, z, { n: 30, speed: 6, up: 6, life: 1.3, size: 0.38, shape: 'leaf', colors: [0x8ae04a, 0xc8ff8a, 0x5ab83a], gravity: 5, drag: 1 });
       E.dust(x, z, 14);
       E.light(x, 2, z, 0x8aff5a, 26, 11, 0.5);
       E.rattle(0.4, x, z);
       return true;
     case 'lash':
-      rootLash(E, from, x, z);
+      lash(E, { x: e.fx ?? x, z: e.fz ?? z }, x, z, e.r ?? 0.5, ctx.prey);
+      return true;
+    case 'rootgrip':
+      grip(E, x, z, e.r ?? 0.5, ctx.prey?.()?.h ?? 1.5, e.rot ?? 1.6, ctx.prey);
       return true;
     case 'volcano':
       E.quake(x, z, r);

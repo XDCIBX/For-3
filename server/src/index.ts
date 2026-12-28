@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { brotliCompress, constants as zconst, deflateRawSync, gzip as gzipCb } from 'node:zlib';
 import { promisify } from 'node:util';
-import { DEFAULT_PORT, Room, WIRE, makeRoomCode, type C2S, type RoomClient, type S2C, type Snapshot } from '@game/shared';
+import { DEFAULT_PORT, Room, WIRE, cleanSave, makeRoomCode, type C2S, type RoomClient, type S2C, type Snapshot } from '@game/shared';
 
 // ------------------------------------------------------------------ настройки (переменные окружения)
 const num = (v: string | undefined, def: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : def);
@@ -253,7 +253,8 @@ function encode(msg: S2C): string {
 
 const wss = new WebSocketServer({
   server: http,
-  maxPayload: 8 * 1024,
+  // Самое длинное сообщение игрока — сохранение при создании комнаты (1–4 КБ)
+  maxPayload: 12 * 1024,
   perMessageDeflate: WS_DEFLATE
     ? { threshold: 256, zlibDeflateOptions: { level: 3, memLevel: 7 }, serverMaxWindowBits: 14, concurrencyLimit: 8 }
     : false,
@@ -354,10 +355,14 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     }
     if (msg.t === 'create') {
       if (rooms.size >= MAX_ROOMS) return fail('err.serverFull');
+      // Продолжение сохранённой игры: сохранение присылает игрок, поэтому оно собирается заново и проверяется
+      const save = msg.save === undefined ? null : cleanSave(msg.save);
+      if (msg.save !== undefined && !save) return fail('err.badSave');
       const code = makeRoomCode((c) => rooms.has(c));
-      const r = new Room(code, undefined, { delta: true });
+      const r = new Room(code, save?.seed, { delta: true });
+      if (save) r.game.load(save);
       rooms.set(code, r);
-      const p = r.join(String(msg.name ?? ''), client);
+      const p = r.join(String(msg.name ?? ''), client, msg.cls);
       if (typeof p === 'string') return fail(p);
       room = r;
       pid = p.id;

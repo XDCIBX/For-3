@@ -1,6 +1,7 @@
 import type { Difficulty } from './data/difficulty';
 import type { ComboId } from './data/perks';
 import type { BuildingId, Town } from './data/town';
+import type { Save } from './sim/save';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from './types';
 
 /** Сообщения клиент → сервер (внутри комнаты). */
@@ -31,7 +32,8 @@ export type GameMsg =
 /** Сообщения подключения. */
 export type ConnectMsg =
   // z: 3 — клиент понимает двоичные снимки (sim/wire.ts), 2 — сжатые разностные (server/src/index.ts → SnapshotPacker)
-  | { t: 'create'; name: string; z?: number }
+  /** save — продолжить сохранённую игру; cls — каким из её героев. */
+  | { t: 'create'; name: string; z?: number; save?: Save; cls?: HeroClass }
   | { t: 'join'; code: string; name: string; z?: number }
   | { t: 'rejoin'; code: string; token: string; z?: number }
   /** Клиент сбился со снимков: просит начать с полного. */
@@ -141,7 +143,7 @@ export type GameEvent =
   /** why — ключ перевода причины (why.round, why.duelWin…). */
   | { e: 'gold'; pid: string; v: number; x: number; z: number; why?: string }
   | { e: 'cast'; pid: string; s: number; r: number; x?: number; z?: number }
-  | { e: 'fx'; k: string; x: number; z: number; r?: number; rot?: number; pid?: string; /** Моб, к которому относится эффект. */ id?: number; /** Откуда (цепь, прыжок). */ fx?: number; fz?: number }
+  | { e: 'fx'; k: string; x: number; z: number; r?: number; rot?: number; pid?: string; /** Моб, к которому относится эффект. */ id?: number; /** Герой, на которого он нацелен. */ to?: string; /** Откуда (цепь, прыжок). */ fx?: number; fz?: number }
   | { e: 'matk'; id: number }
   | { e: 'natk'; id: number }
   | { e: 'summon'; id: number; k: MinionKind; x: number; z: number }
@@ -200,6 +202,8 @@ export interface Snapshot {
   pz?: boolean;
   /** Сложность комнаты (в полных снимках). */
   df?: Difficulty;
+  /** Лобби сохранённой игры: волна, место и её герои. */
+  sv?: { rd: number; at: Save['at']; c: HeroClass[] };
 }
 
 export type S2C =
@@ -207,4 +211,6 @@ export type S2C =
   | { t: 'welcome'; id: string; code: string; token: string; seed: number; z?: number }
   | { t: 'err'; msg: string }
   | { t: 'pong'; c: number }
+  /** Контрольная точка: каждый игрок хранит её у себя и может потом продолжить эту игру. */
+  | { t: 'save'; d: Save }
   | Snapshot;

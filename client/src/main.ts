@@ -29,6 +29,7 @@ import {
   type Phase,
   type Rarity,
   type S2C,
+  type Save,
   type Snapshot,
   type WorldData,
   HERO_CLASSES,
@@ -49,11 +50,14 @@ import { Voyage } from './ui/voyage';
 import { Controls } from './input/controls';
 import { Hud } from './ui/hud';
 import { LobbyScreen, menuScreen, settingsModal } from './ui/menu';
+import { placeOf, savesModal } from './ui/saves';
+import { dropAuto, listSaves, putSave, rewindAuto, type SaveEntry } from './saves';
 import { TavernUi } from './ui/tavern';
 import { TownUi, townCurtain } from './ui/town';
 import { PerkUi, preparePaths } from './ui/perks';
 import { overScreen } from './ui/over';
 import { el, esc, onTap } from './ui/dom';
+import { autoFullscreen } from './ui/fullscreen';
 import { sfx } from './audio/sfx';
 import { steam, type JoinInfo } from './platform/steam';
 import { reportOnce } from './report';
@@ -166,7 +170,10 @@ class App {
     // Одиночная игра сама встаёт на паузу, когда приложение свернули
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.conn?.local && this.screen === 'game' && !this.isPaused() && this.canPause()) this.requestPause(true);
+      // Свёрнутую игру телефон может закрыть — запоминаем место
+      if (document.hidden) this.keepPlace();
     });
+    window.addEventListener('pagehide', () => this.keepPlace());
     if (import.meta.env.DEV) {
       (window as unknown as { __app: App; __shared: typeof Shared }).__app = this;
       (window as unknown as { __shared: typeof Shared }).__shared = Shared;
@@ -303,10 +310,16 @@ class App {
           create: () => void this.connect({ t: 'create', name: this.settings.name }),
           join: (code) => void this.connect({ t: 'join', code, name: this.settings.name }),
           solo: () => this.startLocal(),
+          resume: () => {
+            const e = listSaves()[0];
+            if (e) this.resumeSave(e, e.net && !import.meta.env.VITE_DEMO);
+          },
+          saves: () => this.showSaves(),
           testEndgame: () => this.startLocal(true),
           saveSettings: () => this.applySettings(),
         },
         error,
+        listSaves()[0]?.s.rd ?? null,
       ),
     );
     this.updateMenuShift();
@@ -368,10 +381,11 @@ class App {
         old.replaceWith(this.townUi.el);
         this.updateTavernShift();
       }
+      this.placeCalmPause();
       this.pauseEl?.remove();
       this.pauseEl = null;
       if (this.overEl) {
-        const fresh = overScreen(this.st, () => this.leave());
+        const fresh = this.makeOver();
         this.overEl.replaceWith(fresh);
         this.overEl = fresh;
       }
@@ -434,7 +448,11 @@ class App {
 
   private pauseMenu() {
     if (this.ui.querySelector('.modal')) return;
-    const m = settingsModal(this.settings, () => this.applySettings(), [{ label: t('pause.exit'), cls: 'red', onClick: () => this.leave(), confirm: t('pause.exitConfirm') }]);
+    const m = settingsModal(this.settings, () => this.applySettings(), [
+      // У хоста эта кнопка — на самой паузе
+      ...(this.point && !this.canPause() ? [{ label: t('save.now'), cls: 'green', keep: true, onClick: () => this.saveNow() }] : []),
+      { label: t('pause.exit'), cls: 'red', onClick: () => this.leave(true), confirm: t('pause.exitConfirm') },
+    ]);
     const paused = this.isPaused();
     const h2 = m.querySelector('h2') as HTMLElement;
     h2.textContent = paused ? t('pause.menuTitlePaused') : this.conn?.local ? t('pause.menuTitle') : t('pause.menuTitleRunning');
@@ -493,9 +511,12 @@ class App {
           <h2>${t('pause.title')}</h2>
           <div class="pause-note">${text}</div>
           ${host ? `<button class="btn green" id="resume">${t('pause.resume')}</button>` : `<div class="pause-note dim">${t('pause.wait')}</div>`}
+          ${this.point ? `<button class="btn" id="psave">${t('save.now')}</button>` : ''}
           <button class="btn ghost" id="pmenu">${t('pause.menu')}</button>
         </div>
       </div>`);
+    const psave = this.pauseEl.querySelector<HTMLElement>('#psave');
+    if (psave) onTap(psave, () => (psave.textContent = this.saveNow()));
     const resume = this.pauseEl.querySelector<HTMLElement>('#resume');
     if (resume) onTap(resume, () => this.requestPause(false));
     onTap(this.pauseEl.querySelector<HTMLElement>('#pmenu')!, () => this.pauseMenu());
@@ -508,7 +529,7 @@ class App {
 
   // ------------------------------------------------------------------ сеть
 
-  private async connect(msg: { t: 'create'; name: string } | { t: 'join'; code: string; name: string }) {
+  private async connect(msg: { t: 'create'; name: string; save?: Save; cls?: HeroClass } | { t: 'join'; code: string; name: string }) {
     if (this.joining) return;
     const ctl = (this.joining = new AbortController());
     const say = (text: string) => {
@@ -578,7 +599,73 @@ class App {
     this.attach(new LocalConnection(this.settings.name, { endgame, cls }));
   }
 
+  // ------------------------------------------------------------------ сохранения (saves.ts, shared/src/sim/save.ts)
+
+  /** Последняя контрольная точка этой игры. */
+  private point: Save | null = null;
+
+  private showSaves() {
+    const m = savesModal({
+      play: (e) => (m.remove(), autoFullscreen(), this.resumeSave(e, false)),
+      // В веб-демо сервера нет — только одному
+      friends: import.meta.env.VITE_DEMO ? undefined : (e) => (m.remove(), autoFullscreen(), this.resumeSave(e, true)),
+      empty: () => this.showMenu(),
+    });
+    this.ui.appendChild(m);
+  }
+
+  /** Продолжить: одному с ботами — с точного места; с друзьями — новая комната с контрольной точки. */
+  private resumeSave(e: SaveEntry, friends: boolean) {
+    if (friends) void this.connect({ t: 'create', name: this.settings.name, save: { ...e.s, live: undefined }, cls: e.me });
+    else {
+      // С экрана поражения — прямо в новую попытку, минуя меню
+      if (this.screen === 'game') {
+        this.st.reset();
+        this.pred = null;
+        this.engine.myId = '';
+        this.engine.pred = null;
+        this.clearUi();
+        this.screen = 'menu';
+      }
+      this.attach(new LocalConnection(this.settings.name, { save: e.s, cls: e.me }));
+    }
+  }
+
+  /** Своё сохранение: в одиночной игре — точное место, по сети — последняя контрольная точка. Возвращает подпись. */
+  private saveNow(): string {
+    const s = this.nowSave() ?? this.point;
+    const me = this.st.me?.c;
+    if (!s || !me) return t('save.fail');
+    const ok = putSave(s, me, !this.conn?.local, false);
+    sfx.click();
+    return ok ? t('save.done', { place: placeOf({ key: '', auto: false, t: 0, net: false, me, s }) }) : t('save.fail');
+  }
+
+  private nowSave(): Save | null {
+    return this.conn instanceof LocalConnection ? this.conn.save() : null;
+  }
+
+  /** Автосохранение места: игру сворачивают, закрывают или выходят из неё. Едва начатую — только при выходе по кнопке. */
+  private keepPlace(asked = false) {
+    const me = this.st.me?.c;
+    if (this.screen !== 'game' || this.st.phase === 'gameover' || !me) return;
+    const s = this.nowSave();
+    if (s && (asked || s.rd > 1 || s.at === 'done')) putSave(s, me, false, true);
+  }
+
+  /** Контрольная точка от игры: конец волны (говорим игроку), начало волны, сборы к осадам. */
+  private onSave(s: Save) {
+    const again = this.point?.id === s.id && this.point.at === s.at && this.point.rd === s.rd;
+    this.point = s;
+    // Герой в снимке может быть ещё не известен (только вошли) — берём по имени сохранения
+    const me = this.st.me?.c ?? s.H.find((h) => !h.b)?.c;
+    if (!me || again || (s.rd === 1 && s.at === 'start')) return;
+    const ok = putSave(s, me, !this.conn?.local, true);
+    if (s.at === 'done' && ok) window.setTimeout(() => this.hud?.toast(t('save.autoDone'), 'good'), 1200);
+  }
+
   private attach(c: Connection) {
+    this.point = null;
     this.conn?.close();
     this.conn = c;
     c.onMessage = (m) => {
@@ -599,7 +686,10 @@ class App {
     };
   }
 
-  private leave() {
+  /** asked — выход из идущей игры по кнопке: место сохраняется. */
+  private leave(asked = false) {
+    this.keepPlace(asked);
+    this.point = null;
     this.conn?.close();
     this.conn = null;
     clearSession();
@@ -637,6 +727,9 @@ class App {
         break;
       case 's':
         this.onSnapshot(m);
+        break;
+      case 'save':
+        this.onSave(m.d);
         break;
     }
   }
@@ -701,6 +794,8 @@ class App {
     hud.el.style.display = App.noHud(ph) ? 'none' : '';
     if (this.st.me && this.controls) this.controls.setClass(this.st.me.c, this.st.me.pt, this.st.me.pk);
     this.updatePresence();
+    // Продолжили сохранённую игру или вернулись в неё посреди боя: заставки не было, музыку включаем здесь
+    if (prev === 'lobby' && ph !== 'intro' && (canMovePhase(ph) || isArenaPhase(ph))) sfx.music(ph === 'siege' || st.round >= LAIR_ROUND ? (st.round >= DRAGON_ROUND && ph === 'battle' ? 'dragon' : 'lair') : 'battle');
     switch (ph) {
       case 'intro': {
         const pvp = isPvpRound(st.round);
@@ -792,13 +887,26 @@ class App {
           steam.achieve('DRAGON_SLAYER');
         } else sfx.defeat();
         clearSession();
+        // Победа — продолжать нечего; отряд погиб — остаётся начало этой волны
+        if (this.point) {
+          if (st.result?.win) dropAuto(this.point.id);
+          else rewindAuto(this.point.id);
+        }
         if (!this.overEl) {
-          this.overEl = overScreen(st, () => this.leave());
+          this.overEl = this.makeOver();
           this.ui.appendChild(this.overEl);
         }
         break;
     }
+    this.placeCalmPause();
     void prev;
+  }
+
+  private makeOver(): HTMLElement {
+    const s = this.point;
+    // Одиночная игра: поражение — не конец, волну можно начать заново
+    const retry = s && !this.st.result?.win && this.conn?.local ? { round: s.rd, go: () => this.resumeSave({ key: '', auto: true, t: 0, net: false, me: this.st.me?.c ?? s.H[0].c, s }, false) } : null;
+    return overScreen(this.st, () => this.leave(), retry);
   }
 
   /** Экраны без боевого интерфейса и кнопок. */
@@ -931,6 +1039,7 @@ class App {
 
   /** Сдвигаем 3D-сцену таверны так, чтобы герои были видны между лавкой и панелью героя. */
   private updateTavernShift() {
+    this.placeCalmPause();
     const panel = this.townUi?.el.querySelector('.town-panel');
     if (panel) {
       const w = window.innerWidth;
@@ -948,6 +1057,28 @@ class App {
     this.engine.tavernLeft = Math.min(0.7, shop.getBoundingClientRect().right / w);
     this.engine.tavernRight = Math.min(0.4, 1 - side.getBoundingClientRect().left / w);
   }
+
+  /** Таверна, поселение, выбор карточек: боевого интерфейса нет, а пауза, сохранение и выход нужны и здесь. */
+  private placeCalmPause() {
+    const ph = this.st.phase;
+    if (this.screen !== 'game' || !App.noHud(ph)) {
+      this.calmPause?.remove();
+      this.calmPause = null;
+      return;
+    }
+    if (!this.calmPause?.isConnected) {
+      this.calmPause = el(`<div class="icon-btn tap calm-pause" role="button" aria-label="${t('pause.menu')}">❚❚</div>`);
+      onTap(this.calmPause, () => this.pauseButton());
+    }
+    // Под затемнением паузы и меню, но поверх экрана фазы
+    const over = this.ui.querySelector('.pause-ov, .modal');
+    if (over) over.before(this.calmPause);
+    else this.ui.appendChild(this.calmPause);
+    // В таверне — рядом с лавкой, в остальных местах свободен угол
+    const shop = window.innerWidth > window.innerHeight ? this.tavernUi?.el.querySelector('.shop') : null;
+    this.calmPause.style.left = shop ? `${Math.round(shop.getBoundingClientRect().right + 8)}px` : '';
+  }
+  private calmPause: HTMLElement | null = null;
 
   /** Громкость события по расстоянию до своего героя. */
   private near(x: number, z: number): number {

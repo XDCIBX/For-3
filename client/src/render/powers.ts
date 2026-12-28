@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import { own } from './bake';
 import type { ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
-import { leafy, G, addOutline, toon } from './toon';
+import { G, addOutline, toon } from './toon';
 import type { Particles } from './particles';
 import { headShape } from './anatomy';
 import { plate, tube } from './forge';
 import { arcGeo, beamGeo, crystalGeo, easeOut, flatGeo, glowSprite, laneTex, texMat, trailGeo, wallGeo } from './fxkit';
-import { arcTex, barkTex, cloudTex, crackTex, dangerTex, frostTex, leafCardTex, paleMoonTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, webTex } from './textures';
-import { leafCards } from './rocks';
+import { arcTex, cloudTex, crackTex, dangerTex, frostTex, paleMoonTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, webTex } from './textures';
 import { SHAPE, flow, natureOf, palette, quadGeo, type FlowMesh, type PalId } from './flow';
 import { edgeTex } from './sigils';
-import { fine } from './details';
+import { GROVE_REACH, groveTree } from './grove';
 import { GhostWolf, buildPhoenix } from './spectral';
 
 /**
@@ -22,6 +21,9 @@ const R = Math.random;
 const TAU = Math.PI * 2;
 const pick = <T>(a: readonly T[]): T => a[(R() * a.length) | 0];
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const smoothUp = (x: number) => { const k = clamp01(x); return k * k * (3 - 2 * k); };
+/** Толчок в миг 0, гаснет за полсекунды. */
+const smoothDrop = (t: number) => (t < 0 ? 0 : Math.pow(Math.max(0, 1 - t / 0.5), 2));
 
 export interface PowerZone {
   /** Сколько секунд зона тает после конца. */
@@ -360,68 +362,6 @@ export function skySword(): { g: THREE.Group; mats: THREE.MeshBasicMaterial[] } 
   add(G.torus(0.42, 0.045, TAU, 6, 28), gold, 4.72);
   for (let i = 0; i < 8; i++) add(G.cone(0.07, 0.3, 5), gold, 4.72 + Math.cos((i / 8) * TAU) * 0.58, [1, 1, 0.6], Math.sin((i / 8) * TAU) * 0.58, -(i / 8) * TAU);
   return { g, mats };
-}
-
-/** Дерево рощи: витой ствол, корни, крона карточками. */
-function groveTree() {
-  const g = new THREE.Group();
-  const bark = toon(0x7a5a3a, { map: barkTex(), rough: 0.9 });
-  const moss = toon(0x6a8a3a, { map: barkTex(), rough: 0.95 });
-  const glowM = toon(0xb8ff7a, { emissive: 0x7aff3a, emissiveIntensity: 1.2 });
-  const add = (p: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material) => {
-    const o = new THREE.Mesh(geo, m);
-    p.add(o);
-    return o;
-  };
-  // Ствол из переплетённых прядей
-  for (let i = 0; i < 5; i++) {
-    const a0 = (i / 5) * TAU;
-    const pts: [number, number, number][] = [];
-    for (let k = 0; k <= 7; k++) {
-      const a = a0 + k * 0.42;
-      const r = 0.5 - k * 0.045 + (k === 0 ? 0.35 : 0) + Math.max(0, k - 5) * 0.32;
-      pts.push([Math.cos(a) * r, k * 0.62, Math.sin(a) * r]);
-    }
-    add(g, tube(`grvTrunk${i}`, pts, 0.36, 0.13, 9, 30), i % 2 ? bark : moss);
-    // Светящийся сок между прядями
-    add(g, tube(`grvSap${i}`, pts.slice(0, 6).map(([x, y, z], k) => { const a = a0 + 0.62 + k * 0.42; const r = 0.6 - k * 0.045; return [Math.cos(a) * r, y + 0.1, Math.sin(a) * r] as [number, number, number]; }), 0.05, 0.03, 6, 24), glowM);
-  }
-  const roots: THREE.Mesh[] = [];
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * TAU + 0.2;
-    const L = 2.4 + (i % 3) * 0.7;
-    const p: [number, number, number][] = [];
-    for (let k = 0; k <= 6; k++) {
-      const d = 0.4 + (k / 6) * L;
-      const b = a + Math.sin(k * 1.4 + i) * 0.13;
-      p.push([Math.cos(b) * d, Math.max(-0.05, 0.42 - k * 0.1 + Math.sin(k * 2.1 + i) * 0.13), Math.sin(b) * d]);
-    }
-    roots.push(add(g, tube(`grvRoot${i}`, p, 0.24, 0.05, 7, 24), i % 3 ? bark : moss));
-  }
-  const crown = new THREE.Group();
-  crown.position.y = 4.5;
-  g.add(crown);
-  const bl: [number, number, number, number][] = [[0, 0.7, 0, 1.5], [1.2, 0.2, 0.3, 1.0], [-1.1, 0.25, 0.5, 1.05], [0.2, 0.15, -1.2, 1.0], [0.1, 0.1, 1.2, 0.95], [-0.7, 0.4, -0.8, 0.95]];
-  const leaf = toon(0x4a8a2c, { emissive: 0x2a5a10, emissiveIntensity: 0.25, rough: 0.85 });
-  for (const [x, y, z, r] of bl) {
-    const m = add(crown, G.ico(r * 0.84, 2), leaf);
-    m.position.set(x, y, z);
-    m.scale.y = 0.8;
-  }
-  if (fine()) {
-    const lc = new THREE.Mesh(own(leafCards(bl, 190, 0.85, 77)), leafy(new THREE.MeshStandardMaterial({ map: leafCardTex(), color: 0x86bc4e, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, emissive: 0x2a5a10, emissiveIntensity: 0.15, roughness: 0.9 })));
-    crown.add(lc);
-  }
-  // Светящиеся плоды
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.4;
-    const o = add(crown, G.sphere(0.12, 10, 8), glowM);
-    o.position.set(Math.cos(a) * (0.7 + (i % 4) * 0.3), -0.45 - (i % 3) * 0.14, Math.sin(a) * (0.7 + (i % 4) * 0.3));
-    const s = glowSprite(0xa8ff5a, 0.8, 0.6);
-    s.position.copy(o.position);
-    crown.add(s);
-  }
-  return { g, crown, roots };
 }
 
 const volcanoGeo = (() => {
@@ -880,57 +820,75 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     }
     case 'grove': {
       const T = groveTree();
-      o.add(T.g);
-      const gr = layer(softTex(), 0x6ae03a, r0 * 1.15, 0.06, true, 0);
+      const k0 = r0 / GROVE_REACH;
+      T.floor.scale.setScalar(k0);
+      // Мягкая тень кроны и мшистая земля — дерево стоит на лугу, а не на голом месте
+      const soil = layer(softTex(), 0x3f6a24, r0 * 1.05, 0.05, false, 0);
+      const shade = layer(softTex(), 0x0c1606, 3.1, 0.065, false, 0);
       const rg = border(0x3aa020, r0);
-      const life0 = ground('nature', r0 * 0.96, 0.075, { swirl: true, erode: 0.34 });
-      const breath = veil('nature', r0 * 0.6, 3.4, { up: 0.5, around: 0.12, erode: 0.45, a: 0.25 });
-      o.add(life0, breath);
-      const rn = layer(runeTex(), 0x6ad83a, r0 * 0.94, 0.07, false, 0);
-      o.add(gr, rg, rn);
-      // Цветы и трава прорастают кругом
-      const fl = new THREE.Group();
-      const stem = toon(0x5ab83a);
-      for (let i = 0; i < 34; i++) {
-        const a = i * 2.4;
-        const d = r0 * (0.35 + 0.6 * Math.sqrt((i + 0.5) / 34));
-        const b = new THREE.Mesh(G.cone(0.06, 0.55 + (i % 3) * 0.15, 4), i % 2 ? stem : toon(0x86d850));
-        b.position.set(Math.cos(a) * d, 0.22, Math.sin(a) * d);
-        b.rotation.set(Math.sin(i) * 0.3, i, Math.cos(i) * 0.3);
-        fl.add(b);
-        if (i % 3 === 0) {
-          const h = new THREE.Mesh(G.sphere(0.11, 8, 6), toon(pick([0xffd0f0, 0xfff0a0, 0xc8a0ff]), { emissive: 0x6a4a5a, emissiveIntensity: 0.5 }));
-          h.position.set(b.position.x, 0.5, b.position.z);
-          h.scale.y = 0.6;
-          fl.add(h);
-        }
-      }
-      o.add(fl);
+      const life0 = ground('nature', r0 * 0.96, 0.07, { swirl: true, erode: 0.5, heat: 0.5 });
+      const wave = new THREE.Mesh(flatGeo, texMat(ringTex(), 0xa8f060, 0, true));
+      wave.position.y = 0.09;
+      wave.renderOrder = 2;
+      o.add(soil, shade, life0, rg, wave, T.g);
+      // Сердце в дупле: горит и бьётся
+      const core = new THREE.Group();
+      const sap = flow(G.sphere(0.158, 20, 14), { shape: SHAPE.ball, pal: 'nature', rep: [2.2, 1.6], flow: [0.12, 0.5], chan: [0.35, 0.4, -0.5, 0], bias: 0.35, soft: 0.4, add: 0.35, a: 0.2, erode: 0.35, op: 0.9 });
+      core.add(new THREE.Mesh(G.ico(0.15, 2), toon(0x4a6a1c, { emissive: 0x7a9a1c, emissiveIntensity: 0.5, rough: 0.3 })), sap);
+      core.position.set(T.heart[0], T.heart[1], T.heart[2] - 0.2);
+      const beam = glowSprite(0x9cff4a, 1.7, 0);
+      beam.position.set(T.heart[0], T.heart[1], T.heart[2] + 0.12);
+      T.tree.add(core, beam);
+      const buds = T.drops.filter((_, i) => i % 2 === 0).map((p) => {
+        const s = glowSprite(0xffc890, 0.5, 0);
+        s.position.set(...p);
+        T.tree.add(s);
+        return s;
+      });
+      const beat = 0.7;
+      let shed = false;
       return {
-        fade: 0.8,
+        fade: 1.1,
         update(dt, t, z, fx, life) {
-          const k = clamp01(t / (z.delay + 0.35));
-          // Вырастает с перехлёстом, в конце уходит в землю
-          const s = easeOut(k) * (1 + 0.12 * Math.sin(k * Math.PI)) * (0.02 + 0.98 * life);
-          T.g.scale.set(0.35 + 0.65 * s, Math.max(0.01, s), 0.35 + 0.65 * s);
-          T.g.position.y = -0.5 * (1 - s);
-          const c = Math.max(0.01, easeOut(clamp01((t - 0.3) / 0.6)) * life);
-          T.crown.scale.setScalar(c * (1 + Math.sin(t * 2.2) * 0.015));
-          T.crown.rotation.set(Math.sin(t * 1.3) * 0.03, t * 0.04, Math.cos(t * 1.1) * 0.03);
-          T.roots.forEach((m, i) => (m.rotation.y = Math.sin(t * 2.1 + i * 1.9) * 0.07));
-          fl.scale.set(1, Math.max(0.01, easeOut(clamp01((t - 0.2) / 0.5)) * life), 1);
-          const f = Math.min(1, t / 0.5) * life;
-          gr.material.opacity = 0.4 * f;
-          rg.material.opacity = 0.3 * f;
-          rn.material.opacity = 0.16 * f;
-          life0.material.op = 0.6 * f;
-          life0.rotation.y = -t * 0.5;
-          breath.material.op = 0.5 * f;
-          rn.rotation.y = t * 0.3;
-          rate(dt, 34 * life, () => {
+          // Тянется вверх вместе с замахом посоха; в конце листва облетает, ветви втягиваются в ствол, ствол — в землю
+          const up = clamp01(t / (z.delay + 0.42));
+          T.u.grow.value = life < 1 ? easeOut(life) : 1 - Math.pow(1 - up, 1.7);
+          const q = T.u.grow.value;
+          const pop = 1 + 0.07 * Math.sin(clamp01((t - z.delay) / 0.45) * Math.PI * 2) * (t < z.delay + 0.45 ? 1 : 0);
+          T.tree.scale.set(0.72 + 0.28 * q, (0.5 + 0.5 * q) * pop, 0.72 + 0.28 * q);
+          T.tree.position.y = -0.35 * (1 - q);
+          // Удар сердца: сок бежит по корням и приходит к плетям
+          const ph = (((t - z.delay + 0.24) % beat) + beat) % beat / beat;
+          const on = t > z.delay - 0.24 && life >= 1 ? 1 : 0;
+          T.u.pulse.value = on ? 0.02 + ph * 1.15 : -1;
+          const thump = on * Math.exp(-ph * 5);
+          T.u.shake.value = (t < z.delay + 0.5 ? smoothDrop(t - z.delay) : 0) + thump * 0.3 + (1 - life) * 0.6;
+          T.u.heart.value = (0.75 + 0.9 * thump) * Math.min(1, t / 0.4) * life;
+          core.scale.setScalar(Math.max(0.01, (1 + 0.32 * thump) * smoothUp((q - 0.45) / 0.3)));
+          core.scale.y *= 1.35;
+          beam.material.opacity = (0.26 + 0.3 * thump) * smoothUp((q - 0.45) / 0.3) * life;
+          beam.scale.setScalar(1.5 + 0.7 * thump);
+          buds.forEach((s, i) => (s.material.opacity = (0.24 + 0.1 * Math.sin(t * 3 + i * 1.7)) * smoothUp((q - 0.8) / 0.2) * life));
+          const f = Math.min(1, t / 0.6) * life;
+          soil.material.opacity = 0.62 * f;
+          shade.material.opacity = 0.55 * smoothUp((q - 0.3) / 0.6);
+          rg.material.opacity = 0.26 * f;
+          life0.material.op = 0.2 * f;
+          life0.rotation.y = -t * 0.35;
+          // Живая волна от ствола — союзники лечатся в её такт
+          wave.scale.setScalar(Math.max(0.01, r0 * (0.12 + 0.86 * easeOut(ph))));
+          wave.material.opacity = on * 0.2 * (1 - ph) * (1 - ph) * life;
+          if (life < 1 && !shed) {
+            shed = true;
+            for (let i = 0; i < 46; i++) {
+              const a = R() * TAU, d = Math.sqrt(R()) * 2.5;
+              fx.puff({ ...at(Math.cos(a) * d, Math.sin(a) * d), y: 3.4 + R() * 2, vx: Math.cos(a) * (0.6 + R()), vy: 0.6 - R() * 1.6, vz: Math.sin(a) * (0.6 + R()), life: 1.5 + R() * 0.8, size: 0.3, shape: 'leaf', color: pick([0xe8c84a, 0xc8d85a, 0x8ac04a, 0xe89a3a]), alpha: 0.95, gravity: 1.4 });
+            }
+          }
+          rate(dt, 15 * life, () => {
             const [x, zz] = inDisc(r0 * 0.9);
-            if (R() < 0.45) fx.glow({ ...at(x, zz), y: 0.1, vy: 1.1 + R(), life: 1.3, size: 0.17, grow: -0.08, color: pick([0xa8ff5a, 0xe8ffb0, 0x5ad83a]) });
-            else fx.puff({ ...at(x * 0.5, zz * 0.5), y: 4 + R(), vx: Math.sin(t * 2 + x), vy: -1.1, vz: Math.cos(t * 2 + zz), life: 2.6, size: 0.3, shape: 'leaf', color: pick([0x8ae04a, 0xc8f07a, 0x5ab83a]), alpha: 0.95 });
+            if (R() < 0.6) fx.glow({ ...at(x, zz), y: 0.15, vy: 0.7 + R() * 0.7, vx: Math.sin(t + x) * 0.25, life: 1.7, size: 0.13, grow: -0.05, color: pick([0xa8ff5a, 0xe8ffb0, 0xffe88a]) });
+            else fx.puff({ ...at(x * 0.42, zz * 0.42), y: 3.6 + R(), vx: Math.sin(t * 2 + x) * 0.7, vy: -0.9, vz: Math.cos(t * 2 + zz) * 0.7, life: 2.8, size: 0.24, shape: 'leaf', color: pick([0x8ac04a, 0xc8e07a, 0x5a9a3a]), alpha: 0.95 });
           });
         },
       };

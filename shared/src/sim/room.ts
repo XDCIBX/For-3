@@ -1,5 +1,7 @@
 import { DT } from '../constants';
 import type { C2S, GameMsg, S2C, Snapshot } from '../protocol';
+import type { HeroClass } from '../types';
+import type { Save } from './save';
 import { Game, type Player } from './game';
 import { DeltaEncoder } from './delta';
 import { WireEncoder } from './wire';
@@ -32,6 +34,8 @@ export class Room {
   /** Игрок что-то сделал — следующий снимок уйдёт сразу. */
   private poke = false;
   private sent = { ph: '', paused: false };
+  /** Контрольная точка, которая уже есть у игроков. */
+  private point: Save | null = null;
 
   constructor(code: string, seed?: number, opts: { delta?: boolean } = {}) {
     this.code = code;
@@ -40,8 +44,9 @@ export class Room {
     this.wire = opts.delta ? new WireEncoder() : null;
   }
 
-  join(name: string, client: RoomClient): Player | string {
-    const p = this.game.addPlayer(name);
+  /** want — каким героем продолжать сохранённую игру. */
+  join(name: string, client: RoomClient, want?: HeroClass): Player | string {
+    const p = this.game.addPlayer(name, false, want);
     if (typeof p === 'string') return p;
     this.attach(p, client);
     return p;
@@ -59,6 +64,7 @@ export class Room {
     this.clients.set(p.id, client);
     this.resync();
     client.send({ t: 'welcome', id: p.id, code: this.code, token: p.token, seed: this.game.seed });
+    if (this.point) client.send({ t: 'save', d: this.point });
   }
 
   leave(pid: string, client?: RoomClient) {
@@ -84,6 +90,14 @@ export class Room {
 
   step() {
     this.game.update(DT);
+    if (this.game.point !== this.point) {
+      this.point = this.game.point;
+      // Сохранение раздаём всем: продолжить игру сможет любой из отряда
+      if (this.point) {
+        const m: S2C = { t: 'save', d: this.point };
+        for (const c of this.clients.values()) c.send(m);
+      }
+    }
     if (!this.due()) return;
     const raw = this.game.snapshot();
     let bin = 0;

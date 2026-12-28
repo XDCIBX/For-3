@@ -16,21 +16,26 @@ export interface MenuActions {
   create(): void;
   join(code: string): void;
   solo(): void;
+  /** Продолжить последнюю сохранённую игру. */
+  resume(): void;
+  /** Список сохранений. */
+  saves(): void;
   /** Временная кнопка: одиночная игра сразу с открытого мира (после 25-й волны). */
   testEndgame(): void;
   saveSettings(): void;
 }
 
 /** Главное меню. */
-export function menuScreen(settings: Settings, act: MenuActions, error = ''): HTMLElement {
+export function menuScreen(settings: Settings, act: MenuActions, error = '', lastSave: number | null = null): HTMLElement {
   const root = el(`
     <div class="screen menu">
-      <div class="menu-box">
+      <div class="menu-box ${lastSave ? 'has-saves' : ''}">
         <div class="logo">${LOGO}<small>${t('menu.tagline')}</small></div>
         <div class="panel" style="padding:12px;display:flex;flex-direction:column;gap:9px">
           <div class="label">${t('menu.heroName')}</div>
           <input class="field" id="name" maxlength="14" placeholder="${t('menu.namePh')}" value="${esc(settings.name)}" />
-          <button class="btn gold" id="create">${t('menu.create')}</button>
+          ${lastSave ? `<div class="row saves-row"><button class="btn gold grow" id="resume">${t('menu.continue', { n: lastSave })}</button><button class="btn" id="saves" title="${t('save.title')}" aria-label="${t('save.title')}">💾</button></div>` : ''}
+          <button class="btn ${lastSave ? '' : 'gold'}" id="create">${t('menu.create')}</button>
           <div class="row">
             <input class="field grow" id="code" maxlength="4" placeholder="${t('menu.codePh')}" style="text-transform:uppercase;letter-spacing:4px;text-align:center" />
             <button class="btn" id="join">${t('menu.join')}</button>
@@ -46,7 +51,18 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
       </div>
       <div class="version">v1.1 · Triom</div>
     </div>`);
-  for (const id of ['#create', '#solo', '#test-endgame']) fitText(root.querySelector<HTMLElement>(id)!);
+  for (const id of ['#create', '#solo', '#test-endgame', '#resume']) {
+    const b = root.querySelector<HTMLElement>(id);
+    if (b) fitText(b);
+  }
+  for (const [id, f] of [['#resume', act.resume], ['#saves', act.saves]] as const)
+    root.querySelector(id)?.addEventListener('click', () => {
+      sfx.unlock();
+      sfx.click();
+      saveName();
+      if (id === '#resume') autoFullscreen();
+      f();
+    });
   const name = root.querySelector<HTMLInputElement>('#name')!;
   const code = root.querySelector<HTMLInputElement>('#code')!;
   const err = root.querySelector<HTMLElement>('#err')!;
@@ -115,7 +131,7 @@ export function menuScreen(settings: Settings, act: MenuActions, error = ''): HT
   return root;
 }
 
-export function settingsModal(settings: Settings, save: () => void, extra?: { label: string; cls: string; onClick: () => void; confirm?: string }[]): HTMLElement {
+export function settingsModal(settings: Settings, save: () => void, extra?: { label: string; cls: string; onClick: () => string | void; confirm?: string; /** Меню остаётся, а на кнопке — ответ. */ keep?: boolean }[]): HTMLElement {
   const m = el(`
     <div class="screen modal">
       <div class="panel">
@@ -148,6 +164,10 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
         setTimeout(() => {
           if (b.isConnected) b.textContent = x.label;
         }, 3000);
+        return;
+      }
+      if (x.keep) {
+        b.textContent = x.onClick() || x.label;
         return;
       }
       m.remove();
@@ -194,7 +214,7 @@ function helpModal(): HTMLElement {
       <div class="panel" style="width:min(560px,94vw);max-height:100%;overflow-y:auto">
         <h2>${t('help.title')}</h2>
         <div style="font-size:14px;line-height:1.45">
-          ${(['help.p1', 'help.p2', 'help.p3', 'help.p4', 'help.p5', 'help.p6', 'help.p9', 'help.p10', 'help.p7', 'help.p8'] as const).map((k) => `<p>${t(k)}</p>`).join('')}
+          ${(['help.p1', 'help.p2', 'help.p3', 'help.p4', 'help.p5', 'help.p6', 'help.p9', 'help.p10', 'help.p11', 'help.p7', 'help.p8'] as const).map((k) => `<p>${t(k)}</p>`).join('')}
         </div>
         <button class="btn gold" id="ok">${t('help.ok')}</button>
       </div>
@@ -239,6 +259,7 @@ export class LobbyScreen {
             ${local ? '' : `<button class="btn small ghost" id="share">${t('lobby.copy')}</button>`}
             <span class="fs-slot"></span>
           </div>
+          <div class="panel saved-box" style="display:none"><b></b><span>${t('lobby.savedNote')}</span></div>
           <div class="slots"></div>
           <div class="panel diff-box">
             <div class="label">${t('lobby.diff')} <span class="diff-host"></span></div>
@@ -292,14 +313,21 @@ export class LobbyScreen {
     if (!me) return;
     const players = st.order.map((id) => st.players.get(id)!).filter(Boolean);
     if (this.pickFor && !players.some((p) => p.id === this.pickFor && p.bot)) this.pickFor = null;
-    const key = JSON.stringify([st.code, players.map((p) => [p.id, p.n, p.c, p.rdy, p.host, p.bot]), this.viewCls, this.pickFor, me.host, st.difficulty]);
+    const key = JSON.stringify([st.code, players.map((p) => [p.id, p.n, p.c, p.rdy, p.host, p.bot]), this.viewCls, this.pickFor, me.host, st.difficulty, st.saved]);
     if (key === this.lastKey) return;
     this.lastKey = key;
     // Сложность: хост выбирает, остальные видят выбор
     for (const b of this.el.querySelectorAll<HTMLButtonElement>('[data-diff]')) {
       b.classList.toggle('sel', b.dataset.diff === st.difficulty);
-      b.disabled = !me.host;
+      b.disabled = !me.host || !!st.saved;
     }
+    // Сохранённая игра: сложность и герои — прежние, свободных поведут боты
+    const sv = st.saved;
+    const out = (c: HeroClass) => !!sv && !sv.c.includes(c);
+    const box = this.el.querySelector<HTMLElement>('.saved-box')!;
+    box.style.display = sv ? '' : 'none';
+    this.el.querySelector<HTMLElement>('.diff-box')!.style.display = sv ? 'none' : '';
+    if (sv) box.querySelector('b')!.textContent = `${t('lobby.saved', { n: sv.rd })} · ${t(`diff.${st.difficulty}`)}`;
     this.el.querySelector('.diff-host')!.textContent = me.host ? '' : `· ${t('lobby.diffHost')}`;
     this.el.querySelector('.diff-desc')!.textContent = t(`diff.${st.difficulty}.d`);
     const code = this.el.querySelector<HTMLElement>('.code')!;
@@ -307,7 +335,7 @@ export class LobbyScreen {
 
     const slots = this.el.querySelector('.slots')!;
     slots.innerHTML = '';
-    for (let i = 0; i < MAX_PLAYERS; i++) {
+    for (let i = 0; i < (sv?.c.length ?? MAX_PLAYERS); i++) {
       const p = players[i];
       if (!p) {
         // Хозяин добавляет бота прямо в пустое место — кнопка не съезжает
@@ -326,7 +354,7 @@ export class LobbyScreen {
         const taken = new Set(players.filter((q) => q.id !== p.id).map((q) => q.c));
         const row = el(`<div class="slot bot-pick"><span class="bp-lbl">${t('lobby.class')}</span></div>`);
         for (const c of HERO_CLASSES) {
-          const b = el<HTMLButtonElement>(`<button class="bp ${c === p.c ? 'sel' : ''}" style="background:${CLASS_BG[c]}" title="${className(c)}" ${taken.has(c) ? 'disabled' : ''}>${classIcon(c)}</button>`);
+          const b = el<HTMLButtonElement>(`<button class="bp ${c === p.c ? 'sel' : ''}" style="background:${CLASS_BG[c]}" title="${className(c)}" ${taken.has(c) || out(c) ? 'disabled' : ''}>${classIcon(c)}</button>`);
           b.addEventListener('click', () => {
             sfx.click();
             this.pickFor = null;
@@ -365,12 +393,13 @@ export class LobbyScreen {
     classes.innerHTML = '';
     for (const c of HERO_CLASSES) {
       const owner = players.find((p) => p.c === c);
-      const taken = owner && owner.id !== me.id;
+      // В сохранённой игре с ботом можно поменяться героями
+      const taken = out(c) || (owner && owner.id !== me.id && !(sv && owner.bot));
       const card = el(`
         <div class="cls-card ${me.c === c ? 'sel' : ''} ${taken ? 'taken' : ''}" style="--cc:${CLASSES[c].color}">
           <div class="ci">${classIcon(c)}</div>
           <div class="cn stroke">${classShort(c)}</div>
-          <div class="owner">${owner ? esc(playerName(owner.n)) : t('lobby.free')}</div>
+          <div class="owner">${out(c) ? t('lobby.notInSave') : owner ? esc(playerName(owner.n)) : t('lobby.free')}</div>
         </div>`);
       card.addEventListener('click', () => {
         sfx.click();

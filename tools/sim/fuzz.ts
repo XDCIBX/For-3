@@ -1,9 +1,11 @@
 // Стресс-тест симуляции: «люди» жмут что попало (ввод, умения, покупки, мусорные
 // сообщения, отключения), боты добивают состав. Проверяем: нет исключений, NaN,
 // разрастания сущностей; снимок сериализуется; игра доходит до конца.
+// SAVE=1 — посреди игры сохраняемся и загружаемся: чаще с точного места, изредка с контрольной точки.
 // N=, FROM=, START=25 (с дракона), GOLD= (стартовое золото), ENDGAME=1 — как тест-кнопка: поселение → открытый мир → осады.
 import { Game, type Player } from '../../shared/src/sim/game';
 import { DT } from '../../shared/src/constants';
+import { cleanSave } from '../../shared/src/sim/save';
 import { HERO_CLASSES } from '../../shared/src/types';
 
 const N = +(process.env.N ?? 20);
@@ -11,12 +13,14 @@ const FROM = +(process.env.FROM ?? 0);
 let fails = 0;
 const maxCounts = { mobs: 0, zones: 0, projs: 0, minions: 0, snap: 0 };
 const ends: Record<string, number> = {};
+const saves = { live: 0, point: 0, max: 0 };
+const SAVE = process.env.SAVE === '1';
 const t0 = Date.now();
 for (let gi = FROM; gi < FROM + N; gi++) {
   const seed = 5000 + gi;
   let rs = seed * 7919;
   const rnd = () => ((rs = (rs * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
-  const g = new Game(seed);
+  let g = new Game(seed);
   const humans = 1 + (gi % 3);
   const ids: string[] = [];
   try {
@@ -34,6 +38,7 @@ for (let gi = FROM; gi < FROM + N; gi++) {
     if (process.env.GOLD) for (const p of g.players.values()) p.gold = +process.env.GOLD;
     if (g.phase === 'lobby') throw new Error('не стартовала');
     let t = 0;
+    let points = 0;
     let dropped: string | null = null;
     while (g.phase !== 'gameover' && t < 2 * 60 * 60) {
       for (const id of ids) {
@@ -62,6 +67,39 @@ for (let gi = FROM; gi < FROM + N; gi++) {
         if ((g.phase === 'town' || g.phase === 'siege_prep') && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
         // Подготовка к осаде: выбор цели (в том числе себя и несуществующего)
         if (rnd() < 0.005) g.handle(id, { t: 'target', id: rnd() < 0.2 ? 'нет' : ids[(rnd() * ids.length) | 0] } as never);
+      }
+      if (SAVE && rnd() < 0.002) {
+        const s = g.save();
+        if (s) {
+          const js = JSON.stringify(s);
+          saves.max = Math.max(saves.max, js.length);
+          const back = cleanSave(JSON.parse(js));
+          if (!back) throw new Error('сохранение не читается ' + g.phase);
+          const n = new Game(back.seed);
+          // Точка возвращает к началу волны (в эндгейме — перед открытым миром): без счёта игра не кончилась бы
+          if (points >= 3 || rnd() < 0.9) {
+            if (!n.restore(back)) throw new Error('точное место не поднялось ' + g.phase);
+            for (const id of ids) if (id !== dropped) n.reconnect(id);
+            n.paused = false;
+            saves.live++;
+          } else {
+            n.load(back);
+            const cls = ids.map((id) => g.players.get(id)?.cls);
+            ids.length = 0;
+            for (const c of cls) {
+              const p = n.addPlayer('Игрок', false, c);
+              if (typeof p === 'string') throw new Error('не пустили: ' + p);
+              ids.push(p.id);
+            }
+            for (const id of ids) n.handle(id, { t: 'ready', v: true });
+            n.handle(ids[0], { t: 'start' });
+            if ((n.phase as string) === 'lobby') throw new Error('контрольная точка не стартовала');
+            dropped = null;
+            saves.point++;
+            points++;
+          }
+          g = n;
+        }
       }
       // Отключение и возврат человека посреди игры
       if (humans > 1 && !dropped && rnd() < 0.0005) {
@@ -102,4 +140,4 @@ for (let gi = FROM; gi < FROM + N; gi++) {
     console.log(`игра ${gi} (seed ${seed}) упала на r${g.round} ${g.phase}:`, (e as Error).stack?.split('\n').slice(0, 4).join(' | '));
   }
 }
-console.log('исходы', ends, 'падений', fails, 'максимумы', maxCounts, `за ${((Date.now() - t0) / 1000).toFixed(0)}с`);
+console.log('исходы', ends, 'падений', fails, 'максимумы', maxCounts, SAVE ? saves : '', `за ${((Date.now() - t0) / 1000).toFixed(0)}с`);

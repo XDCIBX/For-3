@@ -1,5 +1,5 @@
 import { inflateSync } from 'fflate';
-import { Room, WIRE, WireDecoder, type C2S, type HeroClass, type S2C } from '@game/shared';
+import { Room, WIRE, WireDecoder, type C2S, type HeroClass, type S2C, type Save } from '@game/shared';
 import { reportOnce } from '../report';
 import { t } from '../i18n';
 
@@ -141,20 +141,43 @@ export class LocalConnection implements Connection {
   private closed = false;
   private last = performance.now();
 
-  constructor(name: string, opts: { endgame?: boolean; cls?: HeroClass } = {}) {
-    this.room = new Room('СОЛО');
+  /** save — продолжить сохранённую игру: с точного места, а если оно от другой версии игры — с контрольной точки. */
+  constructor(name: string, opts: { endgame?: boolean; cls?: HeroClass; save?: Save } = {}) {
+    this.room = new Room('СОЛО', opts.save?.seed);
+    let token = '';
+    if (opts.save) {
+      let ok = false;
+      try {
+        ok = this.room.game.restore(opts.save);
+      } catch (e) {
+        reportOnce('сохранение', e);
+        this.room = new Room('СОЛО', opts.save.seed);
+      }
+      if (ok) token = [...this.room.game.players.values()].find((p) => !p.bot)?.token ?? '';
+      if (!token) {
+        if (ok) this.room = new Room('СОЛО', opts.save.seed);
+        this.room.game.load(opts.save);
+      }
+    }
     // Временная кнопка меню «Тест: открытый мир» — старт сразу после 25-й волны
     if (opts.endgame) this.room.game.testEndgame = true;
     // ?round=5 — начать одиночную игру с указанного раунда (удобно для проверки ПвП и боссов)
     const r = Number(new URLSearchParams(window.location.search).get('round'));
     if (r > 1) this.room.game.startRound = r;
     queueMicrotask(() => {
-      this.room.join(name, {
-        send: (m) => {
+      if (this.closed) return;
+      const me = {
+        send: (m: S2C) => {
           if (m.t === 'welcome') this.pid = m.id;
           this.onMessage(m);
         },
-      });
+      };
+      if (token) this.room.rejoin(token, me);
+      else this.room.join(name, me, opts.cls);
+      if (opts.save && !token) {
+        this.send({ t: 'ready', v: true });
+        this.send({ t: 'start' });
+      }
       // Проверка эндгейма: без лобби — боты уже добавлены при входе, сразу старт
       if (opts.endgame) {
         if (opts.cls) this.send({ t: 'pick', cls: opts.cls });
@@ -201,6 +224,16 @@ export class LocalConnection implements Connection {
       this.acc = 50;
       this.last = performance.now();
       this.arm();
+    }
+  }
+
+  /** Сохранение прямо сейчас, вместе с точным местом. */
+  save(): Save | null {
+    try {
+      return this.room.game.save();
+    } catch (e) {
+      reportOnce('сохранение', e);
+      return null;
     }
   }
 

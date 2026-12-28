@@ -6,6 +6,7 @@ import { releaseBaked } from './bake';
 import { powerFx } from './powerfx';
 import { MinionModel } from './minions';
 import { sculptAhead } from './sculpt';
+import { groveAhead } from './grove';
 import { shadeGeo, spectralAhead } from './spectral';
 import type { Particles } from './particles';
 
@@ -46,7 +47,7 @@ const PATH: Record<PathId, Part> = {
   voidlord: { fx: [f('riftend', 5)], zone: ['rift'] },
   avenger: { fx: [], zone: ['beam'] },
   wildcaller: { fx: [f('wildhunt')], proj: ['hunt'] },
-  grove: { fx: [f('grove', 6), f('lash')], zone: ['grove'] },
+  grove: { fx: [f('grove', 6), f('lash'), f('rootgrip', 0.5), f('rootgrip', 1)], zone: ['grove'] },
   alpha: { fx: [f('moonray', 1.6)], zone: ['moon'] },
   bloodfang: { fx: [f('bloodmark', 7), f('massacre')] },
   gunner: { fx: [f('barrage'), f('rocketpop', 2.1)], zone: ['rocketfall'] },
@@ -92,6 +93,7 @@ export function* rehearse(who: { cls: HeroClass; path: PathId | null }[], fx: Pa
   }
   const views: THREE.Object3D[] = [];
   yield* sculptAhead(() => void shadeGeo());
+  if (who.some((w) => w.path === 'grove')) yield* groveAhead();
   for (const p of parts) {
     for (const run of p.fx) {
       run(E);

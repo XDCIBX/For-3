@@ -20,6 +20,7 @@ import { SHAPE, flow } from './flow';
 import { flatGeo } from './fxkit';
 import { Effects, ProjView, ZoneView } from './effects';
 import { comboFx, mobAura, powerAura, powerFx } from './powerfx';
+import type { Prey } from './grove';
 import { ReviveView } from './revive';
 import { SnapClock, Track } from './motion';
 import { MOTE_PX, finishStage, makeEnvironment, type Stage } from './env';
@@ -1249,6 +1250,20 @@ export class Engine {
     w.length = n;
   }
 
+  /** Цель корней древа: где она сейчас, её радиус и рост. Погибла или ушла — null. */
+  private preyOf(e: { id?: number; to?: string; r?: number }): () => Prey | null {
+    const out: Prey = { x: 0, z: 0, r: e.r ?? 0.5, h: 1.5 };
+    return () => {
+      const m = e.id !== undefined ? this.mobs.get(e.id) : undefined, h = e.to ? this.heroes.get(e.to) : undefined;
+      const p = m ? m.model.root.position : h?.info.al ? h.model.root.position : null;
+      if (!p) return null;
+      out.x = p.x;
+      out.z = p.z;
+      out.h = m ? m.model.height : 1.7;
+      return out;
+    };
+  }
+
   heroPos(id: string): THREE.Vector3 | null {
     const v = this.heroes.get(id);
     return v ? v.model.root.position : null;
@@ -1440,7 +1455,8 @@ export class Engine {
               const pid = e.pid;
               const y = mv ? mv.model.height * (e.k === 'webshot' ? 0.45 : 0.8) : undefined;
               if (e.k === 'massacre' && pid) this.heroes.get(pid)?.model.playCast(0);
-              powerFx(this.effects, e, { y, follow: () => (pid && this.heroes.get(pid)?.info.al && this.heroes.get(pid)!.model.root.parent ? this.heroes.get(pid)!.model.root.position : null) });
+              const prey = e.k !== 'lash' && e.k !== 'rootgrip' ? undefined : this.preyOf(e);
+              powerFx(this.effects, e, { y, prey, follow: () => (pid && this.heroes.get(pid)?.info.al && this.heroes.get(pid)!.model.root.parent ? this.heroes.get(pid)!.model.root.position : null) });
               if (this.arenaStage && /^(judge|bloodstorm|phoenix|dawnshot|riftend|wildhunt|grove|bloodmark|barrage|volcano)$/.test(e.k)) this.arenaStage.excitement = 1;
             }
           }
