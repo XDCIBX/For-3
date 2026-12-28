@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { Rarity } from '@game/shared';
-import { G, RARITY_HEX, addOutline, faceted, part, toon } from './toon';
+import { G, RARITY_HEX, addOutline, part, toon } from './toon';
 import { smoothNormals, torsoFrontZ } from './anatomy';
-import { leatherTex, metalTex, softTex, woodTex } from './textures';
+import { engraveTex, softTex } from './textures';
+import { DETAIL } from './detail';
 import { lathe, plate, tube, wrap } from './forge';
 import { fine } from './details';
 
@@ -31,12 +32,62 @@ export const WOOD = 0x8a5a2b;
 type V3 = [number, number, number];
 
 const gemCache = new Map<number, THREE.BufferGeometry>();
-/** Огранка камня — общая для всех камней одного размера: светящиеся камни не склеиваются, и своя геометрия у каждого копилась бы. */
+/**
+ * Огранка камня: площадка, корона и рундист, с обеих сторон (+z и −z). У каждой грани свой тон в вершинах — камень играет и там,
+ * где блика нет. Геометрия общая для всех камней одного размера: светящиеся камни не склеиваются, и своя у каждого копилась бы.
+ */
 export function gemGeo(size: number): THREE.BufferGeometry {
-  let g = gemCache.get(size);
-  if (!g) gemCache.set(size, (g = faceted(new THREE.OctahedronGeometry(size, 0))));
+  const hit = gemCache.get(size);
+  if (hit) return hit;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const ring = (r: number, z: number, turn = 0): V3[] => Array.from({ length: 8 }, (_, i) => {
+    const a = ((i + turn) / 8) * Math.PI * 2;
+    // Силуэт — ромб со скруглёнными боками: ложится и в круглую, и в ромбовидную оправу
+    const k = size * r * (0.86 + 0.14 * Math.cos(a * 4));
+    return [Math.sin(a) * k, Math.cos(a) * k, z * size];
+  });
+  const tri = (A: V3, B: V3, C: V3, t: number) => {
+    pos.push(...A, ...B, ...C);
+    for (let i = 0; i < 3; i++) col.push(t, t, t);
+  };
+  const TONE = [1.45, 0.72, 1.15, 0.5, 0.85, 0.42, 1.0, 0.62];
+  for (const s of [1, -1]) {
+    const [G0, G1, T] = [ring(1, 0.1 * s), ring(0.8, 0.36 * s, 0.5), ring(0.5, 0.55 * s)];
+    const face = (A: V3, B: V3, C: V3, t: number) => (s > 0 ? tri(A, C, B, t) : tri(A, B, C, t));
+    for (let i = 0; i < 8; i++) {
+      const n = (i + 1) % 8;
+      face(G0[i], G0[n], G1[i], TONE[i]);
+      face(G0[n], G1[n], G1[i], TONE[(i + 3) % 8] * 1.1);
+      face(G1[i], T[n], T[i], TONE[(i + 5) % 8] * 1.2);
+      face(G1[i], G1[n], T[n], TONE[(i + 1) % 8] * 0.95);
+      face(T[i], T[n], [0, 0, 0.55 * size * s], i < 4 ? 1.12 : 0.92);
+    }
+  }
+  const [U, D] = [ring(1, 0.1), ring(1, -0.1)];
+  for (let i = 0; i < 8; i++) {
+    const n = (i + 1) % 8;
+    tri(U[i], D[n], D[i], 0.7);
+    tri(U[i], U[n], D[n], 0.7);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  g.computeVertexNormals();
+  gemCache.set(size, g);
   return g;
 }
+
+/** Цвет камня: гуще и темнее цвета редкости — светлое добавят грани и блик. */
+const deep = (c: number) => {
+  const k = new THREE.Color(c);
+  const h = { h: 0, s: 0, l: 0 };
+  k.getHSL(h);
+  // Лиловый камень — аметист, а не маджента
+  if (h.h > 0.74 && h.h < 0.86) h.h = 0.745;
+  return k.setHSL(h.h, Math.min(1, h.s * 1.02), h.l > 0.9 ? h.l * 0.92 : h.l * 0.8).getHex();
+};
 
 /** Части героя, к которым крепится экипировка. */
 export interface Rig {
@@ -59,7 +110,12 @@ export interface Rig {
   limb?: number;
   /** Торс героя: по его форме подгоняются кираса, кольчуга, куртка. */
   torsoMesh: THREE.Mesh;
+  /** Вещь показывают на портновском манекене (иконка лавки), а не на герое. */
+  dummy?: boolean;
 }
+
+/** Обтяжка портновского манекена. */
+export const DUMMY = 0x57505c;
 
 /** Что построено — чтобы при смене экипировки всё убрать. */
 export interface Built {
@@ -75,7 +131,8 @@ export function add(parent: THREE.Object3D, out: Built, o: THREE.Object3D) {
 }
 
 export function gem(color: number, size: number, pos: V3, out?: Built): THREE.Mesh {
-  const m = new THREE.Mesh(gemGeo(size), toon(color, { emissive: color, emissiveIntensity: 0.75 }));
+  const c = deep(color);
+  const m = new THREE.Mesh(gemGeo(size), toon(c, { emissive: c, emissiveIntensity: 0.32, vertexColors: true, rough: 0.12, metal: 0.15 }));
   m.position.set(...pos);
   addOutline(m, 0.012);
   if (out) out.glow.push(m);
@@ -348,56 +405,26 @@ export function buildRing(hand: THREE.Object3D, r: Rarity, out: Built, tpl = 'ri
     }
     return;
   }
-  add(hand, out, part(G.torus(0.055, 0.016, Math.PI * 2, 8, 20), rank >= 3 ? LUX[r] : GOLD, { pos: [0, 0.04, 0], rot: [Math.PI / 2, 0, 0], outline: false, metal: 0.95, rough: 0.25 }));
-  add(hand, out, part(lathe('ringbezel', [[0, 0], [0.03, 0], [0.034, 0.015], [0.025, 0.025]], 10), GOLD, { pos: [0, 0.04, 0.06], rot: [Math.PI / 2, 0, 0], outline: false, metal: 0.95 }));
-  add(hand, out, gem(RARITY_HEX[r], 0.028 + rank * 0.004, [0, 0.04, 0.085], out));
-}
-
-// ================================================================== Щит воина
-
-/** Рыцарский щит воина без оружия из лавки. Со своим оружием щит другой — см. shields.ts (buildWarShield). */
-export function buildShield(g: THREE.Group, out?: Built) {
-  const put = (o: THREE.Object3D) => (out ? add(g, out, o) : g.add(o));
-  // Изнанка: доски с набитыми поперечинами, ручка под кулаком и ремень на предплечье
-  const LT = { outline: false as const, map: leatherTex(), rough: 0.8 };
-  put(part(plate('shieldback', [[-0.27, 0.33], [0.27, 0.33], [0.275, 0.08], [0.24, -0.1], [0.16, -0.25], [0, -0.4], [-0.16, -0.25], [-0.24, -0.1], [-0.275, 0.08]], 0.014, 0.003), 0x8a5a34, { pos: [0, 0, -0.043], outline: false, map: woodTex(), rough: 0.85 }));
-  if (fine()) for (const x of [-0.14, 0, 0.14]) put(part(G.box(0.007, x === 0 ? 0.7 : 0.55, 0.004), 0x4a2c18, { pos: [x, x === 0 ? -0.03 : 0.05, -0.051], outline: false }));
-  for (const y of [0.24, -0.08]) put(part(G.box(y > 0 ? 0.5 : 0.42, 0.04, 0.012), 0x6a6e74, { pos: [0, y, -0.054], outline: false, metal: 0.75, rough: 0.4 }));
-  // Щит висит вертикально, предплечье проходит за ним поперёк: ручка под кулаком стоймя, ремень — петлёй вокруг руки
-  put(part(tube('shgrip2', [[-0.062, 0.175, -0.045], [-0.062, 0.155, -0.088], [-0.062, 0.05, -0.097], [-0.062, -0.055, -0.088], [-0.062, -0.075, -0.045]], 0.02, 0.02, 7, 18), 0x4a2a18, LT));
-  put(part(tube('shstrap2', [[-0.2, 0.17, -0.04], [-0.2, 0.165, -0.13], [-0.2, 0.115, -0.2], [-0.2, 0.05, -0.215], [-0.2, -0.015, -0.2], [-0.2, -0.065, -0.13], [-0.2, -0.07, -0.04]], 0.012, 0.012, 6, 28, 2.4), 0x4a2a18, LT));
-  if (fine()) for (const [x, y] of [[-0.062, 0.19], [-0.062, -0.09], [-0.2, 0.185], [-0.2, -0.085]]) put(part(G.sphere(0.013, 7, 5), 0xc9a24a, { pos: [x, y, -0.052], outline: false, metal: 0.9, rough: 0.3 }));
-  // Рыцарский щит (базовый воин): стальная окантовка, поле в четверти (жёлтое и красное), выпуклый крест-паттэ
-  const heater: [number, number][] = [[-0.28, 0.34], [0.28, 0.34], [0.285, 0.08], [0.25, -0.1], [0.17, -0.26], [0, -0.42], [-0.17, -0.26], [-0.25, -0.1], [-0.285, 0.08]];
-  const big = heater.map(([x, y]) => [x * 1.1, y * 1.08 - 0.004] as [number, number]);
-  put(part(plate('kheaterrim', big, 0.05, 0.014), 0xa9b2bb, { pos: [0, 0, -0.012], outline: 0.025, metal: 0.78, rough: 0.3, map: metalTex() }));
-  put(part(plate('kheater', heater, 0.05, 0.008), 0xe0b450, { outline: false, rough: 0.6 }));
-  for (const [sx, sy] of [[1, 1], [-1, -1]] as const) {
-    const q = clipQuadrant(heater, sx, sy);
-    put(part(plate(`kquarter${sx}`, q, 0.012, 0.002), 0xc0412e, { pos: [0, 0, 0.022], outline: false, rough: 0.6 }));
+  // Обод D-образного сечения с гравировкой и зернью, к камню расходится плечами; камень держат лапки
+  const col = [0xc8ccd2, 0xe6e8ec, GOLD, LUX[r], 0x4a1618][rank];
+  const TM = { outline: false as const, metal: 0.95, rough: 0.24 };
+  const lux = rank >= 4 ? 0xff7a3a : col;
+  add(hand, out, part(lathe('ringhoop2', [[0.0485, -0.013], [0.052, -0.0165], [0.06, -0.0135], [0.0645, -0.007], [0.066, 0], [0.0645, 0.007], [0.06, 0.0135], [0.052, 0.0165], [0.0485, 0.013], [0.047, 0], [0.0485, -0.013]], 40), col, { pos: [0, 0.04, 0], ...TM, ...(rank >= 2 ? { map: engraveTex() } : {}) }));
+  for (const s of [-1, 1]) if (rank >= 1) add(hand, out, part(G.torus(0.0605, 0.0028, Math.PI * 2, 5, 40), lux, { pos: [0, 0.04 + s * 0.0125, 0], rot: [Math.PI / 2, 0, 0], ...TM }));
+  for (const s of [-1, 1]) add(hand, out, part(tube(`ringarm${s}`, [[s * 0.05, 0.04, 0.037], [s * 0.04, 0.04, 0.056], [s * 0.025, 0.04, 0.069]], 0.0125, 0.017, 8, 10), col, TM));
+  const R = 0.03 + rank * 0.004;
+  add(hand, out, part(lathe(`ringcup${rank}`, [[0, 0], [R * 0.55, 0], [R * 0.7, 0.012], [R * 1.02, 0.022], [R * 1.06, 0.027], [R * 0.95, 0.029]], 24), col, { pos: [0, 0.04, 0.062], rot: [Math.PI / 2, 0, 0], ...TM }));
+  add(hand, out, gem(RARITY_HEX[r], R, [0, 0.04, 0.094], out));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const [c, q] = [Math.cos(a), Math.sin(a)];
+    add(hand, out, part(tube(`ringclaw${rank}|${i}`, [[c * R * 0.95, 0.04 + q * R * 0.95, 0.084], [c * R * 0.92, 0.04 + q * R * 0.92, 0.099], [c * R * 0.7, 0.04 + q * R * 0.7, 0.107]], 0.0048, 0.0036, 6, 8), lux, TM));
   }
-  put(part(plate('kcross', crossPattee(0.035, 0.085, 0.22, 0.3, 0.2), 0.022, 0.007), 0xa8321f, { pos: [0, -0.02, 0.03], outline: false, rough: 0.5 }));
+  // Мелкие камни на плечах
+  if (rank >= 2) for (const s of [-1, 1]) add(hand, out, gem(0xf4f0ff, 0.0115, [s * 0.0475, 0.04, 0.057], out));
 }
 
-/** Четверть многоугольника (x·sx ≥ 0, y·sy ≥ 0) — отсечение двумя полуплоскостями. */
-function clipQuadrant(poly: [number, number][], sx: number, sy: number): [number, number][] {
-  const clip = (pts: [number, number][], f: (p: [number, number]) => number) => {
-    const res: [number, number][] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i];
-      const b = pts[(i + 1) % pts.length];
-      const fa = f(a);
-      const fb = f(b);
-      if (fa >= 0) res.push(a);
-      if (fa >= 0 !== fb >= 0) {
-        const t = fa / (fa - fb);
-        res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-      }
-    }
-    return res;
-  };
-  return clip(clip(poly, (p) => p[0] * sx), (p) => p[1] * sy);
-}
+// ================================================================== Кресты и нашивки
 
 /** Контур креста-паттэ: a — полуширина у середины, b — у концов, длины лучей вверх, вниз и в стороны. */
 export function crossPattee(a: number, b: number, up: number, down: number, side: number): [number, number][] {
@@ -411,25 +438,25 @@ export function crossPattee(a: number, b: number, up: number, down: number, side
 
 const torsoCrossCache = new Map<string, THREE.BufferGeometry>();
 /**
- * Крест-паттэ, облегающий грудь торса torsoShape(w, d, stout): каждый луч — сетка, вершины которой
- * положены на поверхность груди (плоский крест на выпуклой груди уходил бы краями внутрь).
+ * Крест-паттэ, облегающий поверхность z = zf(x, y): каждый луч — сетка, вершины которой положены на неё (плоский крест на
+ * выпуклой груди уходил бы краями внутрь). grow — припуск со всех сторон (кант под крестом).
  */
-export function torsoCross(w: number, d: number, stout: number, cx: number, cy: number, k = 1): THREE.BufferGeometry {
-  const key = `${w}|${d}|${stout}|${cx}|${cy}|${k}`;
+export function torsoCross(key: string, zf: (x: number, y: number) => number, cx: number, cy: number, k = 1, grow = 0): THREE.BufferGeometry {
+  key = `${DETAIL.level}|${key}|${cx}|${cy}|${k}|${grow}`;
   const hit = torsoCrossCache.get(key);
   if (hit) return hit;
   const pos: number[] = [];
   const idx: number[] = [];
-  const a = 0.045 * k;
-  const b = 0.1 * k;
+  const a = 0.045 * k + grow;
+  const b = 0.1 * k + grow;
   const arms: [number, number, number][] = [
-    [0, 1, 0.17 * k],
-    [0, -1, 0.21 * k],
-    [1, 0, 0.15 * k],
-    [-1, 0, 0.15 * k],
+    [0, 1, 0.17 * k + grow],
+    [0, -1, 0.21 * k + grow],
+    [1, 0, 0.15 * k + grow],
+    [-1, 0, 0.15 * k + grow],
   ];
-  const NU = 8;
-  const NV = 4;
+  const NU = 12;
+  const NV = 8;
   for (const [dx, dy, len] of arms) {
     const base = pos.length / 3;
     for (let i = 0; i <= NU; i++) {
@@ -440,7 +467,7 @@ export function torsoCross(w: number, d: number, stout: number, cx: number, cy: 
         const v = (j / NV) * 2 - 1;
         const x = cx + dx * u * len - dy * v * hw;
         const y = cy + dy * u * len + dx * v * hw;
-        pos.push(x, y, torsoFrontZ(x, y, w, d, stout) + 0.009);
+        pos.push(x, y, zf(x, y) + (grow ? 0.006 : 0.01));
       }
     }
     for (let i = 0; i < NU; i++)

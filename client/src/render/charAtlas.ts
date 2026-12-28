@@ -115,6 +115,32 @@ export function charLayer(tex: THREE.Texture | null | undefined): number {
   return i;
 }
 
+/** Сколько слоёв какого массива уже видел второй рендер (иконки лавки, портреты). */
+const seen = new WeakMap<THREE.DataArrayTexture, { count: number; aniso: number }>();
+
+/**
+ * Отрисовка вторым рендером. Видеопамять у каждого рендера своя, а список «догрузить слои» у текстуры один: без этой
+ * обёртки новые фактуры доставались только тому, кто рисовал первым, и у второго вещи выходили чёрными.
+ */
+export function withSecondRenderer(draw: () => void) {
+  const a = ensure();
+  const saved = [a.map, a.norm].map((t) => {
+    const keep = { t, pending: [...t.layerUpdates], uploaded: t.userData.uploaded as boolean | undefined };
+    const s = seen.get(t);
+    t.layerUpdates.clear();
+    // Видел этот массив раньше — догрузить пропущенное, не видел — пустой список значит «целиком»
+    if (s && s.aniso === t.anisotropy) for (let i = s.count; i < count; i++) t.addLayerUpdate(i);
+    return keep;
+  });
+  draw();
+  for (const { t, pending, uploaded } of saved) {
+    seen.set(t, { count, aniso: t.anisotropy });
+    t.layerUpdates.clear();
+    for (const i of pending) t.addLayerUpdate(i);
+    t.userData.uploaded = uploaded;
+  }
+}
+
 /** Сколько слоёв занято (для проверки). */
 export const charLayers = () => ({ count, cap });
 

@@ -90,6 +90,8 @@ function aim(c: (typeof cells)[number]): [THREE.Vector3, number] {
     const s = at.y;
     if (view === 'face') rad = s * 0.27;
     else if (view === 'bust') { at.y *= 0.82; rad = s * 0.5; } else { at.y *= 0.58; rad = s * 0.86; }
+    // hy — высота прицела в долях роста (0 — ступни)
+    if (q.has('hy')) at.y = s * Number(q.get('hy'));
   } else {
     const b = new THREE.Box3();
     c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.visible && m.geometry) { (m as THREE.SkinnedMesh).computeBoundingBox?.(); b.expandByObject(m); } });

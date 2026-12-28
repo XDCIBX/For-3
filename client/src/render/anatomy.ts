@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sculpt, type Clay, type V3 } from './sculpt';
 import { DETAIL, seg } from './detail';
 
 /**
@@ -323,6 +324,40 @@ export function sculptNose(kind: NoseKind, size = 1): THREE.BufferGeometry {
  * древко спереди, большой палец лежит поверх указательного.
  */
 export function gripShape(ro = 0.03, size = 1, claws = false): THREE.BufferGeometry {
+  if (DETAIL.level < 2) return gripLow(ro, size, claws);
+  const s = size;
+  return sculpt(`fist|${ro}|${size}|${claws}`, () => {
+    // Пясть: от запястья к костяшкам, тыл выпуклый
+    const c: Clay[] = [
+      { a: [ro + 0.017 * s, -0.002 * s, -0.012 * s], s: [0.02 * s, 0.047 * s, 0.043 * s], k: 0.01 },
+      { a: [ro + 0.006 * s, -0.004 * s, -0.036 * s], s: [0.021 * s, 0.04 * s, 0.024 * s], k: 0.014 * s },
+    ];
+    // Пальцы: по три фаланги вокруг древка; средний длиннее, мизинец короче и тоньше, каждый чуть по-своему
+    const F: [number, number, number, number][] = [[0.0345, 0.0126, 3.35, 0.05], [0.0112, 0.0132, 3.7, 0.0], [-0.0125, 0.0127, 3.6, 0.03], [-0.0345, 0.011, 3.2, 0.1]];
+    for (const [y0, r0, end, lag] of F) {
+      const r = r0 * s;
+      const at = (th: number, q: number, up: number): V3 => [Math.cos(th) * (ro + q), y0 * s + up * s, Math.sin(th) * (ro + q)];
+      const p0 = at(0.12 + lag, r * 1.15, 0.002), p1 = at(1.02 + lag, r * 1.02, 0.001), p2 = at(2.1 + lag, r * 0.85, -0.001), p3 = at(end, r * 0.7, -0.002);
+      const mid = (th: number, k: number) => at(th, r * k, 0);
+      c.push({ a: p0, r: r * 1.12, k: 0.004 * s });
+      c.push({ a: p0, b: mid(0.6 + lag, 1.12), r: r * 1.0, r2: r * 0.95, k: 0.0035 * s });
+      c.push({ a: mid(0.6 + lag, 1.12), b: p1, r: r * 0.95, r2: r * 1.02, k: 0.0035 * s });
+      c.push({ a: p1, b: mid(1.6 + lag, 0.98), r: r * 1.0, r2: r * 0.9, k: 0.0035 * s });
+      c.push({ a: mid(1.6 + lag, 0.98), b: p2, r: r * 0.9, r2: r * 0.94, k: 0.0035 * s });
+      c.push({ a: p2, b: p3, r: r * 0.92, r2: r * 0.72, k: 0.0035 * s });
+      if (claws) c.push({ a: p3, b: [p3[0] * 0.86 + 0.012 * s, p3[1], p3[2] - 0.034 * s], r: r * 0.6, r2: 0.002, k: 0.002, col: 0x2a2422 });
+    }
+    // Большой палец ложится поверх указательного
+    const t0: V3 = [ro + 0.012 * s, 0.034 * s, -0.03 * s], t1: V3 = [ro * 0.95 + 0.012 * s, 0.052 * s, ro * 0.55 + 0.004 * s], t2: V3 = [ro * 0.2, 0.05 * s, ro + 0.021 * s], t3: V3 = [-ro * 0.55, 0.043 * s, ro + 0.017 * s];
+    c.push({ a: t0, b: t1, r: 0.0165 * s, r2: 0.0145 * s, k: 0.009 * s });
+    c.push({ a: t1, b: t2, r: 0.0145 * s, r2: 0.0138 * s, k: 0.004 * s });
+    c.push({ a: t2, b: t3, r: 0.0138 * s, r2: 0.0105 * s, k: 0.004 * s });
+    if (claws) c.push({ a: t3, b: [t3[0] - 0.036 * s, t3[1], t3[2] - 0.012 * s], r: 0.008 * s, r2: 0.002, k: 0.002, col: 0x2a2422 });
+    return c;
+  }, { cell: 0.0062 * s, col: 0xffffff, uv: 6, ao: 0.75, reach: 0.016 * s });
+}
+
+function gripLow(ro: number, size: number, claws: boolean): THREE.BufferGeometry {
   return cached(`grip${ro}|${size}|${claws}`, () => {
     const s = size;
     const parts: THREE.BufferGeometry[] = [];
@@ -356,6 +391,40 @@ export function palmStub(size = 1): THREE.BufferGeometry {
 
 /** Кисть от запястья (y = 0) вниз: ладонь, слегка согнутые пальцы, большой палец. */
 export function handShape(size = 1, claws = false, curl = 1): THREE.BufferGeometry {
+  if (DETAIL.level < 2) return handLow(size, claws, curl);
+  const s = size;
+  return sculpt(`hand|${size}|${claws}|${curl}`, () => {
+    const c: Clay[] = [
+      { a: [0, 0.012 * s, 0], b: [0, -0.03 * s, 0], r: 0.031 * s, r2: 0.034 * s, k: 0.01 },
+      { a: [0, -0.066 * s, 0.001 * s], s: [0.047 * s, 0.05 * s, 0.0195 * s], k: 0.016 * s },
+      // Подушечки ладони
+      { a: [0.026 * s, -0.052 * s, -0.012 * s], s: [0.019 * s, 0.032 * s, 0.014 * s], k: 0.012 * s },
+      { a: [-0.028 * s, -0.058 * s, -0.01 * s], s: [0.014 * s, 0.032 * s, 0.013 * s], k: 0.012 * s },
+    ];
+    const L = [0.03, 0.036, 0.035, 0.027], R = [0.0112, 0.0118, 0.0114, 0.0098];
+    for (let i = 0; i < 4; i++) {
+      // Пальцы на стороне +x — указательный; сгибаются к ладони (−z), крайние чуть расходятся
+      const x = (0.034 - i * 0.0228) * s, r = R[i] * s, l = L[i] * s, sp = (1.5 - i) * 0.055;
+      let p: V3 = [x, -0.108 * s + (i === 3 ? 0.006 * s : i === 0 ? 0.002 * s : 0), 0.002 * s];
+      let a = (0.2 + i * 0.05) * curl;
+      c.push({ a: [p[0], p[1] + 0.004 * s, p[2] + 0.004 * s], r: r * 1.14, k: 0.006 * s });
+      for (const [k, da, q] of [[1, 0.42, 1], [0.74, 0.5, 0.94], [0.56, 0, 0.86]] as const) {
+        const n: V3 = [p[0] + Math.sin(sp) * l * k, p[1] - Math.cos(a) * l * k, p[2] - Math.sin(a) * l * k];
+        c.push({ a: p, b: n, r: r * q, r2: r * (q - 0.08), k: 0.0035 * s });
+        p = n;
+        a += da * curl;
+      }
+      if (claws) c.push({ a: p, b: [p[0], p[1] - Math.cos(a) * 0.04 * s, p[2] - Math.sin(a) * 0.04 * s - 0.004 * s], r: r * 0.72, r2: 0.002, k: 0.002, col: 0x2a2422 });
+    }
+    // Большой палец: от основания ладони вбок и вперёд ладони
+    const t0: V3 = [0.03 * s, -0.036 * s, -0.008 * s], t1: V3 = [0.054 * s, -0.066 * s, -0.018 * s], t2: V3 = [0.056 * s, -0.094 * s, (-0.024 - 0.008 * curl) * s], t3: V3 = [0.05 * s, -0.114 * s, (-0.03 - 0.014 * curl) * s];
+    c.push({ a: t0, b: t1, r: 0.0185 * s, r2: 0.0145 * s, k: 0.011 * s }, { a: t1, b: t2, r: 0.0138 * s, r2: 0.0126 * s, k: 0.004 * s }, { a: t2, b: t3, r: 0.0128 * s, r2: 0.0095 * s, k: 0.004 * s });
+    if (claws) c.push({ a: t3, b: [t3[0] - 0.006 * s, t3[1] - 0.034 * s, t3[2] - 0.016 * s], r: 0.008 * s, r2: 0.002, k: 0.002, col: 0x2a2422 });
+    return c;
+  }, { cell: 0.0062 * s, col: 0xffffff, uv: 6, ao: 0.7, reach: 0.016 * s });
+}
+
+function handLow(size: number, claws: boolean, curl: number): THREE.BufferGeometry {
   return cached(`hand${size}|${claws}|${curl}`, () => {
     const s = size;
     const parts: THREE.BufferGeometry[] = [];

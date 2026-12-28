@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { releaseFlow } from './flow';
 import { addOutline, charMat, toon } from './toon';
 import { charLayer } from './charAtlas';
-import { openness, weather } from './shade';
+import { creases, openness, weather } from './shade';
 
 /**
  * «Запекание» моделей: детали внутри каждой анимируемой группы (рука, нога,
@@ -92,6 +92,11 @@ interface Part {
   chain?: { bones: number[]; p: [number, number, number][] };
   /** Живое тело одной лепкой: веса костей лежат в самой геометрии, здесь — какой номер кости чему соответствует. */
   rig?: number[];
+  /**
+   * Подол на ногах: кости [своя, левая сзади, правая сзади, левая спереди, правая спереди] и общая опора p. Ткань ниже опоры
+   * плавно переходит от своей кости к той ноге, над которой висит. Задаётся userData.cling = [4 кости] у меша.
+   */
+  cling?: { bones: number[]; p: [number, number, number] };
 }
 
 function canBake(m: THREE.Mesh): boolean {
@@ -271,13 +276,30 @@ function chainWeights(chain: NonNullable<Part['chain']>, pos: Float32Array, si: 
   }
 }
 
-function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.BufferGeometry {
+/** Веса подола: чем ниже опоры, тем больше ткань слушается ноги своей стороны (перед — колена, зад — голени и пятки). */
+function clingWeights(c: NonNullable<Part['cling']>, pos: Float32Array, si: Uint16Array, sw: Float32Array, from: number, n: number) {
+  const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const [own, bl, br, fl, fr] = c.bones;
+  for (let i = from; i < from + n; i++) {
+    const z = pos[i * 3 + 2] - c.p[2];
+    const k = ss((c.p[1] - pos[i * 3 + 1]) / 0.3) * ss(Math.abs(z) / 0.16);
+    const r = ss((pos[i * 3] - c.p[0] + 0.11) / 0.22);
+    si[i * 4] = own;
+    si[i * 4 + 1] = z < 0 ? bl : fl;
+    si[i * 4 + 2] = z < 0 ? br : fr;
+    sw[i * 4] = 1 - k;
+    sw[i * 4 + 1] = k * (1 - r);
+    sw[i * 4 + 2] = k * r;
+  }
+}
+
+function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = false): THREE.BufferGeometry {
   const key = parts
     .map((p) => {
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
-      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
+      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
-    .join('|') + (withUv ? 'uv' : '') + (char ? 'char' : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
+    .join('|') + (withUv ? 'uv' : '') + (char ? (worn ? 'worn' : 'char') : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
   let g = geoCache.get(key);
   if (g) return acquire(g);
   // Все детали пишутся сразу в общие массивы: без копии и промежуточной геометрии на каждую деталь.
@@ -391,6 +413,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
     }
     if (si && sw) {
       if (p.chain) chainWeights(p.chain, pos, si, sw, v0, all);
+      else if (p.cling) clingWeights(p.cling, pos, si, sw, v0, all);
       else if (p.rig) {
         const I0 = src.attributes.skinIndex.array, W0 = src.attributes.skinWeight.array;
         for (let i = 0; i < all; i++) {
@@ -420,7 +443,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
       if (p.mesh.userData.face) face.push([from, from + n]);
       from += n;
     });
-    shadeAll(pos, nrm, col, pbr, index, face);
+    shadeAll(pos, nrm, col, pbr, index, face, worn);
   }
   g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -441,7 +464,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false): THREE.Buff
 }
 
 /** Затенение тесных мест, пыль у земли и живая неровность цвета у собранного персонажа. */
-function shadeAll(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: Float32Array, index: ArrayLike<number>, face: [number, number][]) {
+function shadeAll(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: Float32Array, index: ArrayLike<number>, face: [number, number][], worn = false) {
   const open = openness(pos, nrm, index);
   for (const [a, b] of face) for (let i = a; i < b; i++) open[i] = 1 - (1 - open[i]) * 0.32;
   for (let i = 0; i < open.length; i++) {
@@ -453,6 +476,33 @@ function shadeAll(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: 
     col[o + 1] *= w * (0.26 + 0.74 * a);
     col[o + 2] *= w * (0.25 + 0.75 * a);
     if (pbr[i * 2 + 1] > 0.3) pbr[i * 2] = Math.min(0.9, pbr[i * 2] + (1 - a) * 0.35 + (w - 1) * -1.2);
+  }
+  if (worn) wear(pos, nrm, col, pbr, index, face);
+}
+
+/**
+ * Потёртости и рисунок формы у героев: кромки лат натёрты до блеска, гребни складок и швы светлее, ложбины темнее,
+ * обувь и подол — в дорожной пыли. Так деталь читается и крупно в таверне, и мелко в бою.
+ */
+function wear(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: Float32Array, index: ArrayLike<number>, face: [number, number][]) {
+  const cr = creases(pos, nrm, index);
+  for (const [a, b] of face) for (let i = a; i < b; i++) cr[i] *= 0.25;
+  for (let i = 0; i < cr.length; i++) {
+    const o = i * 3;
+    const c = cr[i];
+    const metal = pbr[i * 2 + 1] > 0.3;
+    const k = c > 0 ? 1 + c * (metal ? 0.3 : 0.36) : 1 + c * (metal ? 0.42 : 0.55);
+    // Светлая кромка чуть бледнее самой краски, тень в складке — гуще и теплее
+    const l = (col[o] * 0.3 + col[o + 1] * 0.59 + col[o + 2] * 0.11) * k;
+    const s = c > 0 ? c * 0.14 : c * 0.12;
+    for (let e = 0; e < 3; e++) col[o + e] = Math.max(0, col[o + e] * k + (l - col[o + e] * k) * s);
+    if (metal && c > 0) pbr[i * 2] = Math.max(0.16, pbr[i * 2] - c * 0.1);
+    const d = Math.max(0, 1 - pos[o + 1] / 0.3) * 0.22;
+    if (d > 0) {
+      col[o] += (0.2 - col[o]) * d;
+      col[o + 1] += (0.145 - col[o + 1]) * d;
+      col[o + 2] += (0.09 - col[o + 2]) * d;
+    }
   }
 }
 
@@ -493,8 +543,9 @@ function bakeGroup(group: THREE.Object3D) {
  * групп работает как прежде, а вместо 9–25 отрисовок на персонажа остаётся 1–4. Группы, которые
  * прячутся во время игры (крылья ворона, облик зверя, летящий молот — userData.ownMesh или скрытые
  * при склейке), склеиваются по-старому, отдельным мешем внутри группы, чтобы их можно было скрыть.
+ * worn — потёртости и рисунок складок (герои).
  */
-export function bake(root: THREE.Object3D) {
+export function bake(root: THREE.Object3D, worn = false) {
   root.updateWorldMatrix(true, true);
   const bones: THREE.Object3D[] = [root];
   const parts: Part[] = [];
@@ -526,6 +577,12 @@ export function bake(root: THREE.Object3D) {
   for (const p of parts) {
     const rig = p.mesh.userData.bones as THREE.Object3D[] | undefined;
     if (rig && p.mesh.geometry.attributes.skinIndex) p.rig = rig.map((b) => Math.max(0, bones.indexOf(b)));
+    const cling = (p.mesh.userData.cling as THREE.Object3D[] | undefined)?.map((b) => bones.indexOf(b));
+    if (cling?.every((i) => i >= 0)) {
+      const b = p.mesh.userData.cling[0] as THREE.Object3D;
+      p.cling = { bones: [p.bone ?? 0, ...cling], p: pv.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).toArray() };
+      continue;
+    }
     const chain = p.mesh.userData.chain as THREE.Object3D[] | undefined;
     if (!chain) continue;
     const idx = chain.map((b) => bones.indexOf(b));
@@ -536,7 +593,7 @@ export function bake(root: THREE.Object3D) {
     const skeleton = new THREE.Skeleton(bones as THREE.Bone[]);
     // Все детали — одним мешем: фактуры лежат слоями общего массива текстур (charAtlas.ts)
     for (const b of [parts]) {
-      const merged = new THREE.SkinnedMesh(buildGeometry(b, true, true), charMat(true));
+      const merged = new THREE.SkinnedMesh(buildGeometry(b, true, true, worn), charMat(true));
       merged.userData.baked = true;
       merged.userData.skeleton = skeleton;
       merged.raycast = () => {};

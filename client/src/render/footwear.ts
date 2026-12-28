@@ -95,7 +95,7 @@ export function buildBoots(rig: Rig, tpl: string, r: Rarity, out: Built, plain =
     add(foot, out, part(G.cyl(0.071, 0.081, 0.1, 16), col, { pos: [0, 0.0, -0.004 * K], scale: [K * (1 + swell * 6), K, K * (1 + swell * 6)], ...O, map, rough, metal }));
     add(foot, out, part(soleGeo(K, { ...s, len: 0.17, grow: swell - 0.002, h: 0.02, y: -0.08 }), sole, { ...O, rough: 0.8 }));
     if (welt !== undefined) add(foot, out, part(soleGeo(K, { ...s, len: 0.17, grow: swell + 0.001, h: 0.005, y: -0.073 }), welt, { ...O, rough: 0.7 }));
-    if (heel) add(foot, out, part(lathe('heel', [[0.056, -0.5], [0.06, -0.46], [0.052, 0.5]], 14), sole, { pos: [0, -0.112 * K, -0.045 * K], scale: [K, heel * K, K], ...O, rough: 0.8 }));
+    if (heel) add(foot, out, part(lathe('heel2', [[0, -0.5], [0.06, -0.5], [0.065, -0.44], [0.061, 0.3], [0.067, 0.5]], 14), sole, { pos: [0, -0.112 * K, -0.01 * K], scale: [K, heel * K, K], ...O, rough: 0.8 }));
   };
   const ring = (g: THREE.Group, rr: number, y: number, w: number, c: number, m = GT) => add(g, out, part(G.torus(rr, w, Math.PI * 2, 6, 22), c, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], ...O, ...m }));
 

@@ -6,8 +6,8 @@ import { lathe, plate, tube, wrap } from './forge';
 import { fine } from './details';
 import { furRing } from './garments';
 import { FACE } from './face';
-import { add, gem, LEATHER, RANK, shell, type ArmorLook, type Built, type Rig } from './equipment';
-import { buckle, buildCape, emblem, highCollar, pauldron, seat, skirt, strapLoop, STYLE } from './classArmor';
+import { DUMMY, add, gem, LEATHER, RANK, type ArmorLook, type Built, type Rig } from './equipment';
+import { buckle, buildCape, emblem, furCollar, highCollar, pauldron, seat, skirt, strapLoop, STYLE } from './classArmor';
 import { armhole, bodyOf, bump, cached, mix, mul, ringLine, sheet, type AY, type V3 } from './bodywork';
 
 /**
@@ -133,7 +133,7 @@ export function buildScale(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amul
       const m = new THREE.Mesh(rig.torsoMesh.geometry, toon(under, { emissive: under, emissiveIntensity: 0.9 }));
       m.scale.set(1.03, 1, 1.04);
       A(m);
-    } else shell(rig, out, under, { s: [1.03, 1, 1.04], map: grainTex(), rough: 0.9 });
+    } else A(part(B.skin('scunder', { top: 0.755, low: 0.03, off: () => 0.006, nu: 48, nv: 12, rep: [6, 3] }), under, { ...FRONT, map: grainTex(), rough: 0.9 }));
   }
   const id = `${cls}|${rows}`;
   const list = (odd: number) => () => {
@@ -234,6 +234,15 @@ export function buildCoat(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amule
   if (!wolf) {
     // Жилет с полочками, пуговицы, карманчик с цепочкой часов
     A(part(B.skin('vest', { a0: -0.75, a1: 0.75, top: 0.74, low: 0.05, off: (a) => 0.016 + 0.004 * bump(a, 0.03), nu: 18, nv: 12, rep: [1.4, 2] }), vest, { ...FRONT, map: rank >= 1 ? brocadeTex() : cloth, rough: 0.7 }));
+    // Два мыска жилета из-под пояса: между фалдами не видно пустоты
+    if (cls !== 'mage') {
+      const g = new THREE.Group();
+      const vo = { a0: -0.66, a1: 0.66, y0: 0.1, y1: (a: number) => -0.075 - 0.075 * Math.pow(Math.max(0, Math.cos((Math.abs(a) - 0.27) * 3.2)), 1.2) + 0.05 * bump(a, 0.05), flare: 0.035, folds: 0, amp: 0, nu: 40 };
+      g.add(part(B.tail('vestt', { ...vo, off: 0.024, rep: [1.4, 0.8] }), vest, { ...BOTH, map: rank >= 1 ? brocadeTex() : cloth, rough: 0.7 }));
+      g.add(part(B.tail('vesttr', { ...vo, off: 0.027, v0: 0.93, v1: 1.004, rep: [12, 1] }), trim, { ...BOTH, ...TM }));
+      g.userData.hang = 'front';
+      A(g);
+    }
     A(part(B.studs('vestb', Array.from({ length: 5 }, (_, i): AY => [0.02, 0.47 - i * 0.068]), 0.0115, 0.022), trim, { ...FRONT, ...TM }));
   }
   // Полы камзола по торсу: спереди распахнут клином, к поясу сходятся; на спине — встречная складка
@@ -301,7 +310,7 @@ export function buildCoat(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amule
       c.rotation.set(-0.35, a, 0, 'YXZ');
       g.add(c);
     }
-    g.userData.hang = 'side';
+    g.userData.hang = 'skirt';
     A(g);
   }
   // Две пуговицы на поясе сзади и хлястик
@@ -379,43 +388,46 @@ export function buildHarness(rig: Rig, r: Rarity, cls: HeroClass, out: Built, am
   const gr = grainTex();
   // Воин, охотник и гном — с голым торсом; маг, лучник и призыватель — в безрукавке
   const bare = cls === 'warrior' || cls === 'hunter' || cls === 'dwarf';
-  const skin = cls === 'werewolf' ? 0x9a9ea2 : FACE[cls].skin;
+  const skin = rig.dummy ? DUMMY : cls === 'werewolf' ? 0x9a9ea2 : FACE[cls].skin;
   const shirt = mul(S.cloth[r], 0.8);
+  // Голый торс одной лепкой: ключицы, грудные мышцы, рёбра, косые, пресс, широчайшие и хребет (у гнома — круглый живот)
+  const D = cls === 'dwarf';
+  const muscle = (a: number, y: number) => {
+    const x = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+    let o = 0;
+    if (!D) {
+      // Грудь: плоский низ с тенью, ложбинка посередине
+      const pec = bump(x - 0.46, 0.34) * (y > 0.47 ? bump(y - 0.55, 0.09) : bump(y - 0.55, 0.055));
+      o += 0.026 * pec;
+      o -= 0.006 * bump(x, 0.05) * bump(y - 0.5, 0.14);
+      // Пресс: три пары кубиков между прямыми бороздами
+      const ab = bump(y - 0.3, 0.12);
+      o += 0.012 * ab * bump(x - 0.16, 0.085) * Math.pow(Math.abs(Math.cos(((y - 0.42) / 0.082) * Math.PI)), 0.5);
+      o -= 0.006 * ab * bump(x, 0.035);
+      // Зубчатые и косые
+      o += 0.007 * bump(x - 0.95, 0.22) * bump(y - 0.36, 0.09) * Math.pow(Math.abs(Math.sin((y + x * 0.12) * 52)), 0.8);
+      o += 0.008 * bump(x - 0.72, 0.2) * bump(y - 0.17, 0.05);
+    } else {
+      o += 0.016 * bump(x - 0.42, 0.34) * bump(y - 0.55, 0.075);
+      o += 0.014 * bump(x, 0.8) * bump(y - 0.26, 0.12);
+      o -= 0.016 * bump(x, 0.05) * bump(y - 0.24, 0.018);
+    }
+    // Ключицы, спина: хребет, лопатки, широчайшие
+    o += 0.007 * bump(y - (0.675 + x * 0.02), 0.014) * bump(x - 0.5, 0.35);
+    const bx = Math.PI - x;
+    o -= 0.012 * bump(bx, 0.07) * bump(y - 0.38, 0.24);
+    o += 0.016 * bump(bx - 0.5, 0.28) * bump(y - 0.56, 0.1);
+    o += 0.012 * bump(bx - 0.85, 0.3) * bump(y - 0.42, 0.13);
+    o += 0.008 * bump(bx - 0.2, 0.12) * bump(y - 0.22, 0.09);
+    return o;
+  };
+  // Ремни, раскраска и бляхи ложатся по мышцам
+  const MB = bare ? bodyOf(rig, cls, 0, { name: `muscle${D}`, f: (a, y) => 0.013 + muscle(a, y) }) : B;
+  const lift = bare ? 0.02 : 0;
   if (bare) {
-    // Голый торс одной лепкой: ключицы, грудные мышцы, рёбра, косые, пресс, широчайшие и хребет (у гнома — круглый живот)
-    const D = cls === 'dwarf';
-    const muscle = (a: number, y: number) => {
-      const x = Math.abs(a > Math.PI ? a - Math.PI * 2 : a);
-      let o = 0;
-      if (!D) {
-        // Грудь: плоский низ с тенью, ложбинка посередине
-        const pec = bump(x - 0.46, 0.34) * (y > 0.47 ? bump(y - 0.55, 0.09) : bump(y - 0.55, 0.055));
-        o += 0.026 * pec;
-        o -= 0.006 * bump(x, 0.05) * bump(y - 0.5, 0.14);
-        // Пресс: три пары кубиков между прямыми бороздами
-        const ab = bump(y - 0.3, 0.12);
-        o += 0.012 * ab * bump(x - 0.16, 0.085) * Math.pow(Math.abs(Math.cos(((y - 0.42) / 0.082) * Math.PI)), 0.5);
-        o -= 0.006 * ab * bump(x, 0.035);
-        // Зубчатые и косые
-        o += 0.007 * bump(x - 0.95, 0.22) * bump(y - 0.36, 0.09) * Math.pow(Math.abs(Math.sin((y + x * 0.12) * 52)), 0.8);
-        o += 0.008 * bump(x - 0.72, 0.2) * bump(y - 0.17, 0.05);
-      } else {
-        o += 0.016 * bump(x - 0.42, 0.34) * bump(y - 0.55, 0.075);
-        o += 0.014 * bump(x, 0.8) * bump(y - 0.26, 0.12);
-        o -= 0.016 * bump(x, 0.05) * bump(y - 0.24, 0.018);
-      }
-      // Ключицы, спина: хребет, лопатки, широчайшие
-      o += 0.007 * bump(y - (0.675 + x * 0.02), 0.014) * bump(x - 0.5, 0.35);
-      const bx = Math.PI - x;
-      o -= 0.012 * bump(bx, 0.07) * bump(y - 0.38, 0.24);
-      o += 0.016 * bump(bx - 0.5, 0.28) * bump(y - 0.56, 0.1);
-      o += 0.012 * bump(bx - 0.85, 0.3) * bump(y - 0.42, 0.13);
-      o += 0.008 * bump(bx - 0.2, 0.12) * bump(y - 0.22, 0.09);
-      return o;
-    };
-    A(part(B.skin('muscle', { top: 0.79, low: 0.02, off: (a, y) => 0.013 + muscle(a, y), nu: 112, nv: 44 }), skin, { ...FRONT, rough: 0.55 }));
-    if (!D) for (const s of [-1, 1]) A(part(G.sphere(0.0105, 8, 6), mul(skin, 0.72), { pos: B.P(s * 0.56, 0.525, 0.028), scale: [1, 1, 0.5], ...FRONT }));
-    if (D && fine()) A(seat(part(furRing('dwchest2', 0.012, 18, 0.12, 0.032, { arc0: 0, arcLen: Math.PI * 2, flare: 0.9 }), 0xb85e20, { ...FRONT, side: THREE.DoubleSide, map: furTex(), rot: [Math.PI / 2, 0, 0] }), B, 0, 0.52, 0.016));
+    A(part(B.skin('muscle', { top: 0.79, low: 0.02, off: (a, y) => 0.013 + muscle(a, y), nu: 112, nv: 44 }), skin, { ...FRONT, ...(rig.dummy ? { map: clothTex(), rough: 0.9 } : { rough: 0.55 }) }));
+    if (!D && !rig.dummy) for (const s of [-1, 1]) A(part(G.sphere(0.0105, 8, 6), mul(skin, 0.72), { pos: B.P(s * 0.56, 0.525, 0.028), scale: [1, 1, 0.5], ...FRONT }));
+    if (D && fine() && !rig.dummy) A(seat(part(furRing('dwchest2', 0.012, 18, 0.12, 0.032, { arc0: 0, arcLen: Math.PI * 2, flare: 0.9 }), 0xb85e20, { ...FRONT, side: THREE.DoubleSide, map: furTex(), rot: [Math.PI / 2, 0, 0] }), B, 0, 0.52, 0.016));
   } else if (!wolf) {
     // Безрукавка со шнуровкой
     A(part(B.skin('hvest', { top: 0.755, low: 0.04, off: (a, y) => 0.014 + 0.004 * bump(y - 0.24, 0.05) * Math.abs(Math.sin(a * 7)), nu: 64, nv: 14, rep: [4, 2.4] }), shirt, { ...FRONT, map: clothTex(), rough: 0.85 }));
@@ -424,22 +436,24 @@ export function buildHarness(rig: Rig, r: Rarity, cls: HeroClass, out: Built, am
   }
   // Боевая раскраска: косые полосы на груди; у реликвии горит
   const paint = [0x7a2a20, mix(cl, 0x4a8ac0, 0.35), mix(cl, S.glow, 0.45), 0xf4ecd8, 0xff4a1a][rank];
-  if (bare)
+  if (bare && !rig.dummy)
     for (let i = 0; i < 3; i++) {
-      const g = B.strap(`paint${i}`, [[-1.0 + i * 0.12, 0.64 - i * 0.05], [-0.72 + i * 0.12, 0.55 - i * 0.05], [-0.42 + i * 0.1, 0.44 - i * 0.045]], 0.026 - i * 0.003, 0.036, 14);
+      const g = MB.strap(`paint${i}`, [[-1.0 + i * 0.12, 0.64 - i * 0.05], [-0.72 + i * 0.12, 0.55 - i * 0.05], [-0.42 + i * 0.1, 0.44 - i * 0.045]], 0.026 - i * 0.003, 0.003, 14);
       A(rank >= 4 ? new THREE.Mesh(g, toon(paint, { emissive: paint, emissiveIntensity: 0.9 })) : part(g, paint, { ...FRONT, rough: 0.9 }));
     }
   // Ремни крест-накрест вокруг всего тела
   const zz = amulet ? 0.34 : 0.45;
   const cross = (s: number): AY[] => [[s * 1.0, 0.725], [s * 0.55, 0.6], [0, zz], [-s * 0.6, 0.28], [-s * 1.3, 0.17], [-s * 2.1, 0.25], [-s * Math.PI, zz], [-s * 4.0, 0.61], [-s * 5.18, 0.725]];
-  strapLoop(B, T, out, `hx1|${zz}`, cross(1), 0.066, 0.036, lc, rank >= 1 ? tr : 0x8a8f98, GT, 18);
-  strapLoop(B, T, out, `hx2|${zz}`, cross(-1), 0.066, 0.042, lc, rank >= 1 ? tr : 0x8a8f98, GT, 18);
-  if (rank >= 1) for (const s of [-1, 1]) A(seat(buckle(0.055, 0.082, tr, GT), B, s * 0.72, zz + (0.725 - zz) * 0.62, 0.055, -s * 0.85));
+  // У плеча ремень уходит вверх через трапецию
+  const over = (o: number) => (v: number) => o - lift + 0.022 * Math.max(0, 1 - v / 0.09, 1 - (1 - v) / 0.09);
+  strapLoop(MB, T, out, `hx1|${zz}`, cross(1), 0.066, over(0.036), lc, rank >= 1 ? tr : 0x8a8f98, GT, 18);
+  strapLoop(MB, T, out, `hx2|${zz}`, cross(-1), 0.066, over(0.042), lc, rank >= 1 ? tr : 0x8a8f98, GT, 18);
+  if (rank >= 1) for (const s of [-1, 1]) A(seat(buckle(0.055, 0.082, tr, GT), MB, s * 0.72, zz + (0.725 - zz) * 0.62, 0.052 - lift, -s * 0.85));
   // Кольцо в центре со знаком класса
-  A(seat(part(G.torus(0.074, 0.016, Math.PI * 2, 8, 26), rank >= 1 ? st : 0x7a7e84, { ...FRONT, ...M }), B, 0, zz, 0.066));
-  A(seat(part(lathe('hringin', [[0, 0.008], [0.06, 0.006], [0.07, 0]], 22), mul(lc, 0.7), { ...FRONT, rot: [Math.PI / 2, 0, 0], map: gr }), B, 0, zz, 0.058));
-  emblem(S.emblem, B, T, out, zz, 0.72, rank >= 1 ? tr : 0x9aa0a8, cl, S.glow, GT, rank, 0.078);
-  A(seat(part(G.torus(0.058, 0.013, Math.PI * 2, 8, 22), rank >= 1 ? st : 0x7a7e84, { ...FRONT, ...M }), B, Math.PI, zz, 0.052));
+  A(seat(part(G.torus(0.074, 0.016, Math.PI * 2, 8, 26), rank >= 1 ? st : 0x7a7e84, { ...FRONT, ...M }), MB, 0, zz, 0.066 - lift));
+  A(seat(part(lathe('hringin', [[0, 0.008], [0.06, 0.006], [0.07, 0]], 22), mul(lc, 0.7), { ...FRONT, rot: [Math.PI / 2, 0, 0], map: gr }), MB, 0, zz, 0.058 - lift));
+  emblem(S.emblem, MB, T, out, zz, 0.72, rank >= 1 ? tr : 0x9aa0a8, cl, S.glow, GT, rank, 0.078 - lift);
+  A(seat(part(G.torus(0.058, 0.013, Math.PI * 2, 8, 22), rank >= 1 ? st : 0x7a7e84, { ...FRONT, ...M }), MB, Math.PI, zz, 0.052 - lift));
   // Чемпионский пояс: широкая кожа, круглая бляха, малые бляхи по бокам, цепь
   const by = cls === 'mage' ? 0.17 : 0.085;
   A(part(B.skin('hbelt', { top: by + 0.085, low: by - 0.085, off: (_a, _y, v) => (v < 0.01 || v > 0.99 ? 0.008 : 0.034 + 0.012 * Math.sin(v * Math.PI)), nv: 8, rep: [6, 0.7] }), lc, { ...FRONT, map: lt, rough: 0.6 }));
@@ -492,7 +506,7 @@ export function buildHarness(rig: Rig, r: Rarity, cls: HeroClass, out: Built, am
   if (rank >= 3) {
     // Шкура на плечах, как мантия, и плащ-шкура за спиной
     const fc = rank >= 4 ? 0x5a1a14 : 0xf0e4cc;
-    if (!wolf) for (const [y, R, l, sd] of [[0.77, 0.16, 0.17, 3], [0.72, 0.24, 0.2, 6]] as const) A(part(furRing(`hmantle${sd}`, R, fine() ? 26 : 14, l, 0.075, { flare: 0.7, zScale: 0.9, seed: sd }), sd === 3 ? mul(fc, 0.9) : fc, { pos: [0, y, 0], ...FRONT, map: furTex() }));
+    if (!wolf) furCollar(T, out, fc, cls === 'dwarf' ? 1.42 : 1.28);
     if (cls !== 'dwarf' && cls !== 'hunter') {
       // Шкура зверя: от плеч расширяется, края и низ — клочьями, внизу лапы и хвост
       const nk = fine() ? 60 : 24;
@@ -512,5 +526,5 @@ export function buildHarness(rig: Rig, r: Rarity, cls: HeroClass, out: Built, am
       A(hide);
     }
   }
-  return { torso: bare ? skin : shirt, sleeve: bare ? skin : cls === 'mage' || cls === 'summoner' ? shirt : skin, metal: false, sleeveMap: bare ? undefined : clothTex(), keep: wolf };
+  return { torso: bare ? skin : shirt, sleeve: bare ? skin : cls === 'mage' || cls === 'summoner' ? shirt : skin, metal: false, sleeveMap: bare && !rig.dummy ? undefined : clothTex(), keep: wolf };
 }

@@ -285,6 +285,43 @@ const at = (F: Form, a: number, u: number): Pt => {
   return [Math.cos(a) * R, Math.sin(a) * R];
 };
 
+/** Рыцарский щит воина без оружия из лавки: выпуклый, поле в четверть (золотое и красное), крест-паттэ с кантом, стальной обод на заклёпках. */
+export function buildShield(g: THREE.Group, out?: Built) {
+  const F = HEATER;
+  const put = (o: THREE.Object3D) => (out ? add(g, out, o) : g.add(o));
+  const STEEL = { outline: false as const, metal: 0.82, rough: 0.28, map: metalTex() };
+  const PAINT = { outline: false as const, rough: 0.5, metal: 0.08 };
+  const LT = { outline: false as const, map: leatherTex(), rough: 0.8 };
+  put(part(skin(F, { back: true, lift: -0.03 }), 0x8a5a34, { outline: false, map: woodTex(), rough: 0.85 }));
+  put(part(tube('wsgrip', [[-0.062, 0.175, -0.045], [-0.062, 0.155, -0.088], [-0.062, 0.05, -0.097], [-0.062, -0.055, -0.088], [-0.062, -0.075, -0.045]], 0.02, 0.02, 7, 14), 0x4a2a18, LT));
+  put(part(tube('wsstrap', [[-0.2, 0.17, -0.04], [-0.2, 0.165, -0.13], [-0.2, 0.115, -0.2], [-0.2, 0.05, -0.215], [-0.2, -0.015, -0.2], [-0.2, -0.065, -0.13], [-0.2, -0.07, -0.04]], 0.012, 0.012, 6, 18, 2.4), 0x4a2a18, { ...LT, pos: [0, 0, -0.03] }));
+  put(part(rim(F, 'kband', band(0.034, 0.022)), 0xb9c2ca, { ...STEEL, outline: 0.02 }));
+  // Четверти: золото и киноварь, между ними тонкий стальной крест-шов
+  for (let q = 0; q < 4; q++) put(part(skin(F, { a0: (q * Math.PI) / 2, a1: ((q + 1) * Math.PI) / 2 }), q % 2 ? 0xe3b545 : 0xb93424, PAINT));
+  const z = F.f;
+  // Крест: кремовый кант и тёмно-красное поле, выпуклый
+  const arms: [number, number, number][] = [[0, 1, 0.245], [0, -1, 0.3], [1, 0, 0.215], [-1, 0, 0.215]];
+  for (const [i, [dx, dy, l]] of arms.entries()) {
+    const c: Pt = [0, 0.03];
+    const e = (k: number): Pt => [c[0] + dx * (l + k), c[1] + dy * (l + k)];
+    put(part(strip(F, `kcrb${i}`, [c, e(0.012)], (u) => 0.104 + 0.128 * u ** 1.7, 0.009, 0.002), 0xf0e2bd, PAINT));
+    put(part(strip(F, `kcr${i}`, [c, e(0)], (u) => 0.074 + 0.128 * u ** 1.7, 0.013, 0.006), 0x8f2118, PAINT));
+  }
+  if (!fine()) return;
+  put(part(rim(F, 'kinner', [[-0.006, 0], [-0.003, 0.008], [0.003, 0.008], [0.006, 0]], 0.885), 0xd8b050, { outline: false, metal: 0.85, rough: 0.3 }));
+  // Умбон-розетка в середине креста
+  put(part(lathe('kboss', [[0, 0.036], [0.02, 0.034], [0.036, 0.022], [0.044, 0.01], [0.062, 0.008], [0.068, 0]], 20), 0xd8b050, { pos: [0, 0.03, z(0, 0.03) + 0.014], rot: [Math.PI / 2, 0, 0], outline: false, metal: 0.88, rough: 0.27 }));
+  for (let i = 0; i < 18; i++) {
+    const a = -Math.PI / 2 + ((i + 0.5) / 18) * TAU;
+    const [x, y] = at(F, a, 0.958);
+    put(part(G.sphere(0.0115, 7, 5), 0xe6ebef, { pos: [x, y, z(x, y) + 0.02], scale: [1, 1, 0.7], outline: false, metal: 0.85, rough: 0.25 }));
+  }
+  // Зарубки боёв: светлые сколы краски
+  for (const [i, pts] of ([[[0.1, 0.25], [0.19, 0.17]], [[-0.2, -0.02], [-0.13, -0.09]], [[0.12, -0.17], [0.17, -0.13]]] as Pt[][]).entries()) put(part(strip(F, `kscar${i}`, pts, (u) => 0.012 * Math.sin(Math.PI * (0.1 + u * 0.85)), 0.0015, 0.003), 0xd9c39a, { outline: false, rough: 0.8 }));
+  for (const y of [0.24, -0.16]) put(part(G.box(0.44, 0.042, 0.014), 0x6a6e74, { pos: [0, y, z(0.12, y) - 0.036], outline: false, metal: 0.75, rough: 0.4 }));
+  for (const [x, y] of [[-0.062, 0.19], [-0.062, -0.09], [-0.2, 0.185], [-0.2, -0.085]]) put(part(G.sphere(0.013, 7, 5), 0xc9a24a, { pos: [x, y, z(x, y) - 0.036], outline: false, metal: 0.9, rough: 0.3 }));
+}
+
 /** Щит под оружие tpl его редкости. false — для такого оружия своего щита нет. */
 export function buildWarShield(g: THREE.Group, tpl: string, r: Rarity, out: Built): boolean {
   const F = { sword: HEATER, axe: ROUND, hammer: PAVISE, spear: KITE, flail: STAR }[tpl];

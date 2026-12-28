@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceOut, smoothNormals } from './anatomy';
+import { noise3 } from './sculpt';
 import { DETAIL, seg } from './detail';
 
 /**
@@ -101,17 +102,19 @@ export function clothLimb(rTop: number, rBot: number, len: number, o: ClothOpts 
 /** Подошва по контуру стопы с округлым носком. grow — рант шире верха, h — толщина. */
 export function soleGeo(size = 1, o: { toe?: number; pointy?: number; grow?: number; h?: number; y?: number; len?: number } = {}): THREE.BufferGeometry {
   const { toe = 1, pointy = 0, grow = 0, h = 0.022, y = -0.078, len = 0.2 } = o;
-  return cached(`sole|${size}|${toe}|${pointy}|${grow}|${h}|${y}|${len}`, () => {
+  return cached(`sole2|${size}|${toe}|${pointy}|${grow}|${h}|${y}|${len}`, () => {
     const s = size;
     const sh = new THREE.Shape();
     const L0 = -(len < 0.2 ? 0.062 : 0.085) * s - grow * s, L1 = (len + pointy * 0.04) * s * toe + grow * s, W = (0.062 + grow) * s;
-    sh.moveTo(-W * 0.85, L0);
-    sh.quadraticCurveTo(0, L0 - 0.025 * s, W * 0.85, L0);
-    sh.lineTo(W, L1 * 0.45);
-    sh.quadraticCurveTo(W * 1.05, L1 * 0.85, pointy ? W * 0.2 : W * 0.55, L1);
-    sh.quadraticCurveTo(0, L1 + (pointy ? 0.03 : 0.012) * s, pointy ? -W * 0.2 : -W * 0.55, L1);
-    sh.quadraticCurveTo(-W * 1.05, L1 * 0.85, -W, L1 * 0.45);
-    sh.lineTo(-W * 0.85, L0);
+    // Пятка — полукруг по заднику, дальше к плюсне подошва чуть шире
+    const R = -L0 + 0.012 * s;
+    sh.moveTo(-R, -0.002 * s);
+    sh.absarc(0, -0.002 * s, R, Math.PI, Math.PI * 2, false);
+    sh.quadraticCurveTo(W * 0.98, L1 * 0.25, W, L1 * 0.45);
+    sh.quadraticCurveTo(W * 1.02, L1 * 0.88, pointy ? W * 0.2 : W * 0.46, L1);
+    sh.quadraticCurveTo(0, L1 + (pointy ? 0.03 : 0.012) * s, pointy ? -W * 0.2 : -W * 0.46, L1);
+    sh.quadraticCurveTo(-W * 1.02, L1 * 0.88, -W, L1 * 0.45);
+    sh.quadraticCurveTo(-W * 0.98, L1 * 0.25, -R, -0.002 * s);
     const g = new THREE.ExtrudeGeometry(sh, { depth: h * s, bevelEnabled: true, bevelThickness: 0.004 * s, bevelSize: 0.004 * s, bevelSegments: 1, curveSegments: DETAIL.level >= 2 ? 8 : 4 });
     g.rotateX(Math.PI / 2).translate(0, y * s, 0);
     return g;
@@ -133,7 +136,7 @@ export function vampPoint(s: number, a: number, z: number, off: number, toe = 1,
 /** Полоса поперёк стопы по форме башмака (лама сабатона, ремешок, накладной носок): от z0 к z1, отступ растёт к носку. */
 export function vampBand(s: number, z0: number, z1: number, o0: number, o1: number, o: { toe?: number; pointy?: number; arc?: number; nv?: number; rep?: [number, number] } = {}): THREE.BufferGeometry {
   const { toe = 1, pointy = 0, arc = 1.95, nv = 3, rep = [1, 1] } = o;
-  return cached(`vband|${s}|${z0}|${z1}|${o0}|${o1}|${toe}|${pointy}|${arc}|${nv}`, () => {
+  return cached(`vband2|${s}|${z0}|${z1}|${o0}|${o1}|${toe}|${pointy}|${arc}|${nv}`, () => {
     const nu = DETAIL.level >= 2 ? 16 : 8;
     const pos: number[] = [];
     const uv: number[] = [];
@@ -149,6 +152,16 @@ export function vampBand(s: number, z0: number, z1: number, o0: number, o1: numb
         const a = j * (nu + 1) + i;
         idx.push(a, a + nu + 1, a + 1, a + 1, a + nu + 1, a + nu + 2);
       }
+    // Самый кончик носка закрыт: иначе на нём остаётся дырочка
+    if (z1 >= (0.03 + 0.075 * (2.1 + pointy * 0.6) * toe) * s * 0.99) {
+      const c = pos.length / 3;
+      const last = nv * (nu + 1);
+      let y = 0;
+      for (let i = 0; i <= nu; i++) y += pos[(last + i) * 3 + 1] / (nu + 1);
+      pos.push(0, y, z1 + 0.0015 * s);
+      uv.push(0.5 * rep[0], rep[1]);
+      for (let i = 0; i < nu; i++) idx.push(last + i, c, last + i + 1);
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -159,37 +172,64 @@ export function vampBand(s: number, z0: number, z1: number, o0: number, o1: numb
 }
 
 /**
- * Сапог от лодыжки (y = 0): носок с подъёмом, пятка с каблуком, подошва с рантом шире верха.
- * Верх — сфера, вытянутая вперёд и сплюснутая снизу; подошва — выдавленный контур стопы.
+ * Сапог от лодыжки (y = 0): верх по колодке со складками на сгибе, накладной носок и задник, рант, подошва по стопе и
+ * каблук. Одна форма, цвета частей — в вершинах (подошва темнее, рант светлее верха).
  */
 export function bootGeo(size = 1, o: { toe?: number; heel?: boolean; pointy?: number } = {}): THREE.BufferGeometry {
   const { toe = 1, heel = true, pointy = 0 } = o;
-  return cached(`boot|${size}|${toe}|${heel}|${pointy}`, () => {
+  return cached(`boot5|${size}|${toe}|${heel}|${pointy}`, () => {
     const s = size;
+    const hi = DETAIL.level >= 2;
     const parts: THREE.BufferGeometry[] = [];
-    // Верх: вытянутая капля, носок ниже и площе
-    const up = new THREE.SphereGeometry(0.075 * s, seg(16), seg(10));
-    const p = up.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      let x = p.getX(i);
-      let y = p.getY(i);
-      let z = p.getZ(i);
-      const fz = Math.max(0, z) / (0.075 * s);
-      z = z >= 0 ? z * (2.1 + pointy * 0.6) * toe : z * 1.05;
-      y = y * (1 - 0.35 * fz);
-      if (y < -0.04 * s) y = -0.04 * s + (y + 0.04 * s) * 0.3;
-      x *= 1 - 0.12 * fz * fz - pointy * 0.25 * fz * fz;
-      p.setXYZ(i, x, y, z);
+    const push = (src: THREE.BufferGeometry, k: number, warm = 1) => {
+      let g = src.clone();
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const n = g.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      const old = g.attributes.color as THREE.BufferAttribute | undefined;
+      for (let i = 0; i < n; i++) {
+        const q = old ? old.getX(i) : 1;
+        col[i * 3] = k * q * warm;
+        col[i * 3 + 1] = k * q;
+        col[i * 3 + 2] = k * q;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) g.deleteAttribute(name);
+      if (g.index) g = g.toNonIndexed();
+      parts.push(g);
+    };
+    const sh = { toe, pointy };
+    const tip = (0.03 + 0.075 * (2.1 + pointy * 0.6) * toe) * s * 0.999;
+    // Верх: складки поперёк подъёма там, где стопа сгибается
+    const up = vampBand(s, -0.047 * s, tip, 0.003, 0.003, { ...sh, arc: Math.PI, nv: hi ? 20 : 7, rep: [1.4, 1.6] }).clone();
+    if (hi) {
+      const p = up.attributes.position;
+      const c: number[] = [];
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const f = Math.exp(-(((z - 0.075 * s) / (0.035 * s)) ** 2)) * Math.max(0, Math.min(1, (y + 0.055 * s) / (0.04 * s)));
+        const w = Math.sin((z / s) * 330 + (x / s) * 22);
+        p.setY(i, y + w * 0.0024 * s * f);
+        const q = 1 - 0.28 * f * Math.max(0, -w);
+        c.push(q, q, q);
+      }
+      up.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+      smoothNormals(up);
     }
-    up.translate(0, -0.035 * s, 0.03 * s);
-    parts.push(up.toNonIndexed());
-    // Голенище-манжета у щиколотки
-    parts.push(new THREE.CylinderGeometry(0.07 * s, 0.078 * s, 0.1 * s, seg(14), 1).translate(0, 0.0, -0.005 * s).toNonIndexed());
-    const sole = soleGeo(s, { toe, pointy });
-    parts.push(sole.index ? sole.toNonIndexed() : sole);
-    if (heel) parts.push(new THREE.BoxGeometry(0.1 * s, 0.032 * s, 0.075 * s).translate(0, -0.097 * s, -0.045 * s).toNonIndexed());
-    const g = mergeGeometries(parts.map((x) => { x.deleteAttribute('uv'); return x; }))!;
-    smoothNormals(g);
+    push(up, 1);
+    push(new THREE.CylinderGeometry(0.0715 * s, 0.081 * s, 0.1 * s, seg(16), 1, true).translate(0, 0, -0.004 * s), 1);
+    if (hi) {
+      // Накладной носок, задник и полоса шва между ними
+      push(vampBand(s, 0.118 * s, tip, 0.0075, 0.005, { ...sh, arc: 2.25, nv: 6 }), 0.84);
+      push(vampBand(s, 0.112 * s, 0.119 * s, 0.0085, 0.0085, { ...sh, arc: 2.25, nv: 1 }), 0.6);
+      push(vampBand(s, -0.0465 * s, -0.004 * s, 0.006, 0.0065, { ...sh, arc: Math.PI, nv: 5 }), 0.8);
+    }
+    push(soleGeo(s, { toe, pointy, len: 0.17, grow: 0.0045, h: 0.007, y: -0.0725 }), 0.95, 1.1);
+    push(soleGeo(s, { toe, pointy, len: 0.17, grow: 0.002, h: 0.02, y: -0.08 }), 0.36);
+    if (heel) push(new THREE.LatheGeometry([[0, -0.126], [0.058, -0.126], [0.064, -0.12], [0.062, -0.1], [0.067, -0.092]].map(([x, y]) => new THREE.Vector2(x * s, y * s)), seg(12)).translate(0, 0, -0.008 * s), 0.36);
+    const g = mergeGeometries(parts)!;
+    g.userData.tinted = true;
     return g;
   });
 }
@@ -296,36 +336,53 @@ export function lipsGeo(w = 0.11, full = 1, smile = 0): THREE.BufferGeometry {
 }
 
 /**
- * Перо: изогнутое опахало с зубчатым краем (бородки расходятся), стержень по середине. Растёт из основания
- * (0,0,0) вверх по +y, выгнуто к +z. split — сколько надрезов по краю.
+ * Перо: изогнутое опахало с округлым концом, местами надорванное (бородки расходятся клиньями), стержень валиком. Растёт из
+ * основания (0,0,0) вверх по +y, выгнуто к +z. split — сколько надрывов по краю. Развёртка — под фактуру `plumeTex`; в вершинах — тон:
+ * пух у основания светлее, кончик темнее, кромка с отливом.
  */
 export function featherGeo(len: number, w: number, curl = 0.15, split = 5): THREE.BufferGeometry {
   return cached(`feather|${len}|${w}|${curl}|${split}`, () => {
-    const segs = DETAIL.level >= 2 ? 14 : 7;
-    const across = 4;
+    const hi = DETAIL.level >= 2;
+    const segs = DETAIL.level >= 3 ? Math.round(Math.min(16, Math.max(9, 6 + len * 24))) : hi ? Math.round(Math.min(13, Math.max(8, 5 + len * 18))) : 7;
+    const across = hi && w > 0.045 ? 6 : 4;
     const pos: number[] = [];
+    const uv: number[] = [];
+    const col: number[] = [];
     const idx: number[] = [];
+    const sd = Math.round(len * 977 + w * 3571);
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      // Ширина: узко у основания, шире к середине, острый кончик; надрезы по краю
-      let half = w * Math.sin(Math.min(1, t * 1.15) * Math.PI) ** 0.7;
-      if (DETAIL.level >= 2) half *= 1 - 0.28 * Math.max(0, Math.sin(t * split * Math.PI * 2)) * t;
+      // Узкий очин, быстро расходится в опахало, ровные бока и скруглённый конец с лёгким остриём
+      const open = Math.min(1, Math.max(0, (t - 0.02) / 0.26));
+      const end = Math.max(0, (t - 0.5) / 0.5);
+      const half = w * (0.12 + 0.88 * Math.sin(open * Math.PI * 0.5) ** 0.8) * Math.sqrt(Math.max(0, 1 - end ** 2.6)) * (0.9 + 0.1 * t);
       const y = t * len;
       const z = curl * len * t * t;
       for (let j = 0; j <= across; j++) {
-        const u = j / across - 0.5;
-        // Опахало прогнуто: края назад, бородки скошены к кончику
-        pos.push(u * 2 * half, y + Math.abs(u) * half * 0.6, z - u * u * half * 0.9);
+        const u = (j / across) * 2 - 1;
+        const e = Math.abs(u);
+        // Надрывы: у края опахало местами уходит внутрь клином, у левого и правого края — в разных местах
+        const q = t * split + (u < 0 ? 0.37 : 0) + hash(sd) * 2;
+        const cut = hi && split ? Math.max(0, 1 - ((q - Math.floor(q)) / 0.34)) * e * e * (t > 0.12 && t < 0.92 ? 0.34 : 0) * (0.4 + 0.6 * hash(sd + Math.floor(q) * 3 + (u < 0 ? 1 : 0))) : 0;
+        const x = u * half * (1 - cut);
+        // Опахало прогнуто крышей от стержня, бородки скошены к кончику
+        pos.push(x, y + e * half * 0.55, z - e ** 1.4 * half * 0.3 + (e < 0.01 ? half * 0.1 * (1 - t) : 0));
+        uv.push(0.5 + u * 0.47, 0.02 + t * 0.95);
+        const k = (0.92 + 0.12 * (1 - t)) * (1 - 0.34 * THREE.MathUtils.smoothstep(t, 0.62, 1)) * (e < 0.01 ? 1.12 : 1 - 0.1 * e) * (t < 0.1 ? 0.75 + t * 2.5 : 1);
+        col.push(k, k, k);
       }
     }
+    const W = across + 1;
     for (let i = 0; i < segs; i++)
       for (let j = 0; j < across; j++) {
-        const a = i * (across + 1) + j;
-        const b = a + across + 1;
+        const a = i * W + j;
+        const b = a + W;
         idx.push(a, b, a + 1, b, b + 1, a + 1);
       }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     smoothNormals(g);
     const back = g.clone();
@@ -336,9 +393,128 @@ export function featherGeo(len: number, w: number, curl = 0.15, split = 5): THRE
       bi[i + 2] = t;
     }
     const bn = back.attributes.normal;
-    for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
+    const bc = back.attributes.color;
+    for (let i = 0; i < bn.count; i++) {
+      bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
+      bc.setXYZ(i, bc.getX(i) * 0.72, bc.getY(i) * 0.72, bc.getZ(i) * 0.72);
+    }
     back.translate(0, 0, -0.003);
-    return mergeGeometries([g.toNonIndexed(), back.toNonIndexed()])!;
+    const out = mergeGeometries([g.toNonIndexed(), back.toNonIndexed()])!;
+    out.userData.tinted = true;
+    return out;
+  });
+}
+
+/**
+ * Страусовое перо вдоль изогнутого стержня pts: широкое мягкое опахало перекинуто через стержень, края поникают и распадаются на
+ * длинные бородки. up — куда смотрит верх пера в начале, w — полуширина, fan — разворот вокруг стержня. Развёртка — под `plumeTex`.
+ */
+export function ostrich(key: string, pts: [number, number, number][], w: number, up: [number, number, number] = [0, 0, 1], seed = 1): THREE.BufferGeometry {
+  return cached(`ostrich|${key}|${w}|${seed}`, () => {
+    const hi = DETAIL.level >= 2;
+    const n = hi ? 52 : 18;
+    const m = hi ? 12 : 6;
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const nrm = new THREE.Vector3(...up).normalize();
+    const c = new THREE.Vector3(), t0 = new THREE.Vector3(), side = new THREE.Vector3();
+    for (const face of [0, 1]) {
+      nrm.set(...up).normalize();
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        curve.getPointAt(t, c);
+        curve.getTangentAt(t, t0);
+        nrm.addScaledVector(t0, -nrm.dot(t0)).normalize();
+        side.crossVectors(nrm, t0).normalize();
+        // Пышнее всего ближе к концу, конец круглый
+        const half = w * (0.25 + 0.75 * Math.sin(Math.min(1, t / 0.45) * Math.PI * 0.5)) * Math.sqrt(Math.max(0.0005, 1 - Math.max(0, (t - 0.72) / 0.28) ** 2.2));
+        for (let j = 0; j <= m; j++) {
+          const u = (j / m) * 2 - 1;
+          const e = Math.abs(u);
+          // Бородки: у края перо распадается на пряди разной длины
+          const h1 = hash(seed * 31 + i * 7 + (u < 0 ? 3 : 0)), h2 = hash(seed * 17 + Math.floor(i / 3) * 5 + (u < 0 ? 1 : 0));
+          const fray = e > 0.99 ? 0.74 + 0.4 * h1 : e > 0.8 ? 0.9 + 0.12 * h2 : 1;
+          const ang = u * 1.32;
+          const r = half * fray;
+          const x = Math.sin(ang) * r * 0.86;
+          const y = -(1 - Math.cos(ang)) * r * 0.95 + (face ? -0.012 : 0) + (e > 0.3 && e < 0.95 ? (h2 - 0.5) * 0.014 : 0);
+          // Бородки скошены к концу пера
+          const f = e * half * 0.5;
+          pos.push(c.x + side.x * x + nrm.x * y + t0.x * f, c.y + side.y * x + nrm.y * y + t0.y * f, c.z + side.z * x + nrm.z * y + t0.z * f);
+          uv.push(0.5 + u * 0.49, 0.02 + t * 1.9);
+          const k = (e < 0.05 ? 1.1 : 0.74 + 0.36 * e) * (0.72 + 0.32 * Math.min(1, t * 2.2)) * (0.9 + 0.2 * h2) * (face ? 0.6 : 1);
+          col.push(k, k, k);
+        }
+      }
+    }
+    const W = m + 1;
+    for (const face of [0, 1])
+      for (let i = 0; i < n; i++)
+        for (let j = 0; j < m; j++) {
+          const q = face * (n + 1) * W + i * W + j;
+          if (face) idx.push(q, q + W, q + 1, q + 1, q + W, q + W + 1);
+          else idx.push(q, q + 1, q + W, q + W, q + 1, q + W + 1);
+        }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // Лицом туда, куда смотрит верх пера
+    const v = new THREE.Vector3().fromBufferAttribute(g.attributes.normal, Math.floor(n / 2) * W + m / 2);
+    curve.getTangentAt(0.5, t0);
+    nrm.set(...up).addScaledVector(t0, -new THREE.Vector3(...up).dot(t0));
+    if (v.dot(nrm) < 0) {
+      for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+      g.setIndex(idx);
+      g.computeVertexNormals();
+    }
+    g.userData.tinted = true;
+    return g;
+  });
+}
+
+/**
+ * Мятая ткань: заломы поверх готовой формы — острые гребни и мягкие впадины по шуму, впадины темнее. f — сила в точке (по умолчанию
+ * одинаковая). Нормали пересчитываются, развёртка прежняя.
+ */
+export function crumpled(key: string, src: THREE.BufferGeometry, amp: number, freq: [number, number, number], f: (x: number, y: number, z: number) => number = () => 1): THREE.BufferGeometry {
+  if (DETAIL.level < 2) return src;
+  return cached(`crumple|${key}|${amp}|${freq}`, () => {
+    const g = src.clone();
+    smoothNormals(g);
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    const old = g.attributes.color as THREE.BufferAttribute | undefined;
+    const col: number[] = [];
+    // Вершины шва стоят в одном месте: сдвигаются вместе, иначе шов расходится
+    const met = new Map<string, number>();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const key = `${Math.round(x * 2000 + 0.13)},${Math.round(y * 2000 + 0.13)},${Math.round(z * 2000 + 0.13)}`;
+      const twin = met.get(key);
+      if (twin !== undefined) {
+        p.setXYZ(i, p.getX(twin), p.getY(twin), p.getZ(twin));
+        col.push(col[twin * 3], col[twin * 3 + 1], col[twin * 3 + 2]);
+        continue;
+      }
+      met.set(key, i);
+      const w = 0.25 * noise3(x * 3.1 + 4, y * 3.1, z * 3.1);
+      const q = 1 - 2 * Math.abs(noise3(x * freq[0] + w, y * freq[1] + w * 2, z * freq[2]));
+      const k = f(x, y, z);
+      const d = q * amp * k;
+      p.setXYZ(i, x + n.getX(i) * d, y + n.getY(i) * d, z + n.getZ(i) * d);
+      const c = 1 - 0.3 * Math.max(0, 0.2 - q) * Math.min(1, k);
+      col.push(old ? old.getX(i) * c : c, old ? old.getY(i) * c : c, old ? old.getZ(i) * c : c);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    smoothNormals(g);
+    g.userData.tinted = true;
+    return g;
   });
 }
 
@@ -348,6 +524,8 @@ export interface LockSpec {
   facing: [number, number, number];
   w: number;
   thick?: number;
+  /** Ширина у корня в долях полной: линия роста волос — широкие корни, иначе выходит пила. */
+  root?: number;
 }
 
 interface LockOut {
@@ -366,11 +544,13 @@ function pushLock(o: LockOut, spec: LockSpec, segs: number, seed: number) {
   const face = new THREE.Vector3(...spec.facing).normalize();
   const thick = spec.thick ?? 0.6;
   const hi = DETAIL.level >= 2;
-  const across = hi ? 6 : 3;
+  // Лицевая сторона прорезана бороздками, изнанка плоская — её почти не видно, ей хватает двух полос
+  const across = [hi ? (DETAIL.level === 2 && spec.w < 0.05 ? 4 : 6) : 3, hi ? 2 : 1];
   const base = o.pos.length / 3;
-  const R = across + 1;
+  const R = across[0] + across[1] + 2;
   const len = curve.getLength();
   const tone = 0.93 + 0.14 * hash(seed * 7 + 3);
+  const rt = spec.root ?? 0.14;
   const u0 = hash(seed * 13 + 1);
   const c = new THREE.Vector3();
   const tg = new THREE.Vector3();
@@ -384,29 +564,28 @@ function pushLock(o: LockOut, spec: LockSpec, segs: number, seed: number) {
     if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
     side.normalize();
     nrm.crossVectors(side, tg).normalize();
-    const half = spec.w * (0.14 + 0.86 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) * Math.max(0.02, 1 - t ** 1.9) ** 0.85;
+    const half = spec.w * (rt + (1 - rt) * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) * Math.max(0.02, 1 - t ** 1.9) ** 0.85;
     for (const back of [0, 1])
-      for (let j = 0; j <= across; j++) {
-        const u = j / across - 0.5;
+      for (let j = 0; j <= across[back]; j++) {
+        const u = j / across[back] - 0.5;
         const bow = 1 - 4 * u * u;
         // Жгутики: бороздки вдоль пряди, у кончика сходятся
-        const groove = hi && j % 2 === 0 && j > 0 && j < across ? -0.16 * (1 - t * 0.6) : 0;
+        const groove = !back && hi && j % 2 === 0 && j > 0 && j < across[0] ? -0.16 * (1 - t * 0.6) : 0;
         const h = back ? bow * half * thick * 0.12 - half * 0.3 : (bow + groove) * half * thick - half * 0.25;
         o.pos.push(c.x + side.x * u * 2 * half + nrm.x * h, c.y + side.y * u * 2 * half + nrm.y * h, c.z + side.z * u * 2 * half + nrm.z * h);
-        o.uv.push(u0 + (j / across) * Math.max(0.12, spec.w * 2.4), 1 - t * len * 1.6);
+        o.uv.push(u0 + (j / across[back]) * Math.max(0.12, spec.w * 2.4), 1 - t * len * 1.6);
         const k = tone * (0.8 + 0.32 * Math.min(1, t * 1.8)) * (back ? 0.62 : 1 + groove * 1.1) * (0.86 + 0.14 * bow);
         o.col.push(k, k, k);
       }
   }
-  for (let i = 0; i < segs; i++)
-    for (let j = 0; j < across; j++) {
-      const a = base + i * R * 2 + j;
-      const n = a + R * 2;
-      o.idx.push(a, n, a + 1, n, n + 1, a + 1);
-      const A = a + R;
-      const N = n + R;
-      o.idx.push(A, A + 1, N, N, A + 1, N + 1);
+  for (let i = 0; i < segs; i++) {
+    const row = base + i * R;
+    for (let j = 0; j < across[0]; j++) o.idx.push(row + j, row + R + j, row + j + 1, row + R + j, row + R + j + 1, row + j + 1);
+    for (let j = 0; j < across[1]; j++) {
+      const A = row + across[0] + 1 + j;
+      o.idx.push(A, A + 1, A + R, A + R, A + 1, A + R + 1);
     }
+  }
 }
 
 /** Пучок прядей одной геометрией (волосы, борода, шерсть, грива). В вершинах — тон пряди (корень темнее). */
@@ -414,7 +593,12 @@ export function lockBundle(key: string, specs: LockSpec[]): THREE.BufferGeometry
   return cached(`bundle|${key}`, () => {
     const segs = DETAIL.level >= 3 ? 9 : DETAIL.level === 2 ? 7 : 4;
     const o: LockOut = { pos: [], uv: [], col: [], idx: [] };
-    specs.forEach((s, i) => pushLock(o, s, segs, i));
+    // Короткому клоку хватает меньше колен: изгиб тот же, а мех не весит как всё остальное вместе
+    specs.forEach((s, i) => {
+      let l = 0;
+      for (let j = 1; j < s.pts.length; j++) l += Math.hypot(s.pts[j][0] - s.pts[j - 1][0], s.pts[j][1] - s.pts[j - 1][1], s.pts[j][2] - s.pts[j - 1][2]);
+      pushLock(o, s, DETAIL.level === 2 && l < 0.22 ? 5 : segs, i);
+    });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));

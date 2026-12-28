@@ -4,9 +4,11 @@ import { add, gem, PTRIM, RANK, STEEL, type Built, type GearPal } from './equipm
 import { braid, fine, rivetRing } from './details';
 import { DETAIL } from './detail';
 import { block, lathe, plate, tube } from './forge';
-import { FACE, headGeo, hoodGeo, hoodPoint, hoodRim, skinAt, wolfHeadGeo, type HoodSpec } from './face';
-import { clipTris, featherGeo, lockBundle, type LockSpec } from './garments';
-import { chainTex, clothTex, furTex, hairTex, leatherTex, metalTex } from './textures';
+import { FACE, headGeo, hoodGeo, hoodPoint, hoodRim, skinAt, type HoodSpec } from './face';
+import { sheet } from './bodywork';
+import { clipTris, featherGeo, furRing, lockBundle, type LockSpec } from './garments';
+import { braidTex, brocadeTex, chainTex, clothTex, engraveTex, furTex, hairTex, leatherTex, metalTex, plumeTex } from './textures';
+import { both, fbm3, horn, sculpt, type Clay } from './sculpt';
 import { G, RARITY_HEX, part, toon } from './toon';
 
 /**
@@ -51,7 +53,7 @@ function flow(a: number, k0: number, k1: number, lift: number, sweep: number, w:
     pts.push([v.x, v.y, v.z]);
     if (i === 2) mid = [n.x, n.y, n.z];
   }
-  return { pts, facing: mid, w: w * 1.15, thick: thick * 0.55 };
+  return { pts, facing: mid, w: w * 1.15, thick: thick * 0.55, root: k0 < 0.1 ? 0.75 : undefined };
 }
 
 /** Прядь на затылке: от макушки вниз по черепу, кончик у шеи. a — от середины затылка вбок, y1 — докуда. */
@@ -85,7 +87,7 @@ function hairline(cls: keyof typeof FACE, low: number, front: number, to = 1.62)
         return [p.x + nr.x * o, p.y + nr.y * o, p.z + nr.z * o];
       };
       const { n: nm } = skinAt(cls, phi, y);
-      out.push({ pts: [at(0, 0, -0.004), at(0.03 + 0.09 * sd, 0.05 - 0.035 * sd, 0.02), at(0.06 + 0.2 * sd, 0.1 - 0.075 * sd, 0.034), at(0.1 + 0.34 * sd, 0.15 - 0.125 * sd, 0.036)], facing: [nm.x, nm.y, nm.z], w: 0.024 + j * 0.008, thick: 0.4 });
+      out.push({ pts: [at(0, 0, -0.008), at(0.03 + 0.09 * sd, 0.05 - 0.035 * sd, 0.02), at(0.06 + 0.2 * sd, 0.1 - 0.075 * sd, 0.034), at(0.1 + 0.34 * sd, 0.15 - 0.125 * sd, 0.036)], facing: [nm.x, nm.y, nm.z], w: 0.026 + j * 0.008, thick: 0.4, root: 0.8 });
     }
   return out;
 }
@@ -315,14 +317,14 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
         const w = new THREE.Group();
         const n = 4 + Math.min(2, rank);
         for (let i = 0; i < n; i++) {
-          const f = part(featherGeo((0.42 - i * 0.045) * k, 0.052, 0.12, 5), i % 2 ? cloth : rank >= 3 ? trim : 0xe9e2cc, { outline: false, rough: 0.75, side: THREE.DoubleSide });
+          const f = part(featherGeo((0.42 - i * 0.045) * k, 0.052, 0.12, 5), i % 2 ? cloth : rank >= 3 ? trim : 0xe9e2cc, { outline: false, map: plumeTex(), rough: 0.75, side: THREE.DoubleSide });
           f.position.set(0, -i * 0.035, -i * 0.02);
-          f.rotation.set(-0.75 - i * 0.24, 0, 0);
+          f.rotation.set(-0.62 - i * 0.24, s * 1.25, 0);
           w.add(f);
         }
         w.add(part(plate('crestleaf', [[0, 0.09], [0.045, 0.03], [0.035, -0.05], [0, -0.09], [-0.035, -0.05], [-0.045, 0.03]], 0.02, 0.006), trim, { pos: [s * 0.012, -0.03, 0.03], rot: [0, Math.PI / 2, 0], outline: false, ...GT }));
-        w.position.set(s * 0.45, 0.2, 0.02);
-        w.rotation.z = -s * 0.22;
+        w.position.set(s * 0.475, 0.2, 0.02);
+        w.rotation.set(0, -s * 0.22, -s * 0.22);
         A(w);
       }
       break;
@@ -339,6 +341,7 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
             rot: [-0.55 - th * 0.85, 0, -s * 0.24],
             outline: false,
             side: THREE.DoubleSide,
+            map: plumeTex(),
             rough: 0.42,
             metal: 0.25,
           }));
@@ -359,7 +362,7 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
         for (let i = 0; i < (fine() ? 2 : 1); i++) {
           const [x, y, z] = i ? at(0.6, 0.8, 0.004) : at(0.43, 0.65, 0.01);
           A(part(G.cyl(0.004, 0.004, 0.12, 3), 0x3a2a1e, { pos: [x, y - 0.06, z], outline: false }));
-          A(part(featherGeo(0.13, 0.028, 0.1, 3), i ? cloth : RARITY_HEX[r], { pos: [x, y - 0.11, z], rot: [Math.PI, 0, 0], outline: false, side: THREE.DoubleSide }));
+          A(part(featherGeo(0.13, 0.028, 0.1, 3), i ? cloth : RARITY_HEX[r], { pos: [x, y - 0.11, z], rot: [Math.PI, 0, 0], outline: false, map: plumeTex(), side: THREE.DoubleSide }));
         }
       }
       break;
@@ -410,7 +413,7 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
 /** Купол по профилю с вырезом для лица (без края-лесенки: сетка мелкая). */
 function openDome(key: string, prof: [number, number][], keep: (x: number, y: number, z: number) => boolean) {
   const rows: [number, number][] = [];
-  const n = 26;
+  const n = fine() ? 20 : 12;
   // Профиль [радиус, y] снизу вверх — равномерная выборка
   let len = 0;
   const seg = prof.slice(1).map((p, i) => { const l = Math.hypot(p[0] - prof[i][0], p[1] - prof[i][1]); len += l; return l; });
@@ -421,7 +424,39 @@ function openDome(key: string, prof: [number, number][], keep: (x: number, y: nu
     const t = Math.min(1, d / seg[j]);
     rows.push([prof[j][0] + (prof[j + 1][0] - prof[j][0]) * t, prof[j][1] + (prof[j + 1][1] - prof[j][1]) * t]);
   }
-  return clipTris(key, lathe(`${key}L`, rows, 60), keep);
+  return clipTris(key, lathe(`${key}L`, rows, fine() ? 48 : 36), keep);
+}
+
+/** Черепная крышка хищника с верхней челюстью: полая, садится на голову. Глазницы и ноздри вырезаны, есть скулы, надбровья и гребень. */
+function skullCap(): THREE.BufferGeometry {
+  return sculpt('skullcap2', (): Clay[] => both([
+    { a: [0, 0.2, -0.03], s: [0.468, 0.375, 0.52] },
+    { a: [0, 0.38, 0.26], b: [0, 0.262, 0.53], r: 0.18, r2: 0.094, k: 0.12 },
+    // Надбровье, переносица, скула до виска, теменной гребень
+    { a: [0.1, 0.465, 0.37], b: [0.29, 0.425, 0.27], r: 0.046, r2: 0.04, k: 0.045 },
+    { a: [0, 0.5, 0.26], b: [0, 0.372, 0.53], r: 0.062, r2: 0.04, k: 0.06 },
+    { a: [0.17, 0.235, 0.46], b: [0.36, 0.23, 0.29], r: 0.045, r2: 0.05, k: 0.04 },
+    { a: [0.36, 0.23, 0.29], b: [0.45, 0.21, -0.04], r: 0.05, r2: 0.036, k: 0.04 },
+    { a: [0, 0.555, 0.1], b: [0, 0.5, -0.36], r: 0.034, r2: 0.03, k: 0.06 },
+    { a: [0.105, 0.21, 0.545], b: [0.1, 0.16, 0.555], r: 0.036, k: 0.03 },
+    // Полость для головы, ровный нижний край
+    { a: [0, 0.05, -0.02], s: [0.398, 0.455, 0.462], k: 0.01, cut: true },
+    { a: [0, -0.29, 0], box: [0.8, 0.42, 0.95], r: 0.02, k: 0.02, cut: true },
+    // Глазница, ноздря, височная впадина
+    { a: [0.212, 0.352, 0.41], s: [0.088, 0.066, 0.11], rot: [0, 0.35, -0.3], k: 0.022, cut: true, col: 0x3a3028 },
+    { a: [0, 0.372, 0.585], s: [0.05, 0.045, 0.075], rot: [0.75, 0, 0], k: 0.02, cut: true, col: 0x2a2220 },
+    { a: [0.02, 0.32, 0.63], s: [0.03, 0.03, 0.05], k: 0.02, cut: true, col: 0x2a2220 },
+    { a: [0.49, 0.36, 0.13], s: [0.06, 0.07, 0.15], k: 0.05, cut: true },
+  ]), {
+    cell: 0.019, col: 0xffffff, uv: 2.4, ao: 0.75, reach: 0.07,
+    bump: (x, y, z) => fbm3(x * 14, y * 14, z * 14) * 0.004 - 0.008 * Math.max(0, 1 - Math.abs(fbm3(x * 3.2 + 7, y * 3.2, z * 3.2)) * 26),
+    paint: (c, x, y, z) => {
+      const m = fbm3(x * 5, y * 5, z * 5);
+      const crack = Math.max(0, 1 - Math.abs(fbm3(x * 3.2 + 7, y * 3.2, z * 3.2)) * 20);
+      c.multiplyScalar(0.96 + 0.16 * m - 0.45 * crack);
+      c.lerp(new THREE.Color(0.42, 0.3, 0.17), 0.4 * THREE.MathUtils.smoothstep(m, 0.05, 0.45));
+    },
+  });
 }
 
 export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, color?: number, pal?: GearPal, cls?: HeroClass) {
@@ -434,8 +469,20 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
   const GT: Mat = { metal: 0.95, rough: 0.26 };
   const lt = leatherTex();
   const rar = RARITY_HEX[r];
-  const mail = (av: number, lowY = -0.4) =>
-    A(part(lathe(`mail|${av}|${lowY}`, [[0.45, 0.06], [0.462, -0.1], [0.45, -0.26], [0.47, lowY]], 26, av, Math.PI * 2 - av * 2), rank >= 3 ? shade(trim, 0.8) : 0xa0a8b0, { outline: false, map: chainTex(), metal: 0.8, rough: 0.45, side: THREE.DoubleSide }));
+  /** Бармица: кольчужное полотно складками, книзу расходится на плечи, край — зубцами с кантом. */
+  const mail = (av: number, lowY = -0.4, topY = 0.07, R0 = 0.462) => {
+    const at = (u: number, v: number, o = 0): V3 => {
+      const a = av + (Math.PI * 2 - av * 2) * u;
+      const low = lowY + 0.03 * Math.abs(Math.cos(a * 7)) - 0.03;
+      const y = topY + (low - topY) * v;
+      const R = R0 + 0.012 * Math.sin(v * Math.PI) + 0.05 * v * v * v + 0.011 * v * Math.cos(a * 14) + o;
+      return [Math.sin(a) * R, y, Math.cos(a) * R * 1.02];
+    };
+    const k = `${av}|${lowY}|${topY}|${R0}`;
+    const MM: Mat = { map: chainTex(), metal: 0.8, rough: 0.45 };
+    A(part(sheet(`aventail|${k}`, fine() ? 64 : 30, 7, (u, v) => at(u, v), [9, 1.5]), rank >= 3 ? shade(trim, 0.8) : 0xa0a8b0, { outline: false, side: THREE.DoubleSide, ...MM }));
+    if (fine()) for (const e of topY > 0 ? [0, 1] : [1]) A(part(tube(`aventailr|${k}|${e}`, Array.from({ length: 73 }, (_, i) => at(i / 72, e, 0.002)), 0.0085, 0.0085, 4, 76), rank >= 1 ? trim : 0x6a4426, { outline: false, ...(rank >= 1 ? GT : {}) }));
+  };
 
   switch (tpl) {
     case 'helm': {
@@ -457,16 +504,40 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
         return;
       }
       if (rank <= 2) {
-        // Шлем с открытым лицом: рёбра, налобная пластина, наносник, нащёчники; у эпического — «крылатый» вырез
-        const open = (x: number, y: number, z: number) => z > 0 && y < 0.215 + 0.03 * Math.cos(x * 9) && Math.abs(Math.atan2(x, z)) < (rank === 2 ? 0.72 : 0.82) + Math.max(0, -y - 0.05) * (rank === 2 ? -0.5 : 0);
-        A(part(openDome(`helm${rank}`, [[0.44, -0.34], [0.455, -0.1], [0.458, 0.08], [0.42, 0.28], [0.31, 0.43], [0.15, 0.51], [0, 0.54]], (x, y, z) => !open(x, y, z) && (rank === 2 || y > 0.02 || z < -0.02 || Math.abs(x) > 0.36)), steel, { outline: false, side: THREE.DoubleSide, ...M }));
-        for (let i = 0; i < 2; i++) A(part(tube('helmribx', [[0, 0.21, 0.468], [0, 0.34, 0.4], [0, 0.47, 0.25], [0, 0.548, 0], [0, 0.47, -0.25], [0, 0.28, -0.43], [0, 0.02, -0.47]], 0.018, 0.014, 6, 26), trim, { rot: [0, (i * Math.PI) / 2, 0], outline: false, ...GT }));
-        A(part(lathe('helmbrow', [[0.462, 0.2], [0.478, 0.215], [0.478, 0.262], [0.455, 0.28]], 26, -0.95, 1.9), rank === 2 ? cloth : steel, { outline: false, side: THREE.DoubleSide, ...(rank === 2 ? { metal: 0.45, rough: 0.35 } : M) }));
-        for (const y of [0.205, 0.275]) A(part(G.torus(0.47, 0.011, 1.9, 5, 22), trim, { pos: [0, y, 0], rot: [Math.PI / 2, 0, Math.PI / 2 - 0.95], outline: false, ...GT }));
-        A(part(plate(`nasal${rank}`, rank === 2 ? [[-0.03, 0.06], [0.03, 0.06], [0.022, -0.1], [0.036, -0.15], [0, -0.2], [-0.036, -0.15], [-0.022, -0.1]] : [[-0.034, 0.05], [0.034, 0.05], [0.03, -0.17], [0, -0.21], [-0.03, -0.17]], 0.028, 0.009), rank === 2 ? trim : steel, { pos: [0, 0.18, 0.475], rot: [-0.02, 0, 0], outline: false, ...(rank === 2 ? GT : M) }));
-        if (fine()) A(part(rivetRing(0.465, 11, 0.014, Math.PI * 1.55, Math.PI * 0.225), trim, { pos: [0, 0.06, 0], outline: false, ...GT }));
-        mail(rank === 2 ? 1.25 : 1.05);
-        if (rank === 2) for (const s of [-1, 1]) A(part(tube(`cheekrim${s}`, [[s * 0.3, 0.2, 0.362], [s * 0.312, 0.05, 0.355], [s * 0.29, -0.1, 0.366], [s * 0.24, -0.22, 0.384], [s * 0.22, -0.33, 0.386]], 0.013, 0.013, 5, 16), trim, { outline: false, ...GT }));
+        // Шлем с открытым лицом: купол с рёбрами, налобный обруч по всей окружности, наносник; у эпического — нащёчники
+        const cheek = rank === 2;
+        const PR: [number, number][] = cheek
+          ? [[0.405, -0.36], [0.428, -0.24], [0.448, -0.08], [0.456, 0.08], [0.42, 0.28], [0.31, 0.43], [0.15, 0.51], [0, 0.54]]
+          : [[0.462, -0.13], [0.455, -0.1], [0.458, 0.08], [0.42, 0.28], [0.31, 0.43], [0.15, 0.51], [0, 0.54]];
+        const Rh = (y: number) => {
+          const i = Math.max(1, PR.findIndex((q) => q[1] >= y));
+          const [a, b] = [PR[i - 1], PR[i]];
+          return a[0] + (b[0] - a[0]) * THREE.MathUtils.clamp((y - a[1]) / (b[1] - a[1]), 0, 1);
+        };
+        // Вырез для лица: от виска вниз, у нащёчников сходится к подбородку плавной дугой
+        const av = (y: number) => (cheek ? 0.74 - 0.1 * THREE.MathUtils.smoothstep(-y, 0.0, 0.34) + 0.09 * Math.exp(-(((y + 0.12) / 0.1) ** 2)) : 0.86);
+        A(part(openDome(`helm2|${rank}`, PR, (x, y, z) => !(z > 0 && y < 0.215 && Math.abs(Math.atan2(x, z)) < av(y))), steel, { outline: false, side: THREE.DoubleSide, ...M }));
+        const rib: V3[] = [[0, 0.24, 0.446], [0, 0.34, 0.392], [0, 0.44, 0.298], [0, 0.515, 0.15], [0, 0.546, 0], [0, 0.515, -0.15], [0, 0.44, -0.298], [0, 0.34, -0.392], [0, 0.22, -0.446]];
+        for (let i = 0; i < 2; i++) A(part(tube('helmribx2', rib, 0.017, 0.017, 6, 26, 0.7), trim, { rot: [0, (i * Math.PI) / 2, 0], outline: false, ...GT }));
+        A(part(lathe('helmbrow2', [[0.436, 0.195], [0.457, 0.202], [0.459, 0.225], [0.451, 0.255], [0.43, 0.272]], 44), cheek ? cloth : steel, { outline: false, side: THREE.DoubleSide, ...(cheek ? { metal: 0.45, rough: 0.35 } : M) }));
+        for (const [y, R] of [[0.2, 0.455], [0.266, 0.442]] as const) A(part(G.torus(R, 0.0105, Math.PI * 2, 6, 48), trim, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
+        if (fine()) A(part(rivetRing(0.459, 18, 0.013, Math.PI * 2, 0.17), trim, { pos: [0, 0.232, 0], outline: false, ...GT }));
+        A(part(plate(`nasal2${rank}`, cheek ? [[-0.03, 0.075], [0, 0.1], [0.03, 0.075], [0.022, -0.09], [0.034, -0.14], [0, -0.185], [-0.034, -0.14], [-0.022, -0.09]] : [[-0.036, 0.07], [0, 0.095], [0.036, 0.07], [0.028, -0.15], [0, -0.185], [-0.028, -0.15]], 0.026, 0.009), cheek ? trim : steel, { pos: [0, 0.2, 0.464], rot: [-0.02, 0, 0], outline: false, ...(cheek ? GT : M) }));
+        if (cheek) mail(1.3);
+        else mail(0.98, -0.4, -0.1, 0.448);
+        // Кант по вырезу и нижнему краю
+        const y0 = PR[0][1];
+        const edge = (s: number): V3[] => [
+          ...Array.from({ length: 13 }, (_, i): V3 => { const y = 0.19 + (y0 - 0.19) * (i / 12); const R = Rh(y) + 0.004; const a = s * av(y); return [Math.sin(a) * R, y, Math.cos(a) * R]; }),
+          ...Array.from({ length: 9 }, (_, i): V3 => { const a = s * (av(y0) + 0.05 + (Math.PI - av(y0) - 0.05) * ((i + 1) / 9)); const R = PR[0][0] + 0.004; return [Math.sin(a) * R, y0, Math.cos(a) * R]; }),
+        ];
+        for (const s of [-1, 1]) A(part(tube(`helmrim2|${rank}|${s}`, edge(s), 0.0125, 0.0125, 6, 60), trim, { outline: false, ...GT }));
+        // Нащёчник: чеканная пластина с розеткой на шарнире
+        if (cheek) for (const s of [-1, 1]) {
+          const a = s * 1.12;
+          const R = Rh(0.03) + 0.006;
+          A(part(lathe('helmhinge', [[0, 0.02], [0.02, 0.018], [0.034, 0.008], [0.046, 0.009], [0.052, 0]], 18), trim, { pos: [Math.sin(a) * R, 0.05, Math.cos(a) * R], rot: [Math.PI / 2, 0, -a], outline: false, ...GT }));
+        }
         crest(cls, g, out, r, steel, trim, cloth, 0.54, rank === 2 ? 1 : 0.8);
         return;
       }
@@ -506,16 +577,21 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
       const prof: [number, number][] = rank >= 3
         ? [[0.4, -0.46], [0.44, -0.3], [0.468, -0.05], [0.468, 0.18], [0.41, 0.36], [0.26, 0.49], [0.1, 0.55], [0, 0.565]]
         : [[0.425, -0.47], [0.445, -0.3], [0.468, -0.02], [0.465, 0.2], [0.44, 0.36], [0.36, 0.45], [0.2, 0.485], [0, 0.49]];
-      const slit = (x: number, y: number, z: number) => z > 0.12 && Math.abs(y - slitY) < 0.028 && Math.abs(x) > 0.03;
-      A(part(openDome(`great${rank >= 3 ? 'k' : 'b'}`, prof, (x, y, z) => !slit(x, y, z)), body, { scale: [0.98, 1, sc], outline: false, side: THREE.DoubleSide, ...BM }));
+      const slit = (x: number, y: number, z: number) => Math.atan2(Math.abs(x), z) < 1.13 && Math.abs(y - slitY) < 0.028 && Math.abs(x) > 0.03;
+      A(part(openDome(`great2${rank >= 3 ? 'k' : 'b'}`, prof, (x, y, z) => !slit(x, y, z)), body, { scale: [0.98, 1, sc], outline: false, side: THREE.DoubleSide, ...BM }));
       // Темнота за щелью; у эпических и выше в ней горит взгляд
       A(part(lathe('greatdark', [[0.44, -0.04], [0.445, 0.14]], 18, -1.45, 2.9), 0x0b0a0d, { scale: [0.98, 1, sc], outline: false, rough: 1 }));
       if (rank >= 2) for (const s of [-1, 1]) {
-        const e = new THREE.Mesh(G.sphere(0.036, 8, 6), toon(rank >= 4 ? 0xff4a1a : rar, { emissive: rank >= 4 ? 0xff3a10 : rar, emissiveIntensity: 1.1 }));
-        e.position.set(s * 0.14, slitY + 0.02, 0.452);
-        e.scale.set(1.5, 0.55, 0.4);
-        A(e);
-        out.glow.push(e);
+        const e = new THREE.Mesh(G.sphere(0.03, 12, 8), toon(rank >= 4 ? 0xff4a1a : rar, { emissive: rank >= 4 ? 0xff3a10 : rar, emissiveIntensity: 1.1 }));
+        // Сияние пульсирует масштабом группы: форма глаза остаётся своей
+        const eg = new THREE.Group();
+        const ea = cls === 'werewolf' ? 0.56 : 0.31;
+        eg.position.set(Math.sin(ea) * 0.446 * s, slitY - 0.003, Math.cos(ea) * 0.468);
+        eg.rotation.set(0, s * ea, s * 0.2);
+        e.scale.set(1.45, 0.46, 0.3);
+        eg.add(e);
+        A(eg);
+        out.glow.push(eg);
       }
       const F = (y: number) => { for (let i = 1; i < prof.length; i++) if (y <= prof[i][1]) return (prof[i - 1][0] + ((prof[i][0] - prof[i - 1][0]) * (y - prof[i - 1][1])) / (prof[i][1] - prof[i - 1][1])) * sc; return 0; };
       const vert: V3[] = [];
@@ -523,7 +599,30 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
       const crossC = rank === 0 ? 0x5a5248 : trim;
       const CM = rank === 0 ? BM : GT;
       A(part(tube(`greatv${rank >= 3}`, vert, 0.034, 0.03, 7, 26, 0.6), crossC, { outline: false, ...CM }));
-      for (const y of rank >= 3 ? [-0.005] : [-0.012, 0.115]) A(part(G.torus(0.468, 0.022, 2.7, 6, 30), crossC, { pos: [0, y, 0], rot: [Math.PI / 2, 0, Math.PI / 2 - 1.35], scale: [0.985, sc, 0.8], outline: false, ...CM }));
+      // Оправа смотровой щели: замкнутый валик по самому шлему, у переносицы шире
+      const on = (a: number, y: number, o = 0): V3 => { const R = F(y) / sc + o; return [Math.sin(a) * R * 0.98, y, Math.cos(a) * R * sc]; };
+      const loop: V3[] = [];
+      const W = 1.2;
+      for (let i = 0; i < 24; i++) { const a = -W + (i / 23) * W * 2; loop.push(on(a, slitY + 0.046 - 0.016 * Math.pow(Math.abs(a) / W, 3), 0.008)); }
+      loop.push(on(W + 0.045, slitY, 0.008));
+      for (let i = 0; i < 24; i++) { const a = W - (i / 23) * W * 2; loop.push(on(a, slitY - 0.046 + 0.016 * Math.pow(Math.abs(a) / W, 3), 0.008)); }
+      loop.push(on(-W - 0.045, slitY, 0.008), loop[0]);
+      A(part(tube(`greatslit2|${rank >= 3}`, loop, 0.017, 0.017, 7, 110), crossC, { outline: false, ...CM }));
+      // Верхняя тарелка приклёпана к стенке внахлёст, сзади — вертикальный шов
+      const by = rank >= 3 ? 0.2 : 0.23;
+      const ringAt = (y: number, o: number, n = 41): V3[] => Array.from({ length: n }, (_, i) => on((i / (n - 1)) * Math.PI * 2, y, o));
+      if (rank >= 2) {
+        A(part(sheet(`greatfrieze|${rank >= 3}`, fine() ? 60 : 28, 2, (u, v) => on(u * Math.PI * 2, by + 0.035 - v * 0.07, 0.0055), [9, 0.7]), rank >= 4 ? 0x7a2418 : trim, { outline: false, map: engraveTex(), metal: 0.85, rough: 0.34 }));
+        for (const d of [-0.037, 0.037]) A(part(tube(`greatfr|${rank >= 3}|${d}`, ringAt(by + d, 0.006), 0.0085, 0.0085, 6, 80), crossC, { outline: false, ...CM }));
+      } else A(part(tube('greatlap', ringAt(by, 0.004), 0.0095, 0.0095, 6, 80), rank === 0 ? 0x6a6258 : shade(steel, 0.8), { outline: false, ...BM }));
+      if (fine()) {
+        const rv = rank === 0 ? 0x9a9084 : trim;
+        const dots = new THREE.Group();
+        if (rank < 2) for (let i = 0; i < 16; i++) dots.add(part(G.sphere(0.0125, 6, 5), rv, { pos: on(((i + 0.5) / 16) * Math.PI * 2, by - 0.032, 0.003), outline: false, ...GT }));
+        for (let i = 0; i < 6; i++) dots.add(part(G.sphere(0.0125, 6, 5), rv, { pos: on(Math.PI + 0.055, 0.12 - i * 0.095, 0.003), outline: false, ...GT }));
+        A(dots);
+      }
+      A(part(tube(`greatseam|${rank >= 3}`, Array.from({ length: 9 }, (_, i) => on(Math.PI, by - 0.04 - i * ((by + 0.4) / 8), 0.003)), 0.0075, 0.0075, 5, 20), rank === 0 ? 0x6a6258 : shade(steel, 0.72), { outline: false, ...BM }));
       // Дыхательные отверстия крестиками, заклёпки, нижний край
       if (fine()) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) {
         const a = s * (0.32 + (i % 3) * 0.17);
@@ -534,9 +633,21 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
       A(part(G.torus(0.428, 0.02, Math.PI * 2, 5, 28), crossC, { pos: [0, -0.46, 0], rot: [Math.PI / 2, 0, 0], scale: [0.98, sc, 1], outline: false, ...CM }));
       if (cls === 'werewolf') {
         // Для волчьей морды — выступающее забрало с прорезями
-        A(part(lathe('greatsnout', [[0.23, 0], [0.215, 0.12], [0.17, 0.26], [0.12, 0.33], [0.05, 0.36], [0, 0.365]], 18), body, { pos: [0, -0.13, 0.34], rot: [Math.PI / 2 + 0.06, 0, 0], scale: [1, 1, 0.92], outline: false, ...BM }));
-        for (const [z, r0] of [[0.36, 0.226], [0.6, 0.168]] as const) A(part(G.torus(r0, 0.016, Math.PI * 2, 6, 24), crossC, { pos: [0, -0.13 - (z - 0.34) * 0.06, z], scale: [1, 0.92, 1], outline: false, ...CM }));
-        for (const s of [-1, 1]) for (let i = 0; i < 3; i++) A(part(G.box(0.012, 0.075, 0.09), 0x0d0c10, { pos: [s * (0.205 - i * 0.02), -0.12, 0.42 + i * 0.062], rot: [0, -s * 0.3, 0], outline: false, rough: 1 }));
+        const SN: [number, number][] = [[0.25, 0], [0.235, 0.12], [0.195, 0.27], [0.15, 0.38], [0.115, 0.43], [0.06, 0.455], [0, 0.46]];
+        const sn = new THREE.Group();
+        sn.position.set(0, -0.085, 0.35);
+        sn.rotation.x = Math.PI / 2 + 0.05;
+        sn.scale.set(0.96, 1, 1);
+        sn.add(part(lathe('greatsnout2', SN, 28), body, { outline: false, ...BM }));
+        const sr = (h: number) => { for (let i = 1; i < SN.length; i++) if (h <= SN[i][1]) return SN[i - 1][0] + ((SN[i][0] - SN[i - 1][0]) * (h - SN[i - 1][1])) / (SN[i][1] - SN[i - 1][1]); return 0; };
+        for (const [h, t] of [[0.13, 0.014], [0.375, 0.016]] as const) sn.add(part(G.torus(+(sr(h) + 0.002).toFixed(3), t, Math.PI * 2, 7, 32), crossC, { pos: [0, h, 0], rot: [Math.PI / 2, 0, 0], outline: false, ...CM }));
+        // Гребень по спинке морды и дыхательные прорези по бокам (−z группы — верх)
+        sn.add(part(tube('greatsnridge', [0.12, 0.2, 0.28, 0.375].map((h) => [0, h, -sr(h) - 0.004] as V3), 0.018, 0.013, 6, 16), crossC, { outline: false, ...CM }));
+        for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+          const h = 0.175 + i * 0.048;
+          sn.add(part(tube(`greatsnvent${s}|${i}`, [-0.42, 0, 0.42].map((q) => { const a = s * (Math.PI / 2 + 0.25) + q * (1 - i * 0.12); return [Math.sin(a) * (sr(h) + 0.001), h, Math.cos(a) * -(sr(h) + 0.001)] as V3; }), 0.0085, 0.0085, 5, 10), 0x0d0c10, { outline: false, rough: 1 }));
+        }
+        A(sn);
       }
       if (cls === 'dwarf') for (const [x, len, rz] of [[-0.2, 0.34, -0.12], [-0.07, 0.44, -0.04], [0.07, 0.44, 0.04], [0.2, 0.34, 0.12]] as const) {
         // Борода косицами из-под шлема
@@ -549,7 +660,16 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
         return;
       }
       if (rank === 2) A(part(lathe('greatcape', [[0.446, -0.355], [0.468, -0.4], [0.485, -0.475]], 36), cloth, { scale: [0.98, 1, sc], outline: false, side: THREE.DoubleSide, map: clothTex() }));
-      if (rank >= 3 && cls !== 'dwarf' && cls !== 'archer') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) A(part(plate(`greatfin${i}`, [[0, -0.05], [0.1, 0.02], [0.24 - i * 0.03, 0.16], [0.12, 0.1], [0, 0.07]], 0.02, 0.007), rank >= 4 ? 0x4a1a1c : trim, { pos: [s * 0.42, 0.2 - i * 0.12, -0.02 - i * 0.03], rot: [0, s > 0 ? 0.7 : Math.PI - 0.7, 0], outline: false, ...GT }));
+if (rank >= 3 && cls !== 'dwarf' && cls !== 'archer') for (const s of [-1, 1]) {
+        // Чеканные крылья по бокам: перья веером назад, прижаты к шлему, у корня — розетка
+        const w = new THREE.Group();
+        const wc = rank >= 4 ? 0x7a2a20 : trim;
+        for (let row = 0; row < 2; row++) for (let i = 0; i < (row ? 4 : 5); i++) w.add(part(featherGeo(row ? 0.2 - i * 0.018 : 0.36 - i * 0.04, row ? 0.036 : 0.04, 0.16, 0), row ? shade(wc, 1.12) : wc, { pos: [s * (0.004 + row * 0.014 + i * 0.002), -i * 0.022, 0], rot: [-0.72 - i * (row ? 0.3 : 0.25), s * Math.PI / 2, 0], outline: false, side: THREE.DoubleSide, metal: 0.9, rough: 0.3 }));
+        w.add(part(lathe('greatros', [[0, 0.03], [0.018, 0.028], [0.026, 0.016], [0.044, 0.016], [0.052, 0]], 20), trim, { pos: [s * 0.02, -0.03, 0.01], rot: [0, 0, -s * Math.PI / 2], outline: false, ...GT }));
+        w.position.set(s * 0.462, 0.13, 0.04);
+        w.rotation.set(0, -s * 0.12, -s * 0.14);
+        A(w);
+      }
       crest(cls, g, out, r, steel, trim, cloth, rank >= 3 ? 0.56 : 0.49, 0.95);
       return;
     }
@@ -559,17 +679,31 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
       const base = rank === 0 ? 0x7a4c2a : rank >= 4 ? 0x3a1a1c : steel;
       const BM: Mat = rank === 0 ? { map: lt, metal: 0, rough: 0.6 } : M;
       A(part(lathe('horndome', [[0.455, 0.14], [0.45, 0.22], [0.4, 0.36], [0.28, 0.48], [0.13, 0.54], [0, 0.555]], 24), base, { scale: [1, 1, 1.03], outline: false, ...BM }));
-      for (let i = 0; i < 2; i++) A(part(tube('hornband', [[0, 0.2, 0.47], [0, 0.36, 0.4], [0, 0.49, 0.25], [0, 0.565, 0], [0, 0.49, -0.25], [0, 0.36, -0.4], [0, 0.2, -0.47]], 0.03, 0.03, 6, 24, 0.5), rank === 0 ? 0x4a2e1a : trim, { rot: [0, (i * Math.PI) / 2, 0], outline: false, ...(rank === 0 ? { map: lt } : GT) }));
-      const n = fine() ? 30 : 16;
-      const fur: LockSpec[] = [];
-      for (let i = 0; i < n * 2; i++) {
-        const row = i < n ? 0 : 1;
-        const a = ((i % n) / n) * Math.PI * 2 + row * 0.1;
-        const [s, c] = [Math.sin(a), Math.cos(a) * 1.04];
-        const f = c > 0.6 ? 0.5 : 1;
-        fur.push({ pts: [[s * 0.44, 0.25 - row * 0.05, c * 0.44], [s * 0.51, 0.23 - row * 0.06, c * 0.51], [s * 0.5, 0.23 - (0.13 + hash(i) * 0.06) * f - row * 0.05, c * 0.505]], facing: [s, 0.5, c], w: 0.085, thick: 0.45 });
-      }
-      A(part(lockBundle(`hornfur${n}`, fur), [0x9a7a54, 0xb8a284, 0x6e6678, 0xefe6d6, 0x4a2a28][rank], { outline: false, map: furTex() }));
+      // Полосы крест-накрест лежат на куполе по его профилю, на перекрестье — бляха
+      const HP: [number, number][] = [[0.451, 0.19], [0.44, 0.255], [0.4, 0.36], [0.345, 0.427], [0.28, 0.48], [0.2, 0.521], [0.13, 0.541], [0.06, 0.553]];
+      const hb = [...HP.map(([q, y]) => [0, y + 0.004, (q + 0.004) * 1.03] as V3), [0, 0.562, 0] as V3, ...HP.map(([q, y]) => [0, y + 0.004, -(q + 0.004) * 1.03] as V3).reverse()];
+      for (let i = 0; i < 2; i++) A(part(tube('hornband2', hb, 0.031, 0.031, 8, 48, 0.42), rank === 0 ? 0x4a2e1a : trim, { rot: [0, (i * Math.PI) / 2, 0], scale: [1, 1, i ? 0.975 : 1], outline: false, ...(rank === 0 ? { map: lt } : GT) }));
+      if (rank >= 1) A(part(lathe('hornboss', [[0, 0.03], [0.02, 0.027], [0.03, 0.014], [0.05, 0.012], [0.058, -0.004]], 22), trim, { pos: [0, 0.562, 0], outline: false, ...GT }));
+      // Меховая опушка: пышный валик, шерсть растёт из него вниз и наружу в три ряда вразнобой
+      const furC = [0x9a7a54, 0xb8a284, 0x8f879c, 0xefe6d6, 0x6a3c36][rank];
+      A(part(G.torus(0.452, 0.052, Math.PI * 2, 8, 30), shade(furC, 0.95), { pos: [0, 0.195, 0], rot: [Math.PI / 2, 0, 0], scale: [1, 1.05, 1.15], outline: false, map: furTex() }));
+      const n = fine() ? 30 : 15;
+      const fur: LockSpec[][] = [[], []];
+      for (let row = 0; row < 3; row++)
+        for (let i = 0; i < n; i++) {
+          const a = ((i + row / 3 + (hash(i + row * 40) - 0.5) * 0.4) / n) * Math.PI * 2;
+          // Под наносником шерсти нет
+          if (rank >= 1 && Math.cos(a) > 0.99) continue;
+          const [s, c] = [Math.sin(a), Math.cos(a) * 1.05];
+          const f = c > 0.55 ? 0.62 : 1;
+          const th = [1.2, 0.45, -0.25][row];
+          const L = (0.11 + hash(i * 3 + row * 7) * 0.06) * f;
+          const R = 0.452 + Math.cos(th) * 0.042;
+          const y = 0.195 + Math.sin(th) * 0.05;
+          const lean = (hash(i + row * 91) - 0.5) * 0.05;
+          fur[(i + row) % 2].push({ pts: [[s * R, y, c * R], [s * (R + 0.032) + c * lean * 0.5, y - L * 0.25, c * (R + 0.032) - s * lean * 0.5], [s * (R + 0.034) + c * lean, y - L * 0.7, c * (R + 0.034) - s * lean], [s * (R + 0.012) + c * lean * 1.4, y - L * 1.1, c * (R + 0.012) - s * lean * 1.4]], facing: [s, 0.45, c], w: 0.062, thick: 0.55 });
+        }
+      for (const k of [0, 1]) A(part(lockBundle(`hornfur5|${n}|${k}|${rank >= 1}`, fur[k]), k ? furC : shade(furC, 1.18), { outline: false, map: furTex() }));
       const hornC = [0xd8c8a4, 0xe6dcc0, 0xb8a684, 0xfff0c8, 0x571a1c][rank];
       for (const s of [-1, 1]) {
         const H: V3[] = rank === 2
@@ -578,26 +712,26 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
           : rank === 1 ? [[s * 0.36, 0.28, 0.02], [s * 0.6, 0.3, 0.06], [s * 0.74, 0.46, 0.14], [s * 0.7, 0.66, 0.2]]
           : rank === 3 ? [[s * 0.36, 0.28, 0.02], [s * 0.66, 0.24, 0.1], [s * 0.86, 0.42, 0.2], [s * 0.82, 0.74, 0.22], [s * 0.64, 0.94, 0.12]]
           : [[s * 0.34, 0.3, 0.08], [s * 0.56, 0.46, 0.08], [s * 0.66, 0.74, -0.04], [s * 0.54, 1.0, -0.28]];
-        A(part(tube(`bighorn${rank}${s}`, H, rank === 0 ? 0.06 : 0.095, 0.012, 10, 30), hornC, { outline: false, rough: 0.5 }));
+        A(part(horn(`bighorn3|${rank}|${s}`, H, rank === 0 ? 0.06 : 0.098, 0.006, { rings: rank === 0 ? 8 : 17, ridge: 0.13, base: shade(hornC, rank >= 4 ? 0.5 : 0.42), tip: rank >= 4 ? 0xb03a20 : shade(hornC, 1.05), seg: 52, round: 16 }), 0xffffff, { vertexColors: true, outline: false, rough: 0.42 }));
         const c = new THREE.CatmullRomCurve3(H.map((v) => new THREE.Vector3(...v)));
         // Кольца-оковы и насечки на роге
-        for (let i = 0; i < (rank === 0 ? 1 : fine() ? 5 : 2); i++) {
-          const t = (rank === 2 ? 0.15 : 0.08) + i * 0.1;
-          const m = part(G.torus((rank === 0 ? 0.06 : 0.095) * (1 - t * 0.85) + 0.004, i === 0 ? 0.02 : 0.009, Math.PI * 2, 5, 14), i === 0 ? trim : shade(hornC, 0.72), { outline: false, ...(i === 0 ? GT : {}) });
+        for (let i = 0; i < 2; i++) {
+          const t = (rank === 2 ? 0.15 : 0.1) + i * (rank === 0 ? 0.62 : 0.55);
+          const m = part(G.torus((rank === 0 ? 0.06 : 0.095) * (1 - t * 0.85) + 0.004, i === 0 ? 0.02 : 0.012, Math.PI * 2, 7, 20), rank === 0 ? 0x5a5248 : trim, { outline: false, ...GT });
           m.position.copy(c.getPointAt(t));
           m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.getTangentAt(t));
           A(m);
         }
         if (rank >= 4) {
           A(part(tube(`bighorn2${s}`, [[s * 0.4, 0.22, 0.0], [s * 0.58, 0.18, 0.1], [s * 0.66, 0.06, 0.26]], 0.06, 0.008, 8, 14), hornC, { outline: false, rough: 0.5 }));
-          const tip = new THREE.Mesh(G.sphere(0.05, 8, 6), toon(0xff5a1a, { emissive: 0xff4010, emissiveIntensity: 0.9 }));
+          const tip = new THREE.Mesh(G.sphere(0.024, 8, 6), toon(0xff5a1a, { emissive: 0xff4010, emissiveIntensity: 0.9 }));
           tip.position.set(s * 0.54, 1.0, -0.28);
           A(tip);
           out.glow.push(tip);
         }
       }
-      if (rank >= 1) A(part(plate('hornnose', [[-0.05, 0.12], [0, 0.17], [0.05, 0.12], [0.03, 0], [0.022, -0.14], [0, -0.18], [-0.022, -0.14], [-0.03, 0]], 0.028, 0.009), trim, { pos: [0, 0.16, 0.488], outline: false, ...GT }));
-      if (rank >= 2) A(gem(rar, 0.036, [0, 0.27, 0.5], out));
+      if (rank >= 1) A(part(plate('hornnose2', [[-0.05, 0.12], [0, 0.17], [0.05, 0.12], [0.032, 0], [0.022, -0.085], [0, -0.12], [-0.022, -0.085], [-0.032, 0]], 0.028, 0.009), trim, { pos: [0, 0.155, 0.535], rot: [0.16, 0, 0], outline: false, ...GT }));
+      if (rank >= 2) A(gem(rar, 0.036, [0, 0.262, 0.568], out));
       return;
     }
 
@@ -605,7 +739,7 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
       // Череп зверя, надетый как капюшон: верхняя челюсть с клыками нависает надо лбом, лицо видно под ней
       const bone = [0xd9ceb4, 0xcfc6b0, 0xb9b0a4, 0xf4d27a, 0x3a1c20][rank];
       const BM: Mat = rank === 3 ? GT : { metal: rank >= 4 ? 0.5 : 0, rough: 0.55 };
-      const sk = part(clipTris('skullTop', wolfHeadGeo(0xffffff, 0xf4f0e8, 0xffffff), (_x, y, z) => y > -0.05 + Math.max(0, z - 0.2) * 0.02), bone, { vertexColors: true, pos: [0, 0.27, -0.04], rot: [0.12, 0, 0], scale: [1.16, 0.86, 0.92], outline: false, side: THREE.DoubleSide, ...BM });
+      const sk = part(skullCap(), bone, { vertexColors: true, pos: [0, 0.01, 0], outline: false, map: undefined, ...BM });
       A(sk);
       // Мелочи ложатся на саму кость: высота — лучом сверху
       sk.updateMatrix();
@@ -616,25 +750,24 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
         const h = ray.intersectObject(sk, false)[0];
         return [x, (h ? h.point.y : 0.3) + up, z];
       };
-      // Глазницы черепа, носовая щель, надбровные валики
+      const TH = rank >= 4 ? 0xe8b08a : rank === 3 ? 0xfff2cc : 0xf8f2e0;
       for (const s of [-1, 1]) {
-        A(part(G.sphere(0.085, 12, 8), 0x120d10, { pos: [s * 0.2, 0.365, 0.2], scale: [1, 0.72, 0.8], rot: [0, 0, s * 0.35], outline: false, rough: 1 }));
-        if (rank >= 2) {
-          const e = new THREE.Mesh(G.sphere(0.032, 8, 6), toon(rank >= 4 ? 0xff4a1a : rar, { emissive: rank >= 4 ? 0xff3a10 : rar, emissiveIntensity: 1.1 }));
-          e.position.set(s * 0.205, 0.365, 0.265);
+        // Глазница: чёрная глубина, у старших в ней тлеет уголёк
+        A(part(G.sphere(0.08, 12, 8), 0x0c090b, { pos: [s * 0.2, 0.355, 0.315], outline: false, rough: 1 }));
+        if (rank >= 3) {
+          const e = new THREE.Mesh(G.sphere(0.02, 8, 6), toon(rank >= 4 ? 0xff4a1a : rar, { emissive: rank >= 4 ? 0xff3a10 : rar, emissiveIntensity: 1.3 }));
+          e.position.set(s * 0.212, 0.35, 0.392);
           A(e);
           out.glow.push(e);
         }
-        A(part(tube(`skbrow${s}`, [[s * 0.08, 0.41, 0.3], [s * 0.18, 0.47, 0.25], [s * 0.32, 0.43, 0.1], [s * 0.39, 0.34, 0.0]], 0.034, 0.02, 7, 14), bone, { outline: false, ...BM }));
-        A(part(G.sphere(0.024, 8, 6), 0x120d10, { pos: [s * 0.03, onSkull(s * 0.03, 0.57, -0.006)[1], 0.575], scale: [0.8, 0.7, 1.2], outline: false }));
-        // Клыки и зубы верхней челюсти
-        A(part(tube(`skfang${s}`, [[s * 0.115, 0.17, 0.5], [s * 0.12, 0.07, 0.535], [s * 0.105, 0.0, 0.52]], 0.026, 0.003, 7, 10), rank >= 4 ? 0xe8b08a : 0xf8f2e0, { outline: false, rough: 0.35 }));
-        for (let i = 0; i < (fine() ? 5 : 3); i++) A(part(G.cone(0.018, 0.06, 5), rank >= 4 ? 0xe8b08a : 0xf8f2e0, { pos: [s * (0.145 + i * 0.03), 0.145 - i * 0.004, 0.43 - i * 0.07], rot: [Math.PI, 0, 0], outline: false }));
-        for (let i = 0; i < 2; i++) A(part(G.cone(0.013, 0.05, 5), 0xf8f2e0, { pos: [s * (0.022 + i * 0.036), 0.15, 0.585 - i * 0.015], rot: [Math.PI, 0, 0], outline: false }));
+        // Клык и ряд зубов верхней челюсти
+        A(part(tube(`skfang2${s}`, [[s * 0.092, 0.2, 0.545], [s * 0.1, 0.12, 0.57], [s * 0.088, 0.05, 0.555]], 0.027, 0.003, 8, 12), TH, { outline: false, rough: 0.35 }));
+        for (let i = 0; i < (fine() ? 5 : 3); i++) A(part(G.cone(0.02 - i * 0.001, 0.07 - i * 0.006, 6), TH, { pos: [s * (0.128 + i * 0.026), 0.145, 0.5 - i * 0.052], rot: [Math.PI, 0, 0], outline: false }));
+        for (let i = 0; i < 2; i++) A(part(G.cone(0.014, 0.05, 6), TH, { pos: [s * (0.02 + i * 0.034), 0.155, 0.6 - i * 0.014], rot: [Math.PI, 0, 0], outline: false }));
       }
       // Шкура, спадающая на затылок и плечи: сплошная подкладка, поверх неё пряди
       const peltC = [0x6a5a4a, 0x5a5e66, 0x3c3546, 0xe9dcc2, 0x2c1518][rank];
-      A(part(lathe('skpeltin', [[0.22, 0.32], [0.37, 0.29], [0.42, 0.18], [0.44, 0.0], [0.45, -0.2], [0.46, -0.32]], 24, Math.PI * 0.44, Math.PI * 1.12), shade(peltC, 0.6), { pos: [0, 0, -0.045], scale: [1, 1, 1.05], outline: false, map: furTex(), side: THREE.DoubleSide }));
+      A(part(lathe('skpeltin2', [[0.3, 0.24], [0.39, 0.2], [0.42, 0.13], [0.44, 0.0], [0.45, -0.2], [0.46, -0.32]], 24, Math.PI * 0.44, Math.PI * 1.12), shade(peltC, 0.6), { pos: [0, 0, -0.045], scale: [1, 1, 1.05], outline: false, map: furTex(), side: THREE.DoubleSide }));
       const pelt: LockSpec[] = [];
       const cnt = fine() ? 15 : 9;
       for (let row = 0; row < 3; row++)
@@ -642,18 +775,21 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
           const a = Math.PI * (0.42 + (i / (cnt - 1)) * 1.16) + (row % 2) * 0.05;
           const [s, c] = [Math.sin(a), Math.cos(a)];
           const y0 = 0.3 - row * 0.22;
-          pelt.push({ pts: [[s * 0.42, y0, c * 0.42 - 0.04], [s * 0.49, y0 - 0.13, c * 0.49 - 0.05], [s * (0.5 + row * 0.03), y0 - 0.32 - hash(i + row * 20) * 0.07, c * (0.5 + row * 0.03) - 0.05]], facing: [s, 0.2, c], w: 0.088, thick: 0.6 });
+          pelt.push({ pts: [[s * 0.41, y0 - 0.06, c * 0.43 - 0.04], [s * 0.485, y0 - 0.15, c * 0.5 - 0.045], [s * (0.5 + row * 0.03), y0 - 0.32 - hash(i + row * 20) * 0.07, c * (0.5 + row * 0.03) - 0.05]], facing: [s, 0.2, c], w: 0.088, thick: 0.6 });
         }
-      A(part(lockBundle(`skpelt${cnt}`, pelt), peltC, { outline: false, map: furTex() }));
+      A(part(lockBundle(`skpelt2${cnt}`, pelt), peltC, { outline: false, map: furTex() }));
       if (rank >= 1) {
         // Роспись и рога по редкости
-        if (rank <= 2) for (const s of [-1, 1]) A(part(tube(`skpaint2${s}`, [0.1, 0.18, 0.26, 0.34, 0.42].map((z) => onSkull(s * 0.055, z, 0.002)), 0.014, 0.007, 5, 14, 0.5), rank === 1 ? 0x3a6ab0 : 0x9a4ad8, { outline: false }));
+        if (rank <= 2) for (const s of [-1, 1]) A(part(tube(`skpaint3${s}`, [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4].map((z) => onSkull(s * 0.075, z, 0.006)), 0.016, 0.009, 6, 30, 1), rank === 1 ? 0x3a6ab0 : 0x9a4ad8, { outline: false }));
         for (const s of [-1, 1]) {
           const p: V3[] = rank === 1 ? [[s * 0.24, 0.48, -0.04], [s * 0.34, 0.62, -0.08], [s * 0.36, 0.76, -0.02]]
             : rank === 2 ? [[s * 0.24, 0.48, -0.06], [s * 0.42, 0.62, -0.18], [s * 0.56, 0.62, -0.36], [s * 0.62, 0.48, -0.46]]
             : rank === 3 ? [[s * 0.24, 0.48, -0.06], [s * 0.36, 0.7, -0.12], [s * 0.38, 0.92, -0.3], [s * 0.3, 1.02, -0.5]]
             : [[s * 0.24, 0.48, -0.04], [s * 0.46, 0.66, 0.0], [s * 0.52, 0.9, 0.12], [s * 0.4, 1.06, 0.26]];
-          A(part(tube(`skhorn${rank}${s}`, p, 0.07, 0.008, 9, 20), rank >= 4 ? 0x1c0c10 : rank === 3 ? 0xe8c060 : 0x5a5046, { outline: false, rough: 0.45, metal: rank === 3 ? 0.8 : 0 }));
+          const [hb, ht] = rank >= 4 ? [0x14080a, 0x8a2a1a] : rank === 3 ? [0xb08830, 0xffe9a0] : [0x3a3028, 0xcfc2a6];
+          A(part(horn(`skhorn2|${rank}|${s}`, p, 0.074, 0.006, { rings: 13, ridge: 0.16, base: hb, tip: ht, seg: 40, round: 14 }), 0xffffff, { vertexColors: true, outline: false, rough: 0.45, metal: rank === 3 ? 0.8 : 0 }));
+          const [bx, by, bz] = p[0];
+          A(part(furRing('skhornfur', 0.07, fine() ? 12 : 7, 0.07, 0.04, { flare: 0.8, seed: 5 }), peltC, { pos: [bx * 1.06, by + 0.05, bz], rot: [0, 0, -s * 0.5], outline: false, map: furTex() }));
         }
       }
       return;
@@ -730,16 +866,48 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
       A(part(hoodGeo(key, spec), cloth, { outline: false, map: cl, rough: 0.92, side: THREE.DoubleSide }));
       const edge = [0x5a4632, 0xd8c8a0, trim, trim, trim][rank];
       A(part(tube(`${key}rim`, hoodRim(spec), rank === 0 ? 0.022 : 0.026, rank === 0 ? 0.022 : 0.026, 7, 64), rank <= 1 ? shade(cloth, 0.75) : cloth, { outline: false, map: cl }));
-      if (rank >= 1) A(part(tube(`${key}edge`, hoodRim(spec, 0.02, 0.05), 0.009, 0.009, 5, 64), edge, { outline: false, ...(rank >= 2 ? GT : { rough: 0.7 }) }));
-      if (rank >= 2) A(part(tube(`${key}edge2`, hoodRim(spec, 0.012, 0.13), 0.007, 0.007, 4, 64), edge, { outline: false, ...GT }));
-      // Пелерина на плечах, спереди расходится; у оборотня просторнее — под ней густая шерсть
+      // Тесьма вдоль кромки и по гребню капюшона — лежит на самой ткани
+      const hv = new THREE.Vector3();
+      const at = (a: number, k: number, o = 1.008): V3 => { hoodPoint(spec, a, k, hv); return [hv.x * o, hv.y * o, hv.z * o]; };
+      const EM: Mat = rank >= 2 ? GT : { rough: 0.7 };
+      const BR: Mat = rank >= 2 ? { map: braidTex(), metal: 0.55, rough: 0.5 } : { map: cl, rough: 0.85 };
+      const run = (nm: string, f: (t: number) => V3, w: number, n = 65) => A(part(tube(`${key}|${nm}`, Array.from({ length: n }, (_, i) => f(i / (n - 1))), w, w, 5, n * 2), edge, { outline: false, ...EM }));
+      if (rank >= 1) {
+        const [k0, k1] = rank >= 2 ? [0.055, 0.15] : [0.07, 0.115];
+        A(part(sheet(`${key}|band`, fine() ? 72 : 36, 2, (u, v) => at((u - 0.5) * Math.PI * 2, k0 + (k1 - k0) * v), [rank >= 2 ? 26 : 8, 1]), edge, { outline: false, side: THREE.DoubleSide, ...BR }));
+        for (const k of [k0, k1]) run(`e${k}`, (t) => at((t - 0.5) * Math.PI * 2, k, 1.01), 0.0075);
+      }
+      if (rank >= 2) {
+        // Гребневой шов с тесьмой: ото лба к затылку
+        const wd = 0.075;
+        A(part(sheet(`${key}|ridge`, 2, 22, (u, v) => { const k = 0.15 + 0.74 * v; return at((u - 0.5) * 2 * wd * (1 - v * 0.2), k, 1.009); }, [1, 11]), edge, { outline: false, side: THREE.DoubleSide, map: braidTex(), metal: 0.55, rough: 0.5 }));
+        for (const s of [-1, 1]) run(`rd${s}`, (t) => at(s * wd * (1 - t * 0.2), 0.15 + 0.74 * t, 1.011), 0.0055, 25);
+      }
+      // Пелерина обтекает плечи складками, у горла сходится под брошь, ниже расходится; у оборотня просторнее
       const wolf = cls === 'werewolf';
-      const pc = 0.5;
-      A(part(lathe('hoodcape2', [[0.36, -0.34], [0.46, -0.46], [0.6, -0.62], [0.68, -0.76]], 26, pc, Math.PI * 2 - pc * 2), cloth, { pos: [0, wolf ? 0.045 : 0, -0.06], scale: wolf ? [1.12, 1, 1.12] : 1, outline: false, map: cl, side: THREE.DoubleSide }));
-      A(part(lathe('hoodcaperim', [[0.672, -0.745], [0.692, -0.78]], 26, pc, Math.PI * 2 - pc * 2), rank === 0 ? shade(cloth, 0.7) : edge, { pos: [0, wolf ? 0.045 : 0, -0.06], scale: wolf ? [1.12, 1, 1.12] : 1, outline: false, side: THREE.DoubleSide, ...(rank >= 2 ? GT : {}) }));
-      // Шнур держит полы пелерины, на нём застёжка
-      A(part(tube('hoodcord', [[-0.245, -0.475, 0.375], [-0.12, -0.505, 0.415], [0, -0.512, 0.425], [0.12, -0.505, 0.415], [0.245, -0.475, 0.375]], 0.011, 0.011, 5, 16), rank === 0 ? 0x4a3420 : shade(edge, 0.8), { outline: false, ...(rank >= 2 ? GT : {}) }));
-      A(part(lathe('clasp', [[0, 0.012], [0.03, 0.012], [0.042, 0]], 12), rank === 0 ? 0x8a6a42 : trim, { pos: [0, -0.5, 0.42], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
+      const PR: [number, number][] = [[0.335, -0.32], [0.41, -0.365], [0.5, -0.43], [0.585, -0.52], [0.645, -0.63], [0.67, -0.76]];
+      const drape = (u: number, v: number, o = 0): V3 => {
+        const g = 0.09 + 0.46 * THREE.MathUtils.smoothstep(v, 0.22, 1);
+        const a = g + (Math.PI * 2 - g * 2) * u;
+        const q = Math.min(0.9999, v) * (PR.length - 1);
+        const i = Math.floor(q);
+        const t = q - i;
+        const side = Math.sin(a) ** 2;
+        const R = PR[i][0] + (PR[i + 1][0] - PR[i][0]) * t - (1 - side) * 0.05 * v + 0.016 * v * v * (Math.cos(a * 12) * 0.7 + Math.cos(a * 23 + 1) * 0.4) + o;
+        const y = PR[i][1] + (PR[i + 1][1] - PR[i][1]) * t - 0.035 * v * v * Math.abs(Math.cos(a * 4.5)) - 0.05 * v * (1 - side) + o * 0.5;
+        const k = wolf ? 1.12 : 1;
+        return [Math.sin(a) * R * k, y + (wolf ? 0.045 : 0), Math.cos(a) * R * k - 0.06];
+      };
+      const ck = `hoodcape3|${wolf}`;
+      A(part(sheet(ck, fine() ? 84 : 36, 12, (u, v) => drape(u, v), [5, 1.4]), cloth, { outline: false, map: rank >= 2 ? brocadeTex() : cl, rough: 0.9, side: THREE.DoubleSide }));
+      const v0 = rank >= 2 ? 0.88 : 0.93;
+      A(part(sheet(`${ck}|hem|${v0}`, fine() ? 84 : 36, 2, (u, v) => drape(u, v0 + (1.004 - v0) * v, 0.005), [rank >= 2 ? 34 : 6, 1]), rank === 0 ? shade(cloth, 0.7) : edge, { outline: false, side: THREE.DoubleSide, ...(rank === 0 ? { map: cl } : BR) }));
+      for (const u of [0, 1]) A(part(tube(`${ck}|edge${u}`, Array.from({ length: 14 }, (_, i) => drape(u, i / 13, 0.003)), 0.01, 0.01, 6, 28), rank === 0 ? shade(cloth, 0.6) : edge, { outline: false, ...(rank === 0 ? {} : EM) }));
+      // Брошь у горла
+      const bz = (wolf ? 1.12 : 1) * 0.46 - 0.045;
+      const by = -0.425 + (wolf ? 0.045 : 0);
+      A(part(lathe('hoodclasp2', [[0, 0.03], [0.022, 0.028], [0.034, 0.014], [0.05, 0.015], [0.058, 0]], 20), rank === 0 ? 0x8a6a42 : trim, { pos: [0, by, bz], rot: [Math.PI / 2 - 0.5, 0, 0], outline: false, ...(rank === 0 ? { rough: 0.7 } : GT) }));
+      if (rank >= 2) A(gem(rar, 0.026, [0, by + 0.016, bz + 0.026], out));
       if (rank === 0) {
         // Заплата на суровых нитках
         const v = new THREE.Vector3();
@@ -761,16 +929,10 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
         A(gem(0x5ac8ff, 0.055, [0, 0.34, 0.49], out));
       }
       if (rank === 2 || rank === 4) {
-        // Вышитые руны на висках и камень на кромке
-        for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
-          const v = new THREE.Vector3();
-          hoodPoint(spec, s * (0.75 + i * 0.38), 0.24, v);
-          const m = part(plate(`hoodrune${i}`, i % 2 ? [[-0.01, 0.045], [0.01, 0.045], [0.01, 0.01], [0.035, -0.02], [0.02, -0.03], [0, -0.01], [-0.02, -0.03], [-0.035, -0.02], [-0.01, 0.01]] : [[-0.03, 0.04], [0, 0.02], [0.03, 0.04], [0.012, 0], [0.012, -0.045], [-0.012, -0.045], [-0.012, 0]], 0.008, 0.002), rank === 4 ? 0xff7a3a : trim, { outline: false, ...GT });
-          m.position.copy(v).multiplyScalar(1.014);
-          m.lookAt(v.x * 3, v.y * 2.6, v.z * 3);
-          A(m);
-        }
-        A(gem(rar, 0.04, [0, 0.39, 0.46], out));
+        // Камень в оправе на кромке надо лбом
+        const p = at(0, 0.1, 1.02);
+        A(part(plate('hoodset', [[0, 0.07], [0.045, 0], [0, -0.07], [-0.045, 0]], 0.014, 0.005), trim, { pos: p, rot: [-0.75, 0, 0], outline: false, ...GT }));
+        A(gem(rar, 0.036, [p[0], p[1] + 0.012, p[2] + 0.014], out));
       }
       if (cls && cls !== 'warrior' && cls !== 'mage') crest(cls, g, out, r, steel, trim, cloth, 0.55, 0.72);
       else if (cls === 'mage') crest(cls, g, out, r, cloth, trim, cloth, 0.56, 0.8);

@@ -1118,13 +1118,14 @@ input.field:focus {
   transform: scale(0.96);
 }
 .item .ii {
-  width: 64px;
-  height: 64px;
+  flex: none;
+  width: 76px;
+  height: 76px;
   margin: 0 auto;
   border-radius: 12px;
   background: radial-gradient(circle, color-mix(in srgb, var(--rc) 45%, #fff), color-mix(in srgb, var(--rc) 65%, #3a2856));
   border: 2px solid var(--ink);
-  padding: 4px;
+  padding: 2px;
 }
 .item .in {
   font-weight: 800;
@@ -1136,16 +1137,25 @@ input.field:focus {
   align-items: center;
   justify-content: center;
 }
+/* Редкость — табличкой по нижнему краю картинки: сверху она закрывала плечи доспехов и макушки шлемов */
 .item .rar {
   position: absolute;
-  top: 4px;
-  left: 6px;
+  z-index: 1;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--ink);
   font-size: 9px;
+  line-height: 1.2;
   font-weight: 900;
   text-transform: uppercase;
-  color: var(--rc);
-  -webkit-text-stroke: 2px var(--ink);
-  paint-order: stroke fill;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--rc) 78%, #fff);
+}
+.item.companion .rar {
+  top: 4px;
 }
 .item .slot-tag {
   display: none;
@@ -1235,7 +1245,8 @@ input.field:focus {
 }
 .item.companion .slot-tag {
   display: block;
-  top: 58px;
+  z-index: 1;
+  top: 70px;
   left: 50%;
   right: auto;
   transform: translateX(-50%);
@@ -1531,7 +1542,8 @@ input.field:focus {
   .minimap { width: 84px; height: 84px; }
   .mate { min-width: 140px; }
   .items { gap: 6px; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
-  .item .ii { width: 50px; height: 50px; }
+  .item .ii { width: 58px; height: 58px; }
+  .item .rar { top: 52px; font-size: 8px; }
   .item .in { font-size: 11px; }
   .item .st { font-size: 10px; }
   .shop-title { font-size: 18px; }
@@ -1573,7 +1585,8 @@ input.field:focus {
   .item .slot-tag { display: none; }
   .eslot { max-width: 46px; border-radius: 8px; }
   .eslot.es-companion { max-width: 60px; }
-  .item.companion .slot-tag { top: 43px; font-size: 8px; padding: 0 5px; }
+  .item.companion .rar { top: 3px; }
+  .item.companion .slot-tag { top: 50px; font-size: 8px; padding: 0 5px; }
   .equip { padding: 6px 8px; }
   .shop-title .mug { flex: none; width: 24px; height: 24px; }
   .timer { font-size: 16px; flex: none; }

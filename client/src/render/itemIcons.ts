@@ -9,6 +9,7 @@ import { CompanionModel } from './companions';
 import { headShape } from './anatomy';
 import { makeEnvironment } from './env';
 import { G, part } from './toon';
+import { withSecondRenderer } from './charAtlas';
 
 /**
  * Иконки предметов для лавки: рендер настоящих 3D-моделей оружия и доспехов
@@ -16,7 +17,7 @@ import { G, part } from './toon';
  * Рендер идёт по одному предмету за кадр, чтобы открытие таверны не подвисало.
  */
 
-const SIZE = 192;
+const SIZE = 256;
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let failed = false;
@@ -160,6 +161,42 @@ function visibleBox(root: THREE.Object3D): THREE.Box3 {
   return box;
 }
 
+/** Где на снимке сама вещь: края непрозрачных точек, −1…1 по каждой оси. */
+function inked(): { x0: number; x1: number; y0: number; y1: number } | null {
+  const gl = renderer!.getContext();
+  const px = new Uint8Array(SIZE * SIZE * 4);
+  gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let [x0, x1, y0, y1] = [SIZE, -1, SIZE, -1];
+  for (let y = 0; y < SIZE; y++)
+    for (let x = 0; x < SIZE; x++)
+      if (px[(y * SIZE + x) * 4 + 3] > 90) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  if (x1 < 0) return null;
+  const k = 2 / SIZE;
+  return { x0: x0 * k - 1, x1: (x1 + 1) * k - 1, y0: y0 * k - 1, y1: (y1 + 1) * k - 1 };
+}
+
+let sheet2d: HTMLCanvasElement | null = null;
+
+/** Длинная вещь уходит за нижний край кадра — край мягко тает, а не обрублен. */
+function faded(): string {
+  sheet2d ??= document.createElement('canvas');
+  sheet2d.width = sheet2d.height = SIZE;
+  const c = sheet2d.getContext('2d')!;
+  c.drawImage(renderer!.domElement, 0, 0);
+  const g = c.createLinearGradient(0, SIZE * 0.84, 0, SIZE);
+  g.addColorStop(0, '#000');
+  g.addColorStop(1, 'transparent');
+  c.globalCompositeOperation = 'destination-in';
+  c.fillStyle = g;
+  c.fillRect(0, 0, SIZE, SIZE);
+  return sheet2d.toDataURL('image/png');
+}
+
 function render(tpl: string, rarity: Rarity, cls: HeroClass): string | null {
   if (!setup() || !renderer || !scene) return null;
   const slot = TEMPLATE_BY_ID[tpl]?.slot;
@@ -169,13 +206,35 @@ function render(tpl: string, rarity: Rarity, cls: HeroClass): string | null {
   const box = focus ? focus(obj) : visibleBox(obj);
   const c = box.getCenter(new THREE.Vector3());
   const sz = box.getSize(new THREE.Vector3());
-  const r = Math.max(sz.x, sz.y, sz.z * 0.6) * (tpl === 'circlet' ? 0.46 : tpl === 'tome' ? 0.78 : slot === 'companion' ? 0.66 : tight ? 0.53 : 0.6);
+  let r = Math.max(sz.x, sz.y, sz.z * 0.6) * (slot === 'companion' ? 0.66 : 0.62);
   const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 100);
-  const d = r / Math.tan((28 * Math.PI) / 360);
-  cam.position.copy(c).add(new THREE.Vector3(0, r * 0.15, d));
-  cam.lookAt(c);
-  renderer.render(scene, cam);
-  const url = renderer.domElement.toDataURL('image/png');
+  const shoot = () => {
+    const d = r / Math.tan((28 * Math.PI) / 360);
+    cam.position.copy(c).add(new THREE.Vector3(0, r * 0.15, d));
+    cam.lookAt(c);
+    cam.updateMatrixWorld();
+    withSecondRenderer(() => renderer!.render(scene!, cam));
+  };
+  shoot();
+  let cut = false;
+  if (slot !== 'companion') {
+    // Второй снимок — по тому, что вышло на первом: вещь ровно посередине и во весь кадр
+    const b = inked();
+    if (b) {
+      const w = b.x1 - b.x0;
+      const h = b.y1 - b.y0;
+      // Доспех — грудь и плечи крупно, полы уходят за край
+      const f = Math.max(w, tight && slot === 'armor' ? Math.min(h, w * 1.06) : h);
+      cut = f < h - 0.01;
+      const mid = cut ? b.y1 - f / 2 : (b.y0 + b.y1) / 2;
+      const [X, Y] = [new THREE.Vector3(), new THREE.Vector3()];
+      cam.matrixWorld.extractBasis(X, Y, new THREE.Vector3());
+      c.addScaledVector(X, ((b.x0 + b.x1) / 2) * r).addScaledVector(Y, mid * r);
+      r *= f / 2 / 0.95;
+      shoot();
+    }
+  }
+  const url = cut ? faded() : renderer.domElement.toDataURL('image/png');
   scene.remove(obj);
   dispose?.();
   return url;
@@ -203,7 +262,7 @@ function portrait(path: PathId, cls: HeroClass, eq: Equip | null): string | null
   cam.position.set(0, tall * 0.95, 5.1 * (cls === 'dwarf' ? 0.94 : 1));
   cam.lookAt(0, tall, 0);
   renderer.setSize(PW, PH, false);
-  renderer.render(scene, cam);
+  withSecondRenderer(() => renderer!.render(scene!, cam));
   const url = renderer.domElement.toDataURL('image/png');
   renderer.setSize(SIZE, SIZE, false);
   scene.remove(h.root);

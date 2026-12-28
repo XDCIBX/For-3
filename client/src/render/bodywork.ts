@@ -167,10 +167,12 @@ export interface Body {
   /** Нормаль поверхности в точке: куда смотрят бляхи, знаки, пряжки. */
   N(a: number, y: number): THREE.Vector3;
   skin(name: string, o: SkinOpts): THREE.BufferGeometry;
-  strap(name: string, pts: AY[], w: number, off: number, n?: number, rep?: [number, number]): THREE.BufferGeometry;
+  strap(name: string, pts: AY[], w: number, off: number | ((v: number) => number), n?: number, rep?: [number, number]): THREE.BufferGeometry;
   pipe(name: string, pts: AY[], r: number, off: number, n?: number): THREE.BufferGeometry;
   studs(name: string, pts: AY[], r: number, off: number): THREE.BufferGeometry;
   tail(name: string, o: TailOpts): THREE.BufferGeometry;
+  /** Своя сетка по телу: f(u, v) — точка (см. sheet). */
+  sheet(name: string, nu: number, nv: number, f: (u: number, v: number) => V3, rep?: [number, number]): THREE.BufferGeometry;
 }
 
 const num = (f: number | ((x: number) => number) | undefined, x: number, d: number) => (f === undefined ? d : typeof f === 'number' ? f : f(x));
@@ -180,10 +182,14 @@ function curve(pts: AY[]) {
   return new THREE.CatmullRomCurve3(pts.map(([a, y]) => new THREE.Vector3(a, y, 0)), false, 'centripetal');
 }
 
-/** Крой по телу героя cls. raise — насколько тело толще торса (мех оборотня): общий добавочный отступ. */
-export function bodyOf(rig: Rig, cls: HeroClass, raise = 0): Body {
-  const S = torsoSurf(rig.torsoMesh.geometry);
-  const id = `${cls}|${raise}`;
+/**
+ * Крой по телу героя cls. raise — насколько тело толще торса (мех оборотня): общий добавочный отступ.
+ * over — рельеф поверх торса (мышцы): ремни и раскраска лягут по нему; name — его имя для кэша форм.
+ */
+export function bodyOf(rig: Rig, cls: HeroClass, raise = 0, over?: { name: string; f: Surf }): Body {
+  const S0 = torsoSurf(rig.torsoMesh.geometry);
+  const S: Surf = over ? (a, y) => S0(a, y) + over.f(a, y) : S0;
+  const id = `${cls}|${raise}${over ? `|${over.name}` : ''}`;
   const P = (a: number, y: number, o: number): V3 => {
     const R = S(a, y) + o + raise;
     return [Math.sin(a) * R, y, Math.cos(a) * R];
@@ -199,6 +205,7 @@ export function bodyOf(rig: Rig, cls: HeroClass, raise = 0): Body {
     S,
     P,
     N,
+    sheet: (name, nu, nv, f, rep = [2, 2]) => sheet(`own|${id}|${name}`, fine() ? nu : Math.ceil(nu / 2), nv, f, rep),
     skin(name, o) {
       const full = o.a0 === undefined && o.a1 === undefined;
       const nu = Math.round((o.nu ?? (full ? 64 : 24)) * (fine() ? 1 : 0.5));
@@ -225,7 +232,7 @@ export function bodyOf(rig: Rig, cls: HeroClass, raise = 0): Body {
         const l = Math.hypot(dx, dy) || 1;
         const k = (u - 0.5) * w;
         const edge = Math.abs(u - 0.5) * 2;
-        return P(p.x + ((-dy / l) * k) / R, p.y + (dx / l) * k, off * (edge > 0.9 ? 0.4 : 1));
+        return P(p.x + ((-dy / l) * k) / R, p.y + (dx / l) * k, (typeof off === 'number' ? off : off(v)) * (edge > 0.9 ? 0.4 : 1));
       }, rep);
     },
     pipe(name, pts, r, off, n = 32) {

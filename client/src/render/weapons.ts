@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { Rarity } from '@game/shared';
 import { G, RARITY_HEX, glow, part, toon } from './toon';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { damaskTex, metalTex, woodTex } from './textures';
-import { headShape } from './anatomy';
+import { damaskTex, furTex, metalTex, plumeTex, woodTex } from './textures';
+import { featherGeo, furRing } from './garments';
+import { both, horn, sculpt } from './sculpt';
+import { skull } from './undead';
 import { DETAIL } from './detail';
 import { gemGeo, GOLD, LUX, METAL, RANK, WOOD, gem, halo, type Built } from './equipment';
 import { axeHead, block, edgeWire, forged, lathe, loft, plate, runeLine, tube, wrap, type BladeSpec, type Pt } from './forge';
@@ -17,6 +19,45 @@ function mergeG(key: string, list: THREE.BufferGeometry[]): THREE.BufferGeometry
   let g = merged.get(key);
   if (!g) merged.set(key, (g = mergeGeometries(list)));
   return g;
+}
+
+/** Резной лик тотема на колоде высотой 0,21: 0 — сова с клювом, 1 — медведь с клыками. Раскраска — в вершинах, лицо к +z. */
+function totemFace(i: number): THREE.BufferGeometry {
+  const DARK = 0x24160e, BONE = 0xe6d8b8;
+  const wood = i ? 0x7a4e2c : 0x93622f;
+  return sculpt(`totem|${i}`, () => both([
+    { a: [0, -0.052, 0], b: [0, 0.052, 0], r: 0.098, r2: 0.094, k: 0.01 },
+    ...(i
+      ? [
+          // Медведь: круглые уши, тяжёлые брови, широкий нос, пасть с клыками
+          { a: [0.066, 0.1, 0.03] as V3, r: 0.03, k: 0.012 },
+          { a: [0.066, 0.1, 0.055] as V3, r: 0.016, k: 0.006, cut: true, col: 0xa03428 },
+          { a: [0.014, 0.036, 0.1] as V3, b: [0.074, 0.056, 0.07] as V3, r: 0.02, r2: 0.015, k: 0.012 },
+          { a: [0.043, 0.02, 0.1] as V3, s: [0.024, 0.015, 0.026] as V3, k: 0.006, cut: true, col: DARK },
+          { a: [0.043, 0.018, 0.084] as V3, r: 0.0125, k: 0.003, col: 0xf0c040 },
+          { a: [0, -0.012, 0.098] as V3, s: [0.036, 0.026, 0.034] as V3, k: 0.02 },
+          { a: [0, 0.002, 0.13] as V3, s: [0.021, 0.013, 0.012] as V3, k: 0.006, col: DARK },
+          { a: [0, -0.052, 0.1] as V3, b: [0.046, -0.044, 0.088] as V3, r: 0.0155, r2: 0.011, k: 0.006, cut: true, col: 0x5a1a16 },
+          { a: [0.024, -0.04, 0.103] as V3, b: [0.023, -0.064, 0.108] as V3, r: 0.0068, r2: 0.003, k: 0.002, col: BONE },
+        ]
+      : [
+          // Сова: большие круги глаз, крючковатый клюв, крылья-насечки по бокам
+          { a: [0.046, 0.026, 0.08] as V3, s: [0.044, 0.044, 0.024] as V3, k: 0.01, col: BONE },
+          { a: [0.046, 0.026, 0.107] as V3, s: [0.026, 0.026, 0.022] as V3, k: 0.005, cut: true, col: DARK },
+          { a: [0.046, 0.026, 0.088] as V3, r: 0.0145, k: 0.003, col: 0x35c4d4 },
+          { a: [0.004, 0.052, 0.1] as V3, b: [0.084, 0.086, 0.058] as V3, r: 0.014, r2: 0.01, k: 0.01 },
+          { a: [0, 0.012, 0.102] as V3, b: [0, -0.04, 0.128] as V3, r: 0.02, r2: 0.005, k: 0.008, col: 0xdc9a34 },
+          { a: [0.05, -0.062, 0.088] as V3, b: [0.088, -0.05, 0.05] as V3, r: 0.008, k: 0.004, cut: true, col: 0xa03428 },
+          { a: [0.05, -0.084, 0.086] as V3, b: [0.086, -0.074, 0.05] as V3, r: 0.008, k: 0.004, cut: true, col: 0xa03428 },
+        ]),
+  ]), {
+    cell: 0.0088, col: wood, uv: 4, ao: 0.9, reach: 0.03,
+    bump: (x, y, z) => 0.0016 * Math.sin(Math.atan2(x, z) * 34 + y * 9),
+    paint: (c, x, y, z) => {
+      if (Math.abs(y + 0.0855) < 0.009 && z < 0.075) c.set(i ? 0x2a8f9c : 0xa03428);
+      if (i && Math.abs(x) > 0.055 && z > 0.03 && y < 0.0 && y > -0.03 && Math.sin(y * 420) > 0) c.set(0xd8c8a4);
+    },
+  });
 }
 
 /**
@@ -543,36 +584,42 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
     case 'totemstaff': {
       Wd(tube('totshaft', [[0, -0.25, 0], [0.012, 0.3, 0], [-0.01, 0.75, 0.006], [0, 1.05, 0]], 0.048, 0.04, 8, 20), [0, 0, 0]);
       grip(-0.05, 0.15, 0.05);
-      const faces = [0xd9a441, 0x2ab8c8, 0xc9343a];
-      // Резные лики тотема: глаза, клювы, раскраска
+      // Резные лики тотема: сова снизу, медведь сверху; между ними — кольца с бусинами
       for (let i = 0; i < 2; i++) {
-        const y = 1.12 + i * 0.21;
-        Wd(lathe(`totface${i}`, [[0.09, -0.1], [0.115, -0.07], [0.11, 0.07], [0.095, 0.1]], 10), [0, y, 0], undefined, undefined, i === 0 ? 0x8a5a2b : 0x6a4428);
-        for (const x of [-0.04, 0.04]) {
-          C(G.sphere(0.022, 8, 6), 0xf0e6cc, [x, y + 0.03, 0.1], undefined, [1, 0.8, 0.5]);
-          C(G.sphere(0.011, 6, 4), 0x1a1210, [x, y + 0.03, 0.112]);
+        const y = 1.12 + i * 0.225;
+        add(part(totemFace(i), 0xffffff, { pos: [0, y, 0], outline: false, map: woodTex(), rough: 0.78 }));
+        Wd(lathe('totring', [[0.06, -0.018], [0.092, -0.014], [0.096, 0], [0.092, 0.014], [0.06, 0.018]], 16), [0, y - 0.122, 0], undefined, undefined, 0x3a2416);
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2;
+          C(G.sphere(0.0115, 7, 5), [0xe8dcc0, 0xc9343a, 0x2ab8c8][k % 3], [Math.sin(a) * 0.097, y - 0.122, Math.cos(a) * 0.097]);
         }
-        C(G.cone(0.025, 0.07, 4), faces[i], [0, y - 0.01, 0.12], [Math.PI / 2, 0, 0]);
-        C(G.box(0.17, 0.018, 0.02), faces[(i + 1) % 3], [0, y - 0.065, 0.085], undefined, undefined, { rough: 0.6 });
       }
       // Рогатый череп на вершине
-      C(headShape('skull'), 0xefe4cc, [0, 1.58, 0.02], undefined, [0.3, 0.3, 0.3], { rough: 0.6 });
+      const sk = skull();
+      sk.jaw.rotation.x = 0.12;
+      const top = new THREE.Group();
+      top.add(sk.head);
+      sk.head.add(sk.jaw);
+      top.position.set(0, 1.62, 0.02);
+      top.scale.setScalar(0.62);
+      add(top);
       const ec = rank === 0 ? 0x7af0ff : glowCol;
-      for (const x of [-0.042, 0.042]) {
-        const e = E(G.sphere(0.022, 6, 4), ec, [x, 1.595, 0.12], undefined, undefined, 1.3);
+      for (const x of [-0.05, 0.05]) {
+        const e = E(G.sphere(0.017, 8, 6), ec, [x, 1.614, 0.108], undefined, undefined, 1.3);
         out.glow.push(e);
       }
-      for (const s of [-1, 1]) C(tube(`tothorn${s}`, [[s * 0.1, 1.64, 0], [s * 0.2, 1.7, -0.02], [s * 0.25, 1.82, -0.05], [s * 0.22, 1.92, -0.04]], 0.03, 0.006, 6, 14), 0xe8dcc0, [0, 0, 0], undefined, undefined, { rough: 0.5 });
+      for (const s of [-1, 1]) add(part(horn(`tothorn${s}`, [[s * 0.085, 1.69, 0], [s * 0.19, 1.73, -0.02], [s * 0.25, 1.84, -0.05], [s * 0.21, 1.96, -0.04]], 0.034, 0.005, { base: 0x6a5038, tip: 0xefe4cc, rings: 7 }), 0xffffff, { outline: false, rough: 0.5 }));
       // Перья с очином и опахалом на шнурках
       const fc = [0xe94b3c, 0xf4f0e8, 0x2ab8c8];
       for (let i = 0; i < 2 + rank; i++) {
         const a = (i / (2 + rank)) * Math.PI * 2;
         const x = Math.cos(a) * 0.13;
         const z = Math.sin(a) * 0.13;
-        C(G.cyl(0.004, 0.004, 0.16, 3), 0x3a2414, [x, 0.99, z]);
-        C(plate('feather', [[0, 0], [0.025, 0.04], [0.03, 0.12], [0.012, 0.2], [0, 0.22], [-0.012, 0.2], [-0.03, 0.12], [-0.025, 0.04]], 0.006, 0.002), fc[i % 3], [x, 0.7, z], [0, -a, 0.1]);
+        C(G.cyl(0.004, 0.004, 0.1, 4), 0x3a2414, [x, 0.95, z]);
+        C(G.sphere(0.014, 8, 6), [0x2ab8c8, 0xc9343a, 0xe8dcc0][i % 3], [x, 0.9, z]);
+        add(part(featherGeo(0.2, 0.03, 0.1, 5), fc[i % 3], { pos: [x, 0.895, z], rot: [Math.PI, -a + Math.PI / 2, 0.08], outline: false, side: THREE.DoubleSide, map: plumeTex(), rough: 0.7 }));
       }
-      add(halo(ec, 0.192, [0, 1.58, 0], out, 0.14));
+      add(halo(ec, 0.192, [0, 1.62, 0], out, 0.14));
       if (rank >= 2) add(gem(glowCol, 0.045, [0, 1.12, 0.13], out));
       break;
     }
@@ -598,7 +645,8 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
       // Кожаный наруч со стёганым краем, ремнями на пряжках и заклёпками; выгнутый щиток на тыльной стороне
       // кисти, из него в стальных гнёздах растут три изогнутых когтя вдоль пальцев
       L(lathe('clawbrace3', [[0.079, -0.18], [0.085, -0.165], [0.083, -0.12], [0.074, -0.03], [0.07, 0.0], [0.064, 0.02]], 16), [0, 0, 0]);
-      C(G.sphere(0.076, 14, 10), 0x7a7e84, [0, -0.165, 0], undefined, [1, 0.5, 1], { rough: 0.95 });
+      C(G.sphere(0.074, 14, 10), 0x4a4e54, [0, -0.15, 0], undefined, [1, 0.4, 1], { rough: 0.95 });
+      add(part(furRing('clawfur', 0.062, 11, 0.075, 0.042, { flare: 0.42, seed: 21 }), 0x8a8e94, { pos: [0, -0.15, 0], outline: false, map: furTex(), side: THREE.DoubleSide }));
       L(G.torus(0.083, 0.01, Math.PI * 2, 5, 18), [0, -0.172, 0], [Math.PI / 2, 0, 0], undefined, 0x2a1a10);
       for (const y of [-0.125, -0.06]) {
         const br = 0.077 - (y + 0.06) * 0.1;

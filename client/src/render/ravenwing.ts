@@ -3,18 +3,21 @@ import { count } from './detail';
 import { fine } from './details';
 import { featherGeo } from './garments';
 import { part } from './toon';
-import { tube } from './forge';
+import { plate, tube } from './forge';
+import { plumeTex } from './textures';
 
 /** Крылья Вороньего клинка: маховые, второстепенные и кроющие перья на кости крыла. Смотрят вправо, левое зеркалит группа. */
 
 type P2 = [number, number];
-const INKS = [0x171b2c, 0x20273f, 0x1b2136];
-const SHEEN = 0x35467c;
+const INKS = [0x2b3452, 0x3a4872, 0x323e60];
+const SHEEN = 0x4560a6;
 
 const lerp2 = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-function quill(g: THREE.Object3D, at: P2, dir: P2, z: number, len: number, w: number, col: number, curl = 0.08) {
-  const f = part(featherGeo(len, w, curl, 4), col, { pos: [at[0], at[1], z], rot: [0, 0, Math.atan2(-dir[0], dir[1])], outline: false, side: THREE.DoubleSide, rough: 0.42, metal: 0.25 });
+function quill(g: THREE.Object3D, at: P2, dir: P2, z: number, len: number, w: number, col: number, curl = 0.08, roll = 0.22, flat = false) {
+  const f = part(featherGeo(len, w, curl, 4), col, { pos: [at[0], at[1], z], rot: [0, roll, Math.atan2(-dir[0], dir[1])], outline: false, ...(flat ? {} : { side: THREE.DoubleSide }), map: plumeTex(), rough: 0.62, metal: 0 });
+  // Сначала крен вокруг стержня (перья черепицей), потом направление
+  f.rotation.order = 'ZYX';
   g.add(f);
 }
 
@@ -48,22 +51,27 @@ export function openWing(g: THREE.Object3D) {
 
 /** Сложенное крыло за спиной: перья черепицей спускаются до бедра. */
 export function foldedWing(g: THREE.Object3D) {
-  const n = count(6);
+  // Маховые: веером от сгиба, каждое следующее выше и короче — видны кончики всех перьев
+  const n = count(7);
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    quill(g, [0.11 - t * 0.1, 0.06 + t * 0.06], [0.06 - t * 0.2, -1], -0.014 + t * 0.012, 0.74 - t * 0.24, 0.05, INKS[i % 3], 0.04);
+    quill(g, [0.12 - t * 0.12, 0.02 + t * 0.07], [0.13 - t * 0.34, -1], -0.03 + t * 0.03, 0.78 - t * 0.3, 0.056, INKS[i % 3], 0.05, 0.16);
   }
+  // Тёмная подложка: между перьями не просвечивает небо
+  g.add(part(plate('rvBack', [[0.1, 0.06], [0.13, -0.05], [0.12, -0.42], [0.04, -0.66], [-0.04, -0.56], [-0.13, -0.38], [-0.1, -0.1], [-0.01, 0.12]], 0.012, 0.004), 0x181d2c, { pos: [0, 0, -0.012], outline: false, rough: 0.8 }));
   if (fine()) {
-    for (let i = 0; i < 5; i++) quill(g, [0.12 - i * 0.03, 0.15], [0.05 - i * 0.05, -1], 0.006 + i * 0.002, 0.36 - i * 0.02, 0.044, i % 2 ? 0x2a355c : INKS[1], 0.03);
-    for (let i = 0; i < 4; i++) quill(g, [0.12 - i * 0.033, 0.21], [0.05 - i * 0.05, -1], 0.016 + i * 0.002, 0.2, 0.04, i % 2 ? 0x2a355c : SHEEN, 0.03);
+    for (let i = 0; i < 6; i++) quill(g, [0.135 - i * 0.03, 0.12 + (i % 2) * 0.008], [0.12 - i * 0.07, -1], 0.012 + i * 0.004, 0.38 - i * 0.025, 0.048, i % 2 ? 0x3b4f86 : INKS[1], 0.05, 0.2, true);
+    for (let i = 0; i < 5; i++) quill(g, [0.13 - i * 0.033, 0.19 + (i % 2) * 0.006], [0.1 - i * 0.06, -1], 0.026 + i * 0.004, 0.22, 0.042, i % 2 ? 0x3b4f86 : SHEEN, 0.06, 0.2, true);
   }
-  g.add(part(tube('rvFold', [[-0.02, 0.13, 0], [0.05, 0.23, 0.004], [0.11, 0.19, 0.004], [0.13, 0.05, 0]], 0.028, 0.012, 6, 12), 0x20273f, { outline: 0.008, rough: 0.6 }));
+  g.add(part(tube('rvFold2', [[-0.04, 0.1, 0.0], [0.02, 0.165, 0.004], [0.09, 0.165, 0.004], [0.135, 0.08, 0]], 0.03, 0.014, 7, 14), 0x20273f, { outline: false, rough: 0.6 }));
+  // Короткие перья накрывают сгиб крыла
+  if (fine()) for (let i = 0; i < 6; i++) quill(g, [0.14 - i * 0.034, 0.205 - Math.abs(i - 2.5) * 0.008], [0.16 - i * 0.07, -1], 0.04 + i * 0.002, 0.13, 0.034, i % 2 ? SHEEN : 0x3b4f86, 0.1, 0.18, true);
 }
 
 /** Перья в волосах: пара за каждым виском, прижаты и смотрят назад. big — облик ворона: гребень ото лба к затылку. */
 export function featherCrest(g: THREE.Object3D, big = false) {
   const put = (pos: [number, number, number], rot: [number, number, number], len: number, w: number, col: number) =>
-    g.add(part(featherGeo(len, w, -0.22, 4), col, { pos, rot, outline: false, side: THREE.DoubleSide, rough: 0.42, metal: 0.25 }));
+    g.add(part(featherGeo(len, w, -0.22, 4), col, { pos, rot, outline: false, side: THREE.DoubleSide, map: plumeTex(), rough: 0.42, metal: 0.25 }));
   if (!big) {
     for (const s of [-1, 1])
       for (let i = 0; i < 2; i++) put([s * (0.38 + i * 0.015), 0.2 - i * 0.1, -0.02 - i * 0.03], [-1.75 - i * 0.28, 0, -s * (0.2 - i * 0.06)], 0.46 - i * 0.08, 0.042, i ? SHEEN : INKS[1]);

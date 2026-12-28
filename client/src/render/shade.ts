@@ -108,3 +108,33 @@ export function openness(pos: Float32Array, nrm: Float32Array, index: ArrayLike<
 export function weather(x: number, y: number, z: number): number {
   return 1 + noise3(x * 5.5 + 3.1, y * 5.5, z * 5.5) * 0.055 + noise3(x * 17, y * 17 + 9.2, z * 17) * 0.045;
 }
+
+/**
+ * Изгиб поверхности в каждой вершине: больше нуля — ребро, кромка, гребень складки, меньше нуля — ложбина. Единица —
+ * заметная кромка. Считается по нормалям соседних вершин: насколько они расходятся на единицу пути.
+ */
+export function creases(pos: Float32Array, nrm: Float32Array, index: ArrayLike<number>): Float32Array {
+  const V = pos.length / 3;
+  const sum = new Float32Array(V);
+  const cnt = new Float32Array(V);
+  for (let t = 0; t < index.length; t += 3)
+    for (let e = 0; e < 3; e++) {
+      const i = index[t + e], j = index[t + ((e + 1) % 3)];
+      const a = i * 3, b = j * 3;
+      const x = pos[b] - pos[a], y = pos[b + 1] - pos[a + 1], z = pos[b + 2] - pos[a + 2];
+      const l = x * x + y * y + z * z;
+      if (l < 1e-9) continue;
+      const k = ((nrm[b] - nrm[a]) * x + (nrm[b + 1] - nrm[a + 1]) * y + (nrm[b + 2] - nrm[a + 2]) * z) / l;
+      sum[i] += k;
+      sum[j] += k;
+      cnt[i]++;
+      cnt[j]++;
+    }
+  for (let i = 0; i < V; i++) {
+    const k = cnt[i] ? sum[i] / cnt[i] : 0;
+    // Пологий изгиб самого тела (радиус от 10 см) кромкой не считается
+    const m = Math.max(0, Math.abs(k) - 9);
+    sum[i] = (Math.sign(k) * m) / (m + 34);
+  }
+  return sum;
+}

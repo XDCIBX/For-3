@@ -32,16 +32,33 @@ export function skirtWave(a: number, folds: number): number {
 }
 
 /** Точка юбки foldedSkirt: a — угол (0 — спереди), t — доля высоты сверху вниз, lift — отступ наружу. */
-export function skirtAt(rTop: number, rBot: number, h: number, folds: number, amp: number, a: number, t: number, lift = 0): [number, number, number] {
+/** Верх юбки: круг (число) или овал талии — радиус по углу; книзу овал плавно переходит в круг радиуса rr. */
+export interface Waist {
+  key: string;
+  rr: number;
+  at(a: number): number;
+}
+export type SkirtTop = number | Waist;
+const HUG = 0.5;
+
+/** Радиус юбки без складок по углу и доле высоты. */
+export function skirtR(top: SkirtTop, rBot: number, a: number, t: number): number {
+  if (typeof top === 'number') return top + (rBot - top) * t;
+  const u = Math.max(0, 1 - t / HUG);
+  return top.rr + (rBot - top.rr) * t + (top.at(a) - top.rr) * u * u;
+}
+const topKey = (top: SkirtTop) => (typeof top === 'number' ? `${top}` : top.key);
+
+export function skirtAt(rTop: SkirtTop, rBot: number, h: number, folds: number, amp: number, a: number, t: number, lift = 0): [number, number, number] {
   const w = skirtWave(a, folds);
   // Складки начинаются почти от пояса и книзу раскрываются
-  const r = rTop + (rBot - rTop) * t + w * amp * Math.pow(t, 1.3) + lift;
+  const r = skirtR(rTop, rBot, a, t) + w * amp * Math.pow(t, 1.3) + lift;
   return [Math.sin(a) * r, h / 2 - t * h - (w * 0.5 + 0.5) * amp * 0.5 * t * t * t, Math.cos(a) * r];
 }
 
 /** Юбка/подол мантии: волнистые складки, усиливающиеся к низу; тень в глубине складок — в цвете вершин. */
-export function foldedSkirt(rTop: number, rBot: number, h: number, folds = 10, amp = 0.03): THREE.BufferGeometry {
-  return cached(`skirt|${rTop}|${rBot}|${h}|${folds}|${amp}`, () => {
+export function foldedSkirt(rTop: SkirtTop, rBot: number, h: number, folds = 10, amp = 0.03): THREE.BufferGeometry {
+  return cached(`skirt|${topKey(rTop)}|${rBot}|${h}|${folds}|${amp}`, () => {
     const nu = Math.max(folds * (DETAIL.level >= 2 ? 10 : 6), seg(24));
     const nv = DETAIL.level >= 2 ? 9 : 5;
     const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
@@ -83,8 +100,8 @@ export function foldedSkirt(rTop: number, rBot: number, h: number, folds = 10, a
  * Полоса по поверхности foldedSkirt (те же параметры): кайма подола или полоса распаха. t0..t1 — доли высоты
  * сверху вниз, a0..a1 — угол (0 — спереди, +z), lift — отступ наружу. Повторяет складки, не висит в воздухе.
  */
-export function skirtBand(rTop: number, rBot: number, h: number, folds: number, amp: number, t0: number, t1: number, a0: number, a1: number, lift = 0.006): THREE.BufferGeometry {
-  return cached(`skband|${rTop}|${rBot}|${h}|${folds}|${amp}|${t0}|${t1}|${a0}|${a1}|${lift}`, () => {
+export function skirtBand(rTop: SkirtTop, rBot: number, h: number, folds: number, amp: number, t0: number, t1: number, a0: number, a1: number, lift = 0.006): THREE.BufferGeometry {
+  return cached(`skband|${topKey(rTop)}|${rBot}|${h}|${folds}|${amp}|${t0}|${t1}|${a0}|${a1}|${lift}`, () => {
     const na = Math.max(4, Math.ceil((Math.abs(a1 - a0) / (Math.PI * 2)) * Math.max(folds * (DETAIL.level >= 2 ? 10 : 6), seg(24))));
     const nt = Math.max(1, Math.ceil((t1 - t0) * 12));
     const pos: number[] = [];
@@ -122,23 +139,88 @@ export function skirtBand(rTop: number, rBot: number, h: number, folds: number, 
 export function cape(w: number, h: number, o: { wrap?: number; folds?: number; amp?: number; flare?: number; v0?: number; v1?: number; lift?: number } = {}): THREE.BufferGeometry {
   const { wrap = 0.12, folds = 5, amp = 0.035, flare = 0.25, v0 = 0, v1 = 1, lift = 0.1 } = o;
   return cached(`cape|${w}|${h}|${wrap}|${folds}|${amp}|${flare}|${v0}|${v1}|${lift}`, () => {
-    const nx = Math.max(folds * 4, seg(16));
-    const ny = Math.max(2, Math.round(seg(8) * (v1 - v0)));
+    const hi = DETAIL.level >= 2;
+    const nx = Math.max(folds * (hi ? 9 : 4), seg(16));
+    const ny = Math.max(hi ? 3 : 2, Math.round((hi ? 14 : 8) * (v1 - v0)));
     const g = new THREE.PlaneGeometry(1, 1, nx, ny);
     const p = g.attributes.position;
+    const col: number[] = [];
+    // Гребни круглые, долины узкие; складки разной ширины, книзу чуть сбегают вбок, у плеч — мелкая сборка
+    const wave = (u: number, v: number) => {
+      const q = (u + 0.05 * Math.sin(u * 7 + 1.3) + 0.022 * Math.sin(v * 3.4 + u * 9)) * folds * Math.PI;
+      const main = 2 * Math.sqrt(Math.cos(q) ** 2 + 0.02) - 1;
+      return main * (0.8 + 0.2 * Math.sin(u * 11 + 2)) + 0.22 * Math.sin(q * 3 + v * 2) * (1 - 0.6 * v);
+    };
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i); // −0.5..0.5
       const v = v0 + (0.5 - p.getY(i)) * (v1 - v0); // 0 — верх, 1 — низ
       const x = u * w * (1 + flare * v);
-      const fold = Math.sin(u * Math.PI * 2 * folds) * amp * (0.2 + 0.8 * v);
+      const f = wave(u, v);
       // Края загибаются к телу, низ слегка отходит назад (плащ не прилипает к ногам)
-      const z = -(wrap * (1 - 4 * u * u)) - fold - lift * v * v;
-      p.setXYZ(i, x, -v * h - Math.abs(Math.sin(u * Math.PI * 2 * folds)) * amp * 0.6 * v * v, z);
+      const z = -(wrap * (1 - 4 * u * u)) - f * amp * (0.25 + 0.9 * v) - lift * v * v;
+      p.setXYZ(i, x, -v * h - (0.5 - f * 0.5) * amp * 0.7 * v * v, z);
+      const k = 1 - 0.36 * Math.max(0, 0.35 - f) * (0.35 + 0.65 * v);
+      col.push(k, k * 0.985, k * 0.99);
     }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeVertexNormals();
     // Лицевая сторона смотрит наружу (назад, −z) — переворачиваем, затем добавляем изнанку
     flip(g);
-    return withBackFaces(g, 0.012);
+    const out = withBackFaces(g, 0.012);
+    out.userData.tinted = true;
+    return out;
+  });
+}
+
+/** Точка пелерины leafMantle без зубцов: a — угол, t — доля от ворота к краю. */
+export function mantleAt(rTop: number, rBot: number, h: number, a: number, t: number, lift = 0): [number, number, number] {
+  const r = rTop + (rBot - rTop) * Math.sin((t ** 0.82 * Math.PI) / 2) ** 1.1 + 0.012 * t + 0.006 * Math.sin(a * 5 + 1) * t + lift;
+  return [Math.sin(a) * r, -(t ** 1.25) * h + lift * 0.4, Math.cos(a) * r];
+}
+
+/**
+ * Пелерина с краем из листьев (или перьев-фестонов): от ворота rTop до плеч rBot, n зубцов глубиной dep; у каждого листа —
+ * жилка-ребро и тень у стыка с соседом. roll — сдвиг по кругу (второй слой ложится в промежутки первого), gap — разрез спереди (радианы в каждую сторону).
+ */
+export function leafMantle(rTop: number, rBot: number, h: number, n: number, dep: number, roll = 0, round = 0, gap = 0): THREE.BufferGeometry {
+  return cached(`leafmantle|${rTop}|${rBot}|${h}|${n}|${dep}|${roll}|${round}|${gap}`, () => {
+    const hi = DETAIL.level >= 2;
+    const per = hi ? 10 : 4;
+    const nu = n * per;
+    const nv = hi ? 9 : 5;
+    const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+    for (let j = 0; j <= nv; j++)
+      for (let i = 0; i <= nu; i++) {
+        const t = j / nv;
+        const a = gap ? gap + (i / nu) * (Math.PI * 2 - gap * 2) : ((i / per + roll) / n) * Math.PI * 2;
+        const f = (i % per) / per;
+        const e = Math.abs(f * 2 - 1);
+        // Край листа: круглые бока и острый кончик (round — просто фестон)
+        const tip = round ? Math.sqrt(1 - e * e * 0.96) : (1 - e) ** 0.62 * 0.72 + (1 - e * e) * 0.28;
+        const k = t * t;
+        const len = h + dep * (tip - 0.4) * k;
+        // Плечо: сначала полого, потом круче — ткань ложится на дельты и свисает
+        const s = t ** 0.82;
+        const r = rTop + (rBot - rTop) * Math.sin((s * Math.PI) / 2) ** 1.1 + 0.012 * (1 - e) * t + (e < 0.12 ? 0.006 * t : 0) + 0.006 * Math.sin(a * 5 + 1) * t;
+        pos.push(Math.sin(a) * r, -(t ** 1.25) * len, Math.cos(a) * r);
+        uv.push((a / (Math.PI * 2)) * 4, 1 - t);
+        const c = (1 - 0.4 * e ** 3 * t) * (e < 0.12 ? 1.1 : 1) * (0.86 + 0.18 * t);
+        col.push(c, c, c * 0.98);
+      }
+    const w = nu + 1;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const q = j * w + i;
+      idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const out = withBackFaces(g, 0.008);
+    out.userData.tinted = true;
+    return out;
   });
 }
 
