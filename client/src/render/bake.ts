@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { releaseFlow } from './flow';
-import { addOutline, charMat, toon } from './toon';
-import { charLayer } from './charAtlas';
+import { addOutline, charMat, isCommon, toon } from './toon';
+import { charLayer, GLOW_MAX } from './charAtlas';
 import { creases, openness, weather } from './shade';
 
 /**
@@ -99,10 +99,14 @@ interface Part {
   cling?: { bones: number[]; p: [number, number, number] };
 }
 
-function canBake(m: THREE.Mesh): boolean {
+const shines = (m: THREE.MeshStandardMaterial) => m.emissive.getHex() !== 0 && m.emissiveIntensity > 0;
+
+/** glow — склейка умеет свечение (общий материал персонажей). Свой, не из кэша toon() материал может пульсировать — такая деталь остаётся отдельной. */
+function canBake(m: THREE.Mesh, glow = true): boolean {
   const mat = m.material as THREE.MeshStandardMaterial;
   if (Array.isArray(mat) || !mat || !(mat as THREE.Material & { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial) return false;
-  if (mat.transparent || mat.emissive.getHex() !== 0) return false;
+  if (mat.transparent) return false;
+  if (shines(mat) && !(glow && isCommon(mat) && !mat.emissiveMap)) return false;
   // Цвета в вершинах склейка умеет перенести (умножает на цвет материала), если они есть в геометрии
   if (mat.vertexColors && !m.geometry.attributes.color) return false;
   if (m.userData.noBake || m.name === 'outline' || !m.visible) return false;
@@ -111,12 +115,21 @@ function canBake(m: THREE.Mesh): boolean {
   return !!m.geometry.attributes.normal;
 }
 
+/** Непрозрачная деталь со своим, живым материалом (меняется каждый кадр): в общую склейку нельзя, но друг с другом — можно. */
+function isLive(m: THREE.Mesh): boolean {
+  const mat = m.material as THREE.MeshStandardMaterial;
+  return (
+    !Array.isArray(mat) && !!mat.isMeshStandardMaterial && !mat.transparent && !mat.alphaTest && !isCommon(mat) && m.visible && !m.userData.noBake && m.name !== 'outline' &&
+    mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && !mat.vertexColors && !!m.geometry.attributes.normal && !(m as THREE.InstancedMesh).isInstancedMesh && m.children.length === 0
+  );
+}
+
 /** Нельзя прятать меш, если внутри него есть детали, которые не склеиваются (они бы исчезли вместе с ним). */
-function safeToHide(m: THREE.Mesh): boolean {
+function safeToHide(m: THREE.Mesh, glow = true): boolean {
   let ok = true;
   m.traverse((c) => {
     if (c === m || c.name === 'outline') return;
-    if (!(c as THREE.Mesh).isMesh || !canBake(c as THREE.Mesh)) ok = false;
+    if (!(c as THREE.Mesh).isMesh || !canBake(c as THREE.Mesh, glow)) ok = false;
   });
   return ok;
 }
@@ -168,7 +181,8 @@ export function sleep(o: THREE.Object3D, on: boolean) {
 function hidePart(m: THREE.Mesh) {
   m.visible = false;
   m.userData.hiddenByBake = true;
-  m.updateMatrixWorld = skipMatrices;
+  // Деталь, которая сама движется (пульсирует, вертится), — тоже кость: её матрица нужна каждый кадр
+  if (!m.userData.anim) m.updateMatrixWorld = skipMatrices;
 }
 
 function showPart(o: THREE.Object3D) {
@@ -185,7 +199,8 @@ function collect(group: THREE.Object3D, out: Part[], groups: THREE.Object3D[]) {
       if (c.userData.baked) continue;
       const m = c as THREE.Mesh;
       if (m.isMesh) {
-        if (canBake(m) && safeToHide(m)) out.push({ mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: outlineOf(m) });
+        // Сама движется (пульсирует камень) — здесь костей нет, остаётся отдельной
+        if (!m.userData.anim && canBake(m) && safeToHide(m)) out.push({ mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: outlineOf(m) });
         walk(m);
       } else if (!(c as THREE.Sprite).isSprite && !(c as THREE.Points).isPoints) {
         // Анимируемые группы запекаются отдельно, неподвижные — вклеиваются в текущую
@@ -297,7 +312,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
   const key = parts
     .map((p) => {
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
-      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
+      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${shines(mt) ? `${mt.emissive.getHexString()}*${mt.emissiveIntensity}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
     .join('|') + (withUv ? 'uv' : '') + (char ? (worn ? 'worn' : 'char') : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
   let g = geoCache.get(key);
@@ -323,6 +338,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
   const col = new Float32Array(V * 3);
   const pbr = new Float32Array(V * 2);
   const layer = char ? new Float32Array(V) : null;
+  const glow = char && parts.some((p) => shines(p.mesh.material as THREE.MeshStandardMaterial)) ? new Uint8Array(V * 4) : null;
   const si = skin ? new Uint16Array(V * 4) : null;
   const sw = skin ? new Float32Array(V * 4) : null;
   const index = new (V > 65535 ? Uint32Array : Uint16Array)(I);
@@ -389,6 +405,13 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
     // Слой массива текстур персонажей (0 — деталь без текстуры)
     if (layer) layer.fill(charLayer(pmap), v0, v0 + all);
     // Лепные детали несут затенение складок в цвете вершин, даже если их перекрасили обычным материалом
+    if (glow && shines(mt)) {
+      // Цвет свечения и его сила: в байтах — цвет относительно самого яркого канала и доля от GLOW_MAX
+      const { r, g: gr, b } = mt.emissive;
+      const top = Math.max(r, gr, b);
+      const q = [r / top, gr / top, b / top, Math.min(1, (top * mt.emissiveIntensity) / GLOW_MAX)].map((x) => Math.round(x * 255));
+      for (let i = v0; i < v0 + all; i++) glow.set(q, i * 4);
+    }
     const vc = mt.vertexColors || src.userData.tinted ? (src.attributes.color as THREE.BufferAttribute | undefined) : undefined;
     for (let i = 0; i < all; i++) {
       const o = v0 + i;
@@ -437,13 +460,21 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
   if (char && skin) {
     // Лицо под шлемом и капюшоном темнеет лишь слегка — его должно быть видно
     const face: [number, number][] = [];
+    const lamps: [number, number][] = [];
     let from = 0;
     parts.forEach((p, i) => {
       const n = sizes[i].v * sizes[i].twice;
       if (p.mesh.userData.face) face.push([from, from + n]);
+      else if (glow?.[from * 4 + 3] && sizes[i].v < 2000) lamps.push([from, from + n]);
       from += n;
     });
+    // Мелкие огоньки (глаза, руны, камни) не затеняются: они светят сами
+    const keep = lamps.map(([a, b]) => [a, col.slice(a * 3, b * 3), pbr.slice(a * 2, b * 2)] as const);
     shadeAll(pos, nrm, col, pbr, index, face, worn);
+    for (const [a, c, m] of keep) {
+      col.set(c, a * 3);
+      pbr.set(m, a * 2);
+    }
   }
   g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -452,6 +483,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('pbr', new THREE.BufferAttribute(pbr, 2));
   if (layer) g.setAttribute('layer', new THREE.BufferAttribute(layer, 1));
+  if (glow) g.setAttribute('glow', new THREE.BufferAttribute(glow, 4, true));
   if (si && sw) {
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
@@ -550,14 +582,25 @@ export function bake(root: THREE.Object3D, worn = false) {
   const bones: THREE.Object3D[] = [root];
   const parts: Part[] = [];
   const separate: THREE.Object3D[] = [];
+  /** Детали с живым материалом (пульсирующее нутро яиц, угли доспеха): у каждого материала — своя склейка на том же скелете. */
+  const live = new Map<THREE.Material, Part[]>();
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const walk = (o: THREE.Object3D, bone: number) => {
     for (const c of o.children) {
       if (c.userData.baked) continue;
       const m = c as THREE.Mesh;
       if (m.isMesh) {
-        if (canBake(m) && safeToHide(m)) parts.push({ mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone });
-        walk(m, bone);
+        const ok = canBake(m) && safeToHide(m);
+        let b = bone;
+        if (ok && m.userData.anim) b = bones.push(m) - 1;
+        if (ok) parts.push({ mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone: b });
+        else if (isLive(m)) {
+          const mt = m.material as THREE.Material;
+          if (m.userData.anim) b = bones.push(m) - 1;
+          const p = { mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone: b };
+          live.get(mt)?.push(p) ?? live.set(mt, [p]);
+        }
+        walk(m, b);
       } else if (!(c as THREE.Sprite).isSprite && !(c as THREE.Points).isPoints) {
         if (!c.visible || c.userData.ownMesh) {
           // Переключаемые группы — своим мешем
@@ -574,7 +617,7 @@ export function bake(root: THREE.Object3D, worn = false) {
   walk(root, 0);
   // Гибкие детали: номера костей цепочки и места их опор (в координатах склейки)
   const pv = new THREE.Vector3();
-  for (const p of parts) {
+  for (const p of [...parts, ...[...live.values()].flat()]) {
     const rig = p.mesh.userData.bones as THREE.Object3D[] | undefined;
     if (rig && p.mesh.geometry.attributes.skinIndex) p.rig = rig.map((b) => Math.max(0, bones.indexOf(b)));
     const cling = (p.mesh.userData.cling as THREE.Object3D[] | undefined)?.map((b) => bones.indexOf(b));
@@ -589,11 +632,15 @@ export function bake(root: THREE.Object3D, worn = false) {
     if (idx.some((i) => i < 0)) continue;
     p.chain = { bones: idx, p: chain.map((b) => pv.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).toArray()) };
   }
-  if (parts.length >= 2) {
+  // Все детали — одним мешем: фактуры лежат слоями общего массива текстур (charAtlas.ts)
+  const sets: [Part[], THREE.Material | null][] = parts.length >= 2 ? [[parts, null]] : [];
+  // Живой материал не запечь, но его детали тоже можно свести в один меш. Одинокая деталь без костей остаётся собой
+  for (const [mat, list] of live) if (list.length >= 2 || list[0].rig || list[0].chain || list[0].cling) sets.push([list, mat]);
+  if (sets.length) {
     const skeleton = new THREE.Skeleton(bones as THREE.Bone[]);
-    // Все детали — одним мешем: фактуры лежат слоями общего массива текстур (charAtlas.ts)
-    for (const b of [parts]) {
-      const merged = new THREE.SkinnedMesh(buildGeometry(b, true, true, worn), charMat(true));
+    for (const [b, mat] of sets) {
+      const merged = new THREE.SkinnedMesh(buildGeometry(b, true, !mat, worn), mat ?? charMat(true));
+      merged.renderOrder = b[0].mesh.renderOrder;
       merged.userData.baked = true;
       merged.userData.skeleton = skeleton;
       merged.raycast = () => {};
@@ -636,6 +683,8 @@ export function bakeStatic(root: THREE.Object3D, chunk = 12, atlas = false) {
 
 /** Склеить подвижную деталь (створку ворот) в один меш: она поворачивается целиком, а внутри неподвижна. */
 export function bakePiece(o: THREE.Object3D) {
+  // Полотнище или одинокая деталь — склеивать нечего; помеченное подвижным склейка обходит, поэтому метку ставить после
+  if ((o as THREE.Mesh).isMesh) return;
   const parent = o.parent;
   const p = o.position.clone();
   o.removeFromParent();
@@ -657,7 +706,7 @@ export function* bakeStaticSteps(root: THREE.Object3D, chunk = 12, atlas = false
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || m.userData.baked) return;
-    if (!canBake(m) || !safeToHide(m)) return;
+    if (!canBake(m, atlas) || !safeToHide(m, atlas)) return;
     // Пропускаем скрытое и всё, что анимируется (помечено userData.dynamic)
     for (let q: THREE.Object3D | null = m; q; q = q.parent) if (!q.visible || q.userData.dynamic) return;
     m.getWorldPosition(pos);

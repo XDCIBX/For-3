@@ -1242,13 +1242,16 @@ class App {
     if (!this.conn || !this.controls) return;
     const mv = this.controls.move;
     const now = performance.now();
-    // Остановка должна дойти точно; малые повороты джойстика — чуть грубее (2–3 градуса)
+    const ago = now - this.sentInput.t;
+    // Сервер считает раз в 50 мс — чаще слать незачем. Начало, остановка и резкий поворот уходят сразу, а мелкие
+    // повороты джойстика (3–8 градусов) собираются по 100 мс: путь от этого меняется на сантиметры
     const stop = !mv.x && !mv.z;
     const was = !this.sentInput.mx && !this.sentInput.mz;
-    const changed = stop !== was || Math.abs(mv.x - this.sentInput.mx) > 0.05 || Math.abs(mv.z - this.sentInput.mz) > 0.05;
+    const turn = Math.max(Math.abs(mv.x - this.sentInput.mx), Math.abs(mv.z - this.sentInput.mz));
+    const changed = stop !== was || this.conn.local ? ago > 33 && (stop !== was || turn > 0.05) : turn > 0.15 ? ago > 49 : turn > 0.05 && ago > 99;
     // Соединение доставляет всё по порядку, поэтому повтор — лишь страховка (в том числе после переподключения)
-    const again = now - this.sentInput.t > (stop ? 3000 : 500) && canMovePhase(this.st.phase);
-    if ((changed && now - this.sentInput.t > 33) || again) {
+    const again = ago > (stop ? 5000 : 1000) && canMovePhase(this.st.phase);
+    if (changed || again) {
       this.conn.send({ t: 'in', mx: Math.round(mv.x * 100) / 100, mz: Math.round(mv.z * 100) / 100 });
       this.sentInput = { mx: mv.x, mz: mv.z, t: now };
     }

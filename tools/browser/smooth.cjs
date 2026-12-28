@@ -1,6 +1,6 @@
 // node smooth.cjs [world|волна] [сек] — плавность бега: рисование отключено (swiftshader не мешает), страница идёт в 60 кадров/с,
 // скрипт гоняет героя клавишами и смотрит скорость каждого кадра: у своего героя, у ботов, мобов и камеры.
-// NET=80 — с задержкой сети, PORT=5174 — другая версия. Печатает разброс скорости и долю «рваных» кадров (скорость отличается от соседних больше чем на четверть), а также долгие кадры.
+// NET=80 — с задержкой сети и двоичными снимками (RAW=1 — целыми), PORT=5174 — другая версия. Печатает разброс скорости и долю «рваных» кадров (скорость отличается от соседних больше чем на четверть), а также долгие кадры.
 const { chromium } = require('playwright');
 (async () => {
   const [round = '2', sec = '12'] = process.argv.slice(2);
@@ -38,11 +38,20 @@ const { chromium } = require('playwright');
     };
   });
   // NET=80 — как по сети: задержка туда-обратно в мс и разброс прихода ±NET/6 (порядок сообщений сохраняется)
-  if (process.env.NET) await p.evaluate((rtt) => {
+  if (process.env.NET) await p.evaluate(([rtt, raw]) => {
     const c = window.__app.conn, send = c.send.bind(c), on = c.onMessage;
     const line = (f) => { let free = 0; return (m) => { const at = Math.max(free, performance.now() + rtt / 2 + (Math.random() - 0.5) * (rtt / 3)); free = at; setTimeout(() => f(m), at - performance.now()); }; };
     c.send = line(send); c.onMessage = line(on); c.rtt = rtt / 1000;
-  }, +process.env.NET);
+    // И снимки как по сети: двоичные, тихие тики не посылаются (старые версии игры — целиком)
+    const S = window.__shared, room = c.room;
+    window.__net = { n: 0, bytes: 0, t: performance.now() };
+    if (S?.WireEncoder && !raw) {
+      const dec = new S.WireDecoder();
+      room.wire = new S.WireEncoder();
+      for (const rc of room.clients.values()) rc.binary = (d) => { window.__net.n++; window.__net.bytes += d.length; const m = dec.decode(d); if (m) c.onMessage(m); };
+      room.resync();
+    }
+  }, [+process.env.NET, process.env.RAW === '1']);
   await p.waitForTimeout(1500);
   await p.evaluate(() => (window.__rec.length = 0));
   const T0 = Date.now();
@@ -53,6 +62,7 @@ const { chromium } = require('playwright');
     for (const k of keys[i % 4]) await p.keyboard.up(k);
   }
   const rec = await p.evaluate(() => window.__rec);
+  if (process.env.NET) console.log(await p.evaluate(() => { const N = window.__net, s = (performance.now() - N.t) / 1000; return `снимков ${(N.n / s).toFixed(1)}/с по ${(N.bytes / Math.max(1, N.n)).toFixed(0)} байт`; }));
   const gaps = rec.slice(1).map((r, i) => r.t - rec[i].t);
   const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
   console.log(`кадров ${rec.length}, период ${med(gaps).toFixed(1)} мс, пропусков (>1,5 периода) ${gaps.filter((g) => g > med(gaps) * 1.5).length}, JS кадра: медиана ${med(rec.map((r) => r.ms)).toFixed(1)}, макс ${Math.max(...rec.map((r) => r.ms)).toFixed(0)} мс`);

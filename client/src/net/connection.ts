@@ -1,5 +1,5 @@
 import { inflateSync } from 'fflate';
-import { Room, type C2S, type HeroClass, type S2C } from '@game/shared';
+import { Room, WIRE, WireDecoder, type C2S, type HeroClass, type S2C } from '@game/shared';
 import { reportOnce } from '../report';
 import { t } from '../i18n';
 
@@ -23,6 +23,8 @@ export class WsConnection implements Connection {
   private closedByUs = false;
   private gotPong = false;
 
+  /** Двоичные снимки (shared/src/sim/wire.ts) — если сервер их умеет; иначе — сжатый текст прежнего вида. */
+  private wire: WireDecoder | null = null;
   /** Текст прошлого сжатого снимка — словарь для следующего (см. SnapshotPacker на сервере). */
   private prevSnap: Uint8Array | null = null;
   private dec = new TextDecoder();
@@ -33,8 +35,14 @@ export class WsConnection implements Connection {
     ws.onmessage = (ev) => {
       let m: S2C;
       try {
-        if (typeof ev.data === 'string') m = JSON.parse(ev.data);
-        else {
+        if (typeof ev.data === 'string') {
+          m = JSON.parse(ev.data);
+          if (m.t === 'welcome') this.wire = m.z === WIRE ? new WireDecoder() : null;
+        } else if (this.wire) {
+          const s = this.wire.decode(new Uint8Array(ev.data as ArrayBuffer));
+          if (!s) return;
+          m = s;
+        } else {
           // Сжатый снимок: байт 0 — сжат ли со словарём (прошлым снимком), дальше deflate-raw
           const b = new Uint8Array(ev.data as ArrayBuffer);
           if (b[0] === 1 && !this.prevSnap) return;
@@ -42,7 +50,13 @@ export class WsConnection implements Connection {
           this.prevSnap = text;
           m = JSON.parse(this.dec.decode(text));
         }
-      } catch {
+      } catch (e) {
+        // Сбились — начинаем заново с полного снимка
+        if (this.wire && typeof ev.data !== 'string') {
+          reportOnce('снимок', e);
+          this.wire = new WireDecoder();
+          this.send({ t: 'resync' });
+        }
         return;
       }
       if (m.t === 'pong') {
@@ -60,7 +74,7 @@ export class WsConnection implements Connection {
     this.pingTimer = window.setInterval(() => {
       // Свёрнутой игре задержка не нужна (живость соединения сервер проверяет сам)
       if (!document.hidden) this.send({ t: 'ping', c: performance.now() });
-    }, 2500);
+    }, 5000);
     this.send({ t: 'ping', c: performance.now() });
   }
 
@@ -100,8 +114,10 @@ export class WsConnection implements Connection {
 
   send(msg: C2S) {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    // При входе в комнату сообщаем, что понимаем сжатые разностные снимки
-    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') msg = { ...msg, z: 2 };
+    // Ход героя — самое частое сообщение: два байта вместо строки
+    if (msg.t === 'in' && this.wire) return this.ws.send(new Int8Array([Math.round(msg.mx * 100), Math.round(msg.mz * 100)]));
+    // При входе в комнату сообщаем, что понимаем двоичные снимки
+    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') msg = { ...msg, z: WIRE };
     this.ws.send(JSON.stringify(msg));
   }
 

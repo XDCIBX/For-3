@@ -206,7 +206,6 @@ export class WolfBody {
   private t = Math.random() * 10;
   private mv = 0;
   private cr = 0;
-  private mark: THREE.Object3D | null = null;
 
   constructor(coat: WolfCoat) {
     const { ghost } = coat;
@@ -322,9 +321,9 @@ export class WolfBody {
     }
     if (ghost && fine()) {
       // Руны на плечах и лбу — чистый свет
-      const m = new THREE.Mesh(markGeo(), EYE_M);
+      const m = new THREE.Mesh(markGeo(boneWeights(rig.map((r) => r.line), 7)), EYE_M);
+      m.userData.bones = rig.map((r) => r.bone);
       this.body.add(m);
-      this.mark = m;
     }
     this.mouth.position.set(0, -0.05, 0.46);
     H.add(this.mouth);
@@ -385,7 +384,6 @@ export class WolfBody {
     this.tail[0].rotation.y = wag * (0.22 - mv * 0.1);
     this.tail[1].rotation.x = 0.16 * mv + Math.sin(w - 2) * 0.16 * mv;
     this.tail[1].rotation.y = Math.sin(t * (mv > 0.5 ? 6 : 2.4) - 0.9) * (0.28 - mv * 0.12);
-    if (this.mark) this.mark.scale.setScalar(1 + Math.sin(t * 5) * 0.003);
   }
 
   /** Встать в позу галопа (фаза 0..2π) — покадровая съёмка для стаи духов (spectral.ts). */
@@ -424,7 +422,7 @@ const EYE_M = toon(0xffffff, { emissive: 0xc8fbff, emissiveIntensity: 1.5 });
 
 let marks: THREE.BufferGeometry | null = null;
 /** Светящиеся завитки на лопатках духа: узкие ленты по поверхности тела. */
-function markGeo(): THREE.BufferGeometry {
+function markGeo(weigh: ReturnType<typeof boneWeights>): THREE.BufferGeometry {
   if (marks) return marks;
   // По самой шерсти: руны просвечивают поверх клочьев
   const h = new Sculpture([...hull(), ...shag(new Sculpture(hull()))]);
@@ -450,6 +448,15 @@ function markGeo(): THREE.BufferGeometry {
   marks.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   marks.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
   marks.setIndex(idx);
+  // Руны лежат на шерсти и гнутся вместе с ней — веса костей те же, что у тела
+  const si: number[] = [], sw: number[] = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    const w = weigh(pos[i], pos[i + 1], pos[i + 2]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = w.reduce((a, b) => a + b[1], 0);
+    for (const [b, k] of w) si.push(b), sw.push(k / sum);
+  }
+  marks.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  marks.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   return marks;
 }
 

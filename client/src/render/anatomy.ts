@@ -551,3 +551,60 @@ export function gait(phase: number, mv: number, run: number, out: LegPose): LegP
 export function legHeight(thigh: number, knee: number, tl: number, sl: number): number {
   return tl * Math.cos(thigh) + sl * Math.cos(thigh + knee);
 }
+
+/** Точка [y, z] в продольной плоскости тела. */
+export type YZ = [number, number];
+
+/** Где ступня в шаге: phase 0..1 (0 — касание впереди), duty — доля опоры, S — путь за опору. */
+export function footfall(phase: number, duty: number, S: number, lift: number): YZ {
+  const p = phase - Math.floor(phase);
+  if (p < duty) return [0, S * (0.5 - p / duty)];
+  const q = (p - duty) / (1 - duty);
+  const e = q * q * (3 - 2 * q);
+  return [Math.sin(Math.PI * Math.pow(q, 0.85)) * lift, S * (e - 0.5)];
+}
+
+/**
+ * Нога «по следу»: ступня стоит на земле, а бедро и колено подстраиваются (плоская обратная кинематика, повороты вокруг x).
+ * Без этого согнутая на переносе лапа уходила под землю, а опорная скользила.
+ */
+export class StepLeg {
+  private a1: number;
+  private a2: number;
+  private L1: number;
+  private L2: number;
+  private side: number;
+  /** Наклон голени в стойке: подошва в ней лежит ровно. */
+  private flat: number;
+  /** foot — середина подошвы в осях колена; toe и heel — вынос носка и пятки от неё; bend — куда гнётся колено (0 — как в стойке). */
+  constructor(private hip: THREE.Object3D, private knee: THREE.Object3D, foot: YZ, private toe: number, private heel: number, bend = 0) {
+    const k = knee.position;
+    this.flat = hip.rotation.x + knee.rotation.x;
+    this.a1 = Math.atan2(k.z, k.y);
+    this.a2 = Math.atan2(foot[1], foot[0]);
+    this.L1 = Math.hypot(k.y, k.z);
+    this.L2 = Math.hypot(foot[0], foot[1]);
+    this.side = Math.sign(bend || -Math.sin(knee.rotation.x + this.a2 - this.a1)) || 1;
+  }
+
+  /** Поставить подошву в точку (в осях родителя бедра); pitch — наклон родителя. */
+  reach(y: number, z: number, pitch = 0) {
+    let up = 0;
+    for (let i = 0; i < 3; i++) {
+      const dy = y + up - this.hip.position.y;
+      const dz = z - this.hip.position.z;
+      const D = THREE.MathUtils.clamp(Math.hypot(dy, dz), Math.abs(this.L1 - this.L2) + 0.02, (this.L1 + this.L2) * 0.997);
+      const at = Math.atan2(dz, dy);
+      const A = Math.acos(THREE.MathUtils.clamp((this.L1 ** 2 + D * D - this.L2 ** 2) / (2 * this.L1 * D), -1, 1));
+      const k = at + this.side * A;
+      const kx = this.L1 * Math.cos(k), kz = this.L1 * Math.sin(k);
+      const f = Math.atan2(D * Math.sin(at) - kz, D * Math.cos(at) - kx);
+      const wrap = (q: number) => Math.atan2(Math.sin(q), Math.cos(q));
+      this.hip.rotation.x = wrap(k - this.a1);
+      this.knee.rotation.x = wrap(f - this.hip.rotation.x - this.a2);
+      // Подошва наклонилась вместе с голенью: приподнять, чтобы носок или пятка не ушли в землю
+      const tilt = this.hip.rotation.x + this.knee.rotation.x - this.flat + pitch;
+      up = Math.max(0, this.toe * Math.sin(tilt), -this.heel * Math.sin(tilt));
+    }
+  }
+}

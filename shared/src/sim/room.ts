@@ -2,6 +2,7 @@ import { DT } from '../constants';
 import type { C2S, GameMsg, S2C, Snapshot } from '../protocol';
 import { Game, type Player } from './game';
 import { DeltaEncoder } from './delta';
+import { WireEncoder } from './wire';
 
 export interface RoomClient {
   send(msg: S2C): void;
@@ -10,6 +11,8 @@ export interface RoomClient {
    * получает полный снимок через send.
    */
   snapshot?(wire: Snapshot, raw: Snapshot): void;
+  /** Клиент с двоичными снимками (wire.ts): `start` — снимок начинает поток с чистого листа. */
+  binary?: ((data: Uint8Array, start: boolean) => void) | null;
 }
 
 /**
@@ -23,6 +26,9 @@ export class Room {
   emptySince = 0;
   /** Разностные снимки (для сети): сервер включает, одиночная игра в браузере обходится без них. */
   private delta: DeltaEncoder | null;
+  private wire: WireEncoder | null;
+  /** Прошлый снимок промолчали: два подряд не пропускаем. */
+  private hushed = false;
   /** Игрок что-то сделал — следующий снимок уйдёт сразу. */
   private poke = false;
   private sent = { ph: '', paused: false };
@@ -31,6 +37,7 @@ export class Room {
     this.code = code;
     this.game = new Game(seed);
     this.delta = opts.delta ? new DeltaEncoder() : null;
+    this.wire = opts.delta ? new WireEncoder() : null;
   }
 
   join(name: string, client: RoomClient): Player | string {
@@ -64,6 +71,7 @@ export class Room {
   /** Следующий снимок — полный: вошёл новый клиент или кто-то пропустил снимки. */
   resync() {
     this.delta?.reset();
+    this.wire?.reset();
     this.game.dirty = true;
     this.poke = true;
   }
@@ -78,10 +86,24 @@ export class Room {
     this.game.update(DT);
     if (!this.due()) return;
     const raw = this.game.snapshot();
-    // Кодировщик видит каждый снимок — он база для следующего, даже если сейчас слушать некому
-    const wire = this.delta ? this.delta.encode(raw) : raw;
+    let bin = 0;
+    let old = 0;
     for (const c of this.clients.values()) {
-      if (c.snapshot) c.snapshot(wire, raw);
+      if (c.binary) bin++;
+      else if (c.snapshot) old++;
+    }
+    // Клиент продолжает движение сам: тик, в котором не случилось ничего нового, можно не посылать — картинка та же
+    if (bin && bin === this.clients.size && !this.hushed && this.wire!.quiet(raw)) {
+      this.hushed = true;
+      return;
+    }
+    this.hushed = false;
+    // Кодировщики помнят, что сейчас у клиентов, поэтому видят каждый посланный снимок
+    const data = bin && this.wire ? this.wire.encode(raw) : null;
+    const delta = old && this.delta ? this.delta.encode(raw) : raw;
+    for (const c of this.clients.values()) {
+      if (c.binary && data) c.binary(data, this.wire!.started);
+      else if (c.snapshot) c.snapshot(delta, raw);
       else c.send(raw);
     }
   }

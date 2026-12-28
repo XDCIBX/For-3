@@ -18,6 +18,8 @@ const SX = 0.46, SY = 1.44;
 /** Руки слеплены разведёнными: плечо и бок не слипаются. */
 const SPREAD = 0.78;
 const UP = 0.38, FORE = 0.36;
+/** От колена до лодыжки. */
+const SHIN = 0.27;
 /** Насколько наплечник идёт за рукой. */
 export const PAD_K = 0.4;
 const DX = Math.sin(SPREAD), DY = -Math.cos(SPREAD);
@@ -226,7 +228,8 @@ const BODY_BONES = (() => {
     { p: [L(E), L(W)], r: 0.105 }, { p: [E, W], r: 0.105 },
     { p: [L(W), L(F)], r: 0.09 }, { p: [W, F], r: 0.09 },
     { p: [[-0.18, HIP - 0.04, 0], [-0.19, 0.41, 0]], r: 0.15 }, { p: [[0.18, HIP - 0.04, 0], [0.19, 0.41, 0]], r: 0.15 },
-    { p: [[-0.19, 0.41, 0], [-0.19, 0.1, 0], [-0.2, 0.05, 0.2]], r: 0.1 }, { p: [[0.19, 0.41, 0], [0.19, 0.1, 0], [0.2, 0.05, 0.2]], r: 0.1 },
+    { p: [[-0.19, 0.41, 0], [-0.19, 0.15, 0]], r: 0.1 }, { p: [[0.19, 0.41, 0], [0.19, 0.15, 0]], r: 0.1 },
+    { p: [[-0.19, 0.06, -0.06], [-0.2, 0.05, 0.2]], r: 0.085 }, { p: [[0.19, 0.06, -0.06], [0.2, 0.05, 0.2]], r: 0.085 },
   ] as { p: V3[]; r: number }[];
 })();
 const headLine = boneWeights(BODY_BONES, 7);
@@ -410,10 +413,11 @@ export function buildTroll(who: 'elder' | 'younger' | 'ogre'): TrollRig {
   const handL = grp(elbowL, 0, -FORE - 0.075, 0), handR = grp(elbowR, 0, -FORE - 0.075, 0);
   const legL = grp(body, -0.18, HIP, 0), legR = grp(body, 0.18, HIP, 0);
   const kneeL = grp(legL, 0, -0.29, 0), kneeR = grp(legR, 0, -0.29, 0);
+  const ankleL = grp(kneeL, 0, -SHIN, 0), ankleR = grp(kneeR, 0, -SHIN, 0);
 
   const hide = { map: fine() ? thickHideTex() : undefined, rough: 0.68, outline: false as const };
   const flesh = part(bodyGeo(), skin, hide);
-  flesh.userData.bones = [torso, torso, armL, armR, elbowL, elbowR, handL, handR, legL, legR, kneeL, kneeR];
+  flesh.userData.bones = [torso, torso, armL, armR, elbowL, elbowR, handL, handR, legL, legR, kneeL, kneeR, ankleL, ankleR];
   body.add(flesh);
   const face = part(headGeo(), skin, hide);
   face.userData.bones = [head, jaw];
@@ -667,8 +671,8 @@ export function buildTroll(who: 'elder' | 'younger' | 'ogre'): TrollRig {
   }
   // Когти на ногах и на левой лапе
   const claw = { base: 0x2e2620, tip: 0x8a7a64, seg: 8 };
-  for (const [kn, s] of [[kneeL, -1], [kneeR, 1]] as const) for (let i = 0; i < 4; i++) {
-    const x = s * (0.13 + i * 0.062 - 0.18), y = 0.045 - 0.41, z = 0.262 - i * i * 0.012;
+  for (const [kn, s] of [[ankleL, -1], [ankleR, 1]] as const) for (let i = 0; i < 4; i++) {
+    const x = s * (0.13 + i * 0.062 - 0.18), y = 0.045 - 0.41 + SHIN, z = 0.262 - i * i * 0.012;
     add(kn, horn(`trToe|${s}|${i}`, [[x, y, z], [x, y + 0.004, z + 0.035], [x, y - 0.022, z + 0.062]], 0.019, 0.002, claw), 0xffffff, { rough: 0.4 });
   }
   const un = (p: V3): V3 => {
@@ -689,7 +693,7 @@ export function buildTroll(who: 'elder' | 'younger' | 'ogre'): TrollRig {
   if (!ogre) weapon.userData.ownMesh = true;
   handR.add(weapon);
   return {
-    body, torso, head, jaw, armL, armR, legL, legR, handL, handR, kneeL, kneeR, elbowL, elbowR, thigh: 0.29, shin: 0.27, chestY: SY - HIP, weapon, pad,
+    body, torso, head, jaw, armL, armR, legL, legR, handL, handR, kneeL, kneeR, ankleL, ankleR, elbowL, elbowR, thigh: 0.29, shin: SHIN, chestY: SY - HIP, weapon, pad,
     skinAt: (a, y, off = 0.01) => at(a, y * 0.9, off),
   };
 }

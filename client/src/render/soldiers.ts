@@ -1015,9 +1015,10 @@ export class UnitModel {
       this.height = kind === 'knight' ? 2.75 : kind === 'catapult' ? 1.9 : 1.75;
     }
     if (this.fixed) {
-      for (const o of [...this.anim.archers, ...this.anim.flags, ...this.anim.arms, ...this.leaves]) o.userData.dynamic = true;
       this.body.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
-      for (const o of this.leaves) bakePiece(o);
+      // Сначала склеить каждую подвижную часть саму в себе, потом пометить: помеченное склейка обходит
+      for (const o of [...this.leaves, ...this.anim.arms, ...this.anim.archers]) bakePiece(o);
+      for (const o of [...this.anim.archers, ...this.anim.flags, ...this.anim.arms, ...this.leaves]) o.userData.dynamic = true;
       bakeStatic(this.body, 100, true);
     } else bake(this.body);
   }

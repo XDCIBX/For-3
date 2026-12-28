@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { footfall, StepLeg, type YZ } from './anatomy';
 import { G, part, toon, haloGlow } from './toon';
 import { Flame } from './fire';
 import { magmaMaterial } from './magma';
@@ -381,6 +382,7 @@ class Drake implements Creature {
       const sac = new THREE.Group();
       sac.position.set(0, -0.075, 0.12);
       sac.scale.set(1.12, 1.0, 1.7);
+      this.throat.userData.anim = true;
       sac.add(this.throat);
       this.neck[0].add(sac);
     }
@@ -460,6 +462,9 @@ class Drake implements Creature {
 
 // ================================================================== Красный дракон
 
+/** Поступь дракона: доля опоры и путь лапы за опору. */
+const DRAGON_DUTY = 0.62, DRAGON_STEP = 1.15;
+
 class Dragon implements Creature {
   readonly group = new THREE.Group();
   readonly mouth = new THREE.Object3D();
@@ -469,9 +474,10 @@ class Dragon implements Creature {
   private jaw = new THREE.Group();
   private wings: THREE.Group[] = [];
   private tail: THREE.Group[];
-  private legs: { hip: THREE.Group; knee: THREE.Group; ph: number; front: boolean }[] = [];
+  private legs: { hip: THREE.Group; knee: THREE.Group; ph: number; front: boolean; step: StepLeg; at: YZ }[] = [];
   private throat: THREE.Mesh;
   private walk = 0;
+  private mv = 0;
   private t = 0;
   private skill = '';
   private skillT = 0;
@@ -577,7 +583,10 @@ class Dragon implements Creature {
       hip.updateWorldMatrix(true, false);
       const kp = hip.worldToLocal(new THREE.Vector3(d.mid[0] * x, d.mid[1], d.mid[2]).applyMatrix4(B.matrixWorld));
       const knee = bone(hip, kp.x, kp.y, kp.z, front ? -0.1 : 0.25);
-      this.legs.push({ hip, knee, ph: x < 0 === front ? 0 : Math.PI, front });
+      knee.updateWorldMatrix(true, false);
+      const f = knee.worldToLocal(new THREE.Vector3(d.foot[0] * x, d.foot[1] - 0.18, d.foot[2]).applyMatrix4(B.matrixWorld));
+      // Походка рептилии: задняя лапа чуть опережает переднюю по диагонали
+      this.legs.push({ hip, knee, ph: (x < 0 === front ? 0 : 0.5) + (front ? 0 : 0.08), front, step: new StepLeg(hip, knee, [f.y, f.z], 0.68, 0.32), at: [d.foot[1] - 0.18 + 1.9, d.foot[2]] });
     }
 
     // ------------------------------------------------ тело одной сеткой
@@ -703,18 +712,13 @@ class Dragon implements Creature {
     }
     this.skillT += dt;
     const k = this.skillT;
-    const mv = s.moving && !s.skill ? 1 : 0;
-    if (mv) this.walk += dt * 5.5;
+    this.mv += ((s.moving && !s.skill ? 1 : 0) - this.mv) * Math.min(1, dt * 7);
+    const mv = this.mv;
+    // Темп поступи — от настоящей скорости: за опору лапа проходит DRAGON_STEP
+    if (mv > 0.02) this.walk += (dt * Math.PI * 2 * DRAGON_DUTY * THREE.MathUtils.clamp(s.v || 2.6, 1, 5)) / (DRAGON_STEP * mv + 0.25 * (1 - mv));
     const B = this.body;
 
-    // Поступь: диагональные пары лап, тело покачивается
-    for (const L of this.legs) {
-      const ph = this.walk + L.ph;
-      const sw = Math.sin(ph) * 0.42 * mv;
-      L.hip.rotation.x = sw + (L.front ? -0.05 : 0.12);
-      L.knee.rotation.x = (L.front ? -0.1 : 0.25) + Math.max(0, -Math.cos(ph)) * 0.7 * mv;
-    }
-    let bodyY = 1.9 + Math.sin(this.walk * 2) * 0.05 * mv + Math.sin(t * 1.4) * 0.03;
+    let bodyY = 1.88 + Math.sin(this.walk * 2 + 0.6) * 0.045 * mv + Math.sin(t * 1.4) * 0.03;
     let pitch = 0;
     let neck = 0;
     let headX = 0.85;
@@ -809,6 +813,16 @@ class Dragon implements Creature {
     }
     B.position.y = bodyY;
     B.rotation.x = pitch;
+    // Поступь: диагональные пары лап стоят на земле, пока тело идёт над ними; на дыбах передние поджаты
+    if (s.skill !== 'F') {
+      const c = Math.cos(pitch), n = Math.sin(pitch);
+      for (const L of this.legs) {
+        const [fy, fz] = footfall(this.walk / (Math.PI * 2) + L.ph, DRAGON_DUTY, DRAGON_STEP * mv, 0.42 * mv);
+        const y = L.at[0] + fy - bodyY, z = L.at[1] + fz;
+        const free = L.front ? smooth01(-pitch / 0.35) : 0;
+        L.step.reach((y * c + z * n) * (1 - free) + (L.at[0] - 1.9 + 0.45) * free, (z * c - y * n) * (1 - free) + (L.at[1] + 0.2) * free, pitch * (1 - free));
+      }
+    }
     this.neck[0].rotation.set(-0.75 + neck * 0.5, neckYaw, 0);
     for (let i = 1; i < this.neck.length; i++) this.neck[i].rotation.set(0.12 + neck * 0.18, neckYaw * 0.5, 0);
     this.head.rotation.x = headX;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { footfall, StepLeg } from './anatomy';
 import type { MinionKind } from '@game/shared';
 import { blobShadow, glow } from './toon';
 import { bake, own, releaseBaked } from './bake';
@@ -7,6 +8,8 @@ import { sketching } from './sculpt';
 import { buildGolem, buildTotem, buildTurret, type GolemRig, type TotemRig, type TurretRig } from './constructs';
 
 const SPIRIT = 0x6ff0ff;
+/** Шаг голема: доля опоры и путь ступни за опору. */
+const GOLEM_DUTY = 0.45, GOLEM_STEP = 0.78;
 
 const smooth01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -18,6 +21,7 @@ export class MinionModel {
   private body = new THREE.Group();
   private wolf: WolfBody | null = null;
   private golem: GolemRig | null = null;
+  private steps: StepLeg[] = [];
   private totem: TotemRig | null = null;
   private turret: TurretRig | null = null;
   private mv = 0;
@@ -56,6 +60,7 @@ export class MinionModel {
 
   private buildGolem(): number {
     this.golem = buildGolem(this.body, SPIRIT);
+    this.steps = this.golem.legs.map((l, i) => new StepLeg(l, this.golem!.knees[i], [-0.405, 0.06], 0.26, 0.17, -1));
     return 2.3;
   }
 
@@ -85,35 +90,38 @@ export class MinionModel {
     this.popT = 0.15;
   }
 
-  update(dt: number, moving: boolean) {
+  /** v — настоящая скорость по земле: от неё темп шага. */
+  update(dt: number, moving: boolean, v = 0) {
     this.t += dt;
     this.atkT += dt;
     this.appearT = Math.min(1, this.appearT + dt * 3);
     const t = this.t;
     this.mv += ((moving ? 1 : 0) - this.mv) * Math.min(1, dt * 8);
     const mv = this.mv;
-    if (this.wolf) this.wolf.update(dt, { moving, v: 5.5, windup: false, atk: this.atkT });
+    if (this.wolf) this.wolf.update(dt, { moving, v: v || 5.5, windup: false, atk: this.atkT });
     else if (this.golem) {
       // Тяжёлая поступь: вес переваливается на опорную ногу, плечи идут против таза
       const G2 = this.golem;
-      if (mv > 0.02) this.walk += dt * 6.2 * Math.min(1, mv * 1.5);
+      if (mv > 0.02) this.walk += (dt * Math.PI * 2 * GOLEM_DUTY * THREE.MathUtils.clamp(v || 3.2, 1.2, 5)) / GOLEM_STEP;
       const w = this.walk;
       // Удар: обе глыбы вскинуты → обрушены → медленно собрался
       const a = this.atkT;
       const up = a < 0.12 ? smooth01(a / 0.12) : a < 0.2 ? 1 - smooth01((a - 0.12) / 0.08) : 0;
       const down = a < 0.12 ? 0 : a < 0.2 ? smooth01((a - 0.12) / 0.08) : 1 - smooth01((a - 0.36) / 0.55);
       const breath = Math.sin(t * 1.7);
-      G2.body.position.y = 0.95 - Math.abs(Math.sin(w)) * 0.05 * mv - down * 0.16 + up * 0.04;
-      G2.body.position.x = Math.sin(w) * 0.05 * mv;
-      G2.body.rotation.set(down * 0.16, Math.sin(w + 0.4) * 0.1 * mv, -Math.sin(w) * 0.05 * mv);
-      G2.chest.rotation.set(down * 0.42 - up * 0.3 + 0.05 * mv + breath * 0.012, -Math.sin(w + 0.4) * 0.2 * mv, Math.sin(w) * 0.05 * mv);
+      G2.body.position.y = 0.94 - (0.06 + Math.abs(Math.cos(w - 0.35)) * 0.05) * mv - down * 0.16 + up * 0.04;
+      G2.body.position.x = -Math.sin(w) * 0.05 * mv;
+      G2.body.rotation.set(down * 0.16 + 0.04 * mv, Math.cos(w) * 0.1 * mv, Math.sin(w) * 0.05 * mv);
+      G2.chest.rotation.set(down * 0.42 - up * 0.3 + 0.08 * mv + breath * 0.012, -Math.cos(w) * 0.22 * mv, -Math.sin(w) * 0.05 * mv);
       G2.chest.position.y = 0.12 + breath * 0.008;
       G2.head.rotation.set(-down * 0.25 + up * 0.2, (Math.sin(t * 0.8) * 0.2 + Math.sin(t * 0.37) * 0.12) * (1 - mv), 0);
+      // Ступни стоят на земле: на ходу — шаг, в ударе — присел, расставив ноги
+      const pitch = G2.body.rotation.x;
       G2.legs.forEach((l, i) => {
-        const ph = w + (i ? Math.PI : 0);
-        l.rotation.x = -Math.cos(ph) * 0.42 * mv - down * 0.42;
+        const [fy, fz] = footfall(w / (Math.PI * 2) + (i ? 0.5 : 0), GOLEM_DUTY, GOLEM_STEP * mv, 0.24 * mv);
         l.rotation.z = (i ? 1 : -1) * down * 0.12;
-        G2.knees[i].rotation.x = Math.max(0, Math.sin(ph)) * 0.75 * mv + 0.08 + down * 0.5;
+        const y = 0.045 + fy - G2.body.position.y, z = 0.06 + fz + down * 0.05;
+        this.steps[i].reach(y * Math.cos(pitch) + z * Math.sin(pitch), z * Math.cos(pitch) - y * Math.sin(pitch), pitch);
       });
       G2.arms.forEach((m, i) => {
         const s = i ? 1 : -1;

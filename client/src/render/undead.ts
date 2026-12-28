@@ -241,7 +241,7 @@ export const shinBone = (len: number, r: number, s: number, sole: number) =>
       c.push({ a: [x, g + 0.013, z - 0.02], r: 0.0105 * big, k: 0.003 }, { a: [x, g + 0.013, z - 0.02], b: [x * 1.08, g + 0.0085, z + 0.018], r: 0.0082 * big, r2: 0.0055 * big, k: 0.003 });
     }
     return c;
-  }, { cell: 0.0118, col: 0xffffff, uv: 3, ao: 0.5, reach: 0.02, floor: -len - sole, bump: cracked(2, 0.0015), paint: aged(1.6, 0.5) }));
+  }, { cell: 0.0118, col: 0xffffff, uv: 3, ao: 0.5, reach: 0.02, floor: -len - sole, weights: (_x, y, z) => { const f = ss(-len + 0.03 - y + Math.abs(z) * 0.4, 0, 0.05); return [[0, 1 - f], [1, f]]; }, bump: cracked(2, 0.0015), paint: aged(1.6, 0.5) }));
 
 const IRON = natural(new THREE.Color(0x8e8a86)), RUST = natural(new THREE.Color(0xa85e30)), RUST2 = natural(new THREE.Color(0x6a3a1e)), EDGE = natural(new THREE.Color(0xc8c2ba)), VERD = natural(new THREE.Color(0x2f6a58));
 

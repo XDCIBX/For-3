@@ -28,6 +28,8 @@ import { WorldFlight } from './flight';
 import { IslandStage } from './island';
 import { LairStage } from './lair';
 import { FxBatch, batchSamples } from './fxbatch';
+import { FlatBatch, flatSamples } from './flatbatch';
+import { flowSample } from './flowbatch';
 import { MinionModel } from './minions';
 import { rehearse } from './rehearse';
 import { spectralAhead } from './spectral';
@@ -238,7 +240,7 @@ export class Engine {
     this.renderer.toneMappingExposure = 0.95;
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 400);
     this.effects = new Effects(this.fx);
-    this.fx.group.add(this.batch.group);
+    this.fx.group.add(this.batch.group, this.flats.group);
 
     // Индикаторы прицеливания
     this.aimArrow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), glow(0xffffff, 0.25));
@@ -396,12 +398,14 @@ export class Engine {
     this.stage = s;
     this.dressStage(s);
     s.scene.add(this.fx.group, this.aimGroup);
+    s.scene.onBeforeRender = this.gather;
     this.effects.attachLights(s.scene);
     // Сцену не успели подготовить заранее — хотя бы шейдеры собираем в фоне, без рывка при первом взгляде на объект
     if (!this.prep.done.has(this.stageKey(s))) {
       const rt = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.drawTarget());
-      void this.renderer.compileAsync(s.scene, this.camera).catch(() => {});
+      // Не compileAsync: он опрашивает готовность каждого материала и падает, если тот за это время освобождён
+      this.renderer.compile(s.scene, this.camera);
       this.renderer.setRenderTarget(rt);
     }
     this.fx.clear();
@@ -740,7 +744,27 @@ export class Engine {
     for (const z of this.zones.values()) yield z.obj;
     for (const z of this.fadingZones) yield z.obj;
     for (const p of this.projs.values()) yield p.obj;
+    // Частицы и вспышки: пачки слоёв не должны перескочить через них
+    yield this.fx.group;
+    // У путей и спутников тоже есть одинаковые самоцветы, осколки, листья
+    for (const h of this.heroes.values()) yield h.model.root;
   }
+
+  /** Полоски здоровья, тени под ногами и ореолы всех персонажей — тоже одной командой. */
+  private flats = new FlatBatch();
+  private *figures(): Generator<THREE.Object3D> {
+    for (const m of [this.heroes, this.mobs, this.minions]) for (const v of m.values()) if (v.model.root.parent) yield v.model.root;
+    for (const l of [this.dying, this.fading]) for (const v of l) if (v.model.root.parent) yield v.model.root;
+  }
+  private frameN = 0;
+  private gathered = -1;
+  /** Перед отрисовкой сцены, когда матрицы кадра уже посчитаны: складываем одинаковое. Проходов в кадре бывает несколько — собираем раз. */
+  private gather = () => {
+    if (this.gathered === this.frameN) return;
+    this.gathered = this.frameN;
+    this.batch.run(this.fxRoots(), this.camera);
+    this.flats.run(this.figures(), this.camera);
+  };
 
   private extraGroup: THREE.Group | null = null;
   /** По одному герою и мобу для подготовки шейдеров (в игре не показываются). */
@@ -748,7 +772,7 @@ export class Engine {
     if (!this.extraGroup) {
       this.extraGroup = new THREE.Group();
       const mob = new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
-      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples());
+      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample());
     }
     return this.extraGroup;
   }
@@ -1839,8 +1863,7 @@ export class Engine {
         v.bar.group.rotation.y = -v.rot;
       }
       const moving = v.track.v > 0.4;
-      if (v.model instanceof UnitModel) v.model.update(dt, moving, moving ? v.track.v : 0);
-      else v.model.update(dt, moving);
+      v.model.update(dt, moving, moving ? v.track.v : 0);
       v.bar.update(dt);
       if (v.info.k === 'wolf' && Math.random() < dt * 6) this.fx.glow({ x: root.position.x + (Math.random() - 0.5) * 0.5, y: 0.4 + Math.random() * 0.5, z: root.position.z + (Math.random() - 0.5) * 0.5, vy: 0.8, life: 0.6, size: 0.14, color: 0x6ff0ff });
       if (v.info.k === 'totem' && Math.random() < dt * 5) {
@@ -1884,7 +1907,7 @@ export class Engine {
     this.updateCamera(dt);
 
     this.refillSpare(dt);
-    this.batch.run(this.fxRoots(), this.camera);
+    this.frameN++;
 
     // Вспышка экспозиции от тяжёлых ударов
     this.renderer.toneMappingExposure = 0.95 * (1 + this.effects.exposure);

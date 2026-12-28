@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { FlowMat } from './flow';
+import { FlowBatch } from './flowbatch';
 import { G, toon } from './toon';
 
 /**
@@ -49,35 +51,41 @@ export class FxBatch {
   /** Детали, которые сейчас рисует сборщик (сами они спрятаны слоем). */
   private taken = new Set<THREE.Mesh>();
   private next = new Set<THREE.Mesh>();
+  private flows = new FlowBatch();
 
   constructor() {
-    this.group.userData.noBake = true;
+    this.group.add(this.flows.group);
+    this.group.userData.noBake = this.group.userData.batch = true;
     this.group.matrixAutoUpdate = false;
   }
 
   private collect(o: THREE.Object3D) {
-    if (!o.visible) return;
+    if (!o.visible || o.userData.batch) return;
     const m = o as THREE.Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
     if (m.isMesh && !m.isInstancedMesh && !m.isSkinnedMesh && !m.castShadow) {
       const mat = m.material as THREE.MeshStandardMaterial;
-      if (mat.isMeshStandardMaterial && mat.visible && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && READY.has(variant(mat, m.geometry)) && m.matrixWorld.determinant() > 0) {
+      if (mat instanceof FlowMat) this.flows.add(m);
+      else if (mat.isMeshStandardMaterial && mat.visible && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && READY.has(variant(mat, m.geometry)) && m.matrixWorld.determinant() > 0) {
         const k = `${m.geometry.uuid}|${mat.uuid}|${m.renderOrder}|${m.receiveShadow ? 1 : 0}`;
         const b = this.buckets.get(k);
         if (b) b.list.push(m);
         else this.buckets.set(k, { geo: m.geometry, mat, order: m.renderOrder, shadow: m.receiveShadow, list: [m] });
       }
     }
+    // Прочее прозрачное держит своё место в очереди между слоями
+    if (m.material && !(m.material instanceof FlowMat) && m.geometry && (m.material as THREE.Material).transparent) this.flows.add(m, true);
     for (const c of o.children) this.collect(c);
   }
 
-  /** Собрать детали этих объектов перед кадром. */
+  /** Собрать детали этих объектов перед кадром. Матрицы мира уже посчитаны (зовётся из scene.onBeforeRender). */
   run(roots: Iterable<THREE.Object3D>, camera: THREE.Camera) {
     this.buckets.clear();
+    this.flows.begin();
     for (const r of roots) {
       if (!r.visible || !r.parent) continue;
-      r.updateMatrixWorld();
       this.collect(r);
     }
+    this.flows.end(camera);
     let n = 0;
     this.next.clear();
     for (const b of this.buckets.values()) {
@@ -108,7 +116,7 @@ export class FxBatch {
       C.divideScalar(b.list.length);
       im.position.copy(C);
       im.updateMatrix();
-      im.matrixWorldNeedsUpdate = true;
+      im.updateMatrixWorld(true);
       // Прозрачное внутри группы — от дальнего к ближнему, как рисовалось по отдельности
       if (b.mat.transparent) {
         const e = camera.matrixWorldInverse.elements;

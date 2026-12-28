@@ -11,6 +11,7 @@ import { DUEL_POWER, WAVE_POWER, duelEven, duelPower } from '../src/data/balance
 import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, PLAZA, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
+import { WireDecoder, WireEncoder } from '../src/sim/wire';
 import type { Snapshot } from '../src/protocol';
 import { Room } from '../src/sim/room';
 
@@ -597,6 +598,56 @@ test('разностные снимки: клиент восстанавлива
   }
   assert.ok(seen);
   assert.ok(wireBytes < fullBytes * 0.5, `разностные снимки короче (${wireBytes} против ${fullBytes})`);
+});
+
+test('двоичные снимки: клиент восстанавливает игру и события, промолчанные тики не сбивают, новичок начинает с полного', () => {
+  for (const [seed, round] of [[77, 19], [78, 3], [79, 22]]) {
+    const g = new Game(seed);
+    for (let i = 0; i < 3; i++) g.addBot();
+    g.startRound = round;
+    g.startGame();
+    const enc = new WireEncoder();
+    const client = new WireDecoder();
+    let late: WireDecoder | null = null;
+    let bytes = 0;
+    let sent = 0;
+    let hushed = false;
+    // Чего кодировщик не обещает точно: координаты, сроки, поворот — в пределах округления
+    const loose: Record<string, number> = { x: 0.0102, z: 0.0102, l: 0.0102, t: 0.0102, rs: 0.0102, cd: 0.0102, tmr: 0.0102, r: 0.0262 };
+    const close = (a: unknown, b: unknown, k: string, note: string): void => {
+      if (typeof b === 'number') return assert.ok(typeof a === 'number' && Math.abs(a - b) <= (loose[k] ?? 1e-9), `${note}: ${a} вместо ${b}`);
+      if (!b || typeof b !== 'object') return assert.equal(a, b, note);
+      for (const f of Object.keys(b)) {
+        const v = (b as Record<string, unknown>)[f];
+        if (v !== undefined) close((a as Record<string, unknown>)?.[f], v, Array.isArray(b) ? k : f, `${note}.${f}`);
+      }
+      if (Array.isArray(b)) assert.equal((a as unknown[]).length, b.length, `${note}: длина`);
+    };
+    for (let i = 0; i < 700; i++) {
+      g.update(DT);
+      if (i === 350) {
+        enc.reset();
+        g.dirty = true;
+        late = new WireDecoder();
+      }
+      const raw = g.snapshot();
+      if (!hushed && enc.quiet(raw)) {
+        hushed = true;
+        continue;
+      }
+      hushed = false;
+      const data = enc.encode(raw);
+      bytes += data.length;
+      sent++;
+      const want = JSON.parse(JSON.stringify(raw)) as Snapshot;
+      want.full = enc.started;
+      for (const c of [client, late]) if (c) close(c.decode(data), want, '', `волна ${round}, тик ${i}`);
+    }
+    assert.ok(bytes / sent < 60, `в среднем короче 60 байт (${(bytes / sent).toFixed(1)})`);
+    assert.ok(sent < 690, 'тихие тики не посылаются');
+    // Чужое начало: пока не пришёл чистый лист, клиент молчит
+    assert.equal(new WireDecoder().decode(enc.encode(g.snapshot())), null);
+  }
 });
 
 test('комната: в таверне и лобби снимки реже, действия игроков видны сразу, смена героя доходит целиком', () => {

@@ -156,11 +156,40 @@ export interface FlowOpts {
 }
 
 const VERT = /* glsl */ `
-  uniform float uBill;
-  uniform float uSpin;
+  #ifdef FLOW_PACK
+    // Пачка (flowbatch.ts): у каждого слоя свои матрица и параметры
+    attribute mat4 iM;
+    attribute vec4 i0;
+    attribute vec4 i1;
+    attribute vec4 i2;
+    attribute vec4 i3;
+    attribute vec4 i4;
+    attribute vec4 i5;
+    attribute vec4 i6;
+    attribute vec4 i7;
+    flat varying vec4 v0;
+    flat varying vec4 v1;
+    flat varying vec4 v2;
+    flat varying vec4 v3;
+    flat varying vec4 v4;
+    flat varying vec4 v5;
+    flat varying vec4 v6;
+    flat varying vec4 v7;
+    #define uBill i6.w
+    #define uSpin i5.w
+    #define modelMatrix iM
+    #define modelViewMatrix (viewMatrix * iM)
+    #define normalMatrix transpose(inverse(mat3(viewMatrix * iM)))
+  #else
+    uniform float uBill;
+    uniform float uSpin;
+  #endif
   varying vec2 vUv;
   varying float vRim;
   void main() {
+    #ifdef FLOW_PACK
+      v0 = i0; v1 = i1; v2 = i2; v3 = i3; v4 = i4; v5 = i5; v6 = i6; v7 = i7;
+    #endif
     vUv = uv;
     vec4 mv;
     if (uBill > 0.5) {
@@ -180,26 +209,55 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform sampler2D uNoise;
-  uniform float uTime;
-  uniform float uSeed;
-  uniform vec2 uRep;
-  uniform vec2 uFlow;
-  uniform vec4 uChan;
-  uniform float uA;
-  uniform float uB;
-  uniform float uErode;
-  uniform float uSoft;
-  uniform float uAdd;
-  uniform float uOp;
-  uniform float uWarp;
-  uniform float uTurn;
-  uniform int uShape;
   uniform sampler2D uMask;
-  uniform float uBias;
-  uniform float uHeat;
-  uniform vec3 uDark;
-  uniform vec3 uMid;
-  uniform vec3 uHot;
+  uniform float uTime;
+  #ifdef FLOW_PACK
+    flat varying vec4 v0;
+    flat varying vec4 v1;
+    flat varying vec4 v2;
+    flat varying vec4 v3;
+    flat varying vec4 v4;
+    flat varying vec4 v5;
+    flat varying vec4 v6;
+    flat varying vec4 v7;
+    #define uSeed v0.x
+    #define uA v0.y
+    #define uB v0.z
+    #define uErode v0.w
+    #define uSoft v1.x
+    #define uAdd v1.y
+    #define uOp v1.z
+    #define uWarp v1.w
+    #define uTurn v2.x
+    #define uShape int(v2.y + 0.5)
+    #define uBias v2.z
+    #define uHeat v2.w
+    #define uRep v3.xy
+    #define uFlow v3.zw
+    #define uChan v4
+    #define uDark v5.rgb
+    #define uMid v6.rgb
+    #define uHot v7.rgb
+  #else
+    uniform float uSeed;
+    uniform vec2 uRep;
+    uniform vec2 uFlow;
+    uniform vec4 uChan;
+    uniform float uA;
+    uniform float uB;
+    uniform float uErode;
+    uniform float uSoft;
+    uniform float uAdd;
+    uniform float uOp;
+    uniform float uWarp;
+    uniform float uTurn;
+    uniform int uShape;
+    uniform float uBias;
+    uniform float uHeat;
+    uniform vec3 uDark;
+    uniform vec3 uMid;
+    uniform vec3 uHot;
+  #endif
   varying vec2 vUv;
   varying float vRim;
   float field(vec2 c) {
@@ -279,6 +337,27 @@ const FRAG = /* glsl */ `
 /** Общие часы узора: идут вместе с эффектами (на паузе стоят). */
 export const FLOW_TIME = { value: 0 };
 
+const LOOK: THREE.ShaderMaterialParameters = {
+  vertexShader: VERT,
+  fragmentShader: FRAG,
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  forceSinglePass: true,
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendEquation: THREE.AddEquation,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+};
+/** Тот же шейдер для пачки слоёв: параметры — в данных каждого экземпляра, рисунок знака — один на пачку. */
+export function flowPack(offset: number, mask: THREE.Texture | null): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({ ...LOOK, defines: { FLOW_PACK: 1 }, uniforms: { uNoise: { value: noiseTex() }, uTime: FLOW_TIME, uMask: { value: mask ?? noiseTex() } }, polygonOffsetFactor: offset });
+  m.uniforms.uTime = FLOW_TIME;
+  return m;
+}
+
 export class FlowMat extends THREE.ShaderMaterial {
   constructor() {
     super({
@@ -307,18 +386,7 @@ export class FlowMat extends THREE.ShaderMaterial {
         uMid: { value: new THREE.Color() },
         uHot: { value: new THREE.Color() },
       },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      forceSinglePass: true,
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.OneFactor,
-      blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendEquation: THREE.AddEquation,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
+      ...LOOK,
     });
     // Общие часы: конструктор копирует значения, а нужна одна и та же ссылка
     this.uniforms.uTime = FLOW_TIME;

@@ -57,6 +57,8 @@ export interface Rig {
   handL: THREE.Group;
   kneeL: THREE.Group;
   kneeR: THREE.Group;
+  ankleL: THREE.Group;
+  ankleR: THREE.Group;
   elbowL: THREE.Group;
   elbowR: THREE.Group;
   thigh: number;
@@ -133,27 +135,34 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
   const legR = new THREE.Group();
   const kneeL = new THREE.Group();
   const kneeR = new THREE.Group();
-  for (const [leg, knee, s] of [
-    [legL, kneeL, -1],
-    [legR, kneeR, 1],
+  const ankleL = new THREE.Group();
+  const ankleR = new THREE.Group();
+  for (const [leg, knee, foot, s] of [
+    [legL, kneeL, ankleL, -1],
+    [legR, kneeR, ankleR, 1],
   ] as const) {
     leg.position.set(s * o.hipW, hipY, 0);
     const P = o.pants ? { map: o.pants, rough: 0.85, outline: false as const } : {};
     knee.position.y = -thigh;
     leg.add(knee);
+    foot.position.y = -shin;
+    knee.add(foot);
     if (o.bones) {
       leg.add(femur(thigh, r * 0.56, s));
-      knee.add(shinBone(shin, r * 0.54, s, ankle));
+      const sb = shinBone(shin, r * 0.54, s, ankle);
+      sb.userData.bones = [knee, foot];
+      knee.add(sb);
       body.add(leg);
       continue;
     }
     leg.add(part(o.pants ? clothLimb(r * 1.6, r * 1.2, thigh, { seed: s }) : limb(r * 1.55, r * 1.1, thigh, bulge), o.legCol, P));
     knee.add(part(limb(r * 1.1, r * 0.8, shin, bulge * 1.4), o.legCol, P));
-    if (!o.shoulders) knee.add(part(footShape(fs, !o.barefoot), o.barefoot ? o.skin : o.legCol === o.skin ? o.skin : 0x3a2a1c, { pos: [0, -shin, 0] }));
-    else if (o.barefoot) knee.add(part(mobFoot(fs), o.skin, { map: fine() ? hideTex() : undefined, rough: 0.62, outline: false, pos: [0, -shin, 0] }));
+    if (!o.shoulders) foot.add(part(footShape(fs, !o.barefoot), o.barefoot ? o.skin : o.legCol === o.skin ? o.skin : 0x3a2a1c, {}));
+    else if (o.barefoot) foot.add(part(mobFoot(fs), o.skin, { map: fine() ? hideTex() : undefined, rough: 0.62, outline: false }));
     else {
       const L = { map: leatherTex(), rough: 0.7, outline: false as const };
-      knee.add(part(bootGeo(fs), 0x4a3422, { ...L, pos: [0, -shin, 0] }), part(bootShaft(r * 1.02 + 0.012, shin * 0.72, 0.3, 1.4), 0x4a3422, { ...L, pos: [0, -shin, 0], side: THREE.DoubleSide }));
+      foot.add(part(bootGeo(fs), 0x4a3422, L));
+      knee.add(part(bootShaft(r * 1.02 + 0.012, shin * 0.72, 0.3, 1.4), 0x4a3422, { ...L, pos: [0, -shin, 0], side: THREE.DoubleSide }));
     }
     body.add(leg);
   }
@@ -203,14 +212,14 @@ function biped(o: { skin: number; torsoCol: number; legCol: number; bodyR: numbe
   const head = new THREE.Group();
   head.position.y = ty + 0.785 * sy + o.headR * 0.85;
   torso.add(head);
-  for (const g of [body, torso, head, armL, armR, legL, legR, kneeL, kneeR, elbowL, elbowR, handL, handR]) g.userData.anim = true;
+  for (const g of [body, torso, head, armL, armR, legL, legR, kneeL, kneeR, ankleL, ankleR, elbowL, elbowR, handL, handR]) g.userData.anim = true;
   // Одежда по телу: точка на поверхности торса (угол a от груди, высота y 0..1) с отступом
   const surf = o.noTorso ? null : torsoSurf(chest);
   const skinAt = (a: number, y: number, off = 0.01): [number, number, number] => {
     const d = (surf ? surf(a, y) : 0.28) * sxz + off;
     return [Math.sin(a) * d, ty + y * sy, Math.cos(a) * d];
   };
-  return { body, torso, head, armL, armR, legL, legR, handL, handR, kneeL, kneeR, elbowL, elbowR, thigh, shin, chestY: shoulderY, skinAt };
+  return { body, torso, head, armL, armR, legL, legR, handL, handR, kneeL, kneeR, ankleL, ankleR, elbowL, elbowR, thigh, shin, chestY: shoulderY, skinAt };
 }
 
 /** Ремень через плечо: кольцо по телу от левого плеча к правому бедру (dir = −1 — от правого к левому). */
@@ -737,14 +746,14 @@ export class MobModel {
           h.add(part(G.ico(0.12, 1), 0x5a8a3a, { pos: [0, 0.02, -0.08], scale: [1, 0.6, 1], map: leafTex(), outline: false }));
         }
         // Корни у стоп: расходятся от лодыжки вниз и в стороны, кончиками в землю
-        for (const kn of [r.kneeL, r.kneeR]) {
+        for (const [kn, ft] of [[r.kneeL, r.ankleL], [r.kneeR, r.ankleR]]) {
           kn.add(part(gnarled(-r.shin - 0.05, 0.04, (t) => 0.15 - 0.03 * t + 0.02 * Math.sin(t * 8), 6.1, 7, 0.5), barkDk, { map: barkTex(), outline: false }));
           for (let k = 0; k < 6; k++) {
             const a = k * 1.05 + 0.3;
             const d = new THREE.Vector3(Math.cos(a) * Math.sin(1.1), -Math.cos(1.1), Math.sin(a) * Math.sin(1.1));
             const len = 0.36 + (k % 2) * 0.1;
-            const base = V(0, -r.shin + 0.05, 0);
-            kn.add(branchTo(base, base.clone().addScaledVector(d, len), 0.07, 0.015, barkDk, k + 11));
+            const base = V(0, 0.05, 0);
+            ft.add(branchTo(base, base.clone().addScaledVector(d, len), 0.07, 0.015, barkDk, k + 11));
           }
         }
         texturize(r.body, { [bark]: barkTex(), [barkDk]: barkTex() }, (hex, map) => toon(hex, { map }));
@@ -985,6 +994,8 @@ export class MobModel {
       set(r.legR, thR, 0, spR);
       set(r.kneeL, knL);
       set(r.kneeR, knR);
+      set(r.ankleL, THREE.MathUtils.clamp(-(thL + knL), -0.75, 0.35) * (1 - sink));
+      set(r.ankleR, THREE.MathUtils.clamp(-(thR + knR), -0.75, 0.35) * (1 - sink));
       return r.thigh + r.shin - Math.max(legHeight(thL, knL, r.thigh, r.shin), legHeight(thR, knR, r.thigh, r.shin));
     };
     r.body.position.y = 0;
@@ -1265,6 +1276,8 @@ export class MobModel {
 
     gait(this.walk, mvK, runK, this.poseL);
     gait(this.walk + Math.PI, mvK, runK, this.poseR);
+    // Ступня держится вровень с землёй и отталкивается носком: стойка и выпад меняют наклон голени
+    const [pL, pR] = [this.poseL.thigh + this.poseL.knee + this.poseL.ankle, this.poseR.thigh + this.poseR.knee + this.poseR.ankle];
     const st2 = C.stride * (1 - mvK * 0.7);
     this.poseL.thigh -= C.crouch * 1.7 + st2 * 0.85;
     this.poseL.knee += C.crouch * 3.3 + Math.max(0, st2) * 0.7 + Math.max(0, -st2) * 0.2;
@@ -1275,6 +1288,8 @@ export class MobModel {
     r.legR.rotation.set(this.poseR.thigh, 0, wide - C.roll * 0.5);
     r.kneeL.rotation.x = this.poseL.knee;
     r.kneeR.rotation.x = this.poseR.knee;
+    r.ankleL.rotation.x = THREE.MathUtils.clamp(pL - this.poseL.thigh - this.poseL.knee, -1, 0.7);
+    r.ankleR.rotation.x = THREE.MathUtils.clamp(pR - this.poseR.thigh - this.poseR.knee, -1, 0.7);
     // Стопы на земле: тело опускается вместе со сгибом ног; трусцой — подскок в фазе полёта
     const drop = r.thigh + r.shin - Math.max(legHeight(this.poseL.thigh, this.poseL.knee, r.thigh, r.shin), legHeight(this.poseR.thigh, this.poseR.knee, r.thigh, r.shin));
     r.body.position.y = (-drop + runK * mvK * 0.09 * Math.abs(sn)) * this.scale;

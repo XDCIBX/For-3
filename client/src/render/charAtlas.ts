@@ -157,16 +157,21 @@ export function setCharAnisotropy(n: number) {
 }
 
 /** Вставки в шейдер стандартного материала: цвет и нормаль берутся из слоя массива. */
+/** Самое яркое свечение детали, какое помещается в байт (glow.a — доля от него). */
+export const GLOW_MAX = 4;
+
 export function patchCharShader(sh: { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string }) {
   ensure();
   sh.uniforms.charMap = CHAR_MAP;
   sh.uniforms.charNorm = CHAR_NORM;
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float layer;\nvarying float vLayer;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayer = layer;');
+    .replace('#include <common>', '#include <common>\nattribute float layer;\nattribute vec4 glow;\nvarying float vLayer;\nvarying vec3 vGlow;')
+    // Свечение детали — в вершинах (bake.ts). Нет светящихся деталей — нет и атрибута: он читается как (0, 0, 0, 1)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLayer = layer;\nvGlow = glow.rgb * (glow.a * ${GLOW_MAX.toFixed(1)});`);
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vLayer;\nuniform mediump sampler2DArray charMap;\nuniform mediump sampler2DArray charNorm;')
+    .replace('#include <common>', '#include <common>\nvarying float vLayer;\nvarying vec3 vGlow;\nuniform mediump sampler2DArray charMap;\nuniform mediump sampler2DArray charNorm;')
     .replace('#include <map_fragment>', 'diffuseColor *= texture(charMap, vec3(vMapUv, floor(vLayer + 0.5)));\nvec3 charN = texture(charNorm, vec3(vNormalMapUv, floor(vLayer + 0.5))).xyz * 2.0 - 1.0;')
+    .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive + vGlow;')
     // Углубления рисунка матовые, выступы натёрты до блеска — ткань, кожа и сталь перестают быть одинаково гладкими
     .replace('float metalnessFactor = vPbr.y;', 'float metalnessFactor = vPbr.y;\nroughnessFactor = clamp(roughnessFactor * (1.0 - 0.45 * charN.z), 0.12, 1.0);')
     .replace(

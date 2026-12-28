@@ -10,7 +10,7 @@ import { buildingSite, weaponRack } from './yardprops';
 import { marketStall } from './innprops';
 import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
-import { bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
+import { bakePiece, bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
 import { dirtPatch, noise2, ribbon, trackMat } from './tracks';
 import { DETAIL, count } from './detail';
 import { boulderGeo } from './rocks';
@@ -522,6 +522,7 @@ export class CityModel {
     g.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
+    for (const o of [...a.spin, ...a.bob, ...a.archers, ...a.arms]) bakePiece(o);
     for (const o of [...a.spin, ...a.bob, ...a.flags, ...a.archers, ...a.arms]) o.userData.dynamic = true;
     for (const f of a.flames) f.group.userData.dynamic = true;
     // Дом склеивается внутри своей группы — «вырастание» при улучшении тянет его целиком

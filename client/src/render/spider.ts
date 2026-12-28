@@ -533,7 +533,10 @@ export class EggModel implements Creature {
         c.position.set(...p);
         c.scale.set(1, 1.25, 1);
         inner.add(c);
-        if (i === 0) this.cores.push(c);
+        if (i === 0) {
+          c.userData.anim = true;
+          this.cores.push(c);
+        }
       }
       if (fine()) {
         // Жилки и нити паутины внахлёст

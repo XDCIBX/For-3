@@ -30,10 +30,12 @@ export type GameMsg =
 
 /** Сообщения подключения. */
 export type ConnectMsg =
-  // z: 2 — клиент понимает сжатые разностные снимки (двоичные, см. server/src/index.ts → SnapshotPacker)
-  | { t: 'create'; name: string; z?: 2 }
-  | { t: 'join'; code: string; name: string; z?: 2 }
-  | { t: 'rejoin'; code: string; token: string; z?: 2 }
+  // z: 3 — клиент понимает двоичные снимки (sim/wire.ts), 2 — сжатые разностные (server/src/index.ts → SnapshotPacker)
+  | { t: 'create'; name: string; z?: number }
+  | { t: 'join'; code: string; name: string; z?: number }
+  | { t: 'rejoin'; code: string; token: string; z?: number }
+  /** Клиент сбился со снимков: просит начать с полного. */
+  | { t: 'resync' }
   | { t: 'ping'; c: number };
 
 export type C2S = GameMsg | ConnectMsg;
@@ -201,7 +203,8 @@ export interface Snapshot {
 }
 
 export type S2C =
-  | { t: 'welcome'; id: string; code: string; token: string; seed: number }
+  // z: 3 — снимки двоичные, и ход героя сервер тоже примет двумя байтами
+  | { t: 'welcome'; id: string; code: string; token: string; seed: number; z?: number }
   | { t: 'err'; msg: string }
   | { t: 'pong'; c: number }
   | Snapshot;

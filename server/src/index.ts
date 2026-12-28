@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { brotliCompress, constants as zconst, deflateRawSync, gzip as gzipCb } from 'node:zlib';
 import { promisify } from 'node:util';
-import { DEFAULT_PORT, Room, makeRoomCode, type C2S, type S2C, type Snapshot } from '@game/shared';
+import { DEFAULT_PORT, Room, WIRE, makeRoomCode, type C2S, type RoomClient, type S2C, type Snapshot } from '@game/shared';
 
 // ------------------------------------------------------------------ настройки (переменные окружения)
 const num = (v: string | undefined, def: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : def);
@@ -280,43 +280,63 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
   /** Связь игрока не успевает: снимки ему не копим, а когда очередь уйдёт — начнём с полного. */
   let choked = false;
   let waiting = false;
-  const client = {
+  /** Успевает ли связь игрока: нет — снимок не шлём, а когда очередь уйдёт, начнём с полного. */
+  const ready = (start: boolean): boolean => {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    if (ws.bufferedAmount > (choked ? CHOKE_LOW : CHOKE_HIGH)) {
+      choked = true;
+      return false;
+    }
+    if (choked) {
+      choked = false;
+      // Словарь и база разностей у него старые: ждёт полного снимка (он ни от чего не зависит)
+      waiting = true;
+      room?.resync();
+      return false;
+    }
+    if (waiting && !start) return false;
+    waiting = false;
+    return true;
+  };
+  let resynced = 0;
+  const client: RoomClient = {
     send(msg: S2C) {
-      if (ws.readyState === WebSocket.OPEN) ws.send(encode(msg));
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (msg.t === 'welcome' && client.binary) msg = { ...msg, z: WIRE };
+      ws.send(encode(msg));
     },
     snapshot(wire: Snapshot, raw: Snapshot) {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (ws.bufferedAmount > (choked ? CHOKE_LOW : CHOKE_HIGH)) {
-        choked = true;
-        return;
-      }
-      if (choked) {
-        choked = false;
-        // Словарь и база разностей у него старые: ждёт полного снимка (он всегда без словаря)
-        waiting = true;
-        room?.resync();
-        return;
-      }
-      if (waiting) {
-        if (!wire.full) return;
-        waiting = false;
-      }
+      if (!ready(wire.full)) return;
       if (packed && room) ws.send(packerOf(room).pack(wire), { binary: true, compress: false });
       else ws.send(encode(raw));
     },
   };
   const fail = (msg: string) => client.send({ t: 'err', msg });
 
-  ws.on('message', (raw) => {
+  ws.on('message', (raw, isBinary) => {
     let msg: C2S;
-    try {
-      msg = JSON.parse(String(raw));
-    } catch {
-      return;
-    }
+    if (isBinary) {
+      // Ход героя — два байта: самое частое сообщение игрока
+      const b = raw as Buffer;
+      if (b.length !== 2) return;
+      msg = { t: 'in', mx: b.readInt8(0) / 100, mz: b.readInt8(1) / 100 };
+    } else
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'ping') {
       client.send({ t: 'pong', c: Number(msg.c) || 0 });
+      return;
+    }
+    if (msg.t === 'resync') {
+      // Не чаще раза в секунду: полный снимок уходит всей комнате
+      if (room && Date.now() - resynced > 1000) {
+        resynced = Date.now();
+        room.resync();
+      }
       return;
     }
     if (room && pid) {
@@ -327,7 +347,11 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       }
       return;
     }
-    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') packed = msg.z === 2;
+    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin') {
+      packed = msg.z === 2;
+      client.binary = msg.z === WIRE ? (data, start) => void (ready(start) && ws.send(data, { binary: true, compress: false })) : null;
+      waiting = packed || !!client.binary;
+    }
     if (msg.t === 'create') {
       if (rooms.size >= MAX_ROOMS) return fail('err.serverFull');
       const code = makeRoomCode((c) => rooms.has(c));

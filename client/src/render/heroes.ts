@@ -2793,6 +2793,8 @@ export class HeroModel {
     }
     this.glowParts = [...this.classGlow, ...this.built.glow];
     this.spinParts = [...this.classSpin, ...this.built.spin];
+    // Камни пульсируют и вертятся сами — в склейке каждому нужна своя кость
+    for (const o of [...this.glowParts, ...this.spinParts]) if ((o as THREE.Mesh).isMesh) o.userData.anim = true;
 
     // Фактура ткани на плащах, мантиях и шляпах, дерево на щите
     const cloth = clothTex();

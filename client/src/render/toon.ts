@@ -20,6 +20,9 @@ export const GRADIENT = makeGradient();
 export const OUTLINE_COLOR = new THREE.Color(0x24160f);
 
 const cache = new Map<string, THREE.Material>();
+/** Материалы из общего кэша toon(): их никто не меняет на ходу, поэтому свечение такой детали можно запечь в вершины. */
+const common = new WeakSet<THREE.Material>();
+export const isCommon = (m: THREE.Material): boolean => common.has(m);
 
 export interface ToonOpts {
   emissive?: THREE.ColorRepresentation;
@@ -99,6 +102,7 @@ export function toon(color: THREE.ColorRepresentation, o: ToonOpts = {}): THREE.
     if (m.normalMap) m.normalScale.set(0.6, 0.6);
     if (o.pbrAttr) withPbrAttr(m, !!o.rim);
     cache.set(key, m);
+    common.add(m);
   }
   return m;
 }
