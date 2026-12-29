@@ -13,6 +13,7 @@ const FROM = +(process.env.FROM ?? 0);
 let fails = 0;
 const maxCounts = { mobs: 0, zones: 0, projs: 0, minions: 0, snap: 0 };
 const ends: Record<string, number> = {};
+const cups: Record<number, number> = {}; // сколько осад было в турнирах
 const saves = { live: 0, point: 0, max: 0 };
 const SAVE = process.env.SAVE === '1';
 const t0 = Date.now();
@@ -65,8 +66,8 @@ for (let gi = FROM; gi < FROM + N; gi++) {
         else if (r < 0.2015) g.handle(id, { t: 'buy', id: 'нет-такого' });
         else if (r < 0.202) g.handle(id, null as never);
         else if (r < 0.2025) g.handle(id, { t: 'kick', id: ids[0] });
-        if (g.phase === 'tavern' && rnd() < 0.05 && g.shop.length) g.handle(id, { t: 'buy', id: g.shop[(rnd() * g.shop.length) | 0].id });
-        if (g.phase === 'tavern' && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
+        if ((g.phase === 'tavern' || g.phase === 'siege_shop') && rnd() < 0.05 && g.shop.length) g.handle(id, { t: 'buy', id: g.shop[(rnd() * g.shop.length) | 0].id });
+        if ((g.phase === 'tavern' || g.phase === 'siege_shop') && rnd() < 0.02) g.handle(id, { t: 'ready', v: true });
         if (g.phase === 'perk' && rnd() < 0.03) g.handle(id, { t: 'perk', id: rnd() < 0.1 ? 'нет' : p.offer[(rnd() * p.offer.length) | 0] ?? '' });
         // Поселение: случайные улучшения (в том числе в чужой фазе и с мусорным id) и «готов»
         if (rnd() < 0.03) g.handle(id, { t: 'upgrade', b: (['forge', 'armory', 'temple', 'shrine', 'bank', 'walls', 'towers', 'trebuchet', 'spearmen', 'bowmen', 'knights', 'catapults', 'nope'] as const)[(rnd() * 13) | 0] as never });
@@ -134,6 +135,15 @@ for (let gi = FROM; gi < FROM + N; gi++) {
       maxCounts.minions = Math.max(maxCounts.minions, g.minions.size);
       t += DT;
     }
+    // Турнир осад: места у всех разные, в финале — победители первых двух осад
+    const cup = g.phase === 'gameover' ? g.result?.sieges : undefined;
+    if (cup?.length) {
+      const won = (x: { a: string; d: string; win: boolean | null }) => (x.win ? x.a : x.d), pl = g.result!.places ?? [];
+      if (new Set(pl).size !== g.players.size || pl.length !== g.players.size) throw new Error('места турнира: ' + pl.join(','));
+      if (cup.some((x) => x.win === null || x.a === x.d) || cup.length > 3) throw new Error('осады турнира: ' + JSON.stringify(cup));
+      if (cup.length === 3 && [cup[2].a, cup[2].d].sort().join() !== [won(cup[0]), won(cup[1])].sort().join()) throw new Error('не те в финале: ' + JSON.stringify(cup));
+      cups[cup.length] = (cups[cup.length] ?? 0) + 1;
+    }
     const key = g.phase === 'gameover' ? (g.result?.win ? 'победа' : 'поражение r' + g.round) : 'зависла r' + g.round + ' ' + g.phase;
     ends[key] = (ends[key] ?? 0) + 1;
     if (key.startsWith('зависла')) {
@@ -146,4 +156,4 @@ for (let gi = FROM; gi < FROM + N; gi++) {
     console.log(`игра ${gi} (seed ${seed}) упала на r${g.round} ${g.phase}:`, (e as Error).stack?.split('\n').slice(0, 4).join(' | '));
   }
 }
-console.log('исходы', ends, 'падений', fails, 'максимумы', maxCounts, SAVE ? saves : '', `за ${((Date.now() - t0) / 1000).toFixed(0)}с`);
+console.log('исходы', ends, 'турниров по числу осад', cups, 'падений', fails, 'максимумы', maxCounts, SAVE ? saves : '', `за ${((Date.now() - t0) / 1000).toFixed(0)}с`);

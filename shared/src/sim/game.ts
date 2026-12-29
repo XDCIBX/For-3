@@ -18,7 +18,7 @@ import {
 } from '../constants';
 import { CLASSES } from '../data/classes';
 import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
-import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, SHOP_REROLL_COST, WORLD_SHOP_LAST, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
+import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, SHOP_REROLL_COST, SIEGE_GOLD, WORLD_SHOP_LAST, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
 import { PATHS, PATH_ROUND, PERK_MAX, PERK_TIME, TWIN_GAP, pathsOf, rollPerks, type HitTag, type PathId } from '../data/perks';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
@@ -30,8 +30,9 @@ import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld
 import { navigate, newNav, type Nav } from '../path';
 import { updateBot } from './bot';
 import { canSave, checkpoint, packLive, savedEquip, unpackLive, type Save } from './save';
-import { DUEL_DMG, DUEL_STEADY, duelEven, duelPower, wavePower } from '../data/balance';
+import { DUEL_DMG, DUEL_STEADY, duelEven, duelGap, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
+import { nextSiege, siegeOut, siegePlaces, siegeWinner, type SiegePair, type SiegeResult } from './siegeCup';
 import { SKILL_TAGS, afterCast, castPath, comboOf, dashEnd, dot, duelCard, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, pv, updateDots, updatePerkZone } from './perks';
 
 export interface Player {
@@ -357,9 +358,9 @@ export function isCombatPhase(ph: Phase) {
 export function canMovePhase(ph: Phase) {
   return ph === 'intro' || ph === 'battle' || ph === 'clear' || ph === 'duel' || ph === 'world' || ph === 'siege';
 }
-/** Эндгейм после дракона: открытый мир и осады. */
+/** Поле осады: сама осада и лавка торговца после неё. */
 export function isSiegePhase(ph: Phase) {
-  return ph === 'siege_intro' || ph === 'siege' || ph === 'siege_end';
+  return ph === 'siege_intro' || ph === 'siege' || ph === 'siege_end' || ph === 'siege_shop';
 }
 
 /** Моб лагеря замечает героя на этом расстоянии и не уходит от лагеря дальше поводка. */
@@ -381,11 +382,6 @@ export const SIEGE_END = 4.5;
 interface CampState extends Camp {
   ids: number[];
   respawnT: number;
-}
-export interface SiegeResult {
-  a: string;
-  d: string;
-  win: boolean | null;
 }
 export function isArenaPhase(ph: Phase) {
   return ph === 'duel_intro' || ph === 'duel' || ph === 'duel_end';
@@ -420,12 +416,13 @@ export class Game {
   mobsTotal = 0;
   duels: [string, string][] = [];
   duelIdx = 0;
-  result: { win: boolean; round: number; sieges?: SiegeResult[] } | null = null;
+  /** sieges — сыгранные осады, places — места в них (от первого). */
+  result: { win: boolean; round: number; sieges?: SiegeResult[]; places?: string[] } | null = null;
   /** Открытый мир: лагеря. Можно укоротить для тестов. */
   camps: CampState[] = [];
   worldTime = WORLD_TIME;
   siegeTime = SIEGE_TIME;
-  /** Осады: кто кого штурмует, по очереди. */
+  /** Турнир осад (siegeCup.ts): сыгранные и нынешняя. */
   sieges: SiegeResult[] = [];
   siegeIdx = 0;
   /** Захват площади осаждаемого города: 0…1. */
@@ -629,7 +626,7 @@ export class Game {
         break;
       }
       case 'ready':
-        if (this.phase === 'lobby' || this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep') {
+        if (this.phase === 'lobby' || this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep' || this.phase === 'siege_shop') {
           p.ready = !!msg.v;
           this.dirty = true;
         }
@@ -773,7 +770,7 @@ export class Game {
       p.connected = false;
     }
     // Посреди боя — на паузе: игрок осмотрится и продолжит сам. В таверне и поселении дадим время вспомнить, что хотел
-    if (canMovePhase(this.phase) || isSiegePhase(this.phase) || isArenaPhase(this.phase)) this.paused = true;
+    if (this.phase !== 'siege_shop' && (canMovePhase(this.phase) || isSiegePhase(this.phase) || isArenaPhase(this.phase))) this.paused = true;
     else if (this.timer > 0) this.timer = Math.max(this.timer, 15);
     this.dirty = true;
     return true;
@@ -962,7 +959,8 @@ export class Game {
   }
 
   private endGame(win: boolean) {
-    this.result = { win, round: this.round, ...(this.sieges.length ? { sieges: this.sieges } : {}) };
+    const places = siegePlaces(this.sieges, this.active().map((p) => p.id), [...this.players.keys()]);
+    this.result = { win, round: this.round, ...(this.sieges.length ? { sieges: this.sieges, places } : {}) };
     for (const p of this.players.values()) this.clearStatus(p);
     this.wipeField();
     this.setPhase('gameover', -1);
@@ -1044,14 +1042,15 @@ export class Game {
 
   /** Товар лавки: спутники — в первую очередь тем, у кого их ещё нет. */
   private rollShop() {
-    const ps = this.active();
+    // После осады товар — только для тех двоих, кому открыта лавка
+    const ps = isSiegePhase(this.phase) ? this.besiegers() : this.active();
     return generateShop(this.rng, this.round + 1, ps.map((p) => p.cls), ps.filter((p) => !p.equip.companion).map((p) => p.cls));
   }
 
   /** Новый товар у торговцев сразу, за золото (лавка общая — обновится у всех). */
   private reroll(p: Player) {
     // Двое нажали разом (или палец дважды) — платит только первый
-    if (this.phase !== 'world' || !this.atMerchant(p) || p.gold < SHOP_REROLL_COST || this.time - this.rerollAt < 1) return;
+    if (!this.atMerchant(p) || p.gold < SHOP_REROLL_COST || this.time - this.rerollAt < 1) return;
     this.rerollAt = this.time;
     p.gold -= SHOP_REROLL_COST;
     this.shop = this.rollShop();
@@ -1059,8 +1058,9 @@ export class Game {
     this.dirty = true;
   }
 
-  /** Открытый мир: герой у торговца (у любого города) — можно покупать. */
+  /** Герой у торговца — можно покупать: в открытом мире — у лавки любого города, после осады — оба её участника. */
   atMerchant(p: Player): boolean {
+    if (this.phase === 'siege_shop') return this.besiegers().includes(p);
     if (!p.alive || p.spectator || this.phase !== 'world') return false;
     for (let i = 0; i < (this.world.cities?.length ?? 0); i++) {
       const m = cityMerchant(this.world, i);
@@ -1116,33 +1116,75 @@ export class Game {
     this.point = checkpoint(this, 'prep');
   }
 
-  /** Список осад: каждый штурмует выбранный город (не выбрал — следующего по кругу). */
+  /**
+   * Турнир осад (siegeCup.ts). Начинает тот, кто выбрал чужой город: выбрали несколько — жребий, но человек раньше бота;
+   * не выбрал никто — жребий среди всех.
+   */
   private startSieges() {
     const act = this.active();
     this.sieges = [];
-    act.forEach((p, i) => {
-      if (act.length < 2) return;
-      const want = this.siegeTargets.get(p.id);
-      const d = want && act.some((q) => q.id === want) ? want : act[(i + 1) % act.length].id;
-      this.sieges.push({ a: p.id, d, win: null });
-    });
     this.siegeIdx = 0;
-    if (this.sieges.length === 0) {
+    if (act.length < 2) {
       this.endGame(true);
       return;
     }
+    const goal = (p: Player) => act.find((q) => q !== p && q.id === this.siegeTargets.get(p.id));
+    const eager = act.filter(goal);
+    const people = eager.filter((p) => !p.bot);
+    const a = this.rng.pick(people.length ? people : eager.length ? eager : act);
+    const d = goal(a) ?? act[(act.indexOf(a) + 1) % act.length];
+    this.sieges.push({ a: a.id, d: d.id, k: 'first', win: null });
     this.startSiegeIntro();
+  }
+
+  /** Кто в нынешней осаде: штурмующий и защитник. */
+  private besiegers(): Player[] {
+    const s = this.sieges[this.siegeIdx];
+    return s ? [s.a, s.d].flatMap((id) => this.players.get(id) ?? []) : [];
+  }
+
+  private upcoming(): SiegePair | null {
+    return nextSiege(this.sieges, this.active().map((p) => p.id));
+  }
+
+  /** После осады к её участникам приходит торговец с новым товаром. */
+  private enterSiegeShop() {
+    // Бойцы уходят с поля, стены и башни стоят
+    for (const n of [...this.minions.values()]) if (n.speed > 0) this.minions.delete(n.id);
+    this.shop = this.rollShop();
+    const two = this.besiegers();
+    for (const p of this.players.values()) {
+      p.ready = false;
+      p.alive = true;
+      p.respawn = 0;
+      p.spectator = !two.includes(p);
+      this.clearStatus(p);
+      p.stats = computeStats(p.cls, p.equip, p.town);
+      p.hp = p.stats.maxHp;
+      p.ai.tavernT = 2 + Math.random() * 4;
+    }
+    this.setPhase('siege_shop', TAVERN_TIME);
+  }
+
+  /** Лавка закрыта — следующая осада турнира; сыграны все — итоги. */
+  private nextRoundOfSieges() {
+    this.shop = [];
+    const n = this.upcoming();
+    if (!n) return this.finishCup();
+    this.sieges.push({ ...n, win: null });
+    this.siegeIdx = this.sieges.length - 1;
+    this.startSiegeIntro();
+  }
+
+  private finishCup() {
+    this.endGame(true);
+    const best = this.players.get(this.result?.places?.[0] ?? '');
+    if (best) this.msg('m.siegeChampion', { name: best.name }, 'gold');
   }
 
   private startSiegeIntro() {
     const s = this.sieges[this.siegeIdx];
-    const att = this.players.get(s.a);
-    const def = this.players.get(s.d);
-    if (!att || !def) {
-      s.win = null;
-      this.setPhase('siege_end', 0.1);
-      return;
-    }
+    const [att, def] = this.besiegers();
     const t = def.town;
     this.world = generateSiegeMap(this.seed, t.walls, t.towers, t.trebuchet);
     this.wipeField();
@@ -1539,7 +1581,14 @@ export class Game {
     const a = this.players.get(s.a);
     const d = this.players.get(s.d);
     this.msg(win ? 'm.siegeWin' : 'm.siegeHeld', { a: a?.name ?? '', d: d?.name ?? '' }, win ? 'good' : 'info');
-    this.events.push({ e: 'siege', a: s.a, d: s.d, win });
+    this.events.push({ e: 'siege', a: s.a, d: s.d, k: s.k, win });
+    // Победителю осады — 1500, проигравшему — 750 (банк поселения тут ни при чём)
+    for (const p of this.besiegers()) {
+      const good = p.id === siegeWinner(s);
+      const v = good ? SIEGE_GOLD.win : SIEGE_GOLD.lose;
+      p.gold += v;
+      this.events.push({ e: 'gold', pid: p.id, v, x: p.x, z: p.z, why: good ? 'why.siegeWin' : 'why.siegeLose' });
+    }
     this.projs.clear();
     this.zones.clear();
     this.setPhase('siege_end', SIEGE_END);
@@ -1548,7 +1597,7 @@ export class Game {
   // ------------------------------------------------------------------ таверна
 
   buy(p: Player, id: string) {
-    if (this.phase !== 'tavern' && !(this.phase === 'world' && this.atMerchant(p))) return;
+    if (this.phase !== 'tavern' && !this.atMerchant(p)) return;
     const idx = this.shop.findIndex((i) => i.id === id);
     if (idx < 0) return;
     const it = this.shop[idx];
@@ -1689,11 +1738,17 @@ export class Game {
         break;
       case 'siege_end':
         if (this.timer <= 0) {
-          this.siegeIdx++;
-          if (this.siegeIdx < this.sieges.length) this.startSiegeIntro();
-          else this.endGame(true);
+          if (this.upcoming()) this.enterSiegeShop();
+          else this.finishCup();
         }
         break;
+      case 'siege_shop': {
+        // Ждём обоих участников; выбывшего — нет: ему дальше не играть
+        const out = siegeOut(this.sieges, this.active().map((p) => p.id));
+        const wait = this.besiegers().filter((p) => (p.bot || p.connected) && p.id !== out);
+        if (this.timer <= 0 || wait.every((p) => p.ready)) this.nextRoundOfSieges();
+        break;
+      }
       case 'duel_intro':
         if (this.timer <= 0) this.setPhase('duel', DUEL_TIME);
         break;
@@ -1904,7 +1959,8 @@ export class Game {
   /** Во сколько раз слабее или сильнее герой бьёт другого героя и его помощников: дуэли выровнены (data/balance.ts). */
   private versus(p: Player, o: Player | undefined, minion = false): number {
     const even = minion && o && this.phase === 'duel' ? duelEven(o.cls, o.stats) : 1;
-    return even * (this.phase === 'duel' ? DUEL_DMG : 0.75) * duelPower(p.path ?? p.cls, p.cls, p.stats, o ? (o.path ?? o.cls) : null);
+    const gap = o && this.phase === 'duel' ? duelGap(p.cls, p.stats, o.cls, o.stats) : 1;
+    return even * gap * (this.phase === 'duel' ? DUEL_DMG : 0.75) * duelPower(p.path ?? p.cls, p.cls, p.stats, o ? (o.path ?? o.cls) : null);
   }
 
   hit(p: Player, t: Target, mult: number, fx?: { stun?: number; freeze?: number; slow?: number; slowT?: number }, pre?: { v: number; crit: boolean }) {
@@ -4016,12 +4072,14 @@ export class Game {
       duel: isArenaPhase(this.phase) && this.duels[this.duelIdx] ? { a: this.duels[this.duelIdx][0], b: this.duels[this.duelIdx][1], idx: this.duelIdx, total: this.duels.length } : null,
       full,
     };
-    if (full && (this.phase === 'tavern' || this.phase === 'world')) snap.shop = this.shop;
+    if (full && (this.phase === 'tavern' || this.phase === 'world' || this.phase === 'siege_shop')) snap.shop = this.shop;
     if (this.phase === 'world') snap.sr = Math.ceil(this.shopT);
     if (full) snap.df = this.difficulty;
     if (isSiegePhase(this.phase) && this.sieges[this.siegeIdx]) {
       const s = this.sieges[this.siegeIdx];
-      snap.sg = { a: s.a, d: s.d, cap: r2(this.siegeCap), i: this.siegeIdx, n: this.sieges.length };
+      snap.sg = { a: s.a, d: s.d, cap: r2(this.siegeCap), i: this.siegeIdx, k: s.k };
+      snap.sl = this.sieges.map((q) => ({ ...q }));
+      if (this.phase === 'siege_shop') snap.nx = this.upcoming();
     }
     if (this.phase === 'siege_prep') snap.tg = Object.fromEntries(this.siegeTargets);
     if (this.result) snap.result = this.result;

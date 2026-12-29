@@ -108,6 +108,8 @@ const { chromium } = require('playwright');
     // Свой герой штурмует первым
     await p.evaluate(() => {
       const g = window.__app.conn.room.game;
+      const [me, foe] = [...g.players.values()].sort((a, b) => +a.bot - +b.bot);
+      g.siegeTargets = new Map([[me.id, foe.id]]);
       g.startSieges();
     });
     await p.waitForFunction(() => window.__app.conn.room.game.phase === 'siege', null, { timeout: 120000 });

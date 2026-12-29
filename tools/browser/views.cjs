@@ -40,7 +40,7 @@ const { chromium } = require('playwright');
       else if (phase === 'town') g.enterTown();
       else g.enterWorld();
       if (phase.startsWith('siege')) g.enterSiegePrep();
-      if (phase === 'siege') g.startSieges();
+      if (phase === 'siege') { g.siegeTargets = new Map([[me.id, [...g.players.keys()].find((id) => id !== me.id)]]); g.startSieges(); }
       else g.timer = 900;
       // Карточки: на часах — обычное время, но оно не идёт
       if (phase === 'perk') setInterval(() => { g.timer = 24; }, 20);

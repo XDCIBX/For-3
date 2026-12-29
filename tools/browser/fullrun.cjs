@@ -23,7 +23,7 @@ const { chromium } = require('playwright');
     const g = window.__app.conn.room.game;
     const hurt = g.damagePlayer.bind(g);
     g.damagePlayer = (...a) => (g.phase === 'battle' || g.phase === 'world' ? undefined : hurt(...a));
-    setInterval(() => { const m = { town: 4, world: 12, siege_prep: 4, siege: 25 }[g.phase]; if (m) g.timer = Math.min(g.timer, m); }, 300);
+    setInterval(() => { const m = { town: 4, world: 12, siege_prep: 4, siege: 25, siege_shop: 6 }[g.phase]; if (m) g.timer = Math.min(g.timer, m); }, 300);
   });
   const T0 = Date.now();
   let lastR = 0, frames = 0, lastPh = '';

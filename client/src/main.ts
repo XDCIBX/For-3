@@ -53,6 +53,7 @@ import { LobbyScreen, menuScreen, settingsModal } from './ui/menu';
 import { placeOf, savesModal } from './ui/saves';
 import { dropAuto, listSaves, putSave, rewindAuto, type SaveEntry } from './saves';
 import { brokenRun, guardContext, markRun } from './platform/lifeline';
+import { CupWaitUi } from './ui/cup';
 import { TavernUi } from './ui/tavern';
 import { TownUi, townCurtain } from './ui/town';
 import { PerkUi, preparePaths } from './ui/perks';
@@ -91,6 +92,8 @@ class App {
   private controls: Controls | null = null;
   private tavernUi: TavernUi | null = null;
   /** Открытый мир: лавка торговца в городе. */
+  /** Осады: третий игрок ждёт, пока двое других у торговца. */
+  private cupWait: CupWaitUi | null = null;
   private shopUi: TavernUi | null = null;
   /** Открытый мир: кнопки «Открыть улучшения» и «Торговец» у площади. */
   private actBox: HTMLElement | null = null;
@@ -244,6 +247,7 @@ class App {
     this.lobby = null;
     this.hud = null;
     this.tavernUi = null;
+    this.cupWait = null;
     this.townUi = null;
     this.shopUi = null;
     this.actBox = null;
@@ -375,12 +379,14 @@ class App {
       this.controls?.relocalize();
       if (this.tavernUi) {
         const oldTav = this.tavernUi.el;
-        this.tavernUi = new TavernUi(
-          (id) => this.conn?.send({ t: 'buy', id }),
-          (v) => this.conn?.send({ t: 'ready', v }),
-        );
+        this.tavernUi = this.makeTavern();
         oldTav.replaceWith(this.tavernUi.el);
         this.updateTavernShift();
+      }
+      if (this.cupWait) {
+        const old = this.cupWait.el;
+        this.cupWait = new CupWaitUi();
+        old.replaceWith(this.cupWait.el);
       }
       if (this.perkUi) this.openPerks();
       if (this.shopUi) this.closeWorldUi();
@@ -778,7 +784,9 @@ class App {
     const hud = this.hud;
     if (!hud) return;
     const st = this.st;
-    if (ph !== 'tavern' && this.tavernUi) {
+    this.cupWait?.el.remove();
+    this.cupWait = null;
+    if (this.tavernUi) {
       this.tavernUi.el.remove();
       this.tavernUi = null;
       this.engine.tavernLeft = this.engine.tavernRight = 0;
@@ -843,10 +851,7 @@ class App {
         sfx.music('calm');
         break;
       case 'tavern':
-        this.tavernUi = new TavernUi(
-          (id) => this.conn?.send({ t: 'buy', id }),
-          (v) => this.conn?.send({ t: 'ready', v }),
-        );
+        this.tavernUi = this.makeTavern();
         this.ui.appendChild(this.tavernUi.el);
         this.updateTavernShift();
         sfx.music('tavern');
@@ -878,11 +883,27 @@ class App {
         requestAnimationFrame(() => this.updateTavernShift());
         sfx.music('calm');
         break;
+      case 'siege_shop': {
+        // Участникам осады — лавка торговца, третьему — сетка турнира
+        const sg = st.snap?.sg;
+        if (sg && (st.myId === sg.a || st.myId === sg.d)) {
+          this.tavernUi = this.makeTavern();
+          this.ui.appendChild(this.tavernUi.el);
+          this.updateTavernShift();
+        } else {
+          this.cupWait = new CupWaitUi();
+          this.ui.appendChild(this.cupWait.el);
+        }
+        sfx.music('tavern');
+        sfx.bell();
+        break;
+      }
       case 'siege_intro': {
         const sg = st.snap?.sg;
         const a = sg ? st.players.get(sg.a) : null;
         const d = sg ? st.players.get(sg.d) : null;
-        hud.showBanner(t('siege.banner'), a && d ? t('siege.bannerSub', { a: playerName(a.n), d: playerName(d.n) }) : '', '#ff8a4a');
+        const final = sg?.k === 'final';
+        hud.showBanner(final ? t('siege.bannerFinal') : t('siege.banner', { n: (sg?.i ?? 0) + 1 }), a && d ? t(final ? 'siege.bannerFinalSub' : 'siege.bannerSub', { a: playerName(a.n), d: playerName(d.n) }) : '', final ? 'var(--gold)' : '#ff8a4a');
         sfx.fanfare();
         sfx.music('lair');
         break;
@@ -928,7 +949,7 @@ class App {
 
   /** Экраны без боевого интерфейса и кнопок. */
   private static noHud(ph: Phase): boolean {
-    return ph === 'tavern' || ph === 'town' || ph === 'siege_prep' || ph === 'perk';
+    return ph === 'tavern' || ph === 'town' || ph === 'siege_prep' || ph === 'siege_shop' || ph === 'perk';
   }
 
   private openPerks() {
@@ -938,6 +959,11 @@ class App {
       this.haptic(ImpactStyle.Medium);
     });
     this.ui.appendChild(this.perkUi.el);
+  }
+
+  /** Лавка: в таверне или у торговца после осады. */
+  private makeTavern(): TavernUi {
+    return new TavernUi((id) => this.conn?.send({ t: 'buy', id }), (v) => this.conn?.send({ t: 'ready', v }), this.st.phase === 'siege_shop' ? 'siege' : 'tavern');
   }
 
   private makeTownUi(prep = this.st.phase === 'siege_prep'): TownUi {
@@ -1269,7 +1295,7 @@ class App {
   }
 
   private tavernToast(text: string) {
-    const host = this.tavernUi?.el ?? this.townUi?.el;
+    const host = this.tavernUi?.el ?? this.townUi?.el ?? this.cupWait?.el;
     if (!host) return;
     const t = el(`<div class="toast gold" style="position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:5">${text.replace(/</g, '&lt;')}</div>`);
     host.appendChild(t);
@@ -1437,7 +1463,7 @@ class App {
     // Следующий кадр планируем сразу: случайная ошибка в кадре не должна заморозить игру
     requestAnimationFrame((tt) => this.loop(tt));
     try {
-      const calm = this.screen !== 'game' || ['perk', 'tavern', 'town', 'siege_prep', 'gameover'].includes(this.st.phase);
+      const calm = this.screen !== 'game' || ['perk', 'tavern', 'town', 'siege_prep', 'siege_shop', 'gameover'].includes(this.st.phase);
       if (!this.engine.due(t, calm || this.settings.eco)) return;
       this.frame(t);
     } catch (e) {
@@ -1472,6 +1498,7 @@ class App {
       this.hud?.update(realDt, this.st, this.cdLeft);
       this.perkUi?.update(this.st);
       this.tavernUi?.update(this.st);
+      this.cupWait?.update(this.st);
       this.updatePlaza();
       this.townUi?.update(this.st);
       this.shopUi?.update(this.st);

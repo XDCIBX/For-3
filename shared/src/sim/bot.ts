@@ -133,7 +133,8 @@ export function updateBot(g: Game, p: Player, dt: number) {
     g.takePerk(p, p.offer[w.indexOf(Math.max(...w))]);
     return;
   }
-  if (g.phase === 'tavern') {
+  if (g.phase === 'tavern' || g.phase === 'siege_shop') {
+    if (g.phase === 'siege_shop' && !g.atMerchant(p)) return;
     p.ai.tavernT -= dt;
     if (p.ai.tavernT > 0 || p.ready) return;
     // Самое нужное своему классу и сейчас — по одной вещи, с раздумьем

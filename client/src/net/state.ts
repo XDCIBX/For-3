@@ -49,7 +49,7 @@ export class ClientState {
     if (s.result) this.result = s.result;
     if (s.shop) this.shop = s.shop;
     if (s.df) this.difficulty = s.df;
-    if (s.ph !== 'tavern' && s.ph !== 'world') this.shop = [];
+    if (s.ph !== 'tavern' && s.ph !== 'world' && s.ph !== 'siege_shop') this.shop = [];
     if (s.sr !== undefined) this.restock = s.sr;
     const seen = new Set<string>();
     for (const p of s.P) {

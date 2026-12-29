@@ -95,7 +95,7 @@ const { chromium } = require('playwright');
       if (g.phase === 'duel') for (const q of g.players.values()) if (Math.random() < 0.3) g.damagePlayer(q, 1e4, false, null);
       if (g.phase === 'perk') for (const q of g.players.values()) if (!q.picked && q.offer.length) g.takePerk(q, q.offer[0]);
       // Как в жизни: пауза между фазами есть, следующая сцена успевает подготовиться
-      if (a.engine.prepared && ['tavern', 'town', 'siege_prep'].includes(g.phase) && (a.__calm = (a.__calm ?? 0) + 1) > 5) { a.__calm = 0; g.timer = Math.min(g.timer, 0.5); }
+      if (a.engine.prepared && ['tavern', 'town', 'siege_prep', 'siege_shop'].includes(g.phase) && (a.__calm = (a.__calm ?? 0) + 1) > 5) { a.__calm = 0; g.timer = Math.min(g.timer, 0.5); }
       return { ph: g.phase, r: g.round, shown: a.st.phase };
     });
     const key = s.ph + s.r;

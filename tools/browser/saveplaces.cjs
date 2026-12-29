@@ -1,5 +1,5 @@
 // node saveplaces.cjs [папка для снимков] [места через запятую] — продолжение сохранённой игры из разных мест: tavern, town, duel, spider, necro,
-// dragon, world, siege_prep, siege. Сохранения готовит симуляция (без браузера), игра поднимает каждое через «Продолжить». ~12 с на место, нужен vite.
+// dragon, world, siege_prep, siege, siege_shop. Сохранения готовит симуляция (без браузера), игра поднимает каждое через «Продолжить». ~12 с на место, нужен vite.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -8,7 +8,7 @@ const root = path.join(__dirname, '../..');
 const [out = '/tmp', list = 'tavern,duel,spider,world'] = process.argv.slice(2);
 const make = `
 import { Game } from ${JSON.stringify(root + '/shared/src/sim/game')};
-const WANT = { tavern: [6, 'tavern'], town: [6, 'town'], duel: [5, 'duel'], spider: [4, 'battle'], necro: [9, 'battle'], dragon: [25, 'battle'], world: [0, 'world'], siege_prep: [0, 'siege_prep'], siege: [0, 'siege'] };
+const WANT = { tavern: [6, 'tavern'], town: [6, 'town'], duel: [5, 'duel'], spider: [4, 'battle'], necro: [9, 'battle'], dragon: [25, 'battle'], world: [0, 'world'], siege_prep: [0, 'siege_prep'], siege: [0, 'siege'], siege_shop: [0, 'siege_shop'] };
 const res = {};
 for (const w of ${JSON.stringify(list)}.split(',')) {
   const [rd, ph] = WANT[w];
@@ -22,7 +22,7 @@ for (const w of ${JSON.stringify(list)}.split(',')) {
   for (let i = 0; i < 60000; i++) {
     if (g.phase === ph && ++stay > (boss ? 160 : 60)) break;
     for (const q of g.players.values()) { q.hp = q.stats.maxHp; q.invulnT = 1; if (!q.bot) { q.ready = g.phase !== ph; if (g.phase === 'perk' && !q.picked && q.offer.length) g.takePerk(q, q.offer[0]); } }
-    if (g.phase === 'world' && ph !== 'world') g.timer = Math.min(g.timer, 0.1);
+    if ((g.phase === 'world' || g.phase === 'siege') && ph !== g.phase) g.timer = Math.min(g.timer, 0.1);
     if (g.phase === 'battle' && ph !== 'battle') { g.spawnQueue = []; g.mobs.clear(); }
     g.update(0.05);
   }

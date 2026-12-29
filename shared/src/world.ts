@@ -184,7 +184,7 @@ export function worldFor(seed: number, round: number): WorldData {
 /** Карта для фазы: открытый мир после дракона, поле осады (по укреплениям защитника) или карта волны. */
 export function worldForPhase(seed: number, round: number, phase: string, def?: { walls: number; towers: number; trebuchet: number } | null): WorldData {
   if (phase === 'world') return generateOpenWorld(seed);
-  if ((phase === 'siege_intro' || phase === 'siege' || phase === 'siege_end') && def) return generateSiegeMap(seed, def.walls, def.towers, def.trebuchet);
+  if ((phase === 'siege_intro' || phase === 'siege' || phase === 'siege_end' || phase === 'siege_shop') && def) return generateSiegeMap(seed, def.walls, def.towers, def.trebuchet);
   return worldFor(seed, round);
 }
 

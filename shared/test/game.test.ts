@@ -8,11 +8,12 @@ import { HERO_CLASSES, type HeroClass } from '../src/types';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { PATHS, PATH_IDS, PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
 import { DUEL_POWER, WAVE_POWER, duelEven, duelPower } from '../src/data/balance';
-import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, PLAZA, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
+import { BUILDING_DEFS, GATE_POS, HOUSE_FOOT, PLAZA, SIEGE_GOLD, TOWN_MAX, TOWN_SPOTS, TOWN_TIME, WALL_C, WALL_R } from '../src/data/town';
 import { FARM_COTTAGE, FARM_R, cityMerchant, cityPlaza, cityRot, cityToWorld, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, shotBlocked, type Obstacle } from '../src/world';
 import { DeltaEncoder, decodeSnapshot } from '../src/sim/delta';
 import { WireDecoder, WireEncoder } from '../src/sim/wire';
 import type { Snapshot } from '../src/protocol';
+import { nextSiege, siegeLoser, siegeOut, siegePlaces, siegeWinner, type SiegePair, type SiegeResult, type SiegeStep } from '../src/sim/siegeCup';
 import { Room } from '../src/sim/room';
 
 function run(g: Game, seconds: number, until?: () => boolean) {
@@ -791,8 +792,7 @@ test('после дракона: открытый мир с лагерями, п
   for (const p of ps) g.handle(p.id, { t: 'ready', v: true });
   run(g, 0.2);
   assert.equal(g.phase, 'siege_intro');
-  assert.deepEqual(g.sieges[0], { a: ps[0].id, d: ps[1].id, win: null });
-  assert.equal(g.sieges.length, 3);
+  assert.deepEqual(g.sieges, [{ a: ps[0].id, d: ps[1].id, k: 'first', win: null }]);
   const units = [...g.minions.values()];
   assert.equal(units.filter((n) => n.owner === ps[0].id && n.u?.kind === 'knight').length, 5);
   assert.equal(units.filter((n) => n.owner === ps[1].id && n.u?.kind === 'tower').length, 5);
@@ -818,15 +818,80 @@ test('после дракона: открытый мир с лагерями, п
   const k = [...g.minions.values()].find((n) => n.owner === ps[0].id && n.u?.kind === 'knight')!;
   k.x = 0;
   k.z = 1;
+  const gold = ps.map((p) => p.gold);
   run(g, 25, () => g.phase === 'siege_end');
   assert.equal(g.phase, 'siege_end');
   assert.equal(g.sieges[0].win, true);
-  // Остальные осады доигрываются, игра заканчивается итогами
-  run(g, 400, () => g.phase === 'gameover');
+  // Взял город — 1500 золота, потерял — 750, зрителю ничего
+  assert.deepEqual(ps.map((p, i) => p.gold - gold[i]), [SIEGE_GOLD.win, SIEGE_GOLD.lose, 0]);
+  // Лавка торговца открыта обоим участникам осады, третьему — нет
+  run(g, 10, () => g.phase === 'siege_shop');
+  assert.equal(g.phase, 'siege_shop');
+  assert.ok(g.shop.length >= 8, 'новый товар');
+  assert.ok(g.shop.every((it) => !it.cls || it.cls === 'warrior' || it.cls === 'mage'), 'оружие — только участникам');
+  g.dirty = true;
+  const shop = g.snapshot();
+  assert.equal(shop.shop?.length, g.shop.length);
+  assert.deepEqual(shop.nx, { a: ps[1].id, d: ps[2].id, k: 'second' } satisfies SiegePair, 'потерявший город теперь штурмует третьего');
+  for (const p of ps) p.gold = 1e5;
+  const goods = g.shop.filter((it) => !it.cls);
+  g.handle(ps[2].id, { t: 'buy', id: goods[0].id });
+  assert.ok(g.shop.includes(goods[0]), 'зритель не покупает');
+  g.handle(ps[0].id, { t: 'buy', id: goods[0].id });
+  g.handle(ps[1].id, { t: 'buy', id: goods[1].id });
+  assert.equal(ps[0].equip[goods[0].slot]?.id, goods[0].id);
+  assert.equal(ps[1].equip[goods[1].slot]?.id, goods[1].id);
+  // Готовы оба — ждать остальных не нужно
+  g.handle(ps[0].id, { t: 'ready', v: true });
+  run(g, 0.2);
+  assert.equal(g.phase, 'siege_shop');
+  g.handle(ps[1].id, { t: 'ready', v: true });
+  run(g, 0.2);
+  assert.equal(g.phase, 'siege_intro');
+  assert.deepEqual(g.sieges[1], { a: ps[1].id, d: ps[2].id, k: 'second', win: null });
+  assert.equal(g.shop.length, 0);
+  assert.ok(ps[0].spectator && !ps[2].spectator && !ps[1].spectator);
+  // Вторую и финал доигрывают боты, игра заканчивается итогами с местами
+  for (const p of ps) p.bot = true;
+  run(g, 700, () => g.phase === 'gameover');
   assert.equal(g.phase, 'gameover');
   assert.equal(g.result?.win, true);
-  assert.equal(g.result?.sieges?.length, 3);
-  assert.ok(g.result!.sieges!.every((s) => s.win !== null));
+  const cup = g.result!.sieges!;
+  assert.deepEqual(cup.map((s) => s.k), ['first', 'second', 'final']);
+  assert.equal(siegeWinner(cup[2]), g.result!.places![0]);
+  assert.equal(new Set(g.result!.places).size, 3);
+  assert.equal(g.result!.places![2], siegeLoser(cup[1]), 'проигравший второй осады — третий');
+});
+
+test('турнир осад: пары, роли, места и ушедшие игроки', () => {
+  const s = (a: string, d: string, k: SiegeStep, win: boolean): SiegeResult => ({ a, d, k, win });
+  const all = ['a', 'b', 'c'];
+  // a взял город b: дальше b (оборонялся — теперь штурмует) идёт на c
+  const s1 = s('a', 'b', 'first', true);
+  assert.deepEqual(nextSiege([s1], all), { a: 'b', d: 'c', k: 'second' });
+  // b отбился: a штурмовал — теперь обороняется от c
+  assert.deepEqual(nextSiege([s('a', 'b', 'first', false)], all), { a: 'c', d: 'a', k: 'second' });
+  // Во второй победил c — финал c с a; a штурмовал в первой, поэтому обороняется
+  const s2 = s('b', 'c', 'second', false);
+  assert.deepEqual(nextSiege([s1, s2], all), { a: 'c', d: 'a', k: 'final' });
+  assert.equal(siegeOut([s1, s2], all), 'b');
+  const s3 = s('c', 'a', 'final', true);
+  assert.equal(nextSiege([s1, s2, s3], all), null);
+  assert.deepEqual(siegePlaces([s1, s2, s3], all, all), ['c', 'a', 'b']);
+  assert.deepEqual(siegePlaces([s1, s2, s('c', 'a', 'final', false)], all, all), ['a', 'c', 'b']);
+  // Проигравший ушёл — третий сразу играет финал с победителем
+  assert.deepEqual(nextSiege([s1], ['a', 'c']), { a: 'c', d: 'a', k: 'final' });
+  assert.deepEqual(siegePlaces([s1, s('c', 'a', 'final', true)], ['a', 'c'], all), ['c', 'a', 'b']);
+  // Ушёл победитель первой: победивший во второй — первый
+  assert.equal(nextSiege([s1, s2], ['b', 'c']), null);
+  assert.equal(siegePlaces([s1, s2], ['b', 'c'], all)[0], 'c');
+  // Вдвоём — до двух побед
+  const two = ['a', 'b'];
+  assert.deepEqual(nextSiege([s1], two), { a: 'b', d: 'a', k: 'second' });
+  assert.equal(nextSiege([s1, s('b', 'a', 'second', false)], two), null, 'две победы подряд');
+  assert.deepEqual(siegePlaces([s1, s('b', 'a', 'second', false)], two, two), ['a', 'b']);
+  assert.deepEqual(nextSiege([s1, s('b', 'a', 'second', true)], two), { a: 'a', d: 'b', k: 'final' });
+  assert.equal(nextSiege([s1], ['a']), null);
 });
 
 test('осада: бот входит в пролом, стоит на площади и захватывает город, а не рушит башни', () => {
@@ -840,8 +905,12 @@ test('осада: бот входит в пролом, стоит на площ�
   Object.assign(ps[0].town, { spearmen: 5, knights: 3 });
   Object.assign(ps[1].town, { walls: 1, towers: 3 });
   run(g, 5, () => g.phase === 'siege_prep');
+  // Первым штурмует человек, выбравший цель; дальше героем снова правит бот
+  ps[0].bot = false;
+  ps[0].connected = true;
   g.handle(ps[0].id, { t: 'target', id: ps[1].id });
   run(g, 90, () => g.phase === 'siege');
+  ps[0].bot = true;
   const s = g.sieges[g.siegeIdx];
   assert.equal(s.a, ps[0].id);
   assert.equal(s.d, ps[1].id);

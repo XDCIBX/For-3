@@ -2,6 +2,7 @@ import { RARITIES, SHOP_REROLL_COST, SLOTS, computeStats, sellValue, type Item, 
 import { className, formatStatL as formatStat, itemName, playerName, rarityName, slotName, statLabel, t } from '../i18n';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
+import { cupNext } from './cup';
 import { perkChips, wireChips } from './perks';
 import { $, CLASS_BG, el, esc, fitText, onTap } from './dom';
 import { COIN, MUG, classIcon, itemIcon } from './icons';
@@ -35,17 +36,20 @@ export class TavernUi {
 
   /** Торговец в городе открытого мира: та же лавка поверх игры, без готовности — кнопка «Закрыть». */
   private merchant: boolean;
+  /** Лавка после осады: торговец, но с готовностью, как в таверне; только для двух участников. */
+  private siege: boolean;
 
   /** onReroll — новый товар за золото (только у торговца). */
-  constructor(onBuy: (id: string) => void, onReady: (v: boolean) => void, mode: 'tavern' | 'merchant' = 'tavern', onReroll?: () => void) {
+  constructor(onBuy: (id: string) => void, onReady: (v: boolean) => void, mode: 'tavern' | 'merchant' | 'siege' = 'tavern', onReroll?: () => void) {
     this.onBuy = onBuy;
     this.onReady = onReady;
     this.merchant = mode === 'merchant';
+    this.siege = mode === 'siege';
     this.el = el(`
-      <div class="screen tavern${this.merchant ? ' merchant' : ''}">
+      <div class="screen tavern${this.merchant ? ' merchant' : this.siege ? ' siege-shop' : ''}">
         <div class="shop">
           <div class="shop-head">
-            <div class="shop-title">${this.merchant ? `<span class="mug">${COIN}</span> ${t('merchant.title')}` : `<span class="mug">${MUG}</span> ${t('tavern.shop')}`}</div>
+            <div class="shop-title">${this.merchant || this.siege ? `<span class="mug">${COIN}</span> ${t('merchant.title')}` : `<span class="mug">${MUG}</span> ${t('tavern.shop')}`}</div>
             ${this.merchant ? `<button class="btn reroll" id="treroll">${t('merchant.reroll')} <span class="coin">${COIN}</span><b>${SHOP_REROLL_COST}</b></button>` : ''}
             <div class="timer">45</div>
           </div>
@@ -184,8 +188,10 @@ export class TavernUi {
     }
 
     // Отряд
-    const players = st.order.map((id) => st.players.get(id)!).filter(Boolean);
-    const pk = players.map((p) => `${p.id}${p.g}${p.rdy}${p.con}`).join();
+    const sg = this.siege ? st.snap?.sg : null;
+    const players = st.order.map((id) => st.players.get(id)!).filter((p) => p && (!sg || p.id === sg.a || p.id === sg.d));
+    const next = this.siege ? cupNext(st) : '';
+    const pk = players.map((p) => `${p.id}${p.g}${p.rdy}${p.con}`).join() + next;
     if (pk !== this.lastPartyKey) {
       this.lastPartyKey = pk;
       this.el.querySelector('.party')!.innerHTML = players
@@ -195,7 +201,7 @@ export class TavernUi {
             <span class="pg">${p.g}💰</span>
             <span class="tag ${p.rdy ? 'ready' : 'wait'}">${p.rdy ? '✔' : '…'}</span></div>`,
         )
-        .join('');
+        .join('') + next;
     }
     const rb = this.setText('#tready', this.merchant ? t('town.close') : me.rdy ? t('tavern.stillBuying') : t('tavern.ready'));
     const rc = this.merchant ? 'btn' : `btn ${me.rdy ? 'ghost' : 'green'}`;

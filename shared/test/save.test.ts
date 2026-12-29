@@ -48,7 +48,8 @@ test('сохранение: после волны игра продолжает�
     const g = party(6);
     for (const p of g.players.values()) p.gold = 4000;
     // Прожили волну с покупками и дошли до конца следующей
-    assert.ok(step(g, 900, () => g.phase === 'intro' && g.round === 7), 'волна 7 началась');
+    const heal = () => { for (const p of g.players.values()) if (p.alive) p.hp = p.stats.maxHp; };
+    assert.ok(step(g, 900, () => (heal(), g.phase === 'intro' && g.round === 7)), 'волна 7 началась');
     for (const m of g.players.values()) m.hp = m.stats.maxHp = 1e7;
     assert.ok(step(g, 900, () => g.phase === 'clear'), 'волна 7 пройдена');
     const s = cleanSave(wire(g.point!));
@@ -133,6 +134,7 @@ const strong = (g: Game) => {
 };
 sameAfter('открытый мир', MAX_ROUNDS, 'world', 20, (g) => g.timer < 15 && g.mobs.size > 10, (g) => { rich(g); step(g, 200, () => (strong(g), g.phase === 'world')); });
 sameAfter('осада', MAX_ROUNDS, 'siege', 60, (g) => g.timer < 130, (g) => { rich(g); step(g, 200, () => (strong(g), g.phase === 'world')); });
+sameAfter('лавка после осады', MAX_ROUNDS, 'siege_shop', 70, (g) => g.timer < 44, (g) => { rich(g); g.siegeTime = 30; step(g, 200, () => (strong(g), g.phase === 'world')); });
 
 test('сохранение: снимок держит все поля игры, а его версия — их состав', () => {
   const g = seeded(3, () => party(8));
@@ -148,7 +150,7 @@ test('сохранение: снимок держит все поля игры, 
   const now = `${LIVE_V}:${sum([...g.players.values()][0])}:${sum(g.spawnMob('goblin', 0, 0))}`;
   assert.equal(now, SHAPE, 'поля героя или моба изменились: поднимите LIVE_V и обновите SHAPE');
 });
-const SHAPE = '1:-1479436636:-1044737958';
+const SHAPE = '2:-1479436636:-1044737958';
 
 test('сохранение: испорченное и подделанное не роняет игру', () => {
   const g = seeded(4, () => {

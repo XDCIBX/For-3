@@ -1,4 +1,5 @@
 import { CLASSES, DRAGON_ROUND, GATE_ARC, MAX_ROUNDS, MOBS, PATHS, PLAZA, REVIVE_R, WALL_C, WALL_R, isPvpRound, isSiegePhase, roundsToPvp, type ComboId, type MobKind, type MobSnap, type PathId, type WorldData } from '@game/shared';
+import { siegeName } from './cup';
 import { phaseWorld } from '../render/worlds';
 import type { ClientState } from '../net/state';
 import type { Engine } from '../render/engine';
@@ -321,7 +322,7 @@ export class Hud {
       } else {
         const a = st.players.get(sg!.a);
         const d = st.players.get(sg!.d);
-        this.set('rt', t('hud.siege', { i: sg!.i + 1, n: sg!.n }), (v) => (rt.textContent = v));
+        this.set('rt', siegeName(sg!.k), (v) => (rt.textContent = v));
         const role = me.id === sg!.a ? t('hud.youAttack') : me.id === sg!.d ? t('hud.youDefend') : '';
         const names = a && d ? `${playerName(a.n)} ⚔ ${playerName(d.n)}` : '';
         this.set('rs', `${role || names}${st.phase === 'siege' ? ` · ${mmss(Math.max(0, st.timer))}` : ''}`, (v) => (rs.textContent = v));

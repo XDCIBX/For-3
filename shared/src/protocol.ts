@@ -2,6 +2,7 @@ import type { Difficulty } from './data/difficulty';
 import type { ComboId } from './data/perks';
 import type { BuildingId, Town } from './data/town';
 import type { Save } from './sim/save';
+import type { SiegePair, SiegeResult, SiegeStep } from './sim/siegeCup';
 import type { Equip, HeroClass, Item, MinionKind, MobKind, Phase, ProjKind, Stats, ZoneKind } from './types';
 
 /** Сообщения клиент → сервер (внутри комнаты). */
@@ -161,7 +162,7 @@ export type GameEvent =
   | { e: 'msg'; k: string; p?: Record<string, string | number>; kind?: 'info' | 'good' | 'bad' | 'gold' }
   | { e: 'buy'; pid: string; name: string; tpl: string; rarity: string }
   | { e: 'upgrade'; pid: string; b: BuildingId; lvl: number }
-  | { e: 'siege'; a: string; d: string; win: boolean }
+  | { e: 'siege'; a: string; d: string; k: SiegeStep; win: boolean }
   | { e: 'duel'; a: string; b: string; winner: string | null; win: number; lose: number }
   | { e: 'hit'; x: number; z: number; k: string };
 
@@ -191,10 +192,13 @@ export interface Snapshot {
   shop?: Item[];
   /** Открытый мир: секунд до нового товара у торговцев. */
   sr?: number;
-  /** Победитель/итог в конце игры; после дракона — итоги осад. */
-  result?: { win: boolean; round: number; sieges?: { a: string; d: string; win: boolean | null }[] };
-  /** Осада: кто штурмует (a) чей город (d), захват площади 0…1, номер осады и сколько их; в подготовке — выбор целей. */
-  sg?: { a: string; d: string; cap: number; i: number; n: number } | null;
+  /** Победитель/итог в конце игры; после дракона — сыгранные осады и места в них. */
+  result?: { win: boolean; round: number; sieges?: SiegeResult[]; places?: string[] };
+  /** Осада: кто штурмует (a) чей город (d), захват площади 0…1, номер осады и ступень турнира. */
+  sg?: { a: string; d: string; cap: number; i: number; k: SiegeStep } | null;
+  /** Турнир осад: сыгранные и нынешняя; в лавке после осады — ещё и следующая пара. */
+  sl?: SiegeResult[];
+  nx?: SiegePair | null;
   /** Подготовка к осаде: кто чей город выбрал. */
   tg?: Record<string, string>;
   full: boolean;

@@ -61,37 +61,47 @@ const gearLevel = (cls: HeroClass, st: Stats): number => Math.max(0, st.skillPow
 
 /** Сила бойца: класс до выбора пути, затем путь. */
 export const DUEL_POWER: Record<string, number> = {
-  warrior: 1.08, mage: 1.02, archer: 0.85, hunter: 1.01, summoner: 0.95, werewolf: 1, dwarf: 1.08,
-  paladin: 0.95, berserker: 1.03, frost: 1.03, pyro: 1.04, hawkeye: 0.78, tempest: 0.68, voidlord: 0.97, avenger: 1.1, wildcaller: 1.38, grove: 1.36, alpha: 0.92, bloodfang: 0.81, gunner: 1.13, mountain: 1.22,
+  warrior: 1.04, mage: 1.04, archer: 0.84, hunter: 1.01, summoner: 0.98, werewolf: 1.01, dwarf: 1.1,
+  paladin: 0.92, berserker: 0.95, frost: 1.05, pyro: 1.06, hawkeye: 0.78, tempest: 0.69, voidlord: 0.93, avenger: 1.05, wildcaller: 1.37, grove: 1.4, alpha: 0.89, bloodfang: 0.81, gunner: 1.13, mountain: 1.22,
 };
 
 /** Поправка пары: DUEL_PAIR[a][b] — во сколько раз сильнее a бьёт b (обратная — для b против a). */
 export const DUEL_PAIR: Record<string, Record<string, number>> = {
-  warrior: { mage: 0.98, archer: 0.97, hunter: 0.99, summoner: 0.82, werewolf: 0.93, dwarf: 1.01 },
-  mage: { archer: 1.04, hunter: 0.94, summoner: 0.92, werewolf: 0.94, dwarf: 0.83 },
-  archer: { hunter: 0.86, summoner: 1.02, werewolf: 0.95, dwarf: 0.89 },
-  hunter: { summoner: 0.84, werewolf: 0.85, dwarf: 1.12 },
-  summoner: { werewolf: 1, dwarf: 1.2 },
-  werewolf: { dwarf: 1.22 },
-  paladin: { berserker: 1.08, frost: 1, pyro: 0.96, hawkeye: 1.05, tempest: 1.15, voidlord: 0.99, avenger: 1, wildcaller: 0.74, grove: 0.74, alpha: 0.93, bloodfang: 0.9, gunner: 0.89, mountain: 0.87 },
-  berserker: { frost: 0.93, pyro: 0.9, hawkeye: 1.05, tempest: 1.12, voidlord: 0.99, avenger: 0.97, wildcaller: 0.75, grove: 0.74, alpha: 0.87, bloodfang: 0.8, gunner: 0.9, mountain: 0.91 },
-  frost: { pyro: 1, hawkeye: 0.88, tempest: 0.91, voidlord: 0.85, avenger: 0.81, wildcaller: 0.95, grove: 0.91, alpha: 0.99, bloodfang: 0.93, gunner: 0.84, mountain: 0.82 },
-  pyro: { hawkeye: 0.88, tempest: 1, voidlord: 0.93, avenger: 0.82, wildcaller: 0.94, grove: 0.91, alpha: 0.92, bloodfang: 0.93, gunner: 0.8, mountain: 0.83 },
-  hawkeye: { tempest: 0.97, voidlord: 0.79, avenger: 0.77, wildcaller: 0.96, grove: 0.88, alpha: 0.82, bloodfang: 0.89, gunner: 1.02, mountain: 0.97 },
-  tempest: { voidlord: 0.78, avenger: 0.88, wildcaller: 1.08, grove: 1.07, alpha: 0.91, bloodfang: 0.87, gunner: 0.92, mountain: 0.97 },
-  voidlord: { avenger: 1.08, wildcaller: 0.74, grove: 0.75, alpha: 0.85, bloodfang: 0.76, gunner: 1.03, mountain: 1.04 },
-  avenger: { wildcaller: 0.74, grove: 0.8, alpha: 0.8, bloodfang: 0.76, gunner: 0.99, mountain: 1.05 },
-  wildcaller: { grove: 0.92, alpha: 1.13, bloodfang: 1.06, gunner: 0.88, mountain: 0.91 },
-  grove: { alpha: 1.19, bloodfang: 1.04, gunner: 0.95, mountain: 0.92 },
-  alpha: { bloodfang: 0.87, gunner: 1.23, mountain: 1.22 },
-  bloodfang: { gunner: 1.04, mountain: 1.08 },
+  warrior: { mage: 0.96, archer: 0.96, hunter: 0.99, summoner: 0.77, werewolf: 0.93, dwarf: 0.99 },
+  mage: { archer: 1.01, hunter: 0.96, summoner: 0.88, werewolf: 0.96, dwarf: 0.81 },
+  archer: { hunter: 0.88, summoner: 1.01, werewolf: 0.94, dwarf: 0.87 },
+  hunter: { summoner: 0.83, werewolf: 0.86, dwarf: 1.1 },
+  summoner: { werewolf: 1.05, dwarf: 1.19 },
+  werewolf: { dwarf: 1.19 },
+  paladin: { berserker: 1.05, frost: 1.04, pyro: 0.97, hawkeye: 1.03, tempest: 1.15, voidlord: 0.99, avenger: 0.97, wildcaller: 0.74, grove: 0.72, alpha: 0.96, bloodfang: 0.94, gunner: 0.92, mountain: 0.91 },
+  berserker: { frost: 0.96, pyro: 0.92, hawkeye: 1.06, tempest: 1.14, voidlord: 1, avenger: 0.96, wildcaller: 0.74, grove: 0.73, alpha: 0.93, bloodfang: 0.87, gunner: 0.93, mountain: 0.93 },
+  frost: { pyro: 0.99, hawkeye: 0.9, tempest: 0.93, voidlord: 0.85, avenger: 0.83, wildcaller: 0.93, grove: 0.92, alpha: 1.03, bloodfang: 0.96, gunner: 0.82, mountain: 0.84 },
+  pyro: { hawkeye: 0.87, tempest: 0.97, voidlord: 0.93, avenger: 0.83, wildcaller: 0.96, grove: 0.92, alpha: 0.98, bloodfang: 0.94, gunner: 0.81, mountain: 0.82 },
+  hawkeye: { tempest: 1, voidlord: 0.76, avenger: 0.8, wildcaller: 0.97, grove: 0.92, alpha: 0.89, bloodfang: 0.9, gunner: 1.01, mountain: 0.96 },
+  tempest: { voidlord: 0.78, avenger: 0.85, wildcaller: 1.12, grove: 1.08, alpha: 0.92, bloodfang: 0.91, gunner: 0.92, mountain: 0.98 },
+  voidlord: { avenger: 1.1, wildcaller: 0.73, grove: 0.77, alpha: 0.88, bloodfang: 0.8, gunner: 1, mountain: 1.04 },
+  avenger: { wildcaller: 0.76, grove: 0.82, alpha: 0.83, bloodfang: 0.8, gunner: 0.97, mountain: 1.07 },
+  wildcaller: { grove: 0.91, alpha: 1.13, bloodfang: 1.09, gunner: 0.91, mountain: 0.93 },
+  grove: { alpha: 1.22, bloodfang: 1.07, gunner: 0.98, mountain: 0.95 },
+  alpha: { bloodfang: 0.89, gunner: 1.21, mountain: 1.18 },
+  bloodfang: { gunner: 1.01, mountain: 1.05 },
   gunner: { mountain: 0.99 },
 };
 
+/**
+ * Разрыв в вещах: в дуэли удар того, кто одет лучше, слабеет, а его соперника — крепнет (степень от отношения сил вещей).
+ * Без этого герой с вещами на четверть дороже выигрывал четыре дуэли из пяти, а в полтора раза дороже — девятнадцать из
+ * двадцати: кто вырвался вперёд, тот побеждал одного и того же соперника всю игру. Теперь — около 60 % и 75 %.
+ */
+export const DUEL_GAP = 1.2;
+export function duelGap(a: HeroClass, sa: Stats, b: HeroClass, sb: Stats): number {
+  return Math.pow((4 + gearLevel(b, sb)) / (4 + gearLevel(a, sa)), DUEL_GAP);
+}
+
 /** Одни классы растут с вещами быстрее других: степень от силы вещей, 0 — вровень со всеми. */
 export const DUEL_GROW: Record<string, number> = {
-  warrior: 0, mage: -0.06, archer: -0.16, hunter: -0.07, summoner: 0.21, werewolf: -0.01, dwarf: 0.12,
-  paladin: 0.03, berserker: 0.03, frost: -0.02, pyro: -0.05, hawkeye: -0.15, tempest: -0.16, voidlord: -0.09, avenger: -0.09, wildcaller: 0.16, grove: 0.12, alpha: -0.05, bloodfang: 0.02, gunner: 0.15, mountain: 0.12,
+  warrior: -0.05, mage: -0.03, archer: -0.19, hunter: -0.07, summoner: 0.21, werewolf: 0.06, dwarf: 0.1,
+  paladin: 0.01, berserker: -0.06, frost: 0.03, pyro: -0.01, hawkeye: -0.18, tempest: -0.16, voidlord: -0.22, avenger: -0.24, wildcaller: 0.22, grove: 0.23, alpha: 0.05, bloodfang: 0.08, gunner: 0.16, mountain: 0.12,
 };
 /** Сила вещей, для которой подобрана DUEL_POWER: до пути и с путём. */
 const MID = { early: 3, late: 10 };
@@ -108,12 +118,12 @@ export function duelPower(a: Fighter, cls: HeroClass, st: Stats, b: Fighter | nu
  * копился. Подобрано tools/sim/pve-tune.ts — по полным играм и по отрядам в полном эпике и легендарных вещах.
  */
 export const WAVE_POWER: Record<string, number> = {
-  warrior: 1.102, mage: 1.394, archer: 1.218, hunter: 0.774, summoner: 1.06, werewolf: 0.76, dwarf: 1.024,
-  paladin: 1.132, berserker: 1.051, frost: 1.571, pyro: 1.415, hawkeye: 1.155, tempest: 1.312, voidlord: 0.715, avenger: 0.755, wildcaller: 1.06, grove: 1.18, alpha: 0.731, bloodfang: 0.788, gunner: 0.985, mountain: 1.074,
+  warrior: 1.13, mage: 1.24, archer: 1.16, hunter: 0.8, summoner: 1.09, werewolf: 0.8, dwarf: 1.09,
+  paladin: 1.15, berserker: 1.09, frost: 1.38, pyro: 1.28, hawkeye: 1.06, tempest: 1.28, voidlord: 0.74, avenger: 0.78, wildcaller: 1.08, grove: 1.23, alpha: 0.75, bloodfang: 0.87, gunner: 1.08, mountain: 1.1,
 };
 /** Поправка роста с вещами (степень от силы вещей; 0 — вровень со всеми). */
 export const WAVE_GROW: Record<string, number> = {
-  warrior: 0.08, mage: 0.12, archer: -0.01, hunter: -0.08, summoner: 0.07, werewolf: -0.11, dwarf: -0.03,
+  warrior: 0.11, mage: 0.07, archer: -0.01, hunter: -0.06, summoner: 0.09, werewolf: -0.14, dwarf: -0.02,
 };
 export function wavePower(a: Fighter, cls: HeroClass, st: Stats): number {
   const lvl = Math.min(22, Math.max(1, gearLevel(cls, st))) / 5;

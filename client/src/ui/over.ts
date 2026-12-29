@@ -2,6 +2,7 @@ import type { ClientState } from '../net/state';
 import { CLASS_BG, el, esc } from './dom';
 import { classIcon } from './icons';
 import { className, playerName, t } from '../i18n';
+import { cupHtml, placesHtml } from './cup';
 
 /** Итоги игры. */
 /** retry — вернуться к началу волны, на которой погиб отряд. */
@@ -12,13 +13,10 @@ export function overScreen(st: ClientState, onMenu: () => void, retry?: { round:
   const bestKills = best((p) => p.k);
   const bestDmg = best((p) => p.dmg);
   const bestPvp = best((p) => p.pw);
-  // Итоги осад после дракона: кто чей город взял или отстоял
+  // Турнир осад после дракона: места и кто кого победил
   const sieges = st.result?.sieges ?? [];
-  const nm = (id: string) => esc(playerName(st.players.get(id)?.n ?? '?'));
   const siegeHtml = sieges.length
-    ? `<div class="over-sieges"><div class="os-title">🏰 ${t('over.sieges')}</div>${sieges
-        .map((g) => `<div class="os-row ${g.win ? 'won' : 'held'}">${g.win ? '⚔️' : '🛡️'} ${g.win ? t('over.siegeWin', { a: nm(g.a), d: nm(g.d) }) : t('over.siegeHeld', { a: nm(g.a), d: nm(g.d) })}</div>`)
-        .join('')}</div>`
+    ? `<div class="over-sieges"><div class="os-title">🏰 ${t('cup.title')}</div>${placesHtml(st, st.result?.places ?? [])}${cupHtml(st, sieges)}</div>`
     : '';
   const root = el(`
     <div class="screen over">

@@ -33,7 +33,6 @@ for (let i = FROM; i < FROM + N; i++) {
   }
   g.siegeTargets.set(ps[0].id, ps[1].id);
   g['startSieges']();
-  g.sieges.length = 1;
   let t = 0, gateT = 0;
   const hist = new Map<number | string, [number, number, number]>();
   let wasA = true, wasD = true;

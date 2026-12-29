@@ -1,4 +1,4 @@
-import { BUILDINGS, BUILDING_DEFS, TOWN_MAX, TOWN_PER_LEVEL, armyOf, trebCount, upgradeCost, type BuildingId } from '@game/shared';
+import { BUILDINGS, BUILDING_DEFS, SIEGE_GOLD, TOWN_MAX, TOWN_PER_LEVEL, armyOf, trebCount, upgradeCost, type BuildingId } from '@game/shared';
 import { playerName, t, type UiKey } from '../i18n';
 import { HERO_COLORS } from '../render/heroes';
 import type { ClientState } from '../net/state';
@@ -88,7 +88,7 @@ export class TownUi {
           </div>
           <div class="town-gold"><span class="coin">${COIN}</span><b>0</b></div>
           <div class="town-list">
-            ${prep ? `<div class="town-sec">${t('prep.pick')}<small class="threat"></small></div><div class="targets"></div>` : ''}
+            ${prep ? `<div class="town-sec">${t('prep.pick')}<small class="threat"></small></div><div class="targets"></div><div class="cup-how">🏆 ${t('cup.how')} 💰 ${t('cup.gold', { w: SIEGE_GOLD.win, l: SIEGE_GOLD.lose })}</div>` : ''}
             <div class="town-sec">${t('town.army')}<small>${t('town.armySub')}</small></div>
             ${ARMY.map((b) => this.cardHtml(b)).join('')}
             <div class="town-sec">${t('town.forts')}<small>${t('town.soon')}</small></div>
@@ -196,6 +196,8 @@ export class TownUi {
     const key = JSON.stringify([tg, others.map((p) => [p.id, p.n, p.c, p.town])]);
     if (key === this.lastTargets) return;
     this.lastTargets = key;
+    // Турнир втроём; вдвоём — просто до двух побед
+    this.el.querySelector<HTMLElement>('.cup-how')!.hidden = others.length < 2;
     const box = this.el.querySelector<HTMLElement>('.targets')!;
     box.innerHTML = others
       .map((p) => {

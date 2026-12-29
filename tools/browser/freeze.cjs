@@ -79,7 +79,7 @@ const { chromium } = require('playwright');
       if (g.phase === 'battle' && age > len) for (const m of g.mobs.values()) if (m.spawnT <= 0 && Math.random() < 0.1) { if (m.kind !== 'dragon') g.damageMob(m, m.boss ? m.maxHp * 0.12 : 1e9, false, me); else if (A.engine.prepared || age > 40) g.damageMob(m, m.maxHp * 0.1, false, me); }
       if (g.phase === 'duel' && age > len) for (const x of g.players.values()) if (!x.spectator && Math.random() < 0.1) g.damagePlayer(x, 60, false, null);
       if (g.phase === 'perk' && age > 1) document.querySelector('.perk-screen:not(.picked) .pcard')?.click();
-      if (g.phase === 'tavern' && age > 1.5) {
+      if ((g.phase === 'tavern' || g.phase === 'siege_shop') && age > 1.5) {
         if (acted++ < 3 && g.shop.length) { me.gold = Math.max(me.gold, 700); A.conn.send({ t: 'buy', id: g.shop[(Math.random() * g.shop.length) | 0].id }); }
         else if (acted > 8) A.conn.send({ t: 'ready', v: true });
       }

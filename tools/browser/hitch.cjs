@@ -55,7 +55,7 @@ const { chromium } = require('playwright');
       // Обычный игрок сидит в таверне десятки секунд — даём подготовке сцен закончиться (swiftshader рисует 2–4 кадра в секунду)
       const idle = A.engine.prepared === undefined || (A.engine.prepared && (window.__idle = (window.__idle ?? 0) + 1) > 6);
       if (!A.engine.prepared) window.__idle = 0;
-      if (idle && (g.phase === 'tavern' || g.phase === 'town' || g.phase === 'siege_prep')) { const me = [...g.players.values()][0]; me.gold = 9999; if (g.phase === 'tavern' && g.shop[0]) A.conn.send({ t: 'buy', id: g.shop[(Math.random() * g.shop.length) | 0].id }); if (g.timer < (g.phase === 'tavern' ? 40 : 55)) g.timer = Math.min(g.timer, 0.5); }
+      if (idle && (g.phase === 'tavern' || g.phase === 'town' || g.phase === 'siege_prep' || g.phase === 'siege_shop')) { const me = [...g.players.values()][0]; me.gold = 9999; if (g.phase === 'tavern' && g.shop[0]) A.conn.send({ t: 'buy', id: g.shop[(Math.random() * g.shop.length) | 0].id }); if (g.timer < (g.phase === 'tavern' ? 40 : 55)) g.timer = Math.min(g.timer, 0.5); }
       const me0 = [...g.players.values()][0];
       if (g.phase === 'perk' && !me0.picked) document.querySelector('.perk-screen:not(.picked) .pcard')?.click();
       if (g.phase === 'world' && g.timer > 12) g.timer = 12;

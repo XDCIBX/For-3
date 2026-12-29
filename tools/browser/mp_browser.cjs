@@ -29,8 +29,10 @@ const URL = process.argv[2] ?? 'http://localhost:8799/';
   await B.waitForSelector('#ready');
   await tap(A, '#ready');
   await tap(B, '#ready');
-  await A.waitForTimeout(500);
+  // «Начать» доступна, когда сервер учёл готовность обоих; не началось — тест не пройден
+  await A.waitForFunction(() => { const b = document.querySelector('#start'); return b && !b.disabled && document.querySelectorAll('.tag.ready, .ready').length > 1; });
   await tap(A, '#start');
+  await A.waitForFunction(() => /Wave \d+\/25/i.test(document.body.innerText));
   const hud = async (p) => (await p.evaluate(() => document.body.innerText.match(/Wave \d+\/25[\s\S]{0,40}/)?.[0]?.replace(/\s+/g, ' ') ?? '—'));
   const run = async (n) => {
     for (let i = 0; i < n; i++) {

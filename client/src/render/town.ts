@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDINGS, GATE_ARC, Rng, YARD_PROPS, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
+import { BUILDINGS, GATE_ARC, Rng, YARD_PROPS, HOUSE_SCALE, GATE_POS, MERCHANT, MERCHANT_NPC, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
 import { ashlarTex, barkTex, clothTex, cobbleTex, repeated, rockTex, trackTex, woodTex } from './textures';
 import { IRON, arcWallGeo, flowersFrom, gableRoof, loophole, roundTower, wbox, wcyl } from './architecture';
@@ -21,7 +21,7 @@ import type { Particles } from './particles';
 import { forgeFolk } from './folk';
 import { sculptAhead } from './sculpt';
 import { paced, pacedInto } from './pace';
-import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, LOOKS, lookOf, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
+import { DARK_WOOD, GOLD, MerchantModel, ROOF_RED, STONE, WOOD, LOOKS, lookOf, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 import { buildTent } from './tent';
 import { CityGate, type GateEvent } from './gate';
 
@@ -351,6 +351,11 @@ export class CityModel {
       this.owners.set(key, o);
     }
     return o;
+  }
+
+  /** Убрать знамя с площади (оно стоит между камерой и лавкой торговца). */
+  flagless(on: boolean) {
+    this.banner.visible = !on;
   }
 
   /** Показать город этого хозяина. */
@@ -1065,6 +1070,10 @@ export class SiegeStage implements Stage {
   /** Лагерь штурмующих — свой у каждого героя (по цвету). */
   private camps = new Map<number, Camp>();
   private camp: Camp | null = null;
+  /** Торговец приходит к лавке на площади после осады. */
+  private merchant!: MerchantModel;
+  /** Где перед ним стоят участники осады: чуть ближе к камере (она глядит под углом STALL_YAW), он — между ними. */
+  readonly shopSpots = [new THREE.Vector3(-2.17, 0, -2.05), new THREE.Vector3(-3.78, 0, -1.07)];
   private t = 0;
   private emitT = 0;
 
@@ -1085,6 +1094,12 @@ export class SiegeStage implements Stage {
     yield* this.city.baseSteps();
     this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
     this.scene.add(this.city.root);
+    yield;
+    this.merchant = yield* crafted(() => new MerchantModel());
+    this.merchant.root.position.set(MERCHANT_NPC.x, 0, MERCHANT_NPC.z);
+    this.merchant.root.rotation.y = MERCHANT.ry;
+    this.merchant.root.visible = false;
+    this.scene.add(this.merchant.root);
     // Вытоптанное поле боя перед воротами
     const mud = dirtPatch(13.5, 0.012, 0xc4b89c);
     mud.scale.set(1, 1, 0.85);
@@ -1098,6 +1113,13 @@ export class SiegeStage implements Stage {
       yield* this.city.setTownSteps(p.town, p.color, p.key);
       yield* this.campSteps(p.color);
     }
+  }
+
+  /** Лавка после осады: торговец на месте или ушёл. */
+  trade(on: boolean) {
+    this.merchant.root.visible = on;
+    // Знамя посреди площади заслоняло бы лавку
+    this.city.flagless(on);
   }
 
   /** Город защитника (key — кто он) и цвет лагеря штурмующих. */
@@ -1175,6 +1197,7 @@ export class SiegeStage implements Stage {
       this.city.dirty = false;
       this.shadowsDirty = true;
     }
+    if (this.merchant.root.visible) this.merchant.update(dt);
     for (const f of this.camp?.flames ?? []) f.update(dt);
     this.camp?.flags.forEach((o, i) => (o.rotation.y = Math.sin(this.t * 2.4 + i) * 0.2));
     this.emitT -= dt;

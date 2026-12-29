@@ -1221,9 +1221,12 @@ export class Engine {
       const a = st.players.get(siege.a);
       const d = st.players.get(siege.d);
       if (a && d) this.siegeStage.setSiege(String(siege.d), d.town ?? undefined, HERO_COLORS[d.c], HERO_COLORS[a.c]);
+      this.siegeStage.trade(st.phase === 'siege_shop');
     }
     // В таверне и поселении — только свой герой крупным планом
-    const inTavern = st.phase === 'tavern' || townish;
+    const inTavern = st.phase === 'tavern' || townish || st.phase === 'siege_shop';
+    // Лавка после осады: третий игрок видит у прилавка обоих участников
+    const guest = st.phase === 'siege_shop' && !!siege && this.myId !== siege.a && this.myId !== siege.d;
 
     // Герои
     let dressed = false;
@@ -1260,7 +1263,7 @@ export class Engine {
       v.bar.set(p.hp / Math.max(1, p.mhp), p.shm ? p.sh / p.mhp : 0);
       const hidden = (!p.con && !p.bot) || p.st.includes('x');
       // В таверне крупным планом показываем только своего героя
-      v.model.root.visible = !hidden && (!inTavern || isMe);
+      v.model.root.visible = !hidden && (!inTavern || isMe || guest);
       if (v.label) v.label.visible = !inTavern && this.phase !== 'perk' && !this.cleanShot;
       v.bar.group.visible = !inTavern && p.al && !this.cleanShot;
       if (isMe) {
@@ -1912,7 +1915,7 @@ export class Engine {
 
   /** Сцена-витрина: таверна или поселение. */
   private get showcase(): boolean {
-    return this.mode === 'game' && (this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep');
+    return this.mode === 'game' && (this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep' || this.phase === 'siege_shop');
   }
   private wasShow = false;
   /** Разрешение витрины: снижается только при настоящих тормозах (меньше ~28 кадров в секунду) и не ниже ×0,7. */
@@ -2019,7 +2022,8 @@ export class Engine {
     this.clock.frame(t, dt <= 0);
     const tick = this.clock.now;
     const inTown = this.mode === 'game' && (this.phase === 'town' || this.phase === 'siege_prep') && !!this.townStage;
-    const inTavern = (this.mode === 'game' && this.phase === 'tavern') || inTown;
+    const atStall = this.mode === 'game' && this.phase === 'siege_shop' && !!this.siegeStage;
+    const inTavern = (this.mode === 'game' && this.phase === 'tavern') || inTown || atStall;
     if (inTown) this.townT += dt;
 
     if (this.mode === 'menu') {
@@ -2038,6 +2042,12 @@ export class Engine {
         // Поселение: свой герой стоит на площади у знамени и смотрит на свои дома
         root.position.copy(this.townStage!.heroSpot);
         v.rot = isMe ? Math.PI + Math.sin((now / 1000) * 0.35) * 0.5 : 0;
+        speed = 0;
+      } else if (atStall) {
+        // У лавки торговца: свой герой перед прилавком (третьему игроку видны оба участника осады)
+        const at = isMe || p.st.includes('x') ? 0 : slotN++;
+        root.position.copy(this.siegeStage!.shopSpots[Math.min(1, at)]);
+        v.rot = STALL_YAW + Math.sin((now / 1000) * 0.45 + at * 2) * 0.35;
         speed = 0;
       } else if (inTavern) {
         const ts = (this.tavernStage as TavernStage).slots[isMe ? 1 : slotN++ === 0 ? 0 : 2];
@@ -2504,6 +2514,25 @@ export class Engine {
       }
       return;
     }
+    if (this.phase === 'siege_shop' && this.siegeStage) {
+      // Лавка торговца на площади: свой герой крупно, за его плечом — торговец у прилавка; третьему — все трое пошире
+      const visible = Math.max(0.2, 1 - this.tavernLeft - this.tavernRight);
+      const guest = !this.heroes.get(this.myId)?.model.root.visible;
+      const tan = Math.tan((cam.fov * Math.PI) / 360);
+      const [a, b] = this.siegeStage.shopSpots;
+      const d = Math.max((guest ? 1.9 : 1.55) / tan, (guest ? 2.1 : 0.98) / (tan * aspect * visible));
+      const at = guest ? this.tmpV.copy(a).add(b).multiplyScalar(0.5) : this.tmpV.copy(a).lerp(b, 0.22);
+      const yaw = STALL_YAW + Math.sin(TIME.value * 0.13) * 0.05;
+      cam.position.set(at.x + Math.sin(yaw) * d, 1.5 + d * 0.1, at.z + Math.cos(yaw) * d);
+      cam.lookAt(at.x, guest ? 1.15 : 1.05, at.z);
+      FOCUS.value.set(at.x, 1.2, at.z);
+      const w = this.viewW, h = this.viewH;
+      const cx = (this.tavernLeft + 1 - this.tavernRight) / 2;
+      // Третьему игроку низ экрана занимает сетка турнира
+      if (guest) cam.setViewOffset(w, h, 0, h * 0.2, w, h);
+      else if (this.tavernLeft > 0 || this.tavernRight > 0) cam.setViewOffset(w, h, -w * (cx - 0.5), h * 0.04, w, h);
+      return;
+    }
     if (this.phase === 'tavern') {
       // Крупный план своего героя: целиком по высоте и по ширине свободного промежутка
       const visible = Math.max(0.2, 1 - this.tavernLeft - this.tavernRight);
@@ -2586,6 +2615,9 @@ export class Engine {
     FADE_R.value = 2.6;
   }
 }
+
+/** Куда смотрят герои у лавки торговца после осады (и откуда глядит камера). */
+const STALL_YAW = 0.55;
 
 /** Убрать подпись над героем вместе с её текстурой. */
 function disposeLabel(label: THREE.Sprite | null | undefined) {

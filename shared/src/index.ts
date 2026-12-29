@@ -13,5 +13,6 @@ export * from './data/perks';
 export * from './sim/game';
 export * from './sim/room';
 export * from './sim/save';
+export * from './sim/siegeCup';
 export * from './sim/delta';
 export { WIRE, WireDecoder, WireEncoder } from './sim/wire';

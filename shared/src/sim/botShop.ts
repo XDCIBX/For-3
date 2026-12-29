@@ -56,7 +56,8 @@ export function pickPurchase(g: Game, p: Player): Item | null {
     const c = upgradeCost(b, p.town[b]);
     if (c) rate = Math.max(rate, (power(p.equip, { ...p.town, [b]: p.town[b] + 1 }) - base) / c);
   }
-  rate *= 0.5;
+  // Между осадами домов уже не строят: копить не на что
+  rate *= g.phase === 'siege_shop' ? 0 : 0.5;
   const goods = g.shop
     .filter((it) => !it.cls || it.cls === p.cls)
     .map((it) => {

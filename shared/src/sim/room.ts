@@ -139,7 +139,7 @@ export class Room {
 }
 
 /** Фазы, где герои стоят на месте. */
-const STILL = new Set<string>(['lobby', 'perk', 'tavern', 'town', 'siege_prep', 'gameover']);
+const STILL = new Set<string>(['lobby', 'perk', 'tavern', 'town', 'siege_prep', 'siege_shop', 'gameover']);
 
 export function makeRoomCode(exists: (c: string) => boolean): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

@@ -13,6 +13,7 @@ import { PATHS, PATH_IDS, PATH_ROUND, PERK_BY_ID, rollPerks, type PathId } from 
 import { Rng } from '../../shared/src/rng';
 import { BUILDS } from './duel-sets';
 import type { Own, Shape } from './duel-gear';
+import { fly, newHands, type Pilot } from './duel-pilot';
 
 /** Боец: путь или (до 10-й волны) просто класс. */
 export type Spec = PathId | HeroClass;
@@ -28,6 +29,8 @@ export interface Fighter {
   build: Build;
   /** 'live' — вещи и дома как в настоящих играх (duel-gear.json): у обоих одни и те же редкости, волны покупки и места. */
   rarity: Rarity | 'live';
+  /** Кто управляет: бот (по умолчанию) или «человек» — см. duel-pilot.ts. */
+  pilot?: Pilot;
 }
 
 let shapes: Record<string, Shape[]> | null = null;
@@ -118,8 +121,9 @@ export function duel(a: Fighter, b: Fighter, round: number, seed: number, nCards
   g.startRound = round;
   g.startGame();
   ps.forEach((p, i) => {
-    // Дома — после старта: игра начинает с пустого поселения
-    if (order[i].rarity === 'live') {
+    // Дома — после старта: игра начинает с пустого поселения. И к ровным комплектам — тоже, у обоих одинаковые, как бывают
+    // к этой волне в играх (BARE=1 — без домов): с ними расклад другой — древо призывателя заметно сильнее
+    if (gearShapes()[round] && !process.env.BARE) {
       const all = gearShapes()[round], keys = Object.keys(p.town) as (keyof typeof p.town)[];
       all[(seed * 31) % all.length].town.forEach((v, k) => (p.town[keys[k]] = v));
       p.stats = computeStats(p.cls, p.equip, p.town);
@@ -128,8 +132,11 @@ export function duel(a: Fighter, b: Fighter, round: number, seed: number, nCards
     cards(p, nCards, pathOf(order[i].s), rng);
   });
   g.timer = Math.min(g.timer, 0.05);
+  const hands = ps.flatMap((p, i) => (order[i].pilot ? [{ p, h: newHands(order[i].pilot!, rng) }] : []));
+  for (const { p } of hands) p.bot = false;
   let time = 0;
   while (g.phase !== 'duel_end' && time < 60) {
+    for (const { p, h } of hands) fly(g, p, h, DT);
     g.update(DT);
     g.events.length = 0;
     time += DT;
