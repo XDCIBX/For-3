@@ -8,6 +8,7 @@ import { browGeo, clipTris, lockBundle, type LockSpec } from './garments';
 import { Sculpture, beastEye, both, fbm3, noise3, sculpt, sculptAhead, type Clay, type V3 } from './sculpt';
 import { clothTex, hairTex, thatchTex } from './textures';
 import { G, part } from './toon';
+import { memo } from './pace';
 
 /**
  * Простой люд и пехота: четыре лица, вылепленных целиком (веки, нос, губы, уши), волосы и бороды прядями, шляпы и капюшоны из ткани и
@@ -147,10 +148,7 @@ export function folkHead(o: FolkLook): THREE.Group {
 
 const specs = new Map<string, LockSpec[]>();
 const once = (key: string, make: () => LockSpec[]): LockSpec[] => {
-  const K = `${key}|${DETAIL.level}`;
-  let v = specs.get(K);
-  if (!v) specs.set(K, (v = make()));
-  return v;
+  return memo(specs, `${key}|${DETAIL.level}`, make);
 };
 
 /** Волосы до затылка: пряди от макушки вниз по черепу, чёлка на лбу. */

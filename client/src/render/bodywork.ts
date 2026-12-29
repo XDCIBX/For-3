@@ -4,6 +4,7 @@ import type { HeroClass } from '@game/shared';
 import { DETAIL } from './detail';
 import { fine } from './details';
 import type { Rig } from './equipment';
+import { memo } from './pace';
 
 /**
  * Крой по телу: всё, что надето на торс, строится от настоящей поверхности героя (у гнома живот, у оборотня широкая
@@ -16,15 +17,12 @@ export type AY = [number, number];
 export type Surf = (a: number, y: number) => number;
 
 const cache = new Map<string, THREE.BufferGeometry>();
-export function cached(key: string, f: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  const k = `${DETAIL.level}|${key}`;
-  let g = cache.get(k);
-  if (!g) {
-    g = f();
+export function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  return memo(cache, `${DETAIL.level}|${key}`, () => {
+    const g = make();
     g.userData.shared = true;
-    cache.set(k, g);
-  }
-  return g;
+    return g;
+  });
 }
 
 const NA = 32;

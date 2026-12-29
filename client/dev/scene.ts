@@ -36,7 +36,7 @@ const town = Object.fromEntries(BUILDINGS.map((b, i) => [b, lv[i] ?? lv[0]])) as
 const open = kind === 'world' ? generateOpenWorld(Number(q.get('seed') ?? 77)) : null;
 const stage = kind === 'siege' ? new SiegeStage() : kind === 'lair' ? new LairStage(generateLair(77)) : kind === 'island' ? new IslandStage(generateWorld(77)) : open ? new IslandStage(open) : kind === 'arena' ? new ArenaStage() : kind === 'tavern' ? new TavernStage() : new TownStage();
 if (stage instanceof TownStage) stage.setTown(town, 'warrior', 0xe0533d);
-if (stage instanceof SiegeStage) stage.setSiege(town, 0xe0533d, 0x4a7ae0);
+if (stage instanceof SiegeStage) stage.setSiege('', town, 0xe0533d, 0x4a7ae0);
 const s = stage.scene;
 s.environment = kind === 'lair' ? makeEnvironment(r, '#3a1810', '#c05a2a', '#6a2a14', 'rgba(255,170,90,1)', [0.3, 0.6]) : kind === 'arena' ? makeEnvironment(r, '#3a4a7a', '#f0b080', '#5a4030', 'rgba(255,210,150,0.95)') : kind === 'tavern' ? makeEnvironment(r, '#7a5a3a', '#e0a868', '#4a3020', 'rgba(255,220,160,1)', [0.5, 0.45]) : makeEnvironment(r, '#4a8ad0', '#d8ecf6', '#5a6a3a', 'rgba(255,250,230,1)');
 const fx = new Particles();

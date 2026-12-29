@@ -115,6 +115,13 @@ export function charLayer(tex: THREE.Texture | null | undefined): number {
   return i;
 }
 
+/** То же заранее; true — фактура была новая, и на неё ушло время. */
+export function freshLayer(tex: THREE.Texture | null | undefined): boolean {
+  const n = count;
+  charLayer(tex);
+  return count > n;
+}
+
 let solo = false;
 /** Сейчас собирается модель для второго рендера (иконки, портреты): её формы не делим с игрой — видеопамять у них разная. */
 export const atlasSolo = () => solo;

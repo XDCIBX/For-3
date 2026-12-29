@@ -12,13 +12,11 @@ import { blockGeo, weather } from './ruins';
 import { rockTex } from './textures';
 import { toon } from './toon';
 import { crystalGeo } from './yardprops';
+import { memo } from './pace';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  const K = `${DETAIL.level}|${key}`;
-  let g = cache.get(K);
-  if (!g) cache.set(K, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 
 /** Середина кольца, его внутренний радиус и ширина камней. */

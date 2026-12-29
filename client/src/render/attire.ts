@@ -6,6 +6,7 @@ import { clipTris } from './garments';
 import { smoothNormals } from './anatomy';
 import { braidTex, grainTex, leatherTex, metalTex } from './textures';
 import { G, part } from './toon';
+import { memo } from './pace';
 
 /**
  * Поклажа и мелочи костюма: сумки, склянки, свитки, книги, ножи, концы ремней, обмотки. Каждая — небольшая группа с началом
@@ -15,10 +16,7 @@ import { G, part } from './toon';
 type V3 = [number, number, number];
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 const N = { outline: false as const };
 const BRASS = { metal: 0.85, rough: 0.32, outline: false as const };

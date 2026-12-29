@@ -6,6 +6,7 @@ import { G, part, toon } from './toon';
 import { boxFlowers } from './plants';
 import { lanternHead } from './props';
 import { ashlarTex, boardTex, shingleTex, woodTex } from './textures';
+import { memo } from './pace';
 
 /**
  * Архитектурные детали поселения: геометрии с развёрткой «в метрах» (камни и доски одного размера на любой
@@ -20,10 +21,7 @@ export const LIGHT_STONE = 0xcfc6b6;
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 const k3 = (...n: number[]) => n.map((v) => v.toFixed(3)).join('|');
 
@@ -161,6 +159,8 @@ export function archRing(r: number, t: number): THREE.BufferGeometry {
 
 /** Очередной ящик с цветами — своей расцветки. */
 let flowerBox = 0;
+/** С какого цвета начать: дом собирается порциями и не раз, а цветы на окнах должны выйти те же. */
+export const flowersFrom = (n: number) => void (flowerBox = n);
 
 export interface WindowOpts {
   w: number;

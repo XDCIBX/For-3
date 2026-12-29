@@ -7,10 +7,10 @@ import { forgeFolk } from './folk';
 import { ChickenModel, ChimneySmoke, PeasantModel } from './farmfolk';
 import { G, part, swayToon, toon, haloGlow } from './toon';
 import { ashlarTex, barkTex, boardTex, clothTex, cobbleTex, trackTex, leafCardTex, leafTex, plasterTex, rockTex, sandTex, thatchTex, woodTex } from './textures';
-import { IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, wbox, wcyl, windowPart } from './architecture';
+import { flowersFrom, IRON as IRON_C, chimney, doorPart, gableGeo, gableRoof, halfTimber, wbox, wcyl, windowPart } from './architecture';
 import { lathe, tube } from './forge';
 import { fine } from './details';
-import { bakeStatic, bakeStaticSteps, freeze, sleep } from './bake';
+import { bakeStatic, bakeStaticSteps, crafted, freeze, sleep } from './bake';
 import { boulderGeo, leafCards, pebbleGeo, seaRockGeo } from './rocks';
 import { columnGeo, drumGeo, rotundaFloorGeo, stumpColumnGeo } from './ruins';
 import { boneProp, cauldron, deadTree, fallenTrunk, glowShrooms, hideTent, menhir, ribCage, skullProp, skullTotem, rackSpear, ridgeTent, sackProp, stake } from './camps';
@@ -27,6 +27,8 @@ import { buildTent } from './tent';
 import { portalGate } from './portal';
 import { WATER_Y, pondGeometry, seaGeometry, shelfY, waterMaterial, type WaterRock } from './water';
 import type { Particles } from './particles';
+import { paced, pacedInto } from './pace';
+import { sculptAhead } from './sculpt';
 
 /** Форма береговой линии (одинаковая для земли, пены и воды). */
 export function shoreRadius(a: number): number {
@@ -123,6 +125,9 @@ function fernGeo(seed: number): THREE.BufferGeometry {
   return g;
 }
 
+/** В открытом мире у города всегда есть стены (хотя бы частокол): они твёрдые, внутрь — через ворота. */
+const walled = (t: Town | undefined): Town | undefined => t && { ...t, walls: Math.max(1, t.walls) };
+
 export class IslandStage implements Stage {
   readonly name = 'island';
   readonly scene = new THREE.Scene();
@@ -192,7 +197,7 @@ export class IslandStage implements Stage {
 
     const rng = new Rng(world.seed + 77);
     for (let i = 0; i < world.obstacles.length; i++) {
-      this.buildObstacle(world.obstacles[i], rng);
+      yield* pacedInto(scene, () => this.buildObstacle(world.obstacles[i], rng), rng);
       if (i % 10 === 9 || world.obstacles[i].kind === 'rock' || world.obstacles[i].kind === 'pillar') yield;
     }
     if (!this.open) {
@@ -203,20 +208,20 @@ export class IslandStage implements Stage {
       yield;
     }
     yield;
-    plantTrees(this.scene, world.obstacles.filter((o) => o.kind === 'tree'));
+    yield* pacedInto(scene, () => plantTrees(scene, world.obstacles.filter((o) => o.kind === 'tree')));
     yield;
     yield* this.buildDecor(rng);
     yield;
-    if (!this.open) for (const s of world.spawns) { this.buildPortal(s); yield; }
-    this.buildCamp(rng);
+    if (!this.open) for (const s of world.spawns) { yield* pacedInto(scene, () => this.buildPortal(s), this.portals); yield; }
+    yield* pacedInto(scene, () => this.buildCamp(rng), rng, this.flames);
     yield;
     if (this.open) {
       yield* forgeFolk();
       yield* this.buildOpenCamps(rng);
     }
-    this.buildDistant(rng);
+    yield* pacedInto(scene, () => this.buildDistant(rng), rng, this.seaRocks);
     yield;
-    this.buildShoreRocks();
+    yield* pacedInto(scene, () => this.buildShoreRocks(), this.seaRocks);
     yield;
     this.buildWater();
     // Пыльца и пушинки в лучах солнца вокруг героя (high/ultra)
@@ -249,7 +254,7 @@ export class IslandStage implements Stage {
       this.cities.push(c);
       yield;
       // Торговец у левой лавки площади — сбоку от прилавка, не под навесом (иначе сверху его не видно), лицом к площади
-      const m = new MerchantModel();
+      const m = yield* crafted(() => new MerchantModel());
       m.root.position.set(MERCHANT_NPC.x, 0, MERCHANT_NPC.z);
       m.root.rotation.y = MERCHANT.ry;
       c.root.add(m.root);
@@ -268,7 +273,11 @@ export class IslandStage implements Stage {
 
   /** Города героев: уровни поселений и цвета хозяев (по порядку игроков). */
   setCities(list: { town: Town | undefined; color: number }[]) {
-    for (const _ of this.citySteps(list)) void _;
+    this.cities.forEach((c, i) => {
+      const it = list[i];
+      if (it) c.setTown(walled(it.town), it.color);
+      c.root.visible = !!it;
+    });
   }
 
   /** То же по одному дому за шаг. */
@@ -276,8 +285,7 @@ export class IslandStage implements Stage {
     for (let i = 0; i < this.cities.length; i++) {
       const c = this.cities[i];
       const it = list[i];
-      // В открытом мире у города всегда есть стены (хотя бы частокол): они твёрдые, внутрь — через ворота
-      if (it) yield* c.setTownSteps(it.town ? { ...it.town, walls: Math.max(1, it.town.walls) } : it.town, it.color);
+      if (it) yield* c.setTownSteps(walled(it.town), it.color);
       c.root.visible = !!it;
     }
   }
@@ -375,8 +383,7 @@ export class IslandStage implements Stage {
     col.push(dirt.r, dirt.g, dirt.b);
     uvs.push(0, 0);
     detail.push(0);
-    for (let i = 1; i <= rings; i++) {
-      if (i % 12 === 0) yield;
+    const ring = (i: number) => {
       const rr = Math.pow(i / rings, 0.85) * maxR;
       for (let j = 0; j < segs; j++) {
         const a = (j / segs) * Math.PI * 2;
@@ -454,6 +461,10 @@ export class IslandStage implements Stage {
         col.push(c.r, c.g, c.b);
         detail.push(grassy);
       }
+    };
+    for (let i = 1; i <= rings; i++) {
+      ring(i);
+      if (i % 8 === 0) yield;
     }
     for (let j = 0; j < segs; j++) idx.push(0, 1 + ((j + 1) % segs), 1 + j);
     for (let i = 1; i < rings; i++) {
@@ -472,7 +483,7 @@ export class IslandStage implements Stage {
     geo.setAttribute('detail', new THREE.Float32BufferAttribute(detail, 1));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, groundMat());
+    const ground = new THREE.Mesh(geo, yield* paced(() => groundMat()));
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.ground = ground;
@@ -481,7 +492,8 @@ export class IslandStage implements Stage {
   /** Дороги и тропы — ленты с фактурой поверх земли; у костра — вытоптанная поляна; у ворот городов — мостовая. */
   private *buildRoads(): Generator<void> {
     const half = this.roadHalf;
-    const mat = trackMat(trackTex(this.open ? 'road' : 'trail'));
+    const mat = yield* paced(() => trackMat(trackTex(this.open ? 'road' : 'trail')));
+    if (this.open) yield* paced(() => trackMat(cobbleTex(), 0xb2a89a));
     for (const p of this.paths) {
       yield;
       const curve = new THREE.CatmullRomCurve3(p.map((q) => new THREE.Vector3(q.x, 0, q.z)), false, 'centripetal');
@@ -948,10 +960,10 @@ export class IslandStage implements Stage {
       // Лицом к центру карты: вещи — на дальней стороне
       g.rotation.y = Math.atan2(-cp.x, -cp.z) + Math.PI;
       const kind = cp.pack[0];
-      if (kind === 'bandit') this.banditCamp(g, rng);
-      else if (kind === 'direwolf') this.wolfDen(g, rng);
-      else if (kind === 'boar') this.boarWallow(g, rng);
-      else if (kind === 'ogre') this.ogreLair(g, rng);
+      if (kind === 'bandit') yield* this.furnish(g, rng, (to, r) => this.banditCamp(to, r));
+      else if (kind === 'direwolf') yield* this.furnish(g, rng, (to, r) => this.wolfDen(to, r));
+      else if (kind === 'boar') yield* this.furnish(g, rng, (to, r) => this.boarWallow(to, r));
+      else if (kind === 'ogre') yield* this.furnish(g, rng, (to, r) => this.ogreLair(to, r));
       else if (kind === 'treant') yield* this.treantGrove(g, rng);
       g.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
       // Вещи лагеря не ложатся на дорогу (лагерь может стоять у обочины)
@@ -988,6 +1000,20 @@ export class IslandStage implements Stage {
       s.add(sign);
       bakeStatic(sign, 40, true);
     }
+  }
+
+  /** Обставить лагерь порциями: сперва лепка его вещей на пробной расстановке, потом настоящая — с теми же случайными числами. */
+  private *furnish(g: THREE.Group, rng: Rng, make: (to: THREE.Group, r: Rng) => void): Generator<void> {
+    const dry = new Rng(1), n = this.flames.length;
+    yield* sculptAhead(() => {
+      dry.state = rng.state;
+      try {
+        make(new THREE.Group(), dry);
+      } finally {
+        this.flames.length = n;
+      }
+    });
+    yield* pacedInto(g, () => make(g, rng), rng, this.flames);
   }
 
   /** Стоянка разбойников: палатки, костёр с котелком, ящики, стойка с оружием, колья. */
@@ -1246,6 +1272,7 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
     const door = doorPart({ w: 0.72, h: 1.25, leaf: 0x6a4a2e, frame: TIMB, step: 0x8a8278 });
     door.position.set(0.1, base - 0.02, H.d / 2 + 0.03);
     cot.add(door);
+    flowersFrom(idx);
     const win = windowPart({ w: 0.55, h: 0.5, frame: TIMB, shutter: [0x4a6a8a, 0x6a8a4a, 0x8a4a3a][idx % 3], lit: 0.25, flowers: true });
     win.position.set(1.1, base + 0.95, H.d / 2 + 0.03);
     cot.add(win);
@@ -1411,20 +1438,20 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
     const v = (a: number, b: number) => (Math.floor(idx / 3) % 2 ? b : a);
     let man: PeasantModel;
     if (job === 'hoe') {
-      man = new PeasantModel('hoe', v(0.2, 0.9));
+      man = yield* crafted(() => new PeasantModel('hoe', v(0.2, 0.9)));
       man.root.position.set(0.3, 0, -0.35);
       man.root.rotation.y = Math.PI;
     } else if (job === 'chop') {
-      man = new PeasantModel('chop', v(0.7, 0.3));
+      man = yield* crafted(() => new PeasantModel('chop', v(0.7, 0.3)));
       man.root.position.set(-5.3, 0, 2.35);
       man.root.rotation.y = Math.PI;
-    } else man = new PeasantModel('water', v(0.6, 0.7), [W.x + 0.75, W.z - 0.45, gx0 - 0.55, -1.6]);
+    } else man = yield* crafted(() => new PeasantModel('water', v(0.6, 0.7), [W.x + 0.75, W.z - 0.45, gx0 - 0.55, -1.6]));
     life.add(man.root);
     this.farmFolk.push({ m: man, x: f.x, z: f.z });
     if (fine()) {
       for (let i = 0; i < 3; i++) {
         yield;
-        const hen = new ChickenModel(-1.6, 0.6, 1.3, (idx * 3 + i) * 0.173);
+        const hen = yield* crafted(() => new ChickenModel(-1.6, 0.6, 1.3, (idx * 3 + i) * 0.173));
         life.add(hen.root);
         this.farmFolk.push({ m: hen, x: f.x, z: f.z });
       }

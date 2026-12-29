@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BUILDINGS, GATE_ARC, Rng, YARD_PROPS, HOUSE_SCALE, GATE_POS, PLAZA, SIEGE_CAMP, TOWER_ANGLES, TOWN_SPOTS, TREB_SPOTS, WALL_C, WALL_R, emptyTown, trebCount, type BuildingId, type HeroClass, type Town } from '@game/shared';
 import { G, glow, part, toon } from './toon';
 import { ashlarTex, barkTex, clothTex, cobbleTex, repeated, rockTex, trackTex, woodTex } from './textures';
-import { IRON, arcWallGeo, gableRoof, loophole, roundTower, wbox, wcyl } from './architecture';
+import { IRON, arcWallGeo, flowersFrom, gableRoof, loophole, roundTower, wbox, wcyl } from './architecture';
 import { cached, plate, tube } from './forge';
 import { barrelProp, crateProp, firePit, flagCloth, hayHeap, logProp, spokedWheel, streetLamp, wellRing } from './props';
 import { sackProp } from './camps';
@@ -10,7 +10,7 @@ import { buildingSite, weaponRack } from './yardprops';
 import { marketStall } from './innprops';
 import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
-import { bakePiece, bakeStatic, bakeStaticSteps, releaseBaked } from './bake';
+import { bakePiece, bakeStatic, bakeStaticSteps, crafted, releaseBaked } from './bake';
 import { dirtPatch, noise2, ribbon, trackMat } from './tracks';
 import { DETAIL, count } from './detail';
 import { boulderGeo } from './rocks';
@@ -20,6 +20,7 @@ import { Flame } from './fire';
 import type { Particles } from './particles';
 import { forgeFolk } from './folk';
 import { sculptAhead } from './sculpt';
+import { paced, pacedInto } from './pace';
 import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, LOOKS, lookOf, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 import { buildTent } from './tent';
 import { CityGate, type GateEvent } from './gate';
@@ -172,7 +173,7 @@ function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generat
   const rings = [0, 34, 46, 60][DETAIL.level], segs = [0, 64, 96, 128][DETAIL.level], R = 82;
   const pos: number[] = [], col: number[] = [], uv: number[] = [], det: number[] = [], idx: number[] = [];
   const A = new THREE.Color(0x71924e), B = new THREE.Color(0x5c7a40), C = new THREE.Color(0x8fa560), D = new THREE.Color(0x9a8058), c = new THREE.Color();
-  for (let i = 0; i <= rings; i++)
+  const ring = (i: number) => {
     for (let j = 0; j < segs; j++) {
       const a = (j / segs) * Math.PI * 2;
       const r = Math.pow(i / rings, 1.25) * R;
@@ -197,6 +198,11 @@ function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generat
       col.push(c.r, c.g, c.b);
       det.push(g);
     }
+  };
+  for (let i = 0; i <= rings; i++) {
+    ring(i);
+    if (i % 10 === 9) yield;
+  }
   for (let i = 0; i < rings; i++)
     for (let j = 0; j < segs; j++) {
       const a = i * segs + j, b = i * segs + ((j + 1) % segs);
@@ -210,7 +216,7 @@ function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generat
   geo.setAttribute('detail', new THREE.Float32BufferAttribute(det, 1));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, groundMat());
+  const ground = new THREE.Mesh(geo, yield* paced(() => groundMat()));
   ground.receiveShadow = true;
   s.add(ground);
   yield;
@@ -231,7 +237,7 @@ function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generat
   }
   // Поле боя перед воротами открыто, по бокам — перелески
   if (openFront) for (let i = 0; i < 26; i++) plant((i % 2 ? 1 : -1) * rng.range(17, 31), rng.range(6, 36), rng.range(0.9, 1.4), rng.chance(0.5) ? 0 : rng.chance(0.6) ? 1 : 2, 2.4);
-  plantTrees(s, trees);
+  yield* pacedInto(s, () => plantTrees(s, trees));
   yield;
   const bushes: Sprout[] = [];
   for (let i = 0; i < count(34); i++) {
@@ -240,7 +246,7 @@ function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generat
     if (Math.abs(x) < (openFront ? 13 : 5) && z > 8) continue; // по полю боя ходят войска
     bushes.push({ x, z, rot: rng.range(0, 6.28), scale: rng.range(0.8, 1.5), color: rng.pick([0x3a6a30, 0x447a36, 0x335f2c]), berries: rng.chance(0.3) });
   }
-  plantBushes(s, bushes);
+  yield* pacedInto(s, () => plantBushes(s, bushes));
   const grass: { x: number; z: number; k?: number }[] = [];
   const gn = [0, 900, 1500, 2600][DETAIL.level];
   for (let i = 0; i < gn; i++) {
@@ -250,9 +256,12 @@ function* countryside(s: THREE.Scene, openFront: boolean, seed: number): Generat
     if (openFront && z > 11 && Math.abs(x) < 13 && rng.chance(0.75)) continue; // поле боя вытоптано
     grass.push({ x, z, k: 1.15 });
   }
-  plantGrass(s, grass, seed + 3);
+  yield* pacedInto(s, () => plantGrass(s, grass, seed + 3));
   yield;
   // Валуны у опушки
+  yield* paced(() => {
+    for (let i = 0; i < 14; i++) boulderGeo(1 + (i % 7), i % 2 === 0);
+  });
   const deco = new THREE.Group();
   for (let i = 0; i < 16; i++) {
     const a = rng.range(0, Math.PI * 2), r = WALL_R + rng.range(2.4, 11), k = rng.range(0.35, 0.95);
@@ -275,24 +284,38 @@ export interface CityOpts {
   outerRoad?: boolean;
 }
 
+/** Постройки одного хозяина. Обычно он один; в осадах города всех героев стоят на одном месте и сменяются целиком. */
+interface Built {
+  root: THREE.Group;
+  color: number;
+  levels: Town;
+  groups: Map<BuildingId, THREE.Group>;
+  /** Анимируемые детали каждого здания (пересоздаются вместе с ним). */
+  anim: Map<BuildingId, Anim>;
+  gate: CityGate | null;
+}
+
 export class CityModel {
   readonly root = new THREE.Group();
   private opts: CityOpts;
   private base = new THREE.Group();
-  private levels: Town = emptyTown();
-  private groups = new Map<BuildingId, THREE.Group>();
-  /** Анимируемые детали каждого здания (пересоздаются вместе с ним). */
-  private anim = new Map<BuildingId, Anim>();
+  private owners = new Map<string, Built>();
+  private cur!: Built;
+  /** Улучшение, которое сейчас строится понемногу, кадр за кадром: старый дом стоит, пока новый не готов. */
+  private job: Generator<void> | null = null;
   private pop = new Map<BuildingId, number>();
   private banner = new THREE.Group();
   private bannerCloth: THREE.Mesh;
+  /** Цвет хозяина построек, которые собираются сейчас. */
   private classColor = 0xe0533d;
   private ring: THREE.Mesh;
   private t = 0;
   private emitT = 0;
   private tmp = new THREE.Vector3();
   /** Ворота, которые открываются сами (при осаде их нет — там ворота-сооружение). */
-  gate: CityGate | null = null;
+  get gate(): CityGate | null {
+    return this.cur.gate;
+  }
   /** Сцена должна перерисовать тени (город перестроился). */
   dirty = true;
 
@@ -315,7 +338,34 @@ export class CityModel {
     this.ring.position.y = 0.06;
     this.ring.visible = false;
     this.root.add(this.ring);
-    if (!lazy) for (const b of BUILDINGS) this.rebuild(b);
+    this.show(this.owner('', this.classColor));
+    if (!lazy) this.setTown(emptyTown(), this.classColor);
+  }
+
+  private owner(key: string, color: number): Built {
+    let o = this.owners.get(key);
+    if (!o) {
+      o = { root: new THREE.Group(), color, levels: emptyTown(), groups: new Map(), anim: new Map(), gate: null };
+      o.root.visible = false;
+      this.root.add(o.root);
+      this.owners.set(key, o);
+    }
+    return o;
+  }
+
+  /** Показать город этого хозяина. */
+  private show(o: Built) {
+    if (this.cur === o) return;
+    if (this.cur) this.cur.root.visible = false;
+    this.cur = o;
+    o.root.visible = true;
+    this.pop.clear();
+    this.paintBanner(o.color);
+    this.dirty = true;
+  }
+
+  private paintBanner(color: number) {
+    this.bannerCloth.geometry = flagCloth('pole', 1.7, 1.15, color).geometry;
   }
 
   /** Площадь, тропинки, лавки — порциями. */
@@ -325,44 +375,95 @@ export class CityModel {
       tex();
       yield;
     }
-    this.buildGround();
+    yield* pacedInto(this.base, () => this.buildGround());
     yield;
-    this.buildDecor();
+    yield* pacedInto(this.base, () => this.buildDecor());
     yield;
     yield* bakeStaticSteps(this.base, 12, true);
   }
 
-  /** Уровни домов и цвет класса хозяина (для знамён и войск). */
-  setTown(town: Town | undefined, color: number) {
-    for (const _ of this.setTownSteps(town, color)) void _;
+  /**
+   * Уровни домов и цвет класса хозяина (для знамён и войск). Новый город (и всё, что с now) ставится сразу, а улучшение
+   * на глазах строится понемногу в update и появляется, когда готово. key — чей город, если их несколько.
+   */
+  setTown(town: Town | undefined, color: number, key = '', now = false) {
+    const o = this.owner(key, color);
+    this.show(o);
+    if (now || o.groups.size < BUILDINGS.length) for (const _ of this.setTownSteps(town, color, key)) void _;
+    else if (!this.job && (color !== o.color || (town && BUILDINGS.some((b) => town[b] !== o.levels[b])))) this.job = this.build(o, town, color);
   }
 
   /** То же по одному дому за шаг (город готовится заранее, между кадрами). */
-  *setTownSteps(town: Town | undefined, color: number): Generator<void> {
-    const recolor = color !== this.classColor;
+  *setTownSteps(town: Town | undefined, color: number, key = ''): Generator<void> {
+    if (this.job) {
+      const j = this.job;
+      this.job = null;
+      yield* j;
+    }
+    yield* this.build(this.owner(key, color), town, color);
+  }
+
+  private *build(o: Built, town: Town | undefined, color: number): Generator<void> {
+    const recolor = color !== o.color;
     if (recolor) {
-      this.classColor = color;
-      this.bannerCloth.geometry = flagCloth('pole', 1.7, 1.15, color).geometry;
+      o.color = color;
+      if (o === this.cur) this.paintBanner(color);
     }
     for (const b of BUILDINGS) {
-      const lvl = town ? town[b] : this.levels[b];
-      const first = !this.groups.has(b);
+      const lvl = town ? town[b] : o.levels[b];
+      const first = !o.groups.has(b);
       // Знамёна на стенах, башнях и крышах и ткани войск тоже в цвет класса
-      const paint = recolor && (this.levels[b] >= 5 || ARMY.has(b) || b === 'walls');
-      if (!first && !paint && lvl === this.levels[b]) continue;
+      const paint = recolor && (o.levels[b] >= 5 || ARMY.has(b) || b === 'walls');
+      if (!first && !paint && lvl === o.levels[b]) continue;
+      const { g, a, gate } = yield* crafted(() => this.construct(b, lvl, o.color));
+      const old = o.groups.get(b);
+      if (old) {
+        releaseBaked(old);
+        old.removeFromParent();
+      }
       // «Вырастает» только улучшенный на глазах дом, а не весь город при первом показе
-      const up = !first && lvl > this.levels[b];
-      this.levels[b] = lvl;
-      // Боевого коня лепим заранее, порциями: отряд рыцарей встаёт без запинки
-      if (ARMY.has(b) && lvl > 0 && this.opts.army) yield* forgeFolk();
-      if (b === 'knights' && lvl > 0 && this.opts.army) yield* sculptAhead(() => void soldierFigure('knight', color, 0.4));
-      this.rebuild(b);
-      if (up) {
+      if (!first && lvl > o.levels[b] && o === this.cur) {
         this.pop.set(b, 0);
         this.raised = b;
       }
+      o.levels[b] = lvl;
+      o.root.add(g);
+      o.groups.set(b, g);
+      o.anim.set(b, a);
+      if (b === 'walls') {
+        if (o.gate?.isOpen) gate?.fling();
+        o.gate = gate;
+      }
+      this.dirty = true;
       yield;
     }
+  }
+
+  /** Заготовки для следующих улучшений (лица солдат, рисунки, балки): тогда купленное встаёт почти сразу. */
+  private ahead: Generator<void> | null = null;
+  private foreseen = new Set<string>();
+  private *foresee(): Generator<void> {
+    const o = this.cur;
+    for (const b of BUILDINGS) {
+      const lvl = o.levels[b] + 1, k = `${b}|${lvl}`;
+      if (lvl > 5 || this.foreseen.has(k)) continue;
+      this.foreseen.add(k);
+      yield* sculptAhead(() => void this.construct(b, lvl, o.color));
+      yield;
+    }
+  }
+
+  /** Работа между кадрами: строится улучшение, а когда строить нечего — заготовки (если idle). */
+  work(ms: number, idle = false) {
+    if (!this.job && !idle) return;
+    const end = performance.now() + ms;
+    const g = this.job ?? (this.ahead ??= this.foresee());
+    while (performance.now() < end)
+      if (g.next().done) {
+        if (g === this.job) this.job = null;
+        else this.ahead = null;
+        return;
+      }
   }
 
   /** Что улучшили с прошлого вопроса — туда посмотрит камера. */
@@ -375,7 +476,7 @@ export class CityModel {
 
   /** Идёт «вырастание» улучшенного дома — его надо доиграть, даже если город далеко. */
   get busy(): boolean {
-    return this.pop.size > 0;
+    return this.pop.size > 0 || !!this.job;
   }
 
   /** Подсветить дом (карточка под курсором). */
@@ -499,17 +600,13 @@ export class CityModel {
 
   // ------------------------------------------------------------------ здания
 
-  private rebuild(b: BuildingId) {
-    const old = this.groups.get(b);
-    if (old) {
-      releaseBaked(old);
-      old.removeFromParent();
-    }
+  /** Здание, отряд или стены отдельной группой: в город их ставит build, когда всё готово. */
+  private construct(b: BuildingId, lvl: number, color: number): { g: THREE.Group; a: Anim; gate: CityGate | null } {
+    this.classColor = color;
+    this.newGate = null;
+    flowersFrom(BUILDINGS.indexOf(b) * 2);
     const a = newAnim();
-    this.anim.set(b, a);
     const g = new THREE.Group();
-    this.root.add(g);
-    const lvl = this.levels[b];
     if (b === 'walls') this.buildWalls(g, lvl, a);
     else if (b === 'towers') this.opts.structures && this.buildTowers(g, lvl, a);
     else if (b === 'trebuchet') this.opts.structures && this.buildTrebuchets(g, lvl, a);
@@ -541,9 +638,9 @@ export class CityModel {
     const inner = g.children.find((c) => c.userData.pop);
     if (inner) bakeStatic(inner, 40, true);
     bakeStatic(g, 40, true);
-    this.groups.set(b, g);
-    this.dirty = true;
+    return { g, a, gate: this.newGate };
   }
+  private newGate: CityGate | null = null;
 
   /** Отряд строем: фигур тем больше, чем выше уровень (до шести). */
   private buildSquad(g: THREE.Group, b: BuildingId, lvl: number) {
@@ -799,11 +896,9 @@ export class CityModel {
       }
     }
     if (this.opts.structures && lvl > 0) {
-      const old = this.gate;
-      this.gate = new CityGate(lvl, this.classColor);
-      if (old?.isOpen) this.gate.fling();
-      g.add(this.gate.root);
-    } else this.gate = null;
+      this.newGate = new CityGate(lvl, this.classColor);
+      g.add(this.newGate.root);
+    }
   }
 
   /** Башни лучников: столько башен, каков уровень; лучник наверху каждой. */
@@ -830,11 +925,12 @@ export class CityModel {
   // ------------------------------------------------------------------ жизнь поселения
 
   update(dt: number, fx: Particles) {
+    this.work(6);
     this.t += dt;
     const t = this.t;
     this.bannerCloth.rotation.y = Math.sin(t * 2.2) * 0.16;
     if (this.ring.visible) (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(t * 5) * 0.2;
-    for (const [b, a] of this.anim) {
+    for (const [b, a] of this.cur.anim) {
       for (const f of a.flames) f.update(dt);
       if (b === 'temple') for (const o of a.spin) o.rotation.z = Math.sin(t * 2.4) * 0.2;
       else for (const o of a.spin) o.rotation.y += dt * 0.8;
@@ -847,7 +943,7 @@ export class CityModel {
     // Улучшенный дом «вырастает» и осыпается искрами
     for (const [b, k] of this.pop) {
       const nk = k + dt;
-      const g = this.groups.get(b);
+      const g = this.cur.groups.get(b);
       const inner = g?.children.find((c) => c.userData.pop) ?? g;
       if (inner) {
         const e = Math.min(1, nk / 0.6);
@@ -872,7 +968,7 @@ export class CityModel {
       this.emitT = 0.12;
       const m = this.root.matrixWorld;
       const v = this.tmp;
-      for (const [b, a] of this.anim) {
+      for (const [b, a] of this.cur.anim) {
         for (const p of a.smoke) {
           v.copy(p).applyMatrix4(m);
           fx.puff({ x: v.x + (Math.random() - 0.5) * 0.2, y: v.y, z: v.z, vx: 0.25, vy: 1.0, vz: 0, life: 2.4, size: 0.35, grow: 1.1, color: 0x8a8480, alpha: 0.4 });
@@ -909,7 +1005,8 @@ export class TownStage implements Stage {
   private *build(): Generator<void> {
     this.sun = yield* countryside(this.scene, false, 7);
     yield;
-    this.city = new CityModel({ structures: true, army: true }, true);
+    this.city = new CityModel({ structures: true, army: true }, true, true);
+    yield* this.city.baseSteps();
     this.scene.add(this.city.root);
   }
 
@@ -937,6 +1034,7 @@ export class TownStage implements Stage {
 
   update(dt: number, fx: Particles) {
     this.city.update(dt, fx);
+    if (!this.city.busy) this.city.work(3, true);
     const g = this.city.gate;
     if (g) {
       this.gateT -= dt;
@@ -950,6 +1048,13 @@ export class TownStage implements Stage {
   }
 }
 
+interface Camp {
+  root: THREE.Group;
+  color: number;
+  flames: Flame[];
+  flags: THREE.Object3D[];
+}
+
 /** Поле осады: город защитника (башни, требушеты и ворота — отдельные сооружения-отряды) и лагерь штурмующих. */
 export class SiegeStage implements Stage {
   readonly name = 'siege';
@@ -957,10 +1062,9 @@ export class SiegeStage implements Stage {
   sun!: THREE.DirectionalLight;
   shadowsDirty = true;
   city!: CityModel;
-  private camp = new THREE.Group();
-  private campColor = -1;
-  private flames: Flame[] = [];
-  private flags: THREE.Object3D[] = [];
+  /** Лагерь штурмующих — свой у каждого героя (по цвету). */
+  private camps = new Map<number, Camp>();
+  private camp: Camp | null = null;
   private t = 0;
   private emitT = 0;
 
@@ -977,9 +1081,10 @@ export class SiegeStage implements Stage {
     yield;
     yield* forgeFolk();
     yield* sculptAhead(() => void soldierFigure('knight', 0xffffff, 0.4));
-    this.city = new CityModel({ structures: false, army: false, outerRoad: false }, true);
+    this.city = new CityModel({ structures: false, army: false, outerRoad: false }, true, true);
+    yield* this.city.baseSteps();
     this.scene.fog = new THREE.Fog(0xd8d0c4, 55, 115);
-    this.scene.add(this.city.root, this.camp);
+    this.scene.add(this.city.root);
     // Вытоптанное поле боя перед воротами
     const mud = dirtPatch(13.5, 0.012, 0xc4b89c);
     mud.scale.set(1, 1, 0.85);
@@ -987,33 +1092,49 @@ export class SiegeStage implements Stage {
     this.scene.add(mud);
   }
 
-  /** Город защитника и цвет лагеря штурмующих. */
-  setSiege(defTown: Town | undefined, defColor: number, attColor: number) {
-    this.city.setTown(defTown, defColor);
-    if (attColor !== this.campColor) this.buildCamp(attColor);
+  /** Города и лагеря всех героев заранее, порциями: осады сменяют друг друга без остановок. */
+  *prepare(list: { key: string; town: Town | undefined; color: number }[]): Generator<void> {
+    for (const p of list) {
+      yield* this.city.setTownSteps(p.town, p.color, p.key);
+      yield* this.campSteps(p.color);
+    }
+  }
+
+  /** Город защитника (key — кто он) и цвет лагеря штурмующих. */
+  setSiege(key: string, defTown: Town | undefined, defColor: number, attColor: number) {
+    this.city.setTown(defTown, defColor, key, true);
+    if (attColor === this.camp?.color) return;
+    for (const _ of this.campSteps(attColor)) void _;
+    if (this.camp) this.camp.root.visible = false;
+    this.camp = this.camps.get(attColor)!;
+    this.camp.root.visible = true;
+    this.shadowsDirty = true;
+  }
+
+  private *campSteps(color: number): Generator<void> {
+    if (this.camps.has(color)) return;
+    const c = yield* crafted(() => this.makeCamp(color));
+    c.root.visible = false;
+    this.scene.add(c.root);
+    this.camps.set(color, c);
   }
 
   /** Лагерь штурмующих: шатры в цвет героя, знамя и костёр. */
-  private buildCamp(color: number) {
-    this.campColor = color;
-    releaseBaked(this.camp);
-    this.camp.clear();
-    for (const f of this.flames) f.group.removeFromParent();
-    this.flames = [];
-    this.flags = [];
+  private makeCamp(color: number): Camp {
+    const root = new THREE.Group(), flames: Flame[] = [], flags: THREE.Object3D[] = [];
     const c = SIEGE_CAMP;
     for (const [x, z, r] of [[-6.5, 4.5, 0.5], [6.5, 4.5, -0.5], [-9.5, 1, 0.9], [9.5, 1, -0.9]] as const) {
       const tent = buildTent(color, x < 0 ? 0 : 1);
       tent.scale.setScalar(1.35);
       tent.position.set(c.x + x, 0, c.z + z);
       tent.rotation.y = r;
-      this.camp.add(tent);
+      root.add(tent);
     }
     // Кострище с брёвнами-скамьями, припасы и ядра для катапульт — позади строя, у бойцов под ногами ничего нет
     const put = (o: THREE.Object3D, x: number, z: number, ry = 0, y = 0) => {
       o.position.set(c.x + x, y, c.z + z);
       o.rotation.y = ry;
-      this.camp.add(o);
+      root.add(o);
     };
     put(firePit(0.6, 6), 3, 5);
     for (const [x, z, a] of [[3.1, 6.5, 1.5], [4.5, 5.3, 0.2]]) {
@@ -1025,8 +1146,8 @@ export class SiegeStage implements Stage {
     const f = new Flame(0.9);
     f.group.position.set(c.x + 3, 0.1, c.z + 5);
     f.group.userData.dynamic = true;
-    this.camp.add(f.group);
-    this.flames.push(f);
+    root.add(f.group);
+    flames.push(f);
     put(crateProp(0.95), -3.6, 5.4, 0.3);
     put(crateProp(0.8), -2.75, 6.1, -0.35);
     put(barrelProp(0.95), -4.3, 6.3, 0.8);
@@ -1036,15 +1157,15 @@ export class SiegeStage implements Stage {
     for (const [x, y, z, k] of [[0, 0.2, 0, 0.25], [0.48, 0.2, 0.06, 0.24], [0.24, 0.2, 0.42, 0.25], [-0.26, 0.18, 0.4, 0.22], [0.2, 0.52, 0.16, 0.23]])
       put(part(boulderGeo(1 + Math.round(k * 100 + x * 10 + 9) % 9, false, true), 0x8a857e, { scale: [k, k, k], map: rockTex(), vertexColors: true, outline: false }), x - 1.5, z + 6.7, x * 5, y);
     // Большое знамя штурмующих
-    this.camp.add(part(G.cyl(0.08, 0.1, 5, 8), DARK_WOOD, { pos: [c.x, 2.5, c.z + 7], map: woodTex() }));
+    root.add(part(G.cyl(0.08, 0.1, 5, 8), DARK_WOOD, { pos: [c.x, 2.5, c.z + 7], map: woodTex() }));
     const big = flagCloth('pole', 2.3, 1.5, color);
     big.position.set(c.x + 0.07, 4.1, c.z + 7);
     big.userData.dynamic = true;
-    this.camp.add(big);
-    this.flags.push(big);
-    this.camp.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
-    bakeStatic(this.camp, 20);
-    this.shadowsDirty = true;
+    root.add(big);
+    flags.push(big);
+    root.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
+    bakeStatic(root, 20);
+    return { root, color, flames, flags };
   }
 
   update(dt: number, fx: Particles) {
@@ -1054,8 +1175,8 @@ export class SiegeStage implements Stage {
       this.city.dirty = false;
       this.shadowsDirty = true;
     }
-    for (const f of this.flames) f.update(dt);
-    this.flags.forEach((o, i) => (o.rotation.y = Math.sin(this.t * 2.4 + i) * 0.2));
+    for (const f of this.camp?.flames ?? []) f.update(dt);
+    this.camp?.flags.forEach((o, i) => (o.rotation.y = Math.sin(this.t * 2.4 + i) * 0.2));
     this.emitT -= dt;
     if (this.emitT <= 0) {
       this.emitT = 0.08;

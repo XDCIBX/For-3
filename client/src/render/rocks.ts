@@ -3,6 +3,7 @@ import { own } from './bake';
 import { Rng } from '@game/shared';
 import { DETAIL } from './detail';
 import { fbm3, noise3 } from './sculpt';
+import { memo } from './pace';
 
 /**
  * Валун: шар с крупным шумом, стёсанный плоскостями сколов; рёбра скруглены, на гранях — слоистость, щербины
@@ -11,9 +12,10 @@ import { fbm3, noise3 } from './sculpt';
  */
 const boulderCache = new Map<string, THREE.BufferGeometry>();
 export function boulderGeo(seed: number, mossy: boolean, small = false): THREE.BufferGeometry {
-  const key = `${DETAIL.level}|${seed}|${mossy}|${small}`;
-  const hit = boulderCache.get(key);
-  if (hit) return hit;
+  return memo(boulderCache, `${DETAIL.level}|${seed}|${mossy}|${small}`, () => boulder(seed, mossy, small));
+}
+
+function boulder(seed: number, mossy: boolean, small: boolean): THREE.BufferGeometry {
   const rr = new Rng(seed * 977 + 13);
   const fine = DETAIL.level >= 2;
   const g = new THREE.IcosahedronGeometry(1, fine ? (small ? 3 : DETAIL.level >= 3 ? 11 : 7) : 1);
@@ -88,8 +90,16 @@ export function boulderGeo(seed: number, mossy: boolean, small = false): THREE.B
   // Мох ложится по широко сглаженному наклону: край мягкий и рваный
   const col = new Float32Array(p.count * 3);
   const rock = new THREE.Color(), moss = new THREE.Color().setRGB(0.42, 0.74, 0.16), moss2 = new THREE.Color().setRGB(0.72, 0.95, 0.26), mc = new THREE.Color(), lichen = new THREE.Color(0xb8b48a), c = new THREE.Color();
+  // Цвет зависит только от места, поэтому считаем его по разу на точку, а не на каждый треугольник
+  const done = new Int32Array(uniq.length).fill(-1);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), id = link[i];
+    const id = link[i];
+    if (done[id] >= 0) {
+      col.copyWithin(i * 3, done[id] * 3, done[id] * 3 + 3);
+      continue;
+    }
+    done[id] = i;
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const tone = fine ? 0.9 + 0.22 * fbm3(x * 2.6 + ph[2], y * 2.6, z * 2.6) + 0.1 * noise3(x * 15, y * 15, z * 15) : 0.86 + 0.14 * Math.sin(x * 4.1 + z * 3.3 + y * 2.7);
     rock.setRGB(tone, tone * 0.985, tone * 0.96);
     c.copy(rock).multiplyScalar(0.62 + 0.38 * THREE.MathUtils.smoothstep(y, -0.4, 0.5));
@@ -111,15 +121,15 @@ export function boulderGeo(seed: number, mossy: boolean, small = false): THREE.B
     col.set([c.r, c.g, c.b], i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  boulderCache.set(key, g);
   return g;
 }
 
 /** Валун в прибое: у воды мокрый и тёмный, ниже — водоросли, над полосой прилива — светлый налёт соли. */
 export function seaRockGeo(seed: number): THREE.BufferGeometry {
-  const key = `sea|${DETAIL.level}|${seed}`;
-  const hit = boulderCache.get(key);
-  if (hit) return hit;
+  return memo(boulderCache, `sea|${DETAIL.level}|${seed}`, () => seaRock(seed));
+}
+
+function seaRock(seed: number): THREE.BufferGeometry {
   const g = boulderGeo(seed, false).clone();
   const p = g.attributes.position, col = g.attributes.color as THREE.BufferAttribute;
   const c = new THREE.Color(), weed = new THREE.Color(0x3a4a24), salt = new THREE.Color(0xe6e2d2);
@@ -132,7 +142,6 @@ export function seaRockGeo(seed: number): THREE.BufferGeometry {
     c.lerp(salt, 0.4 * Math.exp(-(((y - 0.54) / 0.07) ** 2)));
     col.setXYZ(i, c.r, c.g, c.b);
   }
-  boulderCache.set(key, g);
   return g;
 }
 

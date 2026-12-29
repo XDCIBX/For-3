@@ -18,8 +18,14 @@ const SAVE = process.env.SAVE === '1';
 const t0 = Date.now();
 for (let gi = FROM; gi < FROM + N; gi++) {
   const seed = 5000 + gi;
-  let rs = seed * 7919;
-  const rnd = () => ((rs = (rs * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  // mulberry32: у прежнего генератора бывали короткие циклы — «игрок» бесконечно загружал одно и то же сохранение
+  let rs = (seed * 7919) | 0;
+  const rnd = () => {
+    rs = (rs + 0x6d2b79f5) | 0;
+    let q = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+    q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q;
+    return ((q ^ (q >>> 14)) >>> 0) / 4294967296;
+  };
   let g = new Game(seed);
   const humans = 1 + (gi % 3);
   const ids: string[] = [];

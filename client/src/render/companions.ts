@@ -7,6 +7,7 @@ import { lathe, plate, tube } from './forge';
 import { fine } from './details';
 import { furRing } from './garments';
 import { abyssTex, furTex, glyphTex, leatherTex, metalTex, moonTex, softTex, spellPageTex } from './textures';
+import { memo } from './pace';
 
 /**
  * Спутники героев (слот companion, только реликвии): питомцы, духи и ауры. Чисто визуальные — в игре никого не
@@ -34,10 +35,7 @@ interface Companion {
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 
 /** Сечение туловища: место вдоль оси z, высота оси, полуширина, полувысота вверх и вниз. */

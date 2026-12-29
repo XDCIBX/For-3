@@ -4,6 +4,7 @@ import type { HeroClass } from '@game/shared';
 import { DETAIL } from './detail';
 import { surfRibbon } from './garments';
 import { natural, part } from './toon';
+import { memo } from './pace';
 
 /**
  * Лица героев. Голова — одна лепка (`headGeo`): силуэт задаётся шириной и глубиной по высоте (скулы, челюсть,
@@ -107,10 +108,7 @@ export const FACE: Record<Exclude<HeroClass, 'werewolf'>, FaceSpec> = {
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  const k = `${DETAIL.level}|${key}`;
-  let g = cache.get(k);
-  if (!g) cache.set(k, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 /** Число сегментов по уровню качества. */
 const lod = (a: number, b: number, c: number) => (DETAIL.level === 1 ? a : DETAIL.level === 2 ? b : c);

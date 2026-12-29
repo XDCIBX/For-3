@@ -3,6 +3,7 @@ import { Rng, type Obstacle, type WorldData } from '@game/shared';
 import { G, TIME, faceted, part, toon } from './toon';
 import { VORO_GLSL } from './magma';
 import { sculptAhead } from './sculpt';
+import { pacedInto } from './pace';
 import { dragonSkull, ribcage, shardMaterial, shards } from './relics';
 import { normalFor, rockTex, woodTex } from './textures';
 import { bakeStaticSteps } from './bake';
@@ -88,7 +89,7 @@ export function basaltMaterial(color: number, heat = 1): THREE.MeshStandardMater
   const key = `${DETAIL.level}|${color}|${heat}`;
   const hit = basaltCache.get(key);
   if (hit) return hit;
-  const m = new THREE.MeshStandardMaterial({ color, map: rockTex(), roughness: 0.78, metalness: 0.05, envMapIntensity: 0.35, normalMap: normalFor(rockTex(), 3), normalScale: new THREE.Vector2(1.1, 1.1), flatShading: false });
+  const m = new THREE.MeshStandardMaterial({ color, map: rockTex(), roughness: 0.78, metalness: 0.05, envMapIntensity: 0.35, normalMap: normalFor(rockTex()), normalScale: new THREE.Vector2(1.1, 1.1), flatShading: false });
   basaltCache.set(key, m);
   if (DETAIL.level < 2) return m;
   m.onBeforeCompile = (sh) => {
@@ -156,22 +157,22 @@ export class LairStage implements Stage {
     s.add(rim);
 
     const rng = new Rng(world.seed + 333);
-    this.buildGround();
+    yield* this.buildGround();
     yield;
     this.buildLava();
     yield;
     for (const [i, o] of world.obstacles.entries()) {
-      this.buildObstacle(o, rng);
+      yield* pacedInto(s, () => this.buildObstacle(o, rng), rng);
       if (i % 8 === 7) yield;
     }
     yield;
-    this.buildCaves();
+    yield* pacedInto(s, () => this.buildCaves(), this.vents);
     yield;
     yield* sculptAhead(() => {
       dragonSkull();
       for (let i = 0; i < 3; i++) ribcage(i);
     });
-    this.buildDecor(rng);
+    yield* pacedInto(s, () => this.buildDecor(rng), rng, this.vents);
     yield;
     yield* bakeStaticSteps(s, 12);
 
@@ -190,7 +191,7 @@ export class LairStage implements Stage {
   }
 
   /** Пол кратера и его стены: базальт с трещинами, у пещерных ходов стены расступаются. */
-  private buildGround() {
+  private *buildGround(): Generator<void> {
     const R = this.world.radius;
     const rings = 86;
     const segs = 220;
@@ -218,7 +219,7 @@ export class LairStage implements Stage {
     };
     c.copy(ash);
     push(0, 0, 0, 0);
-    for (let i = 1; i <= rings; i++) {
+    const ring = (i: number) => {
       const rr = Math.pow(i / rings, 0.9) * maxR;
       for (let j = 0; j < segs; j++) {
         const a = (j / segs) * Math.PI * 2;
@@ -255,6 +256,10 @@ export class LairStage implements Stage {
         if (cave > 0.3 && rr > R - 3) c.lerp(scorch, cave * 0.8);
         push(x, y, z, gl);
       }
+    };
+    for (let i = 1; i <= rings; i++) {
+      ring(i);
+      if (i % 8 === 0) yield;
     }
     for (let j = 0; j < segs; j++) idx.push(0, 1 + ((j + 1) % segs), 1 + j);
     for (let i = 1; i < rings; i++) {
@@ -273,7 +278,7 @@ export class LairStage implements Stage {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: rockTex(), roughness: 0.92, metalness: 0, envMapIntensity: 0.4, normalMap: normalFor(rockTex(), 3), normalScale: new THREE.Vector2(0.9, 0.9) });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: rockTex(), roughness: 0.92, metalness: 0, envMapIntensity: 0.4, normalMap: normalFor(rockTex()), normalScale: new THREE.Vector2(0.9, 0.9) });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.time = TIME;
       sh.vertexShader = 'attribute float glow;\nvarying float vGlow;\nvarying vec2 vXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\nvXZ = position.xz;');

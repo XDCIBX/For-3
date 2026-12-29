@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothNormals } from './anatomy';
 import { DETAIL, seg } from './detail';
+import { memo } from './pace';
 
 /**
  * «Кузница»: заготовки для детализированного оружия и доспехов — клинки и
@@ -11,10 +12,7 @@ import { DETAIL, seg } from './detail';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 export function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 
 export type Pt = [number, number];

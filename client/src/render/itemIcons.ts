@@ -7,6 +7,7 @@ import { buildHelmet } from './headwear';
 import { HeroModel } from './heroes';
 import { CompanionModel } from './companions';
 import { headShape } from './anatomy';
+import { crafted } from './bake';
 import { makeEnvironment } from './env';
 import { G, part } from './toon';
 import { forSecondRenderer, withSecondRenderer } from './charAtlas';
@@ -22,7 +23,9 @@ let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let failed = false;
 const cache = new Map<string, string>();
-const queue: { key: string; make: () => string | null }[] = [];
+/** Работа над картинкой — порциями: сборка модели, склейка, два снимка. */
+type Job = Generator<void | 'wait', string | null>;
+const queue: { key: string; make: () => Job }[] = [];
 let pumping = false;
 
 function setup(): boolean {
@@ -124,7 +127,7 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
     return { obj: g, focus: () => new THREE.Box3(new THREE.Vector3(c[0] - r / 0.6 / 2, c[1] - r / 0.6 / 2, c[2]), new THREE.Vector3(c[0] + r / 0.6 / 2, c[1] + r / 0.6 / 2, c[2])), dispose: () => m.dispose() };
   }
   // Доспех и обувь — на манекене со сложением героя: без лица, бороды и чужой одежды видно саму вещь
-  const h = new HeroModel(cls);
+  const h = new HeroModel(cls, false);
   h.mannequin(slot as 'armor' | 'boots', tpl, rarity);
   const eq = emptyEquip();
   eq[slot] = makeItem(TEMPLATE_BY_ID[tpl], rarity, 1);
@@ -180,6 +183,15 @@ function inked(): { x0: number; x1: number; y0: number; y1: number } | null {
   return { x0: x0 * k - 1, x1: (x1 + 1) * k - 1, y0: y0 * k - 1, y1: (y1 + 1) * k - 1 };
 }
 
+/** Шейдеры второго рендера собираются в фоне: ждём их между кадрами, а не останавливаем игру (не дольше трёх секунд). */
+function* compiled(cam: THREE.Camera): Generator<'wait', void> {
+  // Без withSecondRenderer: тот отмечает фактуры загруженными, а здесь они не загружаются
+  renderer!.compile(scene!, cam);
+  const list = (renderer!.info.programs ?? []) as unknown as { isReady?: () => boolean }[];
+  const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && list.some((p) => p.isReady && !p.isReady())) yield 'wait';
+}
+
 let sheet2d: HTMLCanvasElement | null = null;
 
 /** Длинная вещь уходит за нижний край кадра — край мягко тает, а не обрублен. */
@@ -197,10 +209,11 @@ function faded(): string {
   return sheet2d.toDataURL('image/png');
 }
 
-function render(tpl: string, rarity: Rarity, cls: HeroClass): string | null {
+function* render(tpl: string, rarity: Rarity, cls: HeroClass): Job {
   if (!setup() || !renderer || !scene) return null;
   const slot = TEMPLATE_BY_ID[tpl]?.slot;
-  const { obj, focus, tight, dispose } = build(tpl, rarity, cls);
+  const { obj, focus, tight, dispose } = yield* crafted(() => build(tpl, rarity, cls));
+  yield;
   scene.add(obj);
   obj.updateMatrixWorld(true);
   const box = focus ? focus(obj) : visibleBox(obj);
@@ -215,7 +228,9 @@ function render(tpl: string, rarity: Rarity, cls: HeroClass): string | null {
     cam.updateMatrixWorld();
     withSecondRenderer(() => renderer!.render(scene!, cam));
   };
+  yield* compiled(cam);
   shoot();
+  yield;
   let cut = false;
   if (slot !== 'companion') {
     // Второй снимок — по тому, что вышло на первом: вещь ровно посередине и во весь кадр
@@ -245,22 +260,27 @@ const PW = 330;
 const PH = 430;
 
 /** Герой в облике пути, в своём снаряжении — по пояс, чуть снизу, на прозрачном фоне. */
-function portrait(path: PathId, cls: HeroClass, eq: Equip | null): string | null {
+function* portrait(path: PathId, cls: HeroClass, eq: Equip | null): Job {
   if (!setup() || !renderer || !scene) return null;
-  const h = new HeroModel(cls);
-  h.setPath(path);
-  h.setEquip(eq ?? emptyEquip());
+  const h = yield* crafted(() => {
+    const m = new HeroModel(cls, false);
+    m.dress(path, eq ?? emptyEquip());
+    return m;
+  });
+  yield;
   const still = { speed: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false };
   // Полторы секунды жизни: плащ, пламя и парящие детали успевают занять свои места
   for (let i = 0; i < 30; i++) h.update(0.05, still);
   h.root.rotation.y = 0.32;
   h.root.children[0].visible = false;
+  yield;
   scene.add(h.root);
   h.root.updateMatrixWorld(true);
   const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.05, 60);
   const tall = cls === 'dwarf' ? 1.05 : cls === 'werewolf' ? 1.28 : 1.22;
   cam.position.set(0, tall * 0.95, 5.1 * (cls === 'dwarf' ? 0.94 : 1));
   cam.lookAt(0, tall, 0);
+  yield* compiled(cam);
   renderer.setSize(PW, PH, false);
   withSecondRenderer(() => renderer!.render(scene!, cam));
   const url = renderer.domElement.toDataURL('image/png');
@@ -270,26 +290,40 @@ function portrait(path: PathId, cls: HeroClass, eq: Equip | null): string | null
   return url;
 }
 
+let current: { key: string; job: Job } | null = null;
+
+/** Порция работы над картинками: не дольше пары миллисекунд за кадр (один шаг бывает длиннее). */
 function pump() {
-  pumping = true;
-  const job = queue.shift();
-  if (!job) {
-    pumping = false;
-    return;
-  }
-  if (!cache.has(job.key)) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < 4) {
+    if (!current) {
+      const next = queue.shift();
+      if (!next) {
+        pumping = false;
+        return;
+      }
+      if (cache.has(next.key)) continue;
+      current = { key: next.key, job: next.make() };
+    }
+    const { key, job } = current;
     let url: string | null = null;
     try {
-      url = forSecondRenderer(job.make);
+      const r = forSecondRenderer(() => job.next());
+      if (!r.done) {
+        if (r.value === 'wait') break;
+        continue;
+      }
+      url = r.value;
     } catch (e) {
-      console.warn('icon', job.key, e);
+      console.warn('icon', key, e);
     }
-    if (url) {
-      cache.set(job.key, url);
-      document.querySelectorAll<HTMLElement>(`[data-icon="${job.key}"]`).forEach((el) => {
-        el.outerHTML = `<img class="i3d" src="${url}" alt="">`;
-      });
-    }
+    current = null;
+    if (!url) continue;
+    cache.set(key, url);
+    const src = url;
+    document.querySelectorAll<HTMLElement>(`[data-icon="${key}"]`).forEach((el) => {
+      el.outerHTML = `<img class="i3d" src="${src}" alt="">`;
+    });
   }
   requestAnimationFrame(pump);
 }
@@ -308,8 +342,8 @@ export function itemIcon3d(tpl: string, rarity: Rarity, cls: HeroClass, fallback
   return `<span class="i3d-wait" data-icon="${key}">${fallback}</span>`;
 }
 
-function order(key: string, make: () => string | null) {
-  if (!queue.some((q) => q.key === key)) queue.push({ key, make });
+function order(key: string, make: () => Job) {
+  if (current?.key !== key && !queue.some((q) => q.key === key)) queue.push({ key, make });
   if (pumping) return;
   pumping = true;
   requestAnimationFrame(pump);

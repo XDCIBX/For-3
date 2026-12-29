@@ -768,7 +768,8 @@ export class MobModel {
       case 'ogre':
       case 'troll': {
         const troll = kind === 'troll';
-        const r = buildTroll(!troll ? 'ogre' : trollN++ % 2 ? 'younger' : 'elder');
+        // Счёт — когда тело готово: сборка порциями может начинаться заново, а тролли должны выйти разными
+        const r = buildTroll(!troll ? 'ogre' : trollN % 2 ? 'younger' : 'elder');
         this.edged = r.weapon;
         if (troll) this.weapon = r.weapon;
         this.wepBase = r.weapon.rotation.x;
@@ -812,7 +813,9 @@ export class MobModel {
     }
     this.shadowK = this.shadow.scale.x;
     // Склеиваем детали — в разы меньше отрисовок на каждого моба
-    if (!sketching()) bake(this.inner);
+    if (sketching()) return;
+    bake(this.inner);
+    if (kind === 'troll') trollN++;
   }
 
   /** Высота над землёй: босс в прыжке. */

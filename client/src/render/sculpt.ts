@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DETAIL } from './detail';
+import { draft, memo, paced } from './pace';
 import { natural } from './toon';
 
 export type V3 = [number, number, number];
@@ -237,15 +238,17 @@ export function sculpt(key: string, clay: Clay[] | (() => Clay[]), o: SculptOpts
   if (plan) {
     // Примерка: модель собирают вхолостую, чтобы узнать, что лепить (см. sculptAhead)
     if (!plan.has(K)) plan.set(K, () => build(new Sculpture(typeof clay === 'function' ? clay() : clay, o.mirror), o));
+    draft();
     geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(9, 3));
     return geo;
   }
-  const job = build(new Sculpture(typeof clay === 'function' ? clay() : clay, o.mirror), o);
-  let r = job.next();
-  while (!r.done) r = job.next();
-  cache.set(K, r.value);
-  return r.value;
+  return memo(cache, K, () => {
+    const job = build(new Sculpture(typeof clay === 'function' ? clay() : clay, o.mirror), o);
+    let r = job.next();
+    while (!r.done) r = job.next();
+    return r.value;
+  });
 }
 
 let plan: Map<string, () => Generator<void, THREE.BufferGeometry>> | null = null;
@@ -256,14 +259,15 @@ export const sketching = () => plan !== null;
  * понемногу и ложится в общий запас. После этого настоящая сборка модели почти мгновенна.
  */
 export function* sculptAhead(make: () => void): Generator<void> {
-  plan = new Map();
-  let jobs: typeof plan;
-  try {
-    make();
-  } finally {
-    jobs = plan;
-    plan = null;
-  }
+  const jobs = yield* paced(() => {
+    const mine: NonNullable<typeof plan> = (plan = new Map());
+    try {
+      make();
+    } finally {
+      plan = null;
+    }
+    return mine;
+  });
   yield;
   for (const [K, start] of jobs) {
     if (cache.has(K)) continue;
@@ -289,27 +293,30 @@ function* build(sc: Sculpture, o: SculptOpts): Generator<void, THREE.BufferGeome
   const bx = Math.ceil(nx / B), by = Math.ceil(ny / B), bz = Math.ceil(nz / B);
   const half = (B * h * Math.sqrt(3)) / 2;
   let work = 0;
+  // Счёт — в обычных функциях, а не прямо в генераторе: тело генератора браузер почти не ускоряет
+  const measure = (a: number, b: number, c: number): boolean => {
+    const mx = ox + (a + 0.5) * B * h, my = oy + (b + 0.5) * B * h, mz = oz + (c + 0.5) * B * h;
+    const list = sc.near(mx, my, mz, half + 0.03);
+    const d = list.length ? sc.d(mx, my, mz, list) : 1;
+    const skip = Math.abs(d) > half * 2.1 + 0.03 && (fl === undefined || my - half > fl || d > 0);
+    if (!skip) near.set(a + bx * (b + by * c), list);
+    const i1 = Math.min(nx, (a + 1) * B), j1 = Math.min(ny, (b + 1) * B), k1 = Math.min(nz, (c + 1) * B);
+    for (let k = c * B; k < k1; k++)
+      for (let j = b * B; j < j1; j++)
+        for (let i = a * B; i < i1; i++) {
+          let v = skip ? d : sc.d(ox + i * h, oy + j * h, oz + k * h, list);
+          if (fl !== undefined) v = Math.max(v, fl - (oy + j * h));
+          F[at(i, j, k)] = v;
+        }
+    return skip;
+  };
   for (let c = 0; c < bz; c++)
     for (let b = 0; b < by; b++)
-      for (let a = 0; a < bx; a++) {
-        const mx = ox + (a + 0.5) * B * h, my = oy + (b + 0.5) * B * h, mz = oz + (c + 0.5) * B * h;
-        const list = sc.near(mx, my, mz, half + 0.03);
-        const d = list.length ? sc.d(mx, my, mz, list) : 1;
-        const skip = Math.abs(d) > half * 2.1 + 0.03 && (fl === undefined || my - half > fl || d > 0);
-        if (!skip) near.set(a + bx * (b + by * c), list);
-        if ((work += skip ? 1 : 12) > 300) {
+      for (let a = 0; a < bx; a++)
+        if ((work += measure(a, b, c) ? 1 : 12) > 300) {
           work = 0;
           yield;
         }
-        const i1 = Math.min(nx, (a + 1) * B), j1 = Math.min(ny, (b + 1) * B), k1 = Math.min(nz, (c + 1) * B);
-        for (let k = c * B; k < k1; k++)
-          for (let j = b * B; j < j1; j++)
-            for (let i = a * B; i < i1; i++) {
-              let v = skip ? d : sc.d(ox + i * h, oy + j * h, oz + k * h, list);
-              if (fl !== undefined) v = Math.max(v, fl - (oy + j * h));
-              F[at(i, j, k)] = v;
-            }
-      }
   const bump = o.bump;
   const listAt = (x: number, y: number, z: number) => near.get(Math.floor((x - ox) / h / B) + bx * (Math.floor((y - oy) / h / B) + by * Math.floor((z - oz) / h / B)));
   const field = (x: number, y: number, z: number, l: Prep[]) => {
@@ -340,8 +347,7 @@ function* build(sc: Sculpture, o: SculptOpts): Generator<void, THREE.BufferGeome
   // Рёбра ячейки: пары вершин (бит 0 — x, 1 — y, 2 — z)
   const EDGE = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
   const f8 = new Float32Array(8);
-  // Пустые кубики пропускаем целиком: поверхность проходит только через отмеченные
-  for (const q0 of near.keys()) {
+  const surface = (q0: number) => {
     const c0 = Math.floor(q0 / (bx * by)), b0 = Math.floor(q0 / bx) % by, a0 = q0 % bx;
     const iE = Math.min(nx - 1, (a0 + 1) * B), jE = Math.min(ny - 1, (b0 + 1) * B), kE = Math.min(nz - 1, (c0 + 1) * B);
     for (let k = c0 * B; k < kE; k++) for (let j = b0 * B; j < jE; j++) {
@@ -412,13 +418,18 @@ function* build(sc: Sculpture, o: SculptOpts): Generator<void, THREE.BufferGeome
           const sum = w.reduce((q, e) => q + e[1], 0) || 1;
           for (let c = 0; c < 4; c++) W.push(w[c]?.[0] ?? 0, (w[c]?.[1] ?? 0) / sum);
         }
-        if (++work > 90) {
-          work = 0;
-          yield;
-        }
+        work++;
         // Впадины не просто темнее, а теплее: сквозь кожу просвечивает
         C.push(col.r * sh, col.g * sh * (0.95 + 0.05 * open), col.b * sh * (0.92 + 0.08 * open));
       }
+    }
+  };
+  // Пустые кубики пропускаем целиком: поверхность проходит только через отмеченные
+  for (const q0 of near.keys()) {
+    surface(q0);
+    if (work > 90) {
+      work = 0;
+      yield;
     }
   }
   yield;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Rng } from '@game/shared';
+import { memo } from './pace';
 
 /**
  * Процедурные текстуры: рисуются на canvas при запуске, без файлов.
@@ -58,19 +59,22 @@ function solidEdges(c: HTMLCanvasElement): THREE.DataTexture {
 }
 
 function make(key: string, size: number, draw: Draw, repeat = true, leafy = false): THREE.Texture {
-  let t = cache.get(key);
-  if (t) return t;
+  return memo(cache, key, () => paint(key, size, draw, repeat, leafy));
+}
+
+function paint(key: string, size: number, draw: Draw, repeat: boolean, leafy: boolean): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   // Холст потом читается для карты нормалей — подсказываем браузеру держать его в памяти
   const g = c.getContext('2d', { willReadFrequently: true })!;
   draw(g, size, new Rng(key.length * 7919 + size));
-  t = leafy ? solidEdges(c) : new THREE.CanvasTexture(c);
+  // Браузер копит команды и рисует при первом чтении: пусть это случится здесь, отдельно от счёта рельефа
+  g.getImageData(0, 0, 1, 1);
+  const t = leafy ? solidEdges(c) : new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = aniso;
   t.name = key;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  cache.set(key, t);
   return t;
 }
 
@@ -82,9 +86,23 @@ const normalCache = new Map<string, THREE.Texture>();
 export function normalFor(tex: THREE.Texture, strength = 2.2): THREE.Texture | null {
   const img = tex.image as HTMLCanvasElement | undefined;
   if (!img || !(img instanceof HTMLCanvasElement)) return null;
-  const key = tex.uuid;
-  let n = normalCache.get(key);
-  if (n) return n;
+  return memo(normalCache, `${tex.uuid}|${strength}`, () => bumps(tex, img, strength));
+}
+
+function bumps(tex: THREE.Texture, img: HTMLCanvasElement, strength: number): THREE.Texture {
+  // Та же картинка с другим повтором (мостовая, доски) — тот же рельеф: и считается, и лежит в видеопамяти один раз
+  const src = memo(bumpSources, `${tex.source.uuid}|${strength}`, () => new THREE.CanvasTexture(paintBumps(img, strength)).source);
+  const n = new THREE.CanvasTexture(src.data as HTMLCanvasElement);
+  n.source = src;
+  n.wrapS = tex.wrapS;
+  n.wrapT = tex.wrapT;
+  n.repeat.copy(tex.repeat);
+  n.anisotropy = aniso;
+  return n;
+}
+
+const bumpSources = new Map<string, THREE.Source>();
+function paintBumps(img: HTMLCanvasElement, strength: number): HTMLCanvasElement {
   const w = img.width;
   const h = img.height;
   const src = img.getContext('2d')!.getImageData(0, 0, w, h).data;
@@ -93,28 +111,25 @@ export function normalFor(tex: THREE.Texture, strength = 2.2): THREE.Texture | n
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const g = c.getContext('2d')!;
+  // Холст ещё прочтут для общего массива фактур (charAtlas) — держим его в памяти
+  const g = c.getContext('2d', { willReadFrequently: true })!;
   const out = g.createImageData(w, h);
-  const at = (x: number, y: number) => lum[((y + h) % h) * w + ((x + w) % w)];
-  for (let y = 0; y < h; y++)
+  const D = out.data;
+  for (let y = 0; y < h; y++) {
+    const row = y * w, down = ((y + 1) % h) * w, up = ((y + h - 1) % h) * w;
     for (let x = 0; x < w; x++) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
-      const l = Math.hypot(dx, dy, 1);
-      const o = (y * w + x) * 4;
-      out.data[o] = ((-dx / l) * 0.5 + 0.5) * 255;
-      out.data[o + 1] = ((dy / l) * 0.5 + 0.5) * 255;
-      out.data[o + 2] = ((1 / l) * 0.5 + 0.5) * 255;
-      out.data[o + 3] = 255;
+      const dx = (lum[row + (x + 1 < w ? x + 1 : 0)] - lum[row + (x ? x - 1 : w - 1)]) * strength;
+      const dy = (lum[down + x] - lum[up + x]) * strength;
+      const l = Math.sqrt(dx * dx + dy * dy + 1);
+      const o = (row + x) * 4;
+      D[o] = ((-dx / l) * 0.5 + 0.5) * 255;
+      D[o + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      D[o + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      D[o + 3] = 255;
     }
+  }
   g.putImageData(out, 0, 0);
-  n = new THREE.CanvasTexture(c);
-  n.wrapS = tex.wrapS;
-  n.wrapT = tex.wrapT;
-  n.repeat.copy(tex.repeat);
-  n.anisotropy = aniso;
-  normalCache.set(key, n);
-  return n;
+  return c;
 }
 
 const grey = (v: number, a = 1) => {
@@ -132,6 +147,7 @@ function blotches(g: CanvasRenderingContext2D, s: number, r: Rng, n: number, lo:
     // рисуем с переносом по краям, чтобы текстура тайлилась бесшовно
     for (const dx of [-s, 0, s])
       for (const dy of [-s, 0, s]) {
+        if (x + dx + rr <= 0 || x + dx - rr >= s || y + dy + rr <= 0 || y + dy - rr >= s) continue;
         const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rr);
         gr.addColorStop(0, grey(v, 0.35));
         gr.addColorStop(1, grey(v, 0));
@@ -1582,16 +1598,18 @@ export function damaskTex() {
     g.fillRect(0, 0, s, s);
     const f = Array.from({ length: 5 }, () => [1 + Math.floor(r.range(0, 3)), 1 + Math.floor(r.range(0, 3)), r.range(0, 6.28), r.range(0.4, 1)]);
     const img = g.getImageData(0, 0, s, s);
-    for (let y = 0; y < s; y++)
+    for (let y = 0; y < s; y++) {
+      const row = f.map(([, b, ph]) => Math.sin(((y * b) / s) * Math.PI * 2 + ph * 2) * 1.6);
       for (let x = 0; x < s; x++) {
         let h = 0;
-        for (const [a, b, ph, k] of f) h += Math.sin(((x * a) / s) * Math.PI * 2 + ph + Math.sin(((y * b) / s) * Math.PI * 2 + ph * 2) * 1.6) * k;
+        for (let q = 0; q < f.length; q++) h += Math.sin(((x * f[q][0]) / s) * Math.PI * 2 + f[q][2] + row[q]) * f[q][3];
         const l = Math.abs(((h * 1.15) % 1 + 1) % 1 - 0.5) * 2;
         // Переход мягкий, контраст слабый: издали узор сливается в ровный блеск, а не рябит
         const v = 0.9 + 0.1 * THREE.MathUtils.smoothstep(l, 0.05, 0.75);
         const i = (y * s + x) * 4;
         img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(v * 245);
       }
+    }
     g.putImageData(img, 0, 0);
   });
 }
@@ -1909,7 +1927,7 @@ export function dragonHideTex() {
         for (let i = -2; i <= 2; i++) {
           const p = P[(((yi + j) % m) + m) % m * n + (((xi + i) % n) + n) % n];
           const ex = xi + i + p[0] - x, ey = yi + j + p[1] - y;
-          const d = Math.hypot(ex, ey) - p[2];
+          const d = Math.sqrt(ex * ex + ey * ey) - p[2];
           if (d < a) {
             b = a;
             a = d;

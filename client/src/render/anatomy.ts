@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sculpt, type Clay, type V3 } from './sculpt';
 import { DETAIL, seg } from './detail';
+import { memo } from './pace';
 
 /**
  * Анатомические формы и походка для героев и мобов: сужающиеся конечности с
@@ -12,10 +13,7 @@ import { DETAIL, seg } from './detail';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 
 /** Разворачивает обход граней (вывернутая внутрь форма → лицом наружу) и пересчитывает нормали. */

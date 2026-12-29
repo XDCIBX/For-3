@@ -63,18 +63,14 @@ export function splitMesh(mesh: THREE.Mesh, cell: number): THREE.Mesh[] {
   const index = geo.index;
   if (!parent || !index) return [mesh];
   const pos = geo.attributes.position;
-  const cells = new Map<string, number[]>();
+  const P = pos.array, I = index.array;
+  const cells = new Map<number, number[]>();
   const a = new THREE.Vector3();
-  const b = new THREE.Vector3();
-  const c = new THREE.Vector3();
   for (let t = 0; t < index.count; t += 3) {
-    const i0 = index.getX(t);
-    const i1 = index.getX(t + 1);
-    const i2 = index.getX(t + 2);
-    a.fromBufferAttribute(pos, i0);
-    b.fromBufferAttribute(pos, i1);
-    c.fromBufferAttribute(pos, i2);
-    const key = `${Math.floor((a.x + b.x + c.x) / 3 / cell)},${Math.floor((a.z + b.z + c.z) / 3 / cell)}`;
+    const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2];
+    const cx = Math.floor((P[i0 * 3] + P[i1 * 3] + P[i2 * 3]) / 3 / cell);
+    const cz = Math.floor((P[i0 * 3 + 2] + P[i1 * 3 + 2] + P[i2 * 3 + 2]) / 3 / cell);
+    const key = (cx + 512) * 1024 + cz + 512;
     let l = cells.get(key);
     if (!l) cells.set(key, (l = []));
     l.push(i0, i1, i2);
@@ -87,7 +83,7 @@ export function splitMesh(mesh: THREE.Mesh, cell: number): THREE.Mesh[] {
     for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr);
     g.setIndex(idx);
     box.makeEmpty();
-    for (const i of idx) box.expandByPoint(a.fromBufferAttribute(pos, i));
+    for (const i of idx) box.expandByPoint(a.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]));
     g.boundingBox = box.clone();
     g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const m = new THREE.Mesh(g, mesh.material);

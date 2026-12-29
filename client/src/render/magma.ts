@@ -35,7 +35,7 @@ export const VORO_GLSL = /* glsl */ `
 export function magmaMaterial(heat: { value: number }, scale = 5): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: rockTex(), roughness: 0.82, metalness: 0.02, envMapIntensity: 0.35 });
   if (DETAIL.level > 1) {
-    m.normalMap = normalFor(rockTex(), 3);
+    m.normalMap = normalFor(rockTex());
     m.normalScale.set(0.9, 0.9);
   }
   m.onBeforeCompile = (sh) => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { memo } from './pace';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Rng, type Obstacle } from '@game/shared';
 import { DETAIL } from './detail';
@@ -64,66 +65,82 @@ function flare(geo: THREE.BufferGeometry, k: number): THREE.BufferGeometry {
   return geo;
 }
 
+/** Формы деревьев — одни на все сцены: считаются по одной, поэтому посадка леса делится между кадрами. */
+const treeForms = new Map<string, THREE.BufferGeometry>();
+const form = (key: string, make: () => THREE.BufferGeometry) => memo(treeForms, `${key}|${DETAIL.level}`, make);
+
+/** Лиственная крона — много неровных комков разного размера. */
+function crownLumps(n: number, r: number, h: number, cy: number, seed: number): [number, number, number, number][] {
+  const rr = new Rng(seed);
+  const bl: [number, number, number, number][] = [[0, cy, 0, r * 0.75]];
+  for (let i = 0; i < n; i++) {
+    const a = rr.range(0, Math.PI * 2);
+    const d = rr.range(0.35, 0.85) * r;
+    bl.push([Math.cos(a) * d, cy + rr.range(-0.45, 0.6) * h, Math.sin(a) * d, r * rr.range(0.38, 0.6)]);
+  }
+  return bl;
+}
+
+function crownGeo(bl: [number, number, number, number][], amp: number, k: number): THREE.BufferGeometry {
+  const g = organic(mergeGeometries(bl.map(([x, y, z, br]) => new THREE.IcosahedronGeometry(br, 1).translate(x, y, z)))!, amp, k, false);
+  // Нормали — наполовину «облаком»: крона читается объёмом, но комки видны
+  const p = g.attributes.position;
+  const n = g.attributes.normal;
+  const v = new THREE.Vector3();
+  const m = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i), p.getY(i) - 2.8, p.getZ(i)).normalize();
+    m.set(n.getX(i), n.getY(i), n.getZ(i)).lerp(v, 0.55).normalize();
+    n.setXYZ(i, m.x, m.y, m.z);
+  }
+  return g;
+}
+
 /** Деревья острова, поселения и поля осады: хвойные (0), дубы (1) и берёзы (2) — по три отрисовки на вид. */
 export function plantTrees(parent: THREE.Object3D, trees: PlantedTree[]): void {
   const byVar = [0, 1, 2].map((v) => trees.filter((t) => t.variant === v));
   const dummy = new THREE.Object3D();
   // Ель: на high/ultra — настоящие лапы мутовками (plants.ts), на low — ярусы конусов с рваными краями
   const lush = DETAIL.level >= 2;
-  const pineFoliage = lush ? firCore() : organic(
+  const pineFoliage = form('fir', () => (lush ? firCore() : organic(
     mergeGeometries(
       [0, 1, 2, 3, 4, 5].map((i) => new THREE.ConeGeometry(1.65 - i * 0.24, 1.25 - i * 0.05, 14, 2).translate(0, 1.55 + i * 0.5, 0).rotateY(i * 0.7)),
     )!,
     0.16,
     0.5,
     true,
-  );
-  // Лиственные кроны — много неровных комков разного размера
-  const balls: Record<number, [number, number, number, number][]> = {};
-  const lumps = (n: number, r: number, h: number, cy: number, seed: number) => {
-    const rr = new Rng(seed);
-    const bl: [number, number, number, number][] = [[0, cy, 0, r * 0.75]];
-    for (let i = 0; i < n; i++) {
-      const a = rr.range(0, Math.PI * 2);
-      const d = rr.range(0.35, 0.85) * r;
-      bl.push([Math.cos(a) * d, cy + rr.range(-0.45, 0.6) * h, Math.sin(a) * d, r * rr.range(0.38, 0.6)]);
-    }
-    balls[seed] = bl;
-    return mergeGeometries(bl.map(([x, y, z, br]) => new THREE.IcosahedronGeometry(br, 1).translate(x, y, z)))!;
-  };
-  const oakFoliage = organic(lumps(11, 1.6, 1.2, 2.75, 7), 0.12, 0.42, false);
-  const birchFoliage = organic(lumps(8, 1.15, 1.3, 3.05, 11), 0.1, 0.48, false);
+  )));
+  const oak = crownLumps(11, 1.6, 1.2, 2.75, 7);
+  const birch = crownLumps(8, 1.15, 1.3, 3.05, 11);
+  const oakFoliage = form('oak', () => crownGeo(oak, 0.12, 0.42));
+  const birchFoliage = form('birch', () => crownGeo(birch, 0.1, 0.48));
   const cardsN = [0, 0, 150, 240][DETAIL.level];
-  const oakCards = cardsN ? leafCards(balls[7], cardsN, 0.86, 71) : null;
-  const birchCards = cardsN ? leafCards(balls[11], Math.round(cardsN * 0.75), 0.66, 113) : null;
-  // Нормали — наполовину «облаком»: крона читается объёмом, но комки видны
-  for (const g of [oakFoliage, birchFoliage]) {
-    const p = g.attributes.position;
-    const n = g.attributes.normal;
-    const v = new THREE.Vector3();
-    const m = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      v.set(p.getX(i), p.getY(i) - 2.8, p.getZ(i)).normalize();
-      m.set(n.getX(i), n.getY(i), n.getZ(i)).lerp(v, 0.55).normalize();
-      n.setXYZ(i, m.x, m.y, m.z);
-    }
-  }
+  const oakCards = cardsN ? form('oakCards', () => leafCards(oak, cardsN, 0.86, 71)) : null;
+  const birchCards = cardsN ? form('birchCards', () => leafCards(birch, Math.round(cardsN * 0.75), 0.66, 113)) : null;
   // Ствол с корневым расширением и парой сучьев в крону
-  const trunkGeo = mergeGeometries([
+  const trunkGeo = form('trunk', () => mergeGeometries([
     flare(new THREE.CylinderGeometry(0.17, 0.3, 2.2, 10, 4).translate(0, 1.1, 0), 0.45),
     new THREE.CylinderGeometry(0.05, 0.1, 1.1, 6).rotateZ(-0.8).translate(0.4, 2.0, 0),
     new THREE.CylinderGeometry(0.04, 0.09, 1.0, 6).rotateZ(0.9).rotateY(1.2).translate(-0.12, 2.15, -0.35),
-  ])!;
-  const birchTrunk = mergeGeometries([
+  ])!);
+  const birchTrunk = form('birchTrunk', () => mergeGeometries([
     flare(new THREE.CylinderGeometry(0.13, 0.2, 2.8, 10, 4).translate(0, 1.4, 0), 0.3),
     new THREE.CylinderGeometry(0.035, 0.07, 0.9, 6).rotateZ(-0.7).translate(0.3, 2.3, 0),
-  ])!;
+  ])!);
   const defs = [
-    { trees: byVar[0], foliage: pineFoliage, cards: lush ? firBoughs() : null, trunk: lush ? firTrunk() : trunkGeo, fcol: lush ? [0x4a8a4c, 0x568f48, 0x41805a, 0x5f9448] : [0x2f6a40, 0x367447, 0x2c5e3a], tcol: 0x7a4a26 },
+    { trees: byVar[0], foliage: pineFoliage, cards: lush ? form('boughs', () => firBoughs()) : null, trunk: lush ? form('firTrunk', () => firTrunk()) : trunkGeo, fcol: lush ? [0x4a8a4c, 0x568f48, 0x41805a, 0x5f9448] : [0x2f6a40, 0x367447, 0x2c5e3a], tcol: 0x7a4a26 },
     { trees: byVar[1], foliage: oakFoliage, cards: oakCards, trunk: trunkGeo, fcol: [0x5a8e3a, 0x669a40, 0x508236, 0x7a9a40], tcol: 0x80522a },
     { trees: byVar[2], foliage: birchFoliage, cards: birchCards, trunk: birchTrunk, fcol: [0x8aa23c, 0xa0a03c, 0x78963a], tcol: 0xf2efe6 },
   ];
   const c = new THREE.Color();
+  // Рисунки — заранее: остановка в середине посадки снимала бы уже поставленные деревья
+  foliageTex();
+  if (lush) {
+    firBoughTex();
+    leafCardTex();
+  }
+  if (byVar[2].length) birchTex();
+  barkTex();
   for (const d of defs) {
     if (d.trees.length === 0) continue;
     const fir = d === defs[0];
@@ -191,7 +208,8 @@ export const grassMat = () => swayToon(0xffffff, 0.25, { vertexColors: true, sid
 
 /** Земля: цвет — в вершинах, атрибут detail — трава (1) или песок и грунт (0). */
 export function groundMat(): THREE.MeshStandardMaterial {
-  // Трава и песок смешиваются по атрибуту detail
+  // Трава и песок смешиваются по атрибуту detail; песок рисуем сразу, а не при сборке шейдера
+  sandTex();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: grassTex(), roughness: 0.95, metalness: 0, envMapIntensity: 0.6, normalMap: normalFor(grassTex(), 3), normalScale: new THREE.Vector2(0.7, 0.7) });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.sandMap = { value: sandTex() };

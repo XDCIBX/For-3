@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BODY, hitKind } from './impact';
 import { installGrade } from './grade';
-import { inUse, freezeScene, releaseBaked, sleep } from './bake';
+import { begin, crafted, inSteps, inUse, freezeScene, releaseBaked, sleep } from './bake';
 import { DETAIL, setDetail } from './detail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -42,7 +42,7 @@ import type { GateEvent } from './gate';
 import { SiegeStage, TownStage } from './town';
 import { LOOKS, UnitModel, isUnitKind } from './soldiers';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
-import { DRAGON_ROUND, LAIR_ROUND, PATH_ROUND, Rng, isPvpRound, roundComposition } from '@game/shared';
+import { DRAGON_ROUND, HERO_CLASSES, LAIR_ROUND, PATH_ROUND, Rng, isPvpRound, roundComposition } from '@game/shared';
 import { islandWorld, lairWorld, openWorld } from './worlds';
 import { StagePrep, warmScene } from './prep';
 
@@ -63,8 +63,9 @@ class HeroView {
   trot = 0;
   info!: PlayerInfo;
   whirlT = 0;
-  constructor(cls: HeroClass) {
-    this.model = new HeroModel(cls);
+  constructor(cls: HeroClass, path: PathId | null = null, eq: PlayerInfo['eq'] | null = null) {
+    this.model = new HeroModel(cls, false);
+    this.model.dress(path, eq);
     this.bar = new HpBar(1.3, 0x5ad04a);
     this.bar.group.position.y = 2.6;
     this.model.root.add(this.bar.group);
@@ -169,7 +170,6 @@ export class Engine {
   /** Секунды с прихода в поселение — для пролёта камеры. */
   private townT = 0;
   /** Язык, на котором подписаны герои у костра. */
-  private menuLang = '';
   private lairStage: LairStage | null = null;
   private arenaStage: ArenaStage | null = null;
   heroes = new Map<string, HeroView>();
@@ -193,7 +193,7 @@ export class Engine {
   private camPos = new THREE.Vector3(0, 20, 20);
   private camLook = new THREE.Vector3();
   mode: 'menu' | 'game' = 'menu';
-  private menuHeroes: { model: HeroModel; label: THREE.Sprite | null; key: string }[] = [];
+  private menuHeroes: { model: HeroModel; label: THREE.Sprite | null }[] = [];
   private menuT = 0;
   /** Ровные часы показа: всё, что движется по снимкам, рисуется по ним. */
   readonly clock = new SnapClock();
@@ -335,20 +335,20 @@ export class Engine {
     for (const t of this.tilt) t.uniforms.texel.value.set(1 / (w * dpr), 1 / (h * dpr));
   }
 
-  private island(seed: number): IslandStage {
+  private island(seed: number, lazy = false): IslandStage {
     let s = this.islands.get(seed);
     if (!s) {
-      s = new IslandStage(islandWorld(seed));
+      s = new IslandStage(islandWorld(seed), lazy);
       this.islands.set(seed, s);
       if (this.islands.size > 2) {
-        const first = [...this.islands.keys()].find((k) => k !== seed && k !== MENU_SEED && k !== this.seed);
+        const first = [...this.islands.keys()].find((k) => k !== seed && k !== MENU_SEED && k !== this.seed && this.islands.get(k) !== this.stage);
         if (first !== undefined) {
           this.disposeStage(this.islands.get(first)!);
           this.islands.delete(first);
         }
       }
     }
-    return s;
+    return this.ready(s, lazy);
   }
 
   /**
@@ -399,7 +399,7 @@ export class Engine {
       this.prep.forget(key);
       this.disposeStage(s);
     };
-    if (end || next >= LAIR_ROUND) for (const [k, s] of [...this.islands]) if (gone(s)) {
+    for (const [k, s] of [...this.islands]) if (gone(s) && (end || next >= LAIR_ROUND || (k !== this.seed && k !== MENU_SEED))) {
       drop(s);
       this.islands.delete(k);
     }
@@ -512,21 +512,29 @@ export class Engine {
   /** Герои у костра в меню/лобби. */
   showMenu(list: { cls: HeroClass; name: string | null; me?: boolean }[], seed = MENU_SEED) {
     this.mode = 'menu';
-    this.setStage(this.island(seed));
+    // В лобби остаёмся у того же костра, что и в меню, а остров игры собирается тем временем порциями: раньше его строили
+    // тут же целиком, и после «Играть одному» всё замирало
+    if (seed === MENU_SEED || !(this.stage instanceof IslandStage) || (this.stage as Stage) === this.openStage) this.setStage(this.island(MENU_SEED));
     for (const h of this.heroes.values()) {
       h.model.dispose();
       disposeLabel(h.label);
     }
     this.heroes.clear();
     const key = list.map((l) => `${l.cls}|${l.name}|${l.me}`).join(';') + `|${getLang()}`;
-    if (this.menuHeroes.map((m) => m.key).join(';') + `|${this.menuLang}` === key && this.menuHeroes[0]?.model.root.parent === this.stage.scene) return;
-    this.menuLang = getLang();
+    if (this.menuKey === key && this.menuHeroes[0]?.model.root.parent === this.stage.scene) return;
+    const first = !this.menuKey;
+    this.menuKey = key;
+    this.menuSize = list.length;
+    // Кто остался, того не пересобираем
     for (const m of this.menuHeroes) {
-      m.model.dispose();
       disposeLabel(m.label);
+      this.bench.push(m.model);
     }
-    this.menuHeroes = list.map((l, i) => {
-      const model = new HeroModel(l.cls);
+    this.menuHeroes = [];
+    // Сменилось качество — герои нужны с новой детализацией
+    if (this.menuStale) this.clearBench();
+    this.menuStale = false;
+    const place = (l: (typeof list)[number], i: number, model: HeroModel) => {
       const off = i - (list.length - 1) / 2;
       const meIdx = list.findIndex((x) => x.me);
       if (meIdx < 0 && list.length > 3) {
@@ -548,8 +556,45 @@ export class Engine {
         model.root.add(label);
       }
       this.stage.scene.add(model.root);
-      return { model, label, key: `${l.cls}|${l.name}|${l.me}` };
+      this.menuHeroes.push({ model, label });
+    };
+    const fresh: number[] = [];
+    list.forEach((l, i) => {
+      const at = this.bench.findIndex((m) => m.cls === l.cls);
+      if (at >= 0) place(l, i, this.bench.splice(at, 1)[0]);
+      else if (first) place(l, i, new HeroModel(l.cls));
+      else fresh.push(i);
     });
+    // Лишние уходят в запас (в лобби сменить класс можно без ожидания); новых собираем между кадрами, прежний герой
+    // стоит на месте, пока новый не готов
+    const away = () => {
+      for (const m of this.bench) m.root.removeFromParent();
+    };
+    if (!fresh.length) return away();
+    const self = this;
+    this.rest.push(
+      (function* () {
+        for (const i of fresh) {
+          const model = yield* crafted(() => new HeroModel(list[i].cls));
+          if (self.mode !== 'menu' || self.menuKey !== key) {
+            model.dispose();
+            return;
+          }
+          place(list[i], i, model);
+          yield;
+        }
+        away();
+      })(),
+    );
+  }
+
+  private menuKey = '';
+  private menuSize = 0;
+  private menuStale = false;
+  /** Готовые герои без места: в меню и лобби ждут смены, после старта их формы берут герои игры. */
+  private bench: HeroModel[] = [];
+  private clearBench() {
+    for (const m of this.bench.splice(0)) m.dispose();
   }
 
   // ----------------------------------------------------------------- облёт мира (экран загрузки)
@@ -639,8 +684,13 @@ export class Engine {
   }
 
   private clearMenu() {
-    for (const m of this.menuHeroes) m.model.root.removeFromParent();
+    for (const m of this.menuHeroes) {
+      m.model.root.removeFromParent();
+      disposeLabel(m.label);
+      this.bench.push(m.model);
+    }
     this.menuHeroes = [];
+    this.menuKey = ' ';
   }
 
   // ----------------------------------------------------------------- синхронизация
@@ -660,6 +710,8 @@ export class Engine {
   /** Забыть готовые сцены (кроме текущей): при следующем входе соберутся с новой детализацией. */
   private dropCachedStages() {
     this.prep.reset();
+    this.clearBench();
+    this.menuStale = true;
     if (this.extraGroup) releaseBaked(this.extraGroup);
     this.extraGroup = null;
     this.dropSpare();
@@ -718,7 +770,7 @@ export class Engine {
       }
       return this.ready(this.lairStage, lazy);
     }
-    return this.island(this.seed);
+    return this.island(this.seed, lazy);
   }
 
   private ready<T extends Stage>(s: T, lazy: boolean): T {
@@ -734,7 +786,8 @@ export class Engine {
   prepOn = true;
 
   private stageKey(s: Stage): string {
-    return `${s.name}|${s.name === 'lair' || s === this.openStage ? this.seed : ''}|${s === this.openStage}|${this.quality}`;
+    const seed = s.name === 'lair' || s === this.openStage ? this.seed : s instanceof IslandStage ? s.world.seed : '';
+    return `${s.name}|${seed}|${s === this.openStage}|${this.quality}`;
   }
 
   /** Куда рисуется сцена: на экран или в буфер постобработки («ультра»). */
@@ -752,7 +805,7 @@ export class Engine {
     const r = st.round;
     switch (st.phase) {
       case 'lobby':
-        return [['tavern', 1], ['town', 1]];
+        return [['intro', Math.max(1, r)], ['tavern', 1], ['town', 1]];
       case 'intro':
       case 'clear':
       case 'tavern':
@@ -785,6 +838,12 @@ export class Engine {
       yield;
     }
     if (!this.islands.has(MENU_SEED)) this.islands.set(MENU_SEED, s);
+    // И герои у костра: вход в меню — без остановки
+    for (const cls of HERO_CLASSES) {
+      if (this.bench.some((m) => m.cls === cls)) continue;
+      this.bench.push(yield* crafted(() => new HeroModel(cls)));
+      yield;
+    }
   }
 
   private *prepStage(ph: Phase, round: number, st: ClientState): Generator<void> {
@@ -804,16 +863,17 @@ export class Engine {
     } else if (s === this.townStage) {
       const me = st.players.get(st.myId);
       if (me) yield* this.townStage.city.setTownSteps(me.town ?? undefined, HERO_COLORS[me.c]);
-    }
+    } else if (s === this.siegeStage) yield* this.siegeStage.prepare([...st.players].map(([id, p]) => ({ key: String(id), town: p.town ?? undefined, color: HERO_COLORS[p.c] })));
     this.dressStage(s);
     yield;
+    yield* this.makeExtras();
     yield* warmScene(s.scene, {
       renderer: this.renderer,
       target: () => this.drawTarget(),
       lend: (scene) => {
         // Шейдер зависит от числа и вида источников света сцены, поэтому и герои, мобы, полоски здоровья и эффекты
         // «примеряются» к ней заранее
-        const guests = [this.fx.group, this.aimGroup, this.extras()];
+        const guests = [this.fx.group, this.aimGroup, this.extraGroup!];
         this.effects.attachLights(scene);
         for (const g of guests) scene.add(g);
         return () => {
@@ -858,18 +918,92 @@ export class Engine {
 
   private extraGroup: THREE.Group | null = null;
   /** По одному герою и мобу для подготовки шейдеров (в игре не показываются). */
-  private extras(): THREE.Group {
+  private *makeExtras(): Generator<void> {
     if (!this.extraGroup) {
-      this.extraGroup = new THREE.Group();
-      const mob = new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
-      this.extraGroup.add(new HeroView('warrior').model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample());
+      const extra = new THREE.Group();
+      yield* forgeMob('goblin');
+      const mob = yield* inSteps(() => new MobView({ id: 0, k: 'goblin', x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap));
+      yield;
+      const hero = yield* crafted(() => new HeroView('warrior'));
+      yield;
+      extra.add(hero.model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample());
+      this.extraGroup = extra;
     }
-    return this.extraGroup;
   }
 
   /** Готовые помощники (турель, голем, волки, тотем): призыв берёт модель отсюда, а замена собирается позже, в спокойный кадр. */
   private spare = new Map<string, MinionModel[]>();
   private refill: { t: number; k: MinionKind }[] = [];
+
+  /** Модели, которые собрали прямо сейчас, а склейку доделываем в ближайшие кадры. */
+  private rest: Generator<void>[] = [];
+  /** Модель нужна сейчас, а заранее её не приготовили: собираем, а самое долгое — порциями, без остановки игры. */
+  private soon<T>(make: () => T): T {
+    const [made, steps] = begin(make);
+    this.rest.push(steps);
+    return made;
+  }
+
+  private finishAt = 0;
+  /** Доделать начатое: новые модели и переодевание героев. */
+  private finishModels() {
+    const t0 = performance.now();
+    // На медленной машине кадр длинный — доля та же, а порция больше: новый наряд не должен ждать секундами
+    const share = Math.min(60, (t0 - this.finishAt) * 0.15);
+    this.finishAt = t0;
+    const most = Math.max(this.fighting ? 5 : 8, share);
+    const left = () => most - (performance.now() - t0);
+    while (this.rest.length && left() > 0) if (this.rest[0].next().done) this.rest.shift();
+    let more = this.rest.length > 0;
+    for (const v of this.heroes.values()) {
+      if (left() > 0) v.model.changeStep(left());
+      more ||= v.model.busy;
+    }
+    // На паузе кадры редкие, а недособранное должно появиться сразу (игра, продолженная из сохранения, стоит на паузе)
+    if (more) this.stale = true;
+  }
+
+  private get fighting(): boolean {
+    return this.phase === 'battle' || this.phase === 'duel' || this.phase === 'world' || this.phase === 'siege';
+  }
+
+  /** Виды помощников, которых уже лепили: следующий такой же собирается быстро. */
+  private known = new Set<MinionKind>();
+  private coming = new Set<MinionKind>();
+  /** Репетиция не успела, а помощника уже призвали: лепим его порциями и выпускаем, как будет готов (доли секунды), а не держим кадр. */
+  private minionReady(k: MinionKind): boolean {
+    if (this.known.has(k) || this.spare.get(k)?.length) return true;
+    if (!this.coming.has(k)) {
+      this.coming.add(k);
+      this.rest.push(this.makeSpare(k));
+    }
+    return false;
+  }
+
+  private *makeSpare(k: MinionKind): Generator<void> {
+    const m = yield* crafted(() => new MinionModel(k));
+    this.coming.delete(k);
+    this.known.add(k);
+    this.spare.set(k, [...(this.spare.get(k) ?? []), m]);
+  }
+
+  /** Мобы, которых не хватило в запасе: собираются порциями по одному; вид остаётся в очереди, пока его просят. */
+  private late = new Set<MobKind>();
+  private lateJob = false;
+  private lateMob(k: MobKind) {
+    this.late.add(k);
+    if (this.lateJob) return;
+    this.lateJob = true;
+    this.rest.push(this.makeLate());
+  }
+
+  private *makeLate(): Generator<void> {
+    for (const k of this.late) {
+      this.late.delete(k);
+      yield* this.fillPool(new Map([[k, 1]]), 1);
+    }
+    this.lateJob = false;
+  }
 
   private takeSpare(k: string): MinionModel | undefined {
     const m = this.spare.get(k)?.pop();
@@ -881,13 +1015,14 @@ export class Engine {
     for (const r of this.refill) r.t -= dt;
     if (this.refill.length && this.refill[0].t <= 0) {
       const { k } = this.refill.shift()!;
-      this.spare.get(k)?.push(new MinionModel(k));
+      this.spare.get(k)?.push(this.soon(() => new MinionModel(k)));
     }
   }
 
   private dropSpare() {
     for (const l of this.spare.values()) for (const m of l) m.dispose();
     this.spare.clear();
+    this.known.clear();
     this.refill = [];
   }
 
@@ -913,6 +1048,7 @@ export class Engine {
       r.dispose();
       const had = new Set(this.spare.keys());
       for (const m of r.keep) {
+        this.known.add(m.kind);
         if (had.has(m.kind)) m.dispose();
         else this.spare.set(m.kind, [...(this.spare.get(m.kind) ?? []), m]);
       }
@@ -942,7 +1078,7 @@ export class Engine {
       if (!pool) this.mobPool.set(k, (pool = []));
       if (pool.length < n) yield* forgeMob(k);
       while (pool.length < n) {
-        const v = new MobView({ id: 0, k, x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
+        const v = yield* inSteps(() => new MobView({ id: 0, k, x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap));
         pool.push(v);
         yield;
       }
@@ -972,7 +1108,7 @@ export class Engine {
     for (const l of looks) {
       const id = `army|${l.join()}|${this.stageKey(s)}`;
       if (this.prep.done.has(id)) continue;
-      box.add(new UnitModel(l[0], l[1], l[2], 0, 0, l[3]).root);
+      box.add((yield* crafted(() => new UnitModel(l[0], l[1], l[2], 0, 0, l[3]))).root);
       this.prep.done.add(id);
       yield;
     }
@@ -1024,7 +1160,8 @@ export class Engine {
       if (!this.prep.key && calm && st.round >= PATH_ROUND - 3 && !this.prep.done.has(gh) && [...st.players.values()].some((p) => p.c === 'summoner')) this.prep.start(gh, spectralAhead('hunt'));
       // Умения этих героев: для острова — на заставке волны, для арены — как только она готова
       const arena = this.arenaStage && this.prep.done.has(this.stageKey(this.arenaStage)) ? this.arenaStage : null;
-      const field = st.phase === 'intro' || st.phase === 'clear' ? this.stage : null;
+      const isle = st.phase === 'lobby' ? this.islands.get(this.seed) : null;
+      const field = st.phase === 'intro' || st.phase === 'clear' ? this.stage : isle && this.prep.done.has(this.stageKey(isle)) ? isle : null;
       const who = [...st.players.values()].map((p) => ({ cls: p.c, path: (p.pt || null) as PathId | null }));
       const names = who.map((w) => `${w.cls}:${w.path ?? ''}`).sort().join();
       for (const s of [field, arena]) {
@@ -1083,7 +1220,7 @@ export class Engine {
     if (siege && this.siegeStage) {
       const a = st.players.get(siege.a);
       const d = st.players.get(siege.d);
-      if (a && d) this.siegeStage.setSiege(d.town ?? undefined, HERO_COLORS[d.c], HERO_COLORS[a.c]);
+      if (a && d) this.siegeStage.setSiege(String(siege.d), d.town ?? undefined, HERO_COLORS[d.c], HERO_COLORS[a.c]);
     }
     // В таверне и поселении — только свой герой крупным планом
     const inTavern = st.phase === 'tavern' || townish;
@@ -1093,16 +1230,19 @@ export class Engine {
     for (const [id, p] of st.players) {
       let v = this.heroes.get(id);
       if (!v || v.model.cls !== p.c) {
-        v?.model.root.removeFromParent();
-        v = new HeroView(p.c);
+        if (v) {
+          v.model.dispose();
+          disposeLabel(v.label);
+        }
+        const born = () => new HeroView(p.c, (p.pt || null) as PathId | null, p.eq ?? null);
+        v = id === this.myId ? born() : this.soon(born);
         v.rot = v.trot = p.r;
         this.heroes.set(id, v);
         this.stage.scene.add(v.model.root);
       }
       v.info = p;
       // Боты закупаются разом — переодеваем по одному герою за снимок, своего — сразу
-      if (p.eq && (id === this.myId || !dressed)) dressed = v.model.setEquip(p.eq) || dressed;
-      if ((p.pt || null) !== v.model.path && (id === this.myId || !dressed)) dressed = v.model.setPath((p.pt || null) as HeroModel['path']) || dressed;
+      if (p.eq && (id === this.myId || !dressed)) dressed = v.model.change(p.eq, (p.pt || null) as PathId | null) || dressed;
       v.track.push(tick, p.x, p.z);
       v.trot = p.r;
       const isMe = id === this.myId;
@@ -1135,6 +1275,7 @@ export class Engine {
         this.heroes.delete(id);
       }
     }
+    if (this.heroes.size && this.bench.length && st.phase !== 'gameover') this.clearBench();
 
     const s = st.snap!;
     // Мобы
@@ -1144,8 +1285,13 @@ export class Engine {
       let v = this.mobs.get(m.id);
       if (!v) {
         const pooled = this.mobPool.get(m.k)?.pop();
+        // Открытый мир: стаи стоят далеко от своего города — если запас не успели собрать, они выйдут чуть позже, а игра не замрёт
+        if (!pooled && st.phase === 'world') {
+          this.lateMob(m.k);
+          continue;
+        }
         if (pooled) pooled.reuse(m);
-        v = pooled ?? new MobView(m);
+        v = pooled ?? this.soon(() => new MobView(m));
         this.mobs.set(m.id, v);
         this.stage.scene.add(v.model.root);
       }
@@ -1172,10 +1318,11 @@ export class Engine {
       nseen.add(n.id);
       let v = this.minions.get(n.id);
       if (!v) {
+        if (!isUnitKind(n.k) && !this.minionReady(n.k)) continue;
         // Отряд или сооружение — в цвет хозяина и по уровню его постройки
         const own = st.players.get(n.o);
         const lvlOf: Record<string, number> = { tower: own?.town?.towers ?? 1, gate: own?.town?.walls ?? 1, treb: own?.town?.trebuchet ?? 1 };
-        v = new MinionView(n, { color: own ? HERO_COLORS[own.c] : 0xe0533d, lvl: lvlOf[n.k] ?? 1 }, this.takeSpare(n.k));
+        v = this.soon(() => new MinionView(n, { color: own ? HERO_COLORS[own.c] : 0xe0533d, lvl: lvlOf[n.k] ?? 1 }, this.takeSpare(n.k)));
         this.minions.set(n.id, v);
         this.stage.scene.add(v.model.root);
       }
@@ -2063,6 +2210,7 @@ export class Engine {
     this.updateCamera(dt);
 
     this.refillSpare(dt);
+    this.finishModels();
     this.frameN++;
 
     // Вспышка экспозиции от тяжёлых ударов
@@ -2291,7 +2439,7 @@ export class Engine {
     cam.clearViewOffset();
     FADE_R.value = 0;
     if (this.mode === 'menu') {
-      if (this.menuHeroes.length > 3) {
+      if (this.menuSize > 3) {
         // Вся линейка героев должна поместиться в свободную от меню часть экрана
         const vis = Math.max(0.3, 1 - this.menuShift);
         const need = 9.2 / (2 * Math.tan((cam.fov * Math.PI) / 360) * aspect * vis);

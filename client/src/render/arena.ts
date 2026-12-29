@@ -11,8 +11,9 @@ import { blade, lathe, plate } from './forge';
 import { DETAIL } from './detail';
 import { fine } from './details';
 import { crowdMesh, type CrowdMood, type Fan } from './crowd';
-import { folkHead, forgeFolk } from './folk';
+import { folkHead } from './folk';
 import { sculpt, sculptAhead } from './sculpt';
+import { pacedInto } from './pace';
 import type { Particles } from './particles';
 
 /**
@@ -206,22 +207,20 @@ export class ArenaStage implements Stage {
     const fires: { x: number; y: number; z: number; s: number }[] = [];
     const ash = ashlarTex();
 
-    this.buildFloor(s);
+    yield* pacedInto(s, () => this.buildFloor(s));
     yield;
-    this.buildCenter(st);
-    this.buildColumns(st, fires);
-    yield;
-    this.buildPodium(st, fires, ash);
-    yield;
-    for (const a of GATES) this.buildGate(st, a, fires, ash);
-    yield;
-    this.buildStands(st, ash);
-    yield;
-    yield* forgeFolk();
+    const put = function* (f: () => void) {
+      yield* pacedInto(st, f, fires);
+      yield;
+    };
+    yield* put(() => this.buildCenter(st));
+    yield* put(() => this.buildColumns(st, fires));
+    yield* put(() => this.buildPodium(st, fires, ash));
+    for (const a of GATES) yield* put(() => this.buildGate(st, a, fires, ash));
+    yield* put(() => this.buildStands(st, ash));
     yield* sculptAhead(() => this.buildLoggia(new THREE.Group(), ash));
-    this.buildLoggia(st, ash);
-    this.buildScatter(st);
-    yield;
+    yield* put(() => this.buildLoggia(st, ash));
+    yield* put(() => this.buildScatter(st));
 
     yield* bakeStaticSteps(st, 9, true);
     this.fire = new FireField(fires);

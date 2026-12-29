@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { faceOut, smoothNormals } from './anatomy';
 import { noise3 } from './sculpt';
 import { DETAIL, seg } from './detail';
+import { memo } from './pace';
 
 /**
  * Формы одежды и мелкой анатомии героев: рукава и штанины со складками, сапоги, брови, губы, пряди,
@@ -11,10 +12,7 @@ import { DETAIL, seg } from './detail';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 
 /** Детерминированный шум 0..1 по целому зерну. */

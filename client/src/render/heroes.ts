@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Equip, HeroClass, Item, PathId, Rarity } from '@game/shared';
 import { G, RARITY_HEX, blobShadow, glow, part, toon, haloGlow } from './toon';
 import { braidTex, chainTex, grainTex, ringTex, clothTex, furTex, hairTex, leatherTex, metalTex, plumeTex, scaleTex, texturize, woodTex } from './textures';
-import { bake, releaseBaked, unbake } from './bake';
+import { bake, releaseBaked, begin, discard, skins, unbake } from './bake';
 import { CompanionModel } from './companions';
 import { footShape, pawShape, PAW_TOES, gait, gripShape, handShape, palmStub, legHeight, limb, torsoBackZ, torsoFrontZ, torsoShape, type LegPose } from './anatomy';
 import { cape, fine, finest, foldedSkirt, leafMantle, mantleAt, rivetRing, skirtAt, skirtBand, skirtR, skirtWave, stitchRing, type Waist } from './details';
@@ -391,7 +391,8 @@ export class HeroModel {
   weaponSparkle = 0;
   weaponSparkleColor = 0xffffff;
 
-  constructor(cls: HeroClass) {
+  /** dressed = false — без одежды и склейки: сразу следом её сделает setEquip или dress (незачем склеивать героя дважды). */
+  constructor(cls: HeroClass, dressed = true) {
     this.cls = cls;
     // Группы с собственной анимацией (остальные склеиваются с родителем)
     this.B = BUILD[cls];
@@ -626,7 +627,7 @@ export class HeroModel {
     this.shieldBubble.visible = false;
     this.root.add(this.shieldBubble);
 
-    this.setEquip(null);
+    if (dressed) this.setEquip(null);
   }
 
   /** Общий масштаб класса — рост остаётся примерно прежним. */
@@ -2497,6 +2498,7 @@ export class HeroModel {
   setEquip(eq: Equip | null): boolean {
     const key = eq ? Object.values(eq).map((i) => (i ? i.id : '-')).join('|') : 'none';
     if (key === this.equipKey) return false;
+    this.finishChange();
     this.equipKey = key;
     this.lastEquip = eq;
     unbake(this.body);
@@ -2880,6 +2882,63 @@ export class HeroModel {
     this.equipKey = '';
     return this.setEquip(this.lastEquip);
   }
+  /** Путь и вещи разом — модель собирается один раз. */
+  dress(p: PathId | null, eq: Equip | null) {
+    if (p !== this.path) this.equipKey = '';
+    this.path = p;
+    this.setEquip(eq);
+  }
+
+  /** Идущее переодевание (см. change). */
+  private changing: Generator<void> | null = null;
+  /** Ещё одна покупка, пока первая не надета: переоденется следом, а не остановит игру. */
+  private nextChange: [Equip | null, PathId | null] | null = null;
+  /**
+   * Переодеться посреди игры: детали новой вещи собираются сразу, а их склейка — порциями (changeStep), и до её конца
+   * видно прежний наряд. Раньше покупка останавливала игру на десятую долю секунды. true — есть что переодевать.
+   */
+  change(eq: Equip | null, p: PathId | null = this.path): boolean {
+    const same = p === this.path && this.equipKey === (eq ? Object.values(eq).map((i) => (i ? i.id : '-')).join('|') : 'none');
+    if (this.changing) this.nextChange = same ? null : [eq, p];
+    if (same || this.changing) return false;
+    const worn = skins(this.body);
+    for (const o of worn) o.userData.worn = true;
+    const [, steps] = begin(() => this.dress(p, eq));
+    const fresh = skins(this.body);
+    for (const o of fresh) {
+      o.visible = false;
+      o.userData.hold = true;
+    }
+    this.changing = (function* () {
+      yield* steps;
+      for (const o of fresh) {
+        o.visible = true;
+        o.userData.hold = false;
+      }
+      for (const o of worn) discard(o);
+    })();
+    return true;
+  }
+  /** Продолжить переодевание не дольше budget мс. */
+  changeStep(budget: number) {
+    const t0 = performance.now();
+    while (this.changing && performance.now() - t0 < budget) if (this.changing.next().done) this.changing = null;
+    if (this.changing || !this.nextChange) return;
+    const [eq, p] = this.nextChange;
+    this.nextChange = null;
+    this.change(eq, p);
+  }
+  /** Переодевание ещё не закончено. */
+  get busy(): boolean {
+    return this.changing !== null;
+  }
+  /** Доделать переодевание сейчас же. */
+  private finishChange() {
+    const c = this.changing;
+    this.changing = this.nextChange = null;
+    if (c) for (const _ of c) void _;
+  }
+
   /** Искры пути вокруг героя. */
   emitPath(fx: Particles, dt: number) {
     this.look?.emit(fx, this.root.position.x, this.root.position.z, dt);
@@ -3911,6 +3970,7 @@ export class HeroModel {
   }
 
   dispose() {
+    this.changing = this.nextChange = null;
     this.companion?.dispose();
     this.look?.dispose();
     this.companion = null;

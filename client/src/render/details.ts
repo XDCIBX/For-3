@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DETAIL, seg } from './detail';
 import { Rng } from '@game/shared';
+import { memo } from './pace';
 
 /**
  * Заготовки мелких деталей для персонажей: складки ткани, плащи, пряди и клочки шерсти, швы.
@@ -11,10 +12,7 @@ import { Rng } from '@game/shared';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  key = `${DETAIL.level}|${key}`;
-  let g = cache.get(key);
-  if (!g) cache.set(key, (g = make()));
-  return g;
+  return memo(cache, `${DETAIL.level}|${key}`, make);
 }
 
 /** Нужны ли мелкие детали (на «низком» — нет: слабые телефоны). */
