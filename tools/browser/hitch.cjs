@@ -21,7 +21,7 @@ const { chromium } = require('playwright');
   p.setDefaultTimeout(200000);
   p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   p.on('console', (m) => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 200)); });
-  await p.goto(`http://localhost:5173/${+round ? `?round=${round}` : ''}`, { waitUntil: 'domcontentloaded' });
+  await p.goto(`http://localhost:${process.env.PORT ?? 5173}/${+round ? `?round=${round}` : ''}`, { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
   await p.evaluate(() => {
     const A = window.__app, S = window.__h, E = A.engine;
@@ -47,13 +47,17 @@ const { chromium } = require('playwright');
   while (Date.now() - T0 < +sec * 1000) {
     const ph = await p.evaluate(() => {
       const A = window.__app; const g = A.conn?.room.game; if (!g) return 'нет игры';
-      for (const pl of g.players.values()) if (!g.phase.startsWith('duel')) pl.hp = pl.stats.maxHp;
-      if (g.phase === 'battle') for (const m of g.mobs.values()) if (m.spawnT <= 0 && Math.random() < 0.25) g.damageMob(m, m.kind === 'dragon' ? m.maxHp * 0.1 : 1e9, false, [...g.players.values()][0]);
+      // Герои не гибнут (кроме дуэлей): между опросами проходит много тиков, одной лечебной поправки мало
+      if (!g.__safe) { g.__safe = true; const hurt = g.damagePlayer.bind(g); g.damagePlayer = (...a) => (g.phase.startsWith('duel') ? hurt(...a) : undefined); }
+      // Бой с драконом у людей — минуты: за это время собирается открытый мир
+      if (g.phase === 'battle') for (const m of g.mobs.values()) if (m.spawnT <= 0 && Math.random() < 0.25 && (m.kind !== 'dragon' || A.engine.prepared)) g.damageMob(m, m.kind === 'dragon' ? m.maxHp * 0.1 : 1e9, false, [...g.players.values()][0]);
       if (g.phase === 'duel') for (const q of g.players.values()) if (!q.spectator && Math.random() < 0.2) g.damagePlayer(q, 80, false, null);
       // Обычный игрок сидит в таверне десятки секунд — даём подготовке сцен закончиться (swiftshader рисует 2–4 кадра в секунду)
       const idle = A.engine.prepared === undefined || (A.engine.prepared && (window.__idle = (window.__idle ?? 0) + 1) > 6);
       if (!A.engine.prepared) window.__idle = 0;
       if (idle && (g.phase === 'tavern' || g.phase === 'town' || g.phase === 'siege_prep')) { const me = [...g.players.values()][0]; me.gold = 9999; if (g.phase === 'tavern' && g.shop[0]) A.conn.send({ t: 'buy', id: g.shop[(Math.random() * g.shop.length) | 0].id }); if (g.timer < (g.phase === 'tavern' ? 40 : 55)) g.timer = Math.min(g.timer, 0.5); }
+      const me0 = [...g.players.values()][0];
+      if (g.phase === 'perk' && !me0.picked) document.querySelector('.perk-screen:not(.picked) .pcard')?.click();
       if (g.phase === 'world' && g.timer > 12) g.timer = 12;
       if (g.phase === 'siege' && g.timer > 14) g.timer = 14;
       for (let i = 0; i < 4; i++) A.conn.send({ t: 'cast', s: i, dx: Math.random() - 0.5, dz: Math.random() - 0.5, d: 5 });

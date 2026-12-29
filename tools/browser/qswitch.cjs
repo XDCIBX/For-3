@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
   const tap = (s) => p.waitForSelector(s, { state: 'attached' }).then(() => p.evaluate((q) => document.querySelector(q)?.click(), s)); // без ожидания «неподвижности»: кадры на swiftshader медленные
-  await p.goto('http://localhost:5173/?round=25', { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await p.goto(`http://localhost:${process.env.PORT ?? 5173}/?round=25`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await p.waitForSelector('#solo');
   console.log('качество по умолчанию (десктоп, 4 ядра):', await p.evaluate(() => window.__app.engine.quality));
   await tap('#solo'); await p.waitForTimeout(1000);

@@ -20,7 +20,7 @@ import { Flame } from './fire';
 import type { Particles } from './particles';
 import { forgeFolk } from './folk';
 import { sculptAhead } from './sculpt';
-import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
+import { DARK_WOOD, GOLD, ROOF_RED, STONE, WOOD, LOOKS, lookOf, newAnim, soldierFigure, towerModel, trebModel, type Anim } from './soldiers';
 import { buildTent } from './tent';
 import { CityGate, type GateEvent } from './gate';
 
@@ -296,13 +296,11 @@ export class CityModel {
   /** Сцена должна перерисовать тени (город перестроился). */
   dirty = true;
 
-  /** lazy — без домов: их поставит setTownSteps сразу нужного уровня. */
-  constructor(opts: CityOpts, lazy = false) {
+  /** lazy — без домов: их поставит setTownSteps сразу нужного уровня. bare — ещё и без площади с лавками: её соберёт baseSteps. */
+  constructor(opts: CityOpts, lazy = false, bare = false) {
     this.opts = opts;
     this.root.add(this.base);
-    this.buildGround();
-    this.buildDecor();
-    bakeStatic(this.base, 12, true);
+    if (!bare) for (const _ of this.baseSteps()) void _;
     // Знамя героя на площади — цвет класса
     this.banner.add(part(G.cyl(0.07, 0.09, 4.2, 8), DARK_WOOD, { pos: [0, 2.1, 0], map: woodTex() }));
     this.banner.add(part(G.sphere(0.13, 10, 8), GOLD, { pos: [0, 4.25, 0], metal: 0.9 }));
@@ -318,6 +316,20 @@ export class CityModel {
     this.ring.visible = false;
     this.root.add(this.ring);
     if (!lazy) for (const b of BUILDINGS) this.rebuild(b);
+  }
+
+  /** Площадь, тропинки, лавки — порциями. */
+  *baseSteps(): Generator<void> {
+    // Фактуры при первом показе рисуются долго — по одной за шаг
+    for (const tex of [cobbleTex, ashlarTex, () => trackTex('trail')]) {
+      tex();
+      yield;
+    }
+    this.buildGround();
+    yield;
+    this.buildDecor();
+    yield;
+    yield* bakeStaticSteps(this.base, 12, true);
   }
 
   /** Уровни домов и цвет класса хозяина (для знамён и войск). */
@@ -546,7 +558,7 @@ export class CityModel {
     for (let i = 0; i < n; i++) {
       const c = i % cols;
       const r = Math.floor(i / cols);
-      const f = soldierFigure(kind, this.classColor, (i * 0.377 + 0.11) % 1);
+      const f = soldierFigure(kind, this.classColor, lookOf(i % LOOKS));
       f.position.set((c - (Math.min(n, cols) - 1) / 2) * dx, 0, -r * dz);
       if (kind === 'catapult') f.rotation.y = Math.PI;
       sq.add(f);

@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
   const p = await ctx.newPage(); p.setDefaultTimeout(110000);
   p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   const round = what.startsWith('battle') ? +what.split(':')[1] : 0;
-  await p.goto(`http://localhost:${process.env.PORT ?? 5173}/${round ? '?round=' + round : ''}`, { waitUntil: 'domcontentloaded' });
+  await p.goto(`http://localhost:${process.env.PORT ?? 5173}/?keep=1${round ? '&round=' + round : ''}`, { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
   if (round) { await p.click('#solo'); await p.waitForTimeout(600); await p.evaluate((cls) => { const c = window.__app.conn; c.send({ t: 'pick', cls }); c.send({ t: 'ready', v: true }); c.send({ t: 'start' }); }, cls); }
   else await p.click('#test-endgame');

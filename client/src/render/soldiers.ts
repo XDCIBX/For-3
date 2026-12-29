@@ -905,6 +905,11 @@ export function soldierFigure(kind: 'spearman' | 'bowman' | 'knight' | 'catapult
 const STRUCT = new Set<MinionKind>(['tower', 'gate', 'treb']);
 export const isUnitKind = (k: MinionKind) => k === 'spearman' || k === 'bowman' || k === 'knight' || k === 'catapult' || STRUCT.has(k);
 
+/** Сколько разных обликов у бойцов одного вида: форма у каждого облика одна на всех — иначе сорок пехотинцев лепились и лежали в памяти порознь. */
+export const LOOKS = 8;
+/** Облик по номеру: лицо, кожа, борода, мелочи снаряжения (0…1). */
+export const lookOf = (i: number) => (i * 0.377 + 0.11) % 1;
+
 /** Поза руки: поворот плеча (x, y, z) и сгиб локтя. */
 type ArmPose = [number, number, number, number];
 const sstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -977,7 +982,7 @@ export class UnitModel {
   dying = 0;
 
   /** x, z — где стоит сооружение (по нему башня понимает, куда «наружу»); lvl — уровень постройки хозяина. */
-  constructor(kind: MinionKind, color: number, lvl: number, x = 0, z = 0) {
+  constructor(kind: MinionKind, color: number, lvl: number, x = 0, z = 0, look = Math.floor(Math.random() * LOOKS)) {
     this.kind = kind;
     this.fixed = STRUCT.has(kind);
     this.root.add(this.body);
@@ -997,10 +1002,10 @@ export class UnitModel {
       this.height = lvl <= 1 ? 2.2 : 3.4;
     } else {
       this.root.add(blobShadow(kind === 'knight' ? 1.6 : kind === 'catapult' ? 2.2 : 0.9));
-      if (kind === 'spearman') this.rig(buildSpearman(this.body, color));
-      else if (kind === 'bowman') this.rig(buildBowman(this.body, color));
+      if (kind === 'spearman') this.rig(buildSpearman(this.body, color, lookOf(look)));
+      else if (kind === 'bowman') this.rig(buildBowman(this.body, color, lookOf(look)));
       else if (kind === 'knight') {
-        const k = buildKnight(this.body, color, this.legs, this.knees);
+        const k = buildKnight(this.body, color, this.legs, this.knees, lookOf(look));
         this.armR = k.armR;
         this.armL = k.armL;
         this.head = k.head;

@@ -253,8 +253,3 @@ export function computeStats(cls: HeroClass, equip: Equip, town?: Town): Stats {
 export function sellValue(it: Item): number {
   return Math.floor(it.price * SELL_BACK);
 }
-
-export function itemScore(it: Item | null): number {
-  if (!it) return 0;
-  return RARITY[it.rarity].mult * 10 + it.price / 50;
-}

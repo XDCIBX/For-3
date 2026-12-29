@@ -12,7 +12,7 @@ import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { GATE_POS, type BuildingId, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type PathId, type Phase } from '@game/shared';
+import { armyOf, GATE_POS, type BuildingId, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type PathId, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
@@ -40,7 +40,7 @@ import { Particles } from './particles';
 import { TavernStage } from './tavern';
 import type { GateEvent } from './gate';
 import { SiegeStage, TownStage } from './town';
-import { UnitModel, isUnitKind } from './soldiers';
+import { LOOKS, UnitModel, isUnitKind } from './soldiers';
 import { CHAR_RIM, FADE_R, FOCUS, TIME, glow } from './toon';
 import { DRAGON_ROUND, LAIR_ROUND, PATH_ROUND, Rng, isPvpRound, roundComposition } from '@game/shared';
 import { islandWorld, lairWorld, openWorld } from './worlds';
@@ -372,6 +372,76 @@ export class Engine {
     if (st.scene.background instanceof THREE.Texture) st.scene.background.dispose();
   }
 
+  /** Карта теней (32 МБ на «высоком», 128 на «ультра») нужна только показанной сцене: при возвращении всё равно рисуется заново. */
+  private dropShadow(s: Stage) {
+    if (!s.sun?.shadow.map) return;
+    s.sun.shadow.map.dispose();
+    s.sun.shadow.map = null;
+  }
+
+  /**
+   * Сцены, которые в этой игре уже не понадобятся (остров — с логова, логово — после дракона, арена — между дуэлями), и модели
+   * мобов прошедших волн освобождаются. Раньше к логову и открытому миру их держалось шесть разом, и телефон закрывал игру:
+   * не хватало памяти. Зовётся при каждой смене сцены, когда нужная уже показана.
+   */
+  private trimStages(st: ClientState) {
+    const r = st.round;
+    const ph = st.phase;
+    // Волна позади: впереди таверна, поселение и следующая
+    const past = ph === 'clear' || ph === 'perk' || ph === 'tavern' || ph === 'town';
+    const next = past ? r + 1 : r;
+    const after = past && r >= DRAGON_ROUND;
+    const end = ph === 'world' || ph === 'siege_prep' || isSiegePhase(ph);
+    const gone = (s: Stage | null): s is Stage => !!s && s !== this.stage && s !== (this.flight?.stage as Stage | undefined);
+    const drop = (s: Stage) => {
+      const key = this.stageKey(s);
+      if (this.prep.key?.endsWith(key)) this.prep.cancel();
+      this.prep.forget(key);
+      this.disposeStage(s);
+    };
+    if (end || next >= LAIR_ROUND) for (const [k, s] of [...this.islands]) if (gone(s)) {
+      drop(s);
+      this.islands.delete(k);
+    }
+    if (gone(this.arenaStage) && (end || after || !(isPvpRound(next) || isPvpRound(next + 1)))) {
+      drop(this.arenaStage);
+      this.arenaStage = null;
+    }
+    if (gone(this.lairStage) && (end || after || next < LAIR_ROUND - 1)) {
+      drop(this.lairStage);
+      this.lairStage = null;
+    }
+    if (gone(this.tavernStage) && end) {
+      drop(this.tavernStage);
+      this.tavernStage = null;
+    }
+    if (gone(this.townStage) && isSiegePhase(ph)) {
+      drop(this.townStage);
+      this.townStage = null;
+    }
+    if (gone(this.openStage) && (ph === 'siege_prep' || isSiegePhase(ph) || (!end && !after))) {
+      drop(this.openStage);
+      this.openStage = null;
+    }
+    if (gone(this.siegeStage) && !end) {
+      drop(this.siegeStage);
+      this.siegeStage = null;
+    }
+    // Мобы: оставляем тех, кто ещё выйдет (состав волн известен заранее), и подмогу боссов
+    if (this.mobPool.size) {
+      const keep = new Set<string>();
+      if (!end) for (let q = next; q <= Math.min(DRAGON_ROUND, next + 3); q++) for (const k of roundComposition(q, Math.max(1, st.players.size), new Rng(this.seed + q))) keep.add(k);
+      if (keep.has('spider')) keep.add('spiderling').add('egg');
+      if (after || ph === 'world') for (const k of this.campMobs().keys()) keep.add(k);
+      if (next >= LAIR_ROUND - 1 && !end && !after) for (const k of ['drake', 'spitter', 'ember']) keep.add(k);
+      for (const [k, pool] of [...this.mobPool]) {
+        if (keep.has(k)) continue;
+        for (const v of pool) v.model.dispose();
+        this.mobPool.delete(k);
+      }
+    }
+  }
+
   /** Сцена достроена: небо для отражений, неподвижные матрицы (один раз). */
   private dressStage(s: Stage) {
     finishStage(s);
@@ -396,7 +466,9 @@ export class Engine {
 
   private setStage(s: Stage) {
     if (this.stage === s) return;
+    const left = this.stage as Stage | undefined;
     this.stage = s;
+    if (left) this.dropShadow(left);
     this.dressStage(s);
     s.scene.add(this.fx.group, this.aimGroup);
     s.scene.onBeforeRender = this.gather;
@@ -624,6 +696,8 @@ export class Engine {
 
   /** Сцена фазы. lazy — можно вернуть недостроенную (готовим заранее); иначе достраивает setStage. */
   stageForPhase(ph: Phase, round = 1, lazy = false): Stage {
+    // Итоги показываются там же, где кончилась игра
+    if (ph === 'gameover' && this.mode === 'game' && this.stage.name !== 'tavern') return this.stage;
     if (ph === 'tavern') return this.ready((this.tavernStage ??= new TavernStage(lazy)), lazy);
     if (ph === 'town' || ph === 'siege_prep') return this.ready((this.townStage ??= new TownStage(lazy)), lazy);
     if (ph === 'world') {
@@ -685,17 +759,32 @@ export class Engine {
       case 'town': {
         const next = st.phase === 'intro' ? r : r + 1;
         const out: [Phase, number][] = [['tavern', 1], ['town', 1]];
-        if (r >= DRAGON_ROUND) return st.phase === 'intro' ? out : [['town', 1], ['world', r]];
+        // После дракона таверны нет — сразу открытый мир, а он самый большой
+        if (r >= DRAGON_ROUND) return [['world', r], ['town', 1]];
         // Дуэли идут после волны: на заставке этой же волны арена уже нужна
         if (isPvpRound(next) || isPvpRound(next + 1)) out.push(['duel', next]);
         if (next >= LAIR_ROUND - 1) out.push(['battle', LAIR_ROUND]);
         return out;
       }
+      // Паузы после дракона (4 с) на открытый мир не хватает: собираем его понемногу, пока идёт бой
+      case 'battle':
+        return r >= DRAGON_ROUND ? [['world', r], ['town', 1]] : [];
+      case 'world':
+        return [['town', 1]];
       case 'siege_prep':
         return [['siege', r]];
       default:
         return [];
     }
+  }
+
+  private *prepMenu(): Generator<void> {
+    const s = new IslandStage(islandWorld(MENU_SEED), true);
+    while (s.building) {
+      if (s.building.next().done) s.building = null;
+      yield;
+    }
+    if (!this.islands.has(MENU_SEED)) this.islands.set(MENU_SEED, s);
   }
 
   private *prepStage(ph: Phase, round: number, st: ClientState): Generator<void> {
@@ -707,8 +796,8 @@ export class Engine {
     let at: THREE.Vector3 | undefined;
     if (s === this.openStage) {
       yield* this.openStage.citySteps(this.cityList(st));
-      // Хозяин логова в открытом мире
-      yield* forgeMob('ogre');
+      // Стаи лагерей появляются все разом: раньше их лепка (волки, кабаны, огр, древень) останавливала игру на входе на 1–2 секунды
+      yield* this.fillPool(this.campMobs(), Infinity);
       // Игра начнётся в своём городе — в видеопамять загружаем его окрестности
       const mine = this.openStage.cities[[...st.players.keys()].indexOf(st.myId)];
       at = mine?.root.position.clone();
@@ -836,15 +925,56 @@ export class Engine {
     for (const k of roundComposition(round, players, new Rng(this.seed + round))) need.set(k, (need.get(k) ?? 0) + 1);
     // Кого зовёт босс волны: иначе модель собиралась бы посреди боя
     if (need.has('spider')) need.set('spiderling', 8).set('egg', 3);
-    for (const [k, n] of need) {
+    yield* this.fillPool(need, 8);
+  }
+
+  /** Обитатели лагерей открытого мира: сколько каких. */
+  private campMobs(): Map<MobKind, number> {
+    const need = new Map<MobKind, number>();
+    for (const c of this.openStage?.world.camps ?? []) for (const k of c.pack) need.set(k, (need.get(k) ?? 0) + 1);
+    return need;
+  }
+
+  private *fillPool(need: Map<MobKind, number>, most: number): Generator<void> {
+    for (const [k, count] of need) {
+      const n = Math.min(count, most);
       let pool = this.mobPool.get(k);
       if (!pool) this.mobPool.set(k, (pool = []));
-      if (pool.length < Math.min(n, 8)) yield* forgeMob(k);
-      while (pool.length < Math.min(n, 8)) {
+      if (pool.length < n) yield* forgeMob(k);
+      while (pool.length < n) {
         const v = new MobView({ id: 0, k, x: 0, z: 0, r: 0, hp: 1, mhp: 1, st: '' } as MobSnap);
         pool.push(v);
         yield;
       }
+    }
+  }
+
+  /** Какие отряды и сооружения выйдут на осады: вид, цвет хозяина, уровень, облик. */
+  private armyLooks(st: ClientState): [MinionKind, number, number, number][] {
+    const out: [MinionKind, number, number, number][] = [];
+    for (const { town, c } of st.players.values()) {
+      if (!town) continue;
+      for (const q of armyOf(town)) if (q.n > 0) for (let look = 0; look < (q.kind === 'catapult' ? 1 : LOOKS); look++) out.push([q.kind, HERO_COLORS[c], 1, look]);
+      for (const [k, lvl] of [['gate', town.walls], ['tower', town.towers], ['treb', town.trebuchet]] as const) if (lvl > 0) out.push([k, HERO_COLORS[c], lvl, 0]);
+    }
+    return out;
+  }
+
+  /**
+   * По образцу каждого бойца — в саму сцену осады, невидимыми: формы у одинаковых общие, и войска встанут на поле без сборки.
+   * Войска покупают во время сборов, поэтому образцы добавляются по мере покупок; освободятся вместе со сценой.
+   */
+  private *prepArmy(s: Stage, looks: [MinionKind, number, number, number][]): Generator<void> {
+    const box = new THREE.Group();
+    box.visible = false;
+    box.userData.dynamic = true;
+    s.scene.add(box);
+    for (const l of looks) {
+      const id = `army|${l.join()}|${this.stageKey(s)}`;
+      if (this.prep.done.has(id)) continue;
+      box.add(new UnitModel(l[0], l[1], l[2], 0, 0, l[3]).root);
+      this.prep.done.add(id);
+      yield;
     }
   }
 
@@ -859,6 +989,11 @@ export class Engine {
 
   /** Порция подготовки между кадрами (зовёт main перед кадром — в лобби и в игре). */
   prepare(st: ClientState) {
+    // Игра окончена — впереди меню: его остров к логову уже освобождён, собираем снова, пока игрок смотрит итоги
+    if (st.phase === 'gameover' && this.prepOn) {
+      if (!this.prep.key && !this.islands.has(MENU_SEED)) this.prep.start('menu', this.prepMenu());
+      return this.prep.run(4);
+    }
     const want = this.wanted(st);
     if (!want.length || !this.prepOn || !st.myId) return;
     this.seed = st.seed;
@@ -880,6 +1015,10 @@ export class Engine {
         break;
       }
       if (calm) mobs();
+      if (!this.prep.key && st.phase === 'siege_prep' && this.siegeStage) {
+        const looks = this.armyLooks(st);
+        if (looks.some((l) => !this.prep.done.has(`army|${l.join()}|${this.stageKey(this.siegeStage!)}`))) this.prep.start('army', this.prepArmy(this.siegeStage, looks));
+      }
       // Призыватель скоро выберет путь: волка духов лепим заранее, а не в миг показа карточек
       const gh = `ghost|${this.quality}`;
       if (!this.prep.key && calm && st.round >= PATH_ROUND - 3 && !this.prep.done.has(gh) && [...st.players.values()].some((p) => p.c === 'summoner')) this.prep.start(gh, spectralAhead('hunt'));
@@ -913,6 +1052,7 @@ export class Engine {
     // Сцена понадобилась раньше, чем её закончили готовить
     if (stage !== this.stage && this.prep.key === this.stageKey(stage)) this.prep.cancel();
     this.setStage(stage);
+    if (prevStage !== stage) this.trimStages(st);
     const townish = st.phase === 'town' || st.phase === 'siege_prep';
     if (townish && prevStage !== this.stage) {
       this.townT = this.pickK = 0;

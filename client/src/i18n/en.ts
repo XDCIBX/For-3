@@ -109,7 +109,6 @@ export const en: UiDict = {
   'save.now': '💾 Save game',
   'save.done': '✔ Saved: {place}',
   'save.fail': 'Could not save: storage is blocked or full',
-  'save.autoDone': '💾 Game saved',
 
   // Экран пробуждения сервера
   'wake.connect': 'Connecting to the server…',
@@ -198,6 +197,11 @@ export const en: UiDict = {
   'tavern.soldOut': 'Sold out! 🍺',
   'tavern.only': 'Only: {cls}',
   'tavern.sellOld': 'Old item sells for {n}',
+  'swap.title': 'Swap it for a lower-rarity item?',
+  'swap.now': 'Now',
+  'swap.new': 'After',
+  'swap.keep': 'Keep mine',
+  'swap.ok': 'Replace',
   'lobby.diff': 'Difficulty',
   'lobby.diffHost': 'chosen by the host',
   'lobby.saved': 'Saved game · wave {n}',

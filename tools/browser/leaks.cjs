@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
   b.on('disconnected', () => console.log('браузер закрылся'));
   p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   const tap = (s) => p.waitForSelector(s, { state: 'attached' }).then(() => p.evaluate((q) => document.querySelector(q)?.click(), s)); // без ожидания «неподвижности»: кадры на swiftshader медленные
-  await p.goto(`http://localhost:5173/?round=${from}`, { waitUntil: 'domcontentloaded' });
+  await p.goto(`http://localhost:${process.env.PORT ?? 5173}/?round=${from}`, { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
   await p.evaluate(() => {
     const T = window.__THREE;

@@ -81,8 +81,8 @@ export function charLayer(tex: THREE.Texture | null | undefined): number {
   if (known !== undefined) return known;
   let a = a0;
   if (count >= cap) {
-    // Места нет — массив вдвое больше, старые слои переносятся
-    cap *= 2;
+    // Места нет — массив больше на 16 слоёв, старые переносятся. Не вдвое: пустые слои — это десятки мегабайт
+    cap += 16;
     const bigger = blank(cap);
     (bigger.map.image.data as Uint8Array).set(a.map.image.data as Uint8Array);
     (bigger.norm.image.data as Uint8Array).set(a.norm.image.data as Uint8Array);
@@ -108,11 +108,24 @@ export function charLayer(tex: THREE.Texture | null | undefined): number {
   }
   else (a.norm.image.data as Uint8Array).copyWithin(i * BYTES, 0, BYTES);
   for (const t of [a.map, a.norm]) {
-    // Массив уже в видеопамяти — догружаем только новый слой, а не все 16 МБ заново
+    // Массив уже в видеопамяти — догружаем только новый слой, а не весь массив заново
     if (t.userData.uploaded) t.addLayerUpdate(i);
     t.needsUpdate = true;
   }
   return i;
+}
+
+let solo = false;
+/** Сейчас собирается модель для второго рендера (иконки, портреты): её формы не делим с игрой — видеопамять у них разная. */
+export const atlasSolo = () => solo;
+/** Собрать и отрисовать модель вторым рендером. */
+export function forSecondRenderer<T>(make: () => T): T {
+  solo = true;
+  try {
+    return make();
+  } finally {
+    solo = false;
+  }
 }
 
 /** Сколько слоёв какого массива уже видел второй рендер (иконки лавки, портреты). */
@@ -143,6 +156,7 @@ export function withSecondRenderer(draw: () => void) {
 
 /** Сколько слоёв занято (для проверки). */
 export const charLayers = () => ({ count, cap });
+if (import.meta.env.DEV) (globalThis as unknown as { __layers: typeof charLayers }).__layers = charLayers;
 
 /** Смена качества графики: та же анизотропная фильтрация, что у остальных текстур. */
 export function setCharAnisotropy(n: number) {
@@ -165,9 +179,9 @@ export function patchCharShader(sh: { uniforms: Record<string, unknown>; vertexS
   sh.uniforms.charMap = CHAR_MAP;
   sh.uniforms.charNorm = CHAR_NORM;
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float layer;\nattribute vec4 glow;\nvarying float vLayer;\nvarying vec3 vGlow;')
+    .replace('#include <common>', '#include <common>\nattribute vec4 glow;\nvarying float vLayer;\nvarying vec3 vGlow;')
     // Свечение детали — в вершинах (bake.ts). Нет светящихся деталей — нет и атрибута: он читается как (0, 0, 0, 1)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLayer = layer;\nvGlow = glow.rgb * (glow.a * ${GLOW_MAX.toFixed(1)});`);
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLayer = pbr.z * 255.0;\nvGlow = glow.rgb * (glow.a * ${GLOW_MAX.toFixed(1)});`);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vLayer;\nvarying vec3 vGlow;\nuniform mediump sampler2DArray charMap;\nuniform mediump sampler2DArray charNorm;')
     .replace('#include <map_fragment>', 'diffuseColor *= texture(charMap, vec3(vMapUv, floor(vLayer + 0.5)));\nvec3 charN = texture(charNorm, vec3(vNormalMapUv, floor(vLayer + 0.5))).xyz * 2.0 - 1.0;')

@@ -187,7 +187,7 @@ export class IslandStage implements Stage {
     this.paths = this.open ? (world.cities ?? []).map(roadPoints) : world.spawns.map(pathPoints);
     this.roadHalf = this.open ? 1.25 : 0.95;
     yield* this.buildGround();
-    this.buildRoads();
+    yield* this.buildRoads();
     yield;
 
     const rng = new Rng(world.seed + 77);
@@ -239,7 +239,8 @@ export class IslandStage implements Stage {
     }
     // Города героев — у каждого своё поселение со всеми улучшениями (дома ставит setCities)
     for (const o of this.cityObs) {
-      const c = new CityModel({ structures: true, army: true, outerRoad: false }, true);
+      const c = new CityModel({ structures: true, army: true, outerRoad: false }, true, true);
+      yield* c.baseSteps();
       c.root.position.set(o.x, 0, o.z);
       c.root.rotation.y = o.rot;
       this.scene.add(c.root);
@@ -478,10 +479,11 @@ export class IslandStage implements Stage {
   }
 
   /** Дороги и тропы — ленты с фактурой поверх земли; у костра — вытоптанная поляна; у ворот городов — мостовая. */
-  private buildRoads() {
+  private *buildRoads(): Generator<void> {
     const half = this.roadHalf;
     const mat = trackMat(trackTex(this.open ? 'road' : 'trail'));
     for (const p of this.paths) {
+      yield;
       const curve = new THREE.CatmullRomCurve3(p.map((q) => new THREE.Vector3(q.x, 0, q.z)), false, 'centripetal');
       // У перекрёстка лента растворяется в поляне, у портала острова — в порченой земле
       // В открытом мире грунт уходит под мостовую у ворот и там растворяется
@@ -490,6 +492,7 @@ export class IslandStage implements Stage {
       if (rib) this.scene.add(rib);
       if (this.open) this.buildCobble(curve);
     }
+    yield;
     // Вытоптанная поляна у костра
     this.scene.add(dirtPatch(4.2, 0.021));
   }
@@ -949,7 +952,7 @@ export class IslandStage implements Stage {
       else if (kind === 'direwolf') this.wolfDen(g, rng);
       else if (kind === 'boar') this.boarWallow(g, rng);
       else if (kind === 'ogre') this.ogreLair(g, rng);
-      else if (kind === 'treant') this.treantGrove(g, rng);
+      else if (kind === 'treant') yield* this.treantGrove(g, rng);
       g.traverse((o) => ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
       // Вещи лагеря не ложатся на дорогу (лагерь может стоять у обочины)
       g.updateMatrixWorld(true);
@@ -1172,7 +1175,7 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
   }
 
   /** Роща древня: кольцо замшелых камней, огромные корни, светящиеся грибы. */
-  private treantGrove(g: THREE.Group, rng: Rng) {
+  private *treantGrove(g: THREE.Group, rng: Rng): Generator<void> {
     // Круг менгиров; один повалился
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2;
@@ -1180,6 +1183,7 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
       st.position.set(Math.sin(a) * 6.6, 0, Math.cos(a) * 6.6);
       st.rotation.set(rng.range(-0.06, 0.06), a, i === 4 ? 0.42 : rng.range(-0.08, 0.08));
       g.add(st);
+      yield;
     }
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.3;
@@ -1188,6 +1192,7 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
       g.add(part(tube(`root${i}`, [P(1.0, -0.3, -0.1), P(1.7, 0.2, 0), P(2.5, 0.4, 0.06), P(3.4, 0.2, 0.2), P(4.6, -0.12, 0.3)], 0.27, 0.07, 9, 26), 0x6e543e, { map: barkTex(), outline: false }));
       g.add(part(tube(`rootb${i}`, [P(2.4, 0.3, 0.05), P(2.9, 0.28, -0.12), P(3.5, 0.1, -0.24), P(4.0, -0.1, -0.27)], 0.13, 0.04, 7, 14), 0x644a36, { map: barkTex(), outline: false }));
       g.add(part(boulderGeo(10 + i, true), 0x7e8076, { pos: P(1.9, 0.02, 0.32), rot: [0, i * 1.4, 0], scale: [0.34, 0.22, 0.28], map: rockTex(), vertexColors: true, outline: false }));
+      yield;
     }
     // Светящиеся грибы семейками вдоль корней
     g.add(glowShrooms(Array.from({ length: 18 }, (_, i): [number, number, number, number, number] => {
@@ -1396,25 +1401,29 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
     yield;
     yield* bakeStaticSteps(g, 40, true);
     // --- Живое: хозяин за работой, куры
+    yield;
     const life = new THREE.Group();
     life.position.set(f.x, 0, f.z);
     life.rotation.y = f.rot;
     life.userData.dynamic = true;
     const job = (['hoe', 'water', 'chop'] as const)[f.job % 3];
+    // По два облика на занятие: одинаковые крестьяне делят одну форму в памяти (каждая — пара мегабайт)
+    const v = (a: number, b: number) => (Math.floor(idx / 3) % 2 ? b : a);
     let man: PeasantModel;
     if (job === 'hoe') {
-      man = new PeasantModel('hoe', 0.2 + ((idx * 0.37) % 0.8));
+      man = new PeasantModel('hoe', v(0.2, 0.9));
       man.root.position.set(0.3, 0, -0.35);
       man.root.rotation.y = Math.PI;
     } else if (job === 'chop') {
-      man = new PeasantModel('chop', 0.15 + ((idx * 0.29) % 0.8));
+      man = new PeasantModel('chop', v(0.7, 0.3));
       man.root.position.set(-5.3, 0, 2.35);
       man.root.rotation.y = Math.PI;
-    } else man = new PeasantModel('water', 0.6 + ((idx * 0.21) % 0.4), [W.x + 0.75, W.z - 0.45, gx0 - 0.55, -1.6]);
+    } else man = new PeasantModel('water', v(0.6, 0.7), [W.x + 0.75, W.z - 0.45, gx0 - 0.55, -1.6]);
     life.add(man.root);
     this.farmFolk.push({ m: man, x: f.x, z: f.z });
     if (fine()) {
       for (let i = 0; i < 3; i++) {
+        yield;
         const hen = new ChickenModel(-1.6, 0.6, 1.3, (idx * 3 + i) * 0.173);
         life.add(hen.root);
         this.farmFolk.push({ m: hen, x: f.x, z: f.z });

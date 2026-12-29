@@ -109,7 +109,6 @@ export const fr: UiDict = {
   'save.now': '💾 Sauvegarder',
   'save.done': '✔ Sauvegardé : {place}',
   'save.fail': 'Sauvegarde impossible : stockage bloqué ou plein',
-  'save.autoDone': '💾 Partie sauvegardée',
 
   // Экран пробуждения сервера
   'wake.connect': 'Connexion au serveur…',
@@ -198,6 +197,11 @@ export const fr: UiDict = {
   'tavern.soldOut': 'Tout est vendu ! 🍺',
   'tavern.only': 'Seulement : {cls}',
   'tavern.sellOld': 'L’ancien se revend {n}',
+  'swap.title': 'Remplacer par un objet moins rare ?',
+  'swap.now': 'Actuel',
+  'swap.new': 'Nouveau',
+  'swap.keep': 'Garder',
+  'swap.ok': 'Remplacer',
   'lobby.diff': 'Difficulté',
   'lobby.diffHost': 'choisie par l’hôte',
   'lobby.saved': 'Partie sauvegardée · vague {n}',

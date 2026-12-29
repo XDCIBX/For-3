@@ -115,8 +115,8 @@ function withPbrAttr(m: THREE.MeshStandardMaterial, rim: boolean) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.rimK = rim ? CHAR_RIM : { value: 0 };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 pbr;\nvarying vec2 vPbr;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr.xy;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPbr;\nuniform float rimK;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPbr.x;')

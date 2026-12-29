@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { releaseFlow } from './flow';
 import { addOutline, charMat, isCommon, toon } from './toon';
-import { charLayer, GLOW_MAX } from './charAtlas';
+import { atlasSolo, charLayer, GLOW_MAX } from './charAtlas';
 import { creases, openness, weather } from './shade';
 
 /**
@@ -75,6 +75,26 @@ export function releaseBaked(root: THREE.Object3D) {
   });
   // Текстура матриц костей скелета живёт в видеопамяти — освобождаем вместе со склейкой
   for (const sk of skeletons) sk.dispose();
+}
+
+/**
+ * Копии вершин в памяти страницы нужны только до загрузки в видеопамять. Раньше каждая склейка лежала дважды, и к логову
+ * и открытому миру набиралось больше гигабайта — телефон закрывал игру. Теперь копия отпускается сразу после загрузки.
+ * Потерянный видеоконтекст поэтому не восстановить на месте: игра сохраняет место и перезагружается (platform/lifeline.ts).
+ * Инструментам, которые читают вершины, копии нужны: страницы dev/ и адрес с `?keep` их оставляют (`?slim` в dev/ — отпустить).
+ */
+export const SLIM = { on: !(import.meta.env.DEV && (location.pathname.includes('/dev/') ? !location.search.includes('slim') : /[?&]keep/.test(location.search))) };
+function drop(this: THREE.BufferAttribute) {
+  (this as { array: unknown }).array = NONE;
+}
+const NONE = new Uint8Array(0);
+
+/** Отпустить копию вершин после загрузки. Только для форм, чьи вершины больше никто не читает и не меняет. */
+export function slim<T extends THREE.BufferGeometry>(g: T): T {
+  if (!SLIM.on || atlasSolo()) return g;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  for (const a of [...Object.values(g.attributes), g.index]) if (a && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) (a as THREE.BufferAttribute).onUpload(drop);
+  return g;
 }
 const tmp = new THREE.Matrix4();
 const tmpColor = new THREE.Color();
@@ -314,7 +334,7 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
       return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${shines(mt) ? `${mt.emissive.getHexString()}*${mt.emissiveIntensity}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
-    .join('|') + (withUv ? 'uv' : '') + (char ? (worn ? 'worn' : 'char') : '') + (parts[0]?.bone !== undefined ? 'skin' : '');
+    .join('|') + (withUv ? 'uv' : '') + (char ? (worn ? 'worn' : 'char') : '') + (parts[0]?.bone !== undefined ? 'skin' : '') + (atlasSolo() ? 'solo' : '');
   let g = geoCache.get(key);
   if (g) return acquire(g);
   // Все детали пишутся сразу в общие массивы: без копии и промежуточной геометрии на каждую деталь.
@@ -478,21 +498,72 @@ function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = fals
   }
   g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute('normal', packNormals(nrm));
   if (uvs) g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('pbr', new THREE.BufferAttribute(pbr, 2));
-  if (layer) g.setAttribute('layer', new THREE.BufferAttribute(layer, 1));
+  g.setAttribute('color', packColors(col));
+  g.setAttribute('pbr', packSurface(pbr, layer));
   if (glow) g.setAttribute('glow', new THREE.BufferAttribute(glow, 4, true));
   if (si && sw) {
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-    g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    const wide = parts.some((p) => (p.bone ?? 0) > 255 || [p.chain?.bones, p.cling?.bones, p.rig].some((l) => l?.some((b) => b > 255)));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(wide ? si : new Uint8Array(si), 4));
+    g.setAttribute('skinWeight', packWeights(sw));
   }
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
+  slim(g);
   geoCache.set(key, g);
   keyOf.set(g, key);
   return acquire(g);
+}
+
+// Плотная запись вершин: 44 байта вместо 80 у персонажа, 36 вместо 56 у декораций. На глаз разницы нет: нормаль — 16 бит на
+// ось, цвет — половинная точность. У каждого атрибута размер кратен четырём байтам: иначе видеодрайвер iPhone держит ещё и свою копию.
+
+function packNormals(n: Float32Array): THREE.BufferAttribute {
+  const V = n.length / 3;
+  const out = new Int16Array(V * 4);
+  for (let i = 0, j = 0, k = 0; i < V; i++, j += 3, k += 4) for (let c = 0; c < 3; c++) out[k + c] = Math.round(n[j + c] * 32767);
+  return new THREE.BufferAttribute(out, 4, true);
+}
+
+function packColors(c: Float32Array): THREE.BufferAttribute {
+  const V = c.length / 3;
+  const out = new Uint16Array(V * 4);
+  const one = THREE.DataUtils.toHalfFloat(1);
+  for (let i = 0, j = 0, k = 0; i < V; i++, j += 3, k += 4) {
+    for (let e = 0; e < 3; e++) out[k + e] = THREE.DataUtils.toHalfFloat(c[j + e]);
+    out[k + 3] = one;
+  }
+  return new THREE.Float16BufferAttribute(out, 4);
+}
+
+/** Шероховатость, металличность и слой фактуры — по байту. */
+function packSurface(p: Float32Array, layer: Float32Array | null): THREE.BufferAttribute {
+  const V = p.length / 2;
+  const out = new Uint8Array(V * 4);
+  for (let i = 0; i < V; i++) {
+    out[i * 4] = Math.round(Math.min(1, Math.max(0, p[i * 2])) * 255);
+    out[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, p[i * 2 + 1])) * 255);
+    if (layer) out[i * 4 + 2] = layer[i];
+  }
+  return new THREE.BufferAttribute(out, 4, true);
+}
+
+/** Веса костей — по байту, в сумме ровно 255: иначе вершины на долю процента стягивались бы к началу координат. */
+function packWeights(w: Float32Array): THREE.BufferAttribute {
+  const out = new Uint8Array(w.length);
+  for (let k = 0; k < w.length; k += 4) {
+    const sum = w[k] + w[k + 1] + w[k + 2] + w[k + 3] || 1;
+    let left = 255;
+    let top = 0;
+    for (let c = 0; c < 4; c++) {
+      out[k + c] = Math.round((w[k + c] / sum) * 255);
+      left -= out[k + c];
+      if (w[k + c] > w[k + top]) top = c;
+    }
+    out[k + top] += left;
+  }
+  return new THREE.BufferAttribute(out, 4, true);
 }
 
 /** Затенение тесных мест, пыль у земли и живая неровность цвета у собранного персонажа. */

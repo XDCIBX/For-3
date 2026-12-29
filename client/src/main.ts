@@ -52,6 +52,7 @@ import { Hud } from './ui/hud';
 import { LobbyScreen, menuScreen, settingsModal } from './ui/menu';
 import { placeOf, savesModal } from './ui/saves';
 import { dropAuto, listSaves, putSave, rewindAuto, type SaveEntry } from './saves';
+import { brokenRun, guardContext, markRun } from './platform/lifeline';
 import { TavernUi } from './ui/tavern';
 import { TownUi, townCurtain } from './ui/town';
 import { PerkUi, preparePaths } from './ui/perks';
@@ -70,6 +71,8 @@ import { clearSession, loadSession, loadSettings, saveSession, saveSettings, typ
 
 /** Последний выбранный в лобби класс — для кнопки проверки эндгейма. */
 const LAST_CLS_KEY = 'w25-last-class';
+/** Как часто запоминать место идущей одиночной игры, мс. */
+const PLACE_EVERY = 20_000;
 
 /** Заставка волны с боссом: ключ текста и цвет. */
 const BOSS_BANNER: Record<number, [string, string]> = { 4: ['spider', '#c58aff'], 9: ['necro', '#6dff9a'], 14: ['twins', '#ffd561'], 19: ['trolls', '#ff7a4a'] };
@@ -160,7 +163,7 @@ class App {
     // Esc или P — пауза (хост) / меню (остальные)
     window.addEventListener('keydown', (e) => {
       if (this.screen !== 'game' || e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (e.code === 'Escape' && (this.shopUi || (this.townUi && this.st.phase === 'world'))) return this.closeWorldUi();
+      if (e.code === 'Escape' && !this.ui.querySelector('.modal') && (this.shopUi || (this.townUi && this.st.phase === 'world'))) return this.closeWorldUi();
       if (e.code !== 'Escape' && e.code !== 'KeyP') return;
       if (e.code === 'Escape' && this.ui.querySelector('.modal')) this.ui.querySelector('.modal')?.remove();
       else this.togglePause();
@@ -173,7 +176,11 @@ class App {
       // Свёрнутую игру телефон может закрыть — запоминаем место
       if (document.hidden) this.keepPlace();
     });
-    window.addEventListener('pagehide', () => this.keepPlace());
+    window.addEventListener('pagehide', () => {
+      this.keepPlace();
+      markRun(null, true);
+    });
+    guardContext(this.engine.renderer.domElement, () => this.keepPlace());
     if (import.meta.env.DEV) {
       (window as unknown as { __app: App; __shared: typeof Shared }).__app = this;
       (window as unknown as { __shared: typeof Shared }).__shared = Shared;
@@ -198,7 +205,11 @@ class App {
     void this.initSteam();
     // Попытка вернуться в игру после перезагрузки страницы
     const sess = loadSession();
+    // Одиночную игру оборвал вылет — возвращаемся на то же место (на паузе), а не в меню
+    const run = brokenRun();
+    const e = run && listSaves().find((x) => x.auto && x.s.id === run);
     if (sess) void this.rejoin(sess.code, sess.token, true);
+    else if (e) this.resumeSave(e, false);
   }
 
   private native() {
@@ -650,18 +661,22 @@ class App {
     const me = this.st.me?.c;
     if (this.screen !== 'game' || this.st.phase === 'gameover' || !me) return;
     const s = this.nowSave();
-    if (s && (asked || s.rd > 1 || s.at === 'done')) putSave(s, me, false, true);
+    if (!s || !(asked || s.rd > 1 || s.at === 'done')) return;
+    this.placeAt = performance.now();
+    if (putSave(s, me, false, true)) markRun(s.id);
   }
 
-  /** Контрольная точка от игры: конец волны (говорим игроку), начало волны, сборы к осадам. */
+  /** Когда в последний раз запомнили место одиночной игры. */
+  private placeAt = 0;
+
+  /** Контрольная точка от игры: конец волны, начало волны, сборы к осадам. Сохраняем молча — игрока не отвлекаем. */
   private onSave(s: Save) {
     const again = this.point?.id === s.id && this.point.at === s.at && this.point.rd === s.rd;
     this.point = s;
     // Герой в снимке может быть ещё не известен (только вошли) — берём по имени сохранения
     const me = this.st.me?.c ?? s.H.find((h) => !h.b)?.c;
     if (!me || again || (s.rd === 1 && s.at === 'start')) return;
-    const ok = putSave(s, me, !this.conn?.local, true);
-    if (s.at === 'done' && ok) window.setTimeout(() => this.hud?.toast(t('save.autoDone'), 'good'), 1200);
+    if (putSave(s, me, !this.conn?.local, true) && this.conn?.local) markRun(s.id);
   }
 
   private attach(c: Connection) {
@@ -689,6 +704,7 @@ class App {
   /** asked — выход из идущей игры по кнопке: место сохраняется. */
   private leave(asked = false) {
     this.keepPlace(asked);
+    markRun(null);
     this.point = null;
     this.conn?.close();
     this.conn = null;
@@ -887,6 +903,7 @@ class App {
           steam.achieve('DRAGON_SLAYER');
         } else sfx.defeat();
         clearSession();
+        markRun(null);
         // Победа — продолжать нечего; отряд погиб — остаётся начало этой волны
         if (this.point) {
           if (st.result?.win) dropAuto(this.point.id);
@@ -1458,6 +1475,11 @@ class App {
       this.updatePlaza();
       this.townUi?.update(this.st);
       this.shopUi?.update(this.st);
+    }
+    // Место одиночной игры запоминаем и по ходу: если телефон закроет страницу, пропадёт не больше PLACE_EVERY
+    if (this.conn?.local && !paused && t - this.placeAt > PLACE_EVERY) {
+      this.placeAt = t;
+      this.keepPlace();
     }
     // На паузе картинка не меняется: последний кадр остаётся на экране, перерисовываем изредка — на случай покупок,
     // смены настроек и размера окна. Экран и так держит кадр, а видеокарта отдыхает.

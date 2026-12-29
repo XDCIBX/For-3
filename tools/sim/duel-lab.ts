@@ -12,7 +12,7 @@ import { COMPANION_OF, computeStats, ITEM_TEMPLATES, makeItem, RARITY, SKILL_POW
 import { PATHS, PATH_IDS, PATH_ROUND, PERK_BY_ID, rollPerks, type PathId } from '../../shared/src/data/perks';
 import { Rng } from '../../shared/src/rng';
 import { BUILDS } from './duel-sets';
-import type { Shape } from './duel-gear';
+import type { Own, Shape } from './duel-gear';
 
 /** Боец: путь или (до 10-й волны) просто класс. */
 export type Spec = PathId | HeroClass;
@@ -33,6 +33,9 @@ export interface Fighter {
 let shapes: Record<string, Shape[]> | null = null;
 export const gearShapes = (): Record<string, Shape[]> => (shapes ??= JSON.parse(readFileSync(new URL('./duel-gear.json', 'file://' + process.argv[1]).pathname, 'utf8')));
 
+/** Какие вещи берёт класс в настоящих играх. */
+const gearOwn = (): Own => (gearShapes() as unknown as { own: Own }).own;
+
 /** Сила «живых» вещей волны — в тех же единицах, что gearLevel в balance.ts. */
 export function liveLevel(round: number): number {
   const sum = Object.entries(SKILL_POWER).reduce((q, [k, v]) => (k === 'companion' ? q : q + v), 0);
@@ -40,13 +43,19 @@ export function liveLevel(round: number): number {
   return a.reduce((q, x) => q + Object.entries(x.gear).reduce((w, [slot, [rar, at]]) => w + SKILL_POWER[slot as keyof typeof SKILL_POWER] * RARITY[rar].mult * (1 + 0.14 * (at - 1)), 0), 0) / a.length / sum;
 }
 
-/** Одеть героя по образцу: места, редкости и волны покупки — из игры, сами вещи — из подходящего комплекта или случайные. */
+/** Одеть героя по образцу: места, редкости и волны покупки — из игры, сами вещи — какие берёт этот класс, из подходящего комплекта или случайные. */
 function dressLive(p: Player, s: Spec, sh: Shape, rng: Rng) {
   const build = BUILDS[s][rng.int(0, BUILDS[s].length - 1)];
   for (const [slot, [rarity, at]] of Object.entries(sh.gear)) {
     if (slot === 'companion') { p.equip.companion = makeItem(COMPANION_OF[p.cls], 'relic', at, rng); continue; }
     const own = build.map((id) => TEMPLATE_BY_ID[id]).find((t) => t.slot === slot);
-    const tpl = own && rng.next() < 0.4 ? own : rng.pick(ITEM_TEMPLATES.filter((t) => t.slot === slot && !t.only && (!t.cls || t.cls === p.cls)));
+    const worn = gearOwn()[p.cls]?.[slot];
+    let tpl;
+    if (worn && rng.next() < 0.6) {
+      let x = rng.next() * Object.values(worn).reduce((q, n) => q + n, 0);
+      for (const [id, n] of Object.entries(worn)) if ((x -= n) <= 0) { tpl = TEMPLATE_BY_ID[id]; break; }
+    }
+    tpl ??= own && rng.next() < 0.4 ? own : rng.pick(ITEM_TEMPLATES.filter((t) => t.slot === slot && !t.only && (!t.cls || t.cls === p.cls)));
     p.equip[tpl.slot] = makeItem(tpl, rarity, at, rng);
   }
 }

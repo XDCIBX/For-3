@@ -109,7 +109,6 @@ export const it: UiDict = {
   'save.now': '💾 Salva partita',
   'save.done': '✔ Salvato: {place}',
   'save.fail': 'Salvataggio non riuscito: memoria bloccata o piena',
-  'save.autoDone': '💾 Partita salvata',
 
   // Экран пробуждения сервера
   'wake.connect': 'Connessione al server…',
@@ -198,6 +197,11 @@ export const it: UiDict = {
   'tavern.soldOut': 'Tutto esaurito! 🍺',
   'tavern.only': 'Solo: {cls}',
   'tavern.sellOld': 'Il vecchio si vende per {n}',
+  'swap.title': 'Sostituire con un oggetto meno raro?',
+  'swap.now': 'Ora',
+  'swap.new': 'Dopo',
+  'swap.keep': 'Tieni il mio',
+  'swap.ok': 'Sostituisci',
   'lobby.diff': 'Difficoltà',
   'lobby.diffHost': 'la sceglie l’host',
   'lobby.saved': 'Partita salvata · ondata {n}',

@@ -36,7 +36,7 @@ const CAMS = {
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
-  await p.goto('http://localhost:5173/?shots=1', { waitUntil: 'domcontentloaded' });
+  await p.goto('http://localhost:5173/?shots=1&keep=1', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#solo');
   await p.click('#solo'); await p.waitForTimeout(1200);
   await p.click('#ready'); await p.waitForTimeout(300); await p.click('#start');

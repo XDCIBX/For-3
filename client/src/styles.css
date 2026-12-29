@@ -1512,6 +1512,62 @@ input.field:focus {
   -webkit-text-stroke: 2px var(--ink);
   paint-order: stroke fill;
 }
+/* Вопрос в лавке: «заменить на вещь ниже редкостью?» */
+.modal.swap { z-index: 20; animation: swap-in 0.16s ease-out; }
+@keyframes swap-in { from { opacity: 0; } }
+.modal.swap .panel { width: min(470px, 94vw); gap: 8px; padding: 14px; }
+.modal.swap h2 { font-size: 20px; line-height: 1.15; }
+.sw-pair { display: flex; align-items: stretch; gap: 8px; }
+.sw-arrow { align-self: center; flex: none; font-size: 24px; color: #fff; opacity: 0.75; }
+.sw-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 66px 1fr;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  padding: 7px;
+  border-radius: 14px;
+  border: 3px solid var(--ink);
+  background: linear-gradient(180deg, #fff8ec, #f0e0c0);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 3px var(--rc);
+}
+.sw-item .ii {
+  grid-row: 1 / 4;
+  width: 66px;
+  height: 66px;
+  border-radius: 12px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--rc) 45%, #fff), color-mix(in srgb, var(--rc) 65%, #3a2856));
+  border: 2px solid var(--ink);
+  padding: 2px;
+}
+.sw-item .ii > * { width: 100%; height: 100%; object-fit: contain; }
+.sw-item .sw-l { grid-column: 2; grid-row: 1; font-size: 11px; font-weight: 800; opacity: 0.65; }
+.sw-item .sw-r {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--ink);
+  font-size: 9px;
+  font-weight: 900;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--rc) 78%, #fff);
+}
+.sw-item .sw-n { grid-column: 2; grid-row: 3; align-self: start; margin-top: 3px; font-size: 13px; font-weight: 800; line-height: 1.12; overflow-wrap: anywhere; }
+.sw-diff { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; font-size: 12px; font-weight: 700; }
+.sw-diff span { padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.1); }
+.sw-diff .up b { color: #7fe48e; }
+.sw-diff .down b { color: #ff8d7d; }
+.sw-btns { display: flex; gap: 10px; }
+.sw-btns .btn { flex: 1 1 0; min-width: 0; }
 .pause-ov {
   display: flex;
   align-items: center;

@@ -109,7 +109,6 @@ export const de: UiDict = {
   'save.now': '💾 Spiel speichern',
   'save.done': '✔ Gespeichert: {place}',
   'save.fail': 'Speichern nicht möglich: Speicher gesperrt oder voll',
-  'save.autoDone': '💾 Spiel gespeichert',
 
   // Экран пробуждения сервера
   'wake.connect': 'Verbindung zum Server…',
@@ -198,6 +197,11 @@ export const de: UiDict = {
   'tavern.soldOut': 'Ausverkauft! 🍺',
   'tavern.only': 'Nur: {cls}',
   'tavern.sellOld': 'Altes wird für {n} verkauft',
+  'swap.title': 'Gegen ein Teil geringerer Seltenheit tauschen?',
+  'swap.now': 'Jetzt',
+  'swap.new': 'Danach',
+  'swap.keep': 'Behalten',
+  'swap.ok': 'Ersetzen',
   'lobby.diff': 'Schwierigkeit',
   'lobby.diffHost': 'wählt der Gastgeber',
   'lobby.saved': 'Gespeichertes Spiel · Welle {n}',

@@ -29,6 +29,11 @@ export class StagePrep {
     this.done.clear();
   }
 
+  /** Сцену освободили: понадобится снова — готовить заново (и её, и умения для неё). */
+  forget(stage: string) {
+    for (const k of [...this.done]) if (k.endsWith(stage)) this.done.delete(k);
+  }
+
   /** Поработать не дольше budget мс (хотя бы один шаг). */
   run(budget: number) {
     if (!this.job) return;

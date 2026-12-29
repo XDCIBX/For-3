@@ -109,7 +109,6 @@ export const es: UiDict = {
   'save.now': '💾 Guardar partida',
   'save.done': '✔ Guardado: {place}',
   'save.fail': 'No se pudo guardar: el almacenamiento está bloqueado o lleno',
-  'save.autoDone': '💾 Partida guardada',
 
   // Экран пробуждения сервера
   'wake.connect': 'Conectando con el servidor…',
@@ -198,6 +197,11 @@ export const es: UiDict = {
   'tavern.soldOut': '¡Agotado! 🍺',
   'tavern.only': 'Solo: {cls}',
   'tavern.sellOld': 'El anterior se vende por {n}',
+  'swap.title': '¿Cambiarlo por un objeto de menor rareza?',
+  'swap.now': 'Ahora',
+  'swap.new': 'Después',
+  'swap.keep': 'Conservar',
+  'swap.ok': 'Cambiar',
   'lobby.diff': 'Dificultad',
   'lobby.diffHost': 'la elige el anfitrión',
   'lobby.saved': 'Partida guardada · oleada {n}',

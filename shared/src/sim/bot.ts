@@ -1,5 +1,4 @@
 import { CLASSES } from '../data/classes';
-import { itemScore } from '../data/items';
 import { BUILDINGS, BUILDING_DEFS, upgradeCost, type BuildingId } from '../data/town';
 import type { Game, Player, Target } from './game';
 import { isCombatPhase } from './game';
@@ -7,6 +6,7 @@ import { PLAYER_RADIUS, REVIVE_R } from '../constants';
 import { PATHS, PERK_BY_ID } from '../data/perks';
 import { has } from './perks';
 import { navigate, newNav } from '../path';
+import { pickPurchase } from './botShop';
 import { siegePlan, type SiegePlan } from './siegeBot';
 
 /** Порядок домов для ботов при равной цене. */
@@ -136,13 +136,10 @@ export function updateBot(g: Game, p: Player, dt: number) {
   if (g.phase === 'tavern') {
     p.ai.tavernT -= dt;
     if (p.ai.tavernT > 0 || p.ready) return;
-    // Покупаем лучшее доступное улучшение
-    const options = g.shop
-      .filter((it) => (!it.cls || it.cls === p.cls) && it.price <= p.gold)
-      .filter((it) => itemScore(it) > itemScore(p.equip[it.slot]) + 2)
-      .sort((a, b) => itemScore(b) - itemScore(a));
-    if (options.length > 0) {
-      g.buy(p, options[0].id);
+    // Самое нужное своему классу и сейчас — по одной вещи, с раздумьем
+    const it = pickPurchase(g, p);
+    if (it) {
+      g.buy(p, it.id);
       p.ai.tavernT = 1 + Math.random() * 2;
     } else p.ready = true;
     return;
@@ -194,6 +191,8 @@ export function updateBot(g: Game, p: Player, dt: number) {
     } else p.ready = true;
     return;
   }
+  // Насколько туго пришлось в этой волне — в таверне бот решит, чего ему не хватает
+  if (g.phase === 'battle') p.ai.low = Math.min(p.ai.low ?? 1, p.alive ? p.hp / p.stats.maxHp : 0);
   if (!p.alive || p.spectator) {
     p.input = { mx: 0, mz: 0 };
     return;

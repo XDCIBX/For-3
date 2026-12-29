@@ -9,7 +9,7 @@ import { CompanionModel } from './companions';
 import { headShape } from './anatomy';
 import { makeEnvironment } from './env';
 import { G, part } from './toon';
-import { withSecondRenderer } from './charAtlas';
+import { forSecondRenderer, withSecondRenderer } from './charAtlas';
 
 /**
  * Иконки предметов для лавки: рендер настоящих 3D-моделей оружия и доспехов
@@ -280,7 +280,7 @@ function pump() {
   if (!cache.has(job.key)) {
     let url: string | null = null;
     try {
-      url = job.make();
+      url = forSecondRenderer(job.make);
     } catch (e) {
       console.warn('icon', job.key, e);
     }

@@ -112,7 +112,7 @@ export interface Player {
   /** Подъём павшего товарищами: 0…1. */
   rv: number;
   /** Внутреннее состояние ИИ ботов. */
-  ai: { think: number; tavernT: number; strafe: number; aimErr: number; nav?: Nav; goal?: { x: number; z: number } | null };
+  ai: { think: number; tavernT: number; strafe: number; aimErr: number; /** Меньшая доля здоровья за волну (0 — погибал). */ low?: number; nav?: Nav; goal?: { x: number; z: number } | null };
 }
 
 export interface Mob {
@@ -897,6 +897,7 @@ export class Game {
 
   private startBattle() {
     const players = this.active().length;
+    for (const p of this.players.values()) p.ai.low = 1;
     this.spawnQueue = roundComposition(this.round, players, this.rng);
     if (this.round >= DRAGON_ROUND) {
       // Финал: дракон просыпается в гнезде

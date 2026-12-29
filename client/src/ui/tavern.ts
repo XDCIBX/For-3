@@ -1,4 +1,4 @@
-import { SHOP_REROLL_COST, SLOTS, computeStats, sellValue, type Item, type StatKey, type Stats } from '@game/shared';
+import { RARITIES, SHOP_REROLL_COST, SLOTS, computeStats, sellValue, type Item, type StatKey, type Stats } from '@game/shared';
 import { className, formatStatL as formatStat, itemName, playerName, rarityName, slotName, statLabel, t } from '../i18n';
 import type { ClientState } from '../net/state';
 import { sfx } from '../audio/sfx';
@@ -29,6 +29,9 @@ export class TavernUi {
   /** Предмет под курсором: показываем, как изменятся статы. */
   private preview: Item | null = null;
   private st: ClientState | null = null;
+  /** Открытый вопрос «заменить на вещь ниже редкостью?» и о каком товаре он. */
+  private swap: { id: string; el: HTMLElement } | null = null;
+  private swapEnd = -1e9;
 
   /** Торговец в городе открытого мира: та же лавка поверх игры, без готовности — кнопка «Закрыть». */
   private merchant: boolean;
@@ -119,6 +122,8 @@ export class TavernUi {
     // Товары
     const box = this.el.querySelector('.items')!;
     const ids = new Set(st.shop.map((i) => i.id));
+    // Вещь из вопроса купил другой (или окно закрыли клавишей) — вопроса больше нет
+    if (this.swap && (!ids.has(this.swap.id) || !this.swap.el.isConnected)) this.closeSwap();
     for (const [id, card] of this.cards) {
       if (!ids.has(id)) {
         this.cards.delete(id);
@@ -242,15 +247,77 @@ export class TavernUi {
       if (this.preview === it) this.setPreview(null);
     });
     onTap(card, () => {
+      // Запоздалый клик от нажатия на кнопку только что закрытого вопроса попадает в карточку под ним
+      if (performance.now() - this.swapEnd < 450) return;
       if (card.classList.contains('cant') || card.classList.contains('wrong')) {
         sfx.hurt();
         card.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 200 });
         return;
       }
-      this.preview = null;
-      this.onBuy(it.id);
+      const cur = this.st?.me?.eq?.[it.slot];
+      // Промах пальцем не должен стоить хорошей вещи: взамен более редкой — только с подтверждением
+      if (cur && RARITIES.indexOf(it.rarity) < RARITIES.indexOf(cur.rarity)) return this.askSwap(it, cur);
+      this.buy(it);
     });
     return card;
+  }
+
+  private buy(it: Item) {
+    this.preview = null;
+    this.onBuy(it.id);
+  }
+
+  /** «Заменить на вещь ниже редкостью?»: что надето, что станет и как изменится герой. */
+  private askSwap(it: Item, cur: Item) {
+    const me = this.st?.me;
+    if (!me?.eq || this.swap) return;
+    const was = computeStats(me.c, me.eq, me.town);
+    const will = computeStats(me.c, { ...me.eq, [it.slot]: it }, me.town);
+    const diff = MAIN_STATS.filter((k) => Math.abs(will[k] - was[k]) > 1e-6)
+      .map((k) => `<span class="${will[k] > was[k] ? 'up' : 'down'}">${statLabel(k)} <b>${formatStat(k, will[k] - was[k])}</b></span>`)
+      .join('');
+    const side = (i: Item, label: string) => `
+      <div class="sw-item r-${i.rarity}">
+        <div class="sw-l">${label}</div>
+        <div class="ii">${itemIcon3d(i.tpl, i.rarity, me.c, itemIcon(i.tpl, i.rarity))}</div>
+        <div class="sw-r">${rarityName(i.rarity)}</div>
+        <div class="sw-n">${esc(itemName(i.tpl, i.rarity))}</div>
+      </div>`;
+    const m = el(`
+      <div class="screen modal swap">
+        <div class="panel">
+          <h2>${t('swap.title')}</h2>
+          <div class="sw-pair">${side(cur, t('swap.now'))}<div class="sw-arrow">➜</div>${side(it, t('swap.new'))}</div>
+          <div class="sw-diff">${diff}</div>
+          <div class="sw-btns">
+            <button class="btn green" data-a="keep">${t('swap.keep')}</button>
+            <button class="btn red" data-a="ok">${t('swap.ok')}</button>
+          </div>
+        </div>
+      </div>`);
+    for (const b of m.querySelectorAll<HTMLElement>('.btn, h2')) fitText(b);
+    // Окно открылось под тем же пальцем: двойное нажатие по карточке не должно нажать и кнопку
+    const born = performance.now();
+    const tap = (sel: string, fn?: () => void) =>
+      onTap($(m, sel), () => {
+        if (performance.now() - born < 350) return;
+        sfx.click();
+        this.closeSwap();
+        fn?.();
+      });
+    tap('[data-a=keep]');
+    tap('[data-a=ok]', () => this.buy(it));
+    m.addEventListener('click', (e) => {
+      if (e.target === m && performance.now() - born > 350) this.closeSwap();
+    });
+    this.swap = { id: it.id, el: m };
+    this.el.appendChild(m);
+  }
+
+  private closeSwap() {
+    if (this.swap) this.swapEnd = performance.now();
+    this.swap?.el.remove();
+    this.swap = null;
   }
 
   private fillCard(card: HTMLElement, it: Item, st: ClientState) {
