@@ -60,7 +60,7 @@ const FLIGHT: Record<string, [number, number]> = {
 /** Чужие удары по земле, из которых соперник в дуэли старается выйти: сперва те, что вот-вот ударят. */
 const DODGE: Record<string, number> = {
   meteor: 1.7, bomb: 1.7, judge: 1.7, rocketfall: 1.3, lavaball: 1.3, minimeteor: 1.3,
-  boulder: 1.6, rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9,
+  boulder: 1.6, rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9, duskfire: 0.9,
 };
 function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
   const out = { x: 0, z: 0 };
@@ -68,8 +68,15 @@ function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
     const w = DODGE[zn.kind];
     // Замечает не каждый: примерно два из трёх
     if (!w || zn.owner === p.id || (zn.id * 7919) % 3 === 0) continue;
-    const ex = p.x - zn.x;
-    const ez = p.z - zn.z;
+    let ex = p.x - zn.x;
+    let ez = p.z - zn.z;
+    if (zn.kind === 'duskfire') {
+      // Дорога огня: в сторону от неё, а не от её начала
+      const [ax, az] = [Math.sin(zn.a ?? 0), Math.cos(zn.a ?? 0)];
+      const along = Math.max(0, Math.min(zn.arc ?? 0, ex * ax + ez * az));
+      ex -= ax * along;
+      ez -= az * along;
+    }
     const d = Math.hypot(ex, ez) || 0.01;
     if (d > zn.r + PLAYER_RADIUS + 0.4) continue;
     const k = melee && w < 1.3 ? w * 0.6 : w;

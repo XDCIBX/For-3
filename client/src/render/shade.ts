@@ -93,9 +93,9 @@ export function* openness(pos: Float32Array, nrm: Float32Array, index: ArrayLike
       }
     }
   };
-  for (let t = 0; t < index.length; t += 45000) {
+  for (let t = 0; t < index.length; t += 18000) {
     if (t) yield;
-    raster(t, Math.min(index.length, t + 45000));
+    raster(t, Math.min(index.length, t + 18000));
   }
   yield;
   // Близкое окружение (щели, складки) и дальнее (между рукой и телом, под юбкой)
@@ -129,9 +129,9 @@ export function* openness(pos: Float32Array, nrm: Float32Array, index: ArrayLike
       out[i] = 1 / (1 + Math.max(0, d - 0.06) * 2.1);
     }
   };
-  for (let i = 0; i < V; i += 16000) {
+  for (let i = 0; i < V; i += 7000) {
     if (i) yield;
-    sample(i, Math.min(V, i + 16000));
+    sample(i, Math.min(V, i + 7000));
   }
   // Больше двух наборов не копим: столько работ разом и бывает (сцена и картинки лавки)
   if (bufs.length < 2) bufs.push(buf);
@@ -147,12 +147,12 @@ export function weather(x: number, y: number, z: number): number {
  * Изгиб поверхности в каждой вершине: больше нуля — ребро, кромка, гребень складки, меньше нуля — ложбина. Единица —
  * заметная кромка. Считается по нормалям соседних вершин: насколько они расходятся на единицу пути.
  */
-export function creases(pos: Float32Array, nrm: Float32Array, index: ArrayLike<number>): Float32Array {
+export function* creases(pos: Float32Array, nrm: Float32Array, index: ArrayLike<number>): Generator<void, Float32Array> {
   const V = pos.length / 3;
   const sum = new Float32Array(V);
   const cnt = new Float32Array(V);
-  for (let t = 0; t < index.length; t += 3)
-    for (let e = 0; e < 3; e++) {
+  const bend = (from: number, to: number) => {
+    for (let t = from; t < to; t += 3) for (let e = 0; e < 3; e++) {
       const i = index[t + e], j = index[t + ((e + 1) % 3)];
       const a = i * 3, b = j * 3;
       const x = pos[b] - pos[a], y = pos[b + 1] - pos[a + 1], z = pos[b + 2] - pos[a + 2];
@@ -164,6 +164,12 @@ export function creases(pos: Float32Array, nrm: Float32Array, index: ArrayLike<n
       cnt[i]++;
       cnt[j]++;
     }
+  };
+  for (let t = 0; t < index.length; t += 60000) {
+    if (t) yield;
+    bend(t, Math.min(index.length, t + 60000));
+  }
+  yield;
   for (let i = 0; i < V; i++) {
     const k = cnt[i] ? sum[i] / cnt[i] : 0;
     // Пологий изгиб самого тела (радиус от 10 см) кромкой не считается

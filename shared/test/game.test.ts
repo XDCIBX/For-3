@@ -1261,6 +1261,15 @@ test('карточки: после волны каждому три разных
   assert.deepEqual(a.offer, pathsOf(a.cls));
   g.handle(a.id, { t: 'perk', id: a.offer[1] });
   assert.equal(a.path, pathsOf(a.cls)[1]);
+  // Выбрали все — превращение успевает показаться; не выбрал сам — путь достаётся первый, и его тоже показывают
+  g.timer = 0.01;
+  run(g, 0.1);
+  assert.equal(b.path, pathsOf(b.cls)[0]);
+  assert.equal(b.picked, b.path);
+  run(g, 3);
+  assert.equal(g.phase, 'perk');
+  run(g, 3, () => g.phase !== 'perk');
+  assert.equal(g.phase, 'tavern');
 });
 
 test('каждая карточка и каждый путь каждого класса работают без ошибок и бьют врагов', () => {

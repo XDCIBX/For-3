@@ -15,6 +15,24 @@ export type { MusicKind } from './themes';
  * (fxbank.ts), у частых по несколько вариантов. Поверх удара героя звучит тихая нота его инструмента — всегда в тональности музыки.
  */
 
+/** Чем звучит вспышка превращения у каждого пути: что, громкость, высота, задержка. */
+const RITE_SOUND: Record<PathId, [Fx, number, number, number][]> = {
+  paladin: [['holy', 0.95, 1, 0], ['boom', 0.4, 0.8, 0]],
+  berserker: [['shout', 0.8, 0.85, 0], ['ignite', 0.8, 0.8, 0]],
+  frost: [['frost', 0.95, 0.9, 0], ['shatter', 0.45, 1.1, 0.12]],
+  pyro: [['ignite', 0.95, 0.85, 0], ['boom', 0.55, 0.9, 0]],
+  hawkeye: [['beam', 0.7, 1.15, 0], ['bow', 0.7, 0.8, 0.05]],
+  tempest: [['thunder', 0.9, 1, 0], ['zap', 0.55, 1, 0.14]],
+  voidlord: [['dark', 0.95, 0.75, 0], ['boom', 0.45, 0.6, 0]],
+  avenger: [['dark', 0.6, 1.1, 0], ['swingbig', 0.8, 0.9, 0], ['steel', 0.4, 1.1, 0.08]],
+  wildcaller: [['howl', 0.75, 1.1, 0], ['ghost', 0.7, 1, 0]],
+  grove: [['creak', 0.9, 0.9, 0], ['holy', 0.5, 1.2, 0.05]],
+  alpha: [['howl', 0.95, 0.95, 0], ['holy', 0.35, 1.3, 0.1]],
+  bloodfang: [['roar', 0.75, 1.15, 0], ['growl', 0.7, 0.9, 0.1]],
+  gunner: [['gunbig', 0.7, 0.9, 0], ['turret', 0.7, 1, 0.12], ['boom', 0.4, 1.1, 0.16]],
+  mountain: [['quake', 0.9, 0.9, 0], ['rubble', 0.6, 1, 0.1], ['ignite', 0.5, 0.75, 0.05]],
+};
+
 /** Где звучит: громкость 0..1 по расстоянию и сторона −1..1. */
 export interface Spot {
   v: number;
@@ -945,15 +963,31 @@ export class Sfx {
     this.motif('harp', [0, 2, 4, 5, 7, 9, 10], 50, 0.22, 0.07, 1.6);
     this.motif('chime', [0, 4], 69, 0.12, 0.3, 2, 0.5);
   }
-  perk(path = false) {
+  perk() {
+    this.card();
+    this.motif('vibes', [0, 2, 4], 69, 0.18, 0.07, 1.4);
+    this.motif('harp', [0, 4], 57, 0.2, 0.05, 1.4);
+  }
+  card() {
     this.play('card', { v: 0.9, r: 0.9 });
-    if (path) {
-      this.play('holy', { v: 0.9, s: 0.4 });
-      this.motif('harp', [0, 2, 4, 5, 7, 9, 10, 12], 50, 0.24, 0.055, 1.8);
-    } else {
-      this.motif('vibes', [0, 2, 4], 69, 0.18, 0.07, 1.4);
-      this.motif('harp', [0, 4], 57, 0.2, 0.05, 1.4);
+  }
+  /** Превращение: сила собирается — арфа бежит вверх, гул нарастает; вспышка — стихия пути и валторны. Чужое — тихо. */
+  rite(e: 'gather' | 'burst', path: PathId, at: At, own: boolean) {
+    const { v: d, p } = spot(at);
+    const v = own ? 1 : d * 0.3;
+    if (v < 0.04) return;
+    if (e === 'gather') {
+      this.play('rise', { v: v * 0.7, p, r: 0.85, s: 0.4 });
+      this.play('gust', { v: v * 0.5, p, r: 0.7, s: 0.3 });
+      if (own) this.motif('harp', [0, 2, 4, 5, 7, 9, 10, 12, 14, 16], 45, 0.22, 0.085, 1.6);
+      return;
     }
+    for (const [n, a, r, t] of RITE_SOUND[path]) this.play(n, { v: v * a, p, r, t, s: 0.4 });
+    if (!own) return;
+    this.duck(0.35);
+    this.motif('timp', [0], 41, 0.5, 0, 1.8);
+    this.motif('horn', [0, 4, 7], 50, 0.2, 0, 1.7);
+    this.motif('chime', [7, 9, 11, 14], 69, 0.12, 0.09, 1.8, 0.06);
   }
   build() {
     this.play('build', { v: 0.9 });

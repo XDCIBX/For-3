@@ -31,7 +31,7 @@ const CLASS: Record<HeroClass, Part> = {
   warrior: { fx: [(E) => E.slash(0, 0, 0), (E) => E.charge(0, 0, 0), (E) => E.whirl(() => null), (E) => E.warcry(0, 0, 9)] },
   mage: { fx: [(E) => E.hit(0, 0, 'bolt'), (E) => E.explosion(0, 0, 2.8), (E) => E.nova(0, 0, 5), (E) => E.meteor(0, 0, 3.5)], proj: ['bolt', 'fireball'], zone: ['burn', 'meteor'] },
   archer: { fx: [(E) => E.hit(0, 0, 'arrow'), (E) => E.roll(0, 0, 0)], proj: ['arrow'], zone: ['rain'] },
-  hunter: { fx: [(E) => E.twin(0, 0, 0), (E) => E.shadowDash(0, 0, 0), (E) => E.demon(0, 0, 3)], proj: ['glaive'] },
+  hunter: { fx: [(E) => E.twin(0, 0, 0), (E) => E.shadowDash(0, 0, 0), (E) => E.demon(0, 0, 3)], proj: ['glaive'], zone: ['duskfire'] },
   summoner: { fx: [(E) => E.hit(0, 0, 'spirit'), (E) => E.summon(0, 0, false), (E) => E.summon(0, 0, true), (E) => E.totemPulse(0, 0, 5.5), (E) => E.golemSlam(0, 0, 2.2), (E) => E.unsummon(0, 0)], proj: ['spirit'], minion: ['wolf', 'wolf', 'golem', 'totem'] },
   werewolf: { fx: [(E) => E.rend(0, 0, 0), (E) => E.pounce(0, 0), (E) => E.pounceLand(0, 0, 2.6), (E) => E.howl(0, 0, 6), (E) => E.beast(0, 0)] },
   dwarf: { fx: [(E) => E.muzzle(0, 0, 0), (E) => E.explosion(0, 0, 3), (E) => E.turretUp(0, 0), (E) => E.quake(0, 0, 5), (E) => E.hit(0, 0, 'pellet')], proj: ['pellet'], zone: ['bomb'], minion: ['turret'] },

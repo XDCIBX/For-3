@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { HUNT_COAT, WolfBody } from './canine';
 import { DETAIL } from './detail';
 import { fine } from './details';
+import { draft } from './pace';
 import { SHAPE, flow, releaseFlow } from './flow';
 import { trailGeo, texMat } from './fxkit';
 import { featherGeo } from './garments';
-import { both, noise3, sculpt, sculptAhead, type Clay, type V3 } from './sculpt';
+import { both, noise3, sculpt, sculptAhead, sketching, type Clay, type V3 } from './sculpt';
 import { trailTex } from './textures';
 import { toon } from './toon';
 
@@ -97,6 +98,19 @@ function* shootGallop(): Generator<void, THREE.BufferGeometry[]> {
   reels.set(key, out);
   return out;
 }
+
+/** Один кадр галопа — для духа за спиной вожака (pathLook.ts). */
+export function wolfFrame(k: number): THREE.BufferGeometry {
+  if (!reels.has(DETAIL.level) && sketching()) {
+    // Примерка перед лепкой: волк записывается в план, а вместо кадра — заглушка
+    new WolfBody(HUNT_COAT);
+    draft();
+    return STUB;
+  }
+  return gallopReel()[k % FRAMES];
+}
+const STUB = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+STUB.setAttribute('color', new THREE.BufferAttribute(new Float32Array(24 * 3).fill(1), 3));
 
 /** Подготовить зверя заранее, порциями между кадрами. */
 export function* spectralAhead(kind: 'hunt' | 'phoenix'): Generator<void> {

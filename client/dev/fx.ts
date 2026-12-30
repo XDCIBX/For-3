@@ -121,6 +121,8 @@ function setupPower(skill: string): boolean {
     const v = zone(kind, x, z, r, delay, dur);
     if (anchor) v.anchor = () => ({ x: hero!.root.position.x, z: hero!.root.position.z, rot: ROT });
     if (kind === 'lane' || kind === 'beam') { v.data.a = ROT; v.data.arc = 1.5; }
+    // Дорога огня: тянется за рывком 0,22 с
+    if (kind === 'duskfire') { v.data.a = ROT; v.data.arc = 0; for (let i = 1; i <= 5; i++) at(time + i * 0.045, () => (v.data.arc = i * 1.32)); }
     at(time + delay + dur, () => {
       zones = zones.filter((q) => q !== v);
       leaving.push(v);

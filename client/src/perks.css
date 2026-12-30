@@ -191,6 +191,56 @@
 }
 .pcard.lost { animation: none; opacity: 0.3; transform: scale(0.92) translateY(8px); filter: grayscale(0.75); cursor: default; }
 
+/* Путь выбран: окно расступается — на сцене превращается сам герой */
+.perk-screen.rite { background: none; pointer-events: none; animation: none; }
+.perk-screen.rite::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 52%, transparent 34%, rgba(12, 6, 24, 0.62) 100%);
+  animation: perk-in 0.5s ease-out;
+}
+.perk-screen.rite .perk-cards, .perk-screen.rite .perk-mine, .perk-screen.rite .perk-note, .perk-screen.rite .ph-timer, .perk-screen.rite .ph-text h2 { transition: opacity 0.3s; opacity: 0; }
+/* Ждём остальных — их строка наверху, имя пути внизу */
+.perk-screen.rite .perk-foot { position: absolute; top: calc(clamp(46px, 11vh, 96px) + var(--sat)); left: 0; right: 0; justify-content: center; }
+.perk-screen.rite .perk-head { position: absolute; top: calc(clamp(6px, 3vh, 26px) + var(--sat)); left: 0; right: 0; justify-content: center; text-align: center; }
+.perk-screen.rite .ph-timer, .perk-screen.rite .ph-text h2, .perk-screen.rite .perk-mine { display: none; }
+.perk-screen.rite.all .perk-head, .perk-screen.rite.all .perk-foot { transition: opacity 0.4s; opacity: 0; }
+.perk-screen.rite .pcard.chosen { animation: rite-card 0.5s ease-in forwards; }
+.perk-screen.rite .pcard.lost { opacity: 0; transition: opacity 0.15s; }
+.perk-screen.rite .perk-cards { opacity: 1; }
+@keyframes rite-card {
+  22% { transform: scale(1.06); filter: brightness(1.8); opacity: 1; }
+  100% { transform: scale(0.55) translateY(12%); filter: brightness(2.6) blur(3px); opacity: 0; }
+}
+.rite-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(clamp(18px, 8vh, 80px) + var(--sab));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(2px, 0.8vh, 8px);
+  padding: 0 24px;
+  text-align: center;
+  animation: rite-name 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) 1s both;
+}
+.rite-name b {
+  max-width: 100%;
+  font-weight: 900;
+  font-size: clamp(30px, 9.5vh, 82px);
+  line-height: 1;
+  color: var(--pc);
+  -webkit-text-stroke: 6px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.35), 0 0 46px color-mix(in srgb, var(--pc) 70%, transparent);
+}
+.rite-name i { font-style: normal; font-weight: 700; font-size: clamp(13px, 2.8vh, 22px); color: #fff; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8); }
+.rite-name span { display: inline-flex; align-items: center; gap: 7px; padding: 3px 14px 3px 6px; border-radius: 99px; background: rgba(16, 8, 30, 0.72); font-weight: 800; font-size: clamp(12px, 2.4vh, 18px); color: var(--pc); }
+.rite-name svg { width: 1.7em; height: 1.7em; }
+@keyframes rite-name { from { opacity: 0; transform: scale(1.7); filter: blur(6px); } }
+
 /* Путь: герой слева, что даёт — справа */
 .pcard.path { flex: 0 1 560px; }
 .pcard.path .pc-in { flex-direction: row; align-items: stretch; gap: 6px; padding: 0 16px 0 0; text-align: left; min-height: clamp(210px, 52vh, 430px); }

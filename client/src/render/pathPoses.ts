@@ -1,4 +1,4 @@
-import type { PathId } from '@game/shared';
+import type { HeroClass, PathId } from '@game/shared';
 import type { PoseK } from './strikes';
 
 type Frames = [number, Partial<PoseK>][];
@@ -167,3 +167,44 @@ export const PATH_CAST: Record<PathId, { dur: number; f: (sh: number) => Frames 
     ],
   },
 };
+
+/**
+ * Превращение: путь выбран. Герой сжимается, собирая силу (до GATHER), сила вырывается — он взмывает, раскинув руки, облик растёт, —
+ * плавно опускается и встаёт в стойку. Доли — от RITE секунд.
+ */
+export const RITE = 3.3;
+/** Сжался: руки у груди, голова опущена. */
+const CURL: Partial<PoseK> = { rx: -0.62, rz: -0.18, er: 1.7, wr: 0.3, lx: -0.62, lz: 0.18, el: 1.7, y: -0.24, lean: 0.4, head: 0.42 };
+/** Взмыл: у каждого класса — по-своему. */
+const SOAR: Record<HeroClass, Partial<PoseK>> = {
+  // Меч к небу, щит в сторону
+  warrior: { rx: -2.9, rz: 0.4, er: 0.12, wr: 1.4, lx: -0.35, lz: -1.15, el: 0.55, lean: -0.24, head: -0.42 },
+  // Посох над головой, ладонь к небу
+  mage: { rx: -2.7, rz: 0.3, er: 0.2, wr: 2.55, lx: -0.9, lz: -1.5, el: 0.35, lean: -0.24, head: -0.42 },
+  archer: { rx: -0.45, rz: 1.35, er: 0.35, lx: -0.5, lz: -1.4, el: 0.25, lean: -0.26, head: -0.45 },
+  hunter: { rx: -0.35, rz: 1.25, er: 0.3, lx: -0.35, lz: -1.25, el: 0.3, lean: -0.28, head: -0.45 },
+  summoner: { rx: -2.6, rz: 0.3, er: 0.25, wr: 2.5, lx: -1.1, lz: -1.35, el: 0.5, lean: -0.22, head: -0.4 },
+  // Вой: когти врозь, морда к небу
+  werewolf: { rx: -0.4, rz: 1.15, er: 0.75, lx: -0.4, lz: -1.15, el: 0.75, lean: -0.32, head: -0.72 },
+  dwarf: { rx: -1.35, rz: 0.75, er: 0.5, wr: 0.6, lx: -2.5, lz: -0.75, el: 0.35, lean: -0.24, head: -0.36 },
+};
+export function riteFrames(cls: HeroClass, sh: number, sway: number): Frames {
+  const up = SOAR[cls];
+  return [
+    [0, {}],
+    [0.13, CURL],
+    [0.27, { ...CURL, y: -0.31, lean: 0.48, roll: 0.035 * sh }],
+    [0.35, { ...up, y: 0.08, roll: 0.02 * sh }],
+    [0.6, { ...up, y: 0.06, rz: (up.rz ?? 0) + sway * 0.08, lz: (up.lz ?? 0) - sway * 0.08, head: (up.head ?? 0) * 0.85 }],
+    // Коснулся земли — присел и выпрямился
+    [0.75, { rx: -0.5, rz: 0.35, er: 0.8, wr: 0.5, lx: -0.45, lz: -0.45, el: 0.8, y: -0.2, lean: 0.24, stride: 0.35, head: 0.12 }],
+    [0.86, { rx: -0.4, rz: 0.2, er: 0.6, wr: 0.4, lx: -0.35, lz: -0.25, el: 0.6, y: -0.05, lean: 0.06, stride: 0.2, head: -0.06 }],
+    [1, {}],
+  ];
+}
+/** Высота полёта в миг t (с), м. */
+export function riteLift(t: number): number {
+  const a = Math.min(1, Math.max(0, (t - 0.92) / 0.42));
+  const b = Math.min(1, Math.max(0, (t - 1.95) / 0.48));
+  return 0.62 * (1 - (1 - a) ** 3) * (1 - b * b) * (1 + 0.06 * Math.sin(t * 5));
+}

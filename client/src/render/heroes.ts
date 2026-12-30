@@ -19,7 +19,7 @@ import { buildWeapon, makeBowDraw, poseBowDraw, type BowDraw } from './weapons';
 import { block, lathe, plate, tube } from './forge';
 import { CROSS_FIST, EDGE_TURN, EDGED, WORN_EDGE, edgeRoll } from './edge';
 import { CHAKRAM_M, CROSSBOWS, HOLD_UP, STAFFS, STRIKES, WORN, type Frames, type PoseK, type Variant } from './strikes';
-import { PATH_CAST } from './pathPoses';
+import { PATH_CAST, RITE, riteFrames, riteLift } from './pathPoses';
 import { PathLook } from './pathLook';
 import type { Particles } from './particles';
 import { BladeTrail } from './trail';
@@ -2506,6 +2506,14 @@ export class HeroModel {
     if ((this.look?.path ?? null) !== this.path) {
       this.look?.dispose();
       this.look = this.path ? new PathLook(this.path, this.cls, { torso: this.torsoG, head: this.head, armL: this.armL, armR: this.armR, root: this.root }) : null;
+      if (this.look && this.riteNext) {
+        this.look.birth();
+        this.riteT = 0;
+        this.riteBorn = true;
+        this.castT = this.castDur;
+        this.fidgetT = -1;
+      }
+      this.riteNext = false;
     }
     // Снимаем всё, что было надето
     for (const o of this.built.parts) o.removeFromParent();
@@ -2874,6 +2882,11 @@ export class HeroModel {
   /** Путь героя (с 10-й волны): своё умение и свой вид. */
   path: PathId | null = null;
   private look: PathLook | null = null;
+  /** Превращение (путь только что выбран): секунды с начала; больше RITE — окончено. */
+  riteT = 99;
+  /** Превращение только что началось — движок добавит эффекты и сбросит. */
+  riteBorn = false;
+  private riteNext = false;
   private lastEquip: Equip | null = null;
   /** Выбрать путь: на герое появляются его знаки; true — модель пересобрана. */
   setPath(p: PathId | null): boolean {
@@ -2897,7 +2910,8 @@ export class HeroModel {
    * Переодеться посреди игры: детали новой вещи собираются сразу, а их склейка — порциями (changeStep), и до её конца
    * видно прежний наряд. Раньше покупка останавливала игру на десятую долю секунды. true — есть что переодевать.
    */
-  change(eq: Equip | null, p: PathId | null = this.path): boolean {
+  change(eq: Equip | null, p: PathId | null = this.path, rite = false): boolean {
+    if (rite && p !== this.path) this.riteNext = true;
     const same = p === this.path && this.equipKey === (eq ? Object.values(eq).map((i) => (i ? i.id : '-')).join('|') : 'none');
     if (this.changing) this.nextChange = same ? null : [eq, p];
     if (same || this.changing) return false;
@@ -3043,6 +3057,18 @@ export class HeroModel {
   /** Половины тетивы и стрела для натяжения лука (видны только во время выстрела). */
   private setupBowDraw() {
     this.bowDraw = makeBowDraw(this.weapon);
+  }
+
+  /** Детали второго облика (ворон, зверь): спрятаны до первого превращения, а загрузить их в видеопамять надо заранее. */
+  formParts(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    const walk = (o: THREE.Object3D) => {
+      const m = o as THREE.Mesh;
+      if ((m.isMesh || (o as THREE.Sprite).isSprite) && !m.userData.dynamic) out.push(o);
+      for (const c of o.children) if (c.visible) walk(c);
+    };
+    for (const g of [this.demonG, this.demonTorso, this.demonHead, this.beastG, this.beastTorso, this.beastHead]) walk(g);
+    return out;
   }
 
   /** Тетива к правой руке, стрела — от руки через рукоять лука. */
@@ -3296,7 +3322,12 @@ export class HeroModel {
         this.fidgetNext = 5 + Math.random() * 6;
       }
     } else if ((this.idleClock += dt) > this.fidgetNext) this.fidget((this.fidgetI + 1) % 2);
-    if (k < 1) {
+    const rite = this.riteT < RITE && !st.dead;
+    if (this.riteT < 9) this.riteT += dt;
+    if (rite) {
+      this.idleClock = 0;
+      applyPose(Math.min(1, this.riteT / RITE), riteFrames(this.cls, Math.sin(this.t * 48), Math.sin(this.t * 3)));
+    } else if (k < 1) {
       const e = Math.sin(k * Math.PI);
       const seq = (frames: [number, Partial<PoseK>][]) => applyPose(k, frames);
       const cls = this.cls;
@@ -3549,12 +3580,12 @@ export class HeroModel {
     if (this.cls === 'archer') this.handL.rotation.z += ((k < 1 || this.weaponTpl === 'crossbow' || this.weaponTpl === 'repeater' ? 0 : 0.2) - this.handL.rotation.z) * Math.min(1, dt * 14);
     // Мушкетон гнома держится по линии прицела при любом взмахе плеча (как лук лучника)
     // Посох на бегу держится почти отвесно, а не валится вперёд с наклоном корпуса и взмахом руки
-    if (keepR && k >= 1 && this.fidgetT < 0 && (this.cls === 'mage' || this.cls === 'summoner')) wristR -= (this.leanS + armRx + 0.2) * 0.75;
+    if (keepR && k >= 1 && !rite && this.fidgetT < 0 && (this.cls === 'mage' || this.cls === 'summoner')) wristR -= (this.leanS + armRx + 0.2) * 0.75;
     if (this.cls === 'dwarf') this.handR.rotation.set(0, 0, 0);
     this.handR.rotation.x = this.cls === 'dwarf' ? elbR - armRx - 0.35 + wristR : (keepR ? elbR : 0) + wristR;
 
     if (EDGED[this.weaponTpl] || this.cls === 'werewolf' || this.cls === 'hunter') this.turnEdges(k, dt);
-    if (this.cls === 'dwarf') this.carryGun(dt, k >= 1 && this.combatT > 3.4 && this.fidgetT < 0 && this.cheerT >= 0.9 && !st.dead && !st.dash && !st.whirl && !st.stun, mvK * runK);
+    if (this.cls === 'dwarf') this.carryGun(dt, k >= 1 && !rite && this.combatT > 3.4 && this.fidgetT < 0 && this.cheerT >= 0.9 && !st.dead && !st.dash && !st.whirl && !st.stun, mvK * runK);
 
     // Таз и плечи вращаются навстречу друг другу, таз покачивается
     const ps = Math.sin(this.walkPhase);
@@ -3654,7 +3685,7 @@ export class HeroModel {
     this.beastK += ((beastOn ? 1 : 0) - this.beastK) * Math.min(1, dt * 5);
     const grow = 1 + this.beastK * 0.3;
     this.body.scale.multiply(this.bodyScale).multiplyScalar(grow);
-    const liveY = bodyY - drop * this.body.scale.y;
+    const liveY = bodyY - drop * this.body.scale.y + (rite ? riteLift(this.riteT) : 0);
     this.body.position.y = this.deadT > 0 ? liveY + (deadY * this.body.scale.y - liveY) * this.deadT : liveY;
     this.beastG.visible = this.beastTorso.visible = this.beastHead.visible = this.beastK > 0.05;
     if (this.beastG.visible) this.beastRing?.scale.setScalar(this.bodyScale.x * grow * (1 + Math.sin(t * 8) * 0.1));
@@ -3664,6 +3695,7 @@ export class HeroModel {
       if (k < 1) open = this.castS === 2 ? (k > 0.3 && k < 0.85 ? 0.6 : 0.12) : this.castS === 3 ? (k > 0.4 ? 0.55 : 0.2) : 0.32 * Math.sin(k * Math.PI);
       else if (runK * mvK > 0.3) open = 0.14 + Math.sin(this.walkPhase * 2) * 0.05;
       else open = 0.03 + Math.max(0, Math.sin(t * 2.2)) * 0.04;
+      if (rite && this.riteT > 0.9 && this.riteT < 2.1) open = 0.62;
       if (st.dead) open = 0.3;
       this.jawA += (open - this.jawA) * Math.min(1, dt * 14);
       this.jaw.rotation.x = this.jawA;
@@ -3704,13 +3736,13 @@ export class HeroModel {
       this.demonG.children[0]?.scale.setScalar(this.bodyScale.x * (1 + Math.sin(t * 9) * 0.08));
     }
     if (this.spiritOrbs) {
-      // Духи Первых Предков заменяют простые огоньки
-      this.spiritOrbs.visible = !st.dead && !this.companion;
+      // Духи Первых Предков и облик пути заменяют простые огоньки
+      this.spiritOrbs.visible = !st.dead && !this.companion && !this.path;
       this.spiritOrbs.rotation.y += dt * 1.6;
       this.spiritOrbs.children.forEach((o, i) => (o.position.y = Math.sin(t * 2.5 + i * 2.1) * 0.15));
     }
     this.companion?.update(this.root, { dt, speed: sp, dead: st.dead, cast: this.castT });
-    this.look?.update(dt, { dead: st.dead, cast: this.castS === 4 ? this.castT : 99, run: runK * mvK, hide: demon && this.path === 'voidlord' });
+    this.look?.update(dt, { dead: st.dead, cast: this.castS === 4 ? this.castT : 99, run: runK * mvK, wings: demon });
     for (const sp of this.spinParts) {
       if (sp.userData.spinAxis === 'z') sp.rotation.z += dt * 2.5;
       else sp.rotation.y += dt * 1.8;

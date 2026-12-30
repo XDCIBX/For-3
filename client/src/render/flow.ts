@@ -101,6 +101,8 @@ export const SHAPE = {
   vortex: 7,
   /** Знак лицом к камере: узор горит внутри рисунка mask. */
   mark: 8,
+  /** Полоса на земле со скруглёнными концами (roadGeo): a — длина в долях полуширины, b — где начинает таять край. */
+  road: 9,
 } as const;
 
 /** Наборы цветов: край, основной, раскалённая середина. */
@@ -124,6 +126,8 @@ export const PAL = {
   nature: [0x1c4a10, 0x5cc42c, 0xecffa0],
   moon: [0x1e3a8a, 0x7aacff, 0xffffff],
   storm: [0x10307a, 0x3a9cff, 0xf0faff],
+  /** Сумеречное пламя вороньего клинка: почти чёрный край, густо-фиолетовое тело, сиреневый накал. */
+  dusk: [0x0e0320, 0x6420c8, 0xdcb0ff],
 } as const;
 export type PalId = keyof typeof PAL;
 
@@ -308,6 +312,13 @@ const FRAG = /* glsl */ `
       if (r > 1.0) discard;
       c = p * 0.5;
       m = 1.0 - smoothstep(uA, 1.0, r);
+    } else if (uShape == 9) {
+      vec2 q = vec2(p.x, vUv.y * (uA + 2.0) - 1.0);
+      c = q * 0.5;
+      // Края рвутся крупно, а не ровной лентой
+      r = length(vec2(q.x, q.y - clamp(q.y, 0.0, uA))) + (texture2D(uNoise, c * 0.35 + uSeed * 2.3).r - 0.5) * 0.6;
+      if (r > 1.0) discard;
+      m = (1.0 - smoothstep(uB, 1.0, r)) * (1.0 - smoothstep(0.84, 1.0, abs(p.x)));
     } else if (uShape == 8) {
       c = p * 0.5;
       m = texture2D(uMask, vUv).a;
@@ -446,7 +457,7 @@ export type FlowMesh = THREE.Mesh<THREE.BufferGeometry, FlowMat>;
 export function flow(geo: THREE.BufferGeometry, o: FlowOpts): FlowMesh {
   const mat = (pool.pop() ?? new FlowMat()).set(o);
   const m = new THREE.Mesh(geo, mat);
-  const flat = o.shape === SHAPE.ring || o.shape === SHAPE.disc || o.shape === SHAPE.vortex;
+  const flat = o.shape === SHAPE.ring || o.shape === SHAPE.disc || o.shape === SHAPE.vortex || o.shape === SHAPE.road;
   m.renderOrder = flat ? 2 : 4;
   // Сдвиг к камере спасает лежащее на земле от мерцания, а объёмному ни к чему
   mat.polygonOffsetFactor = flat ? -2 : 0;
@@ -458,10 +469,15 @@ export function flow(geo: THREE.BufferGeometry, o: FlowOpts): FlowMesh {
 /** Вернуть материалы отыгравшего эффекта в запас. */
 export function releaseFlow(root: THREE.Object3D) {
   root.traverse((o) => {
+    if (o.userData.flowFree) return;
     const m = (o as THREE.Mesh).material;
-    if (m instanceof FlowMat && !o.userData.flowFree) {
+    if (m instanceof FlowMat) {
       o.userData.flowFree = true;
       pool.push(m);
+    } else if (o.userData.release) {
+      // Другие детали из запаса (стайки пламени, fire.ts)
+      o.userData.flowFree = true;
+      (o.userData.release as () => void)();
     }
   });
 }
@@ -503,7 +519,7 @@ export const NATURE: Record<'lava' | 'fire' | 'ice' | 'energy' | 'wind' | 'dust'
 };
 const PAL_NATURE: Record<PalId, keyof typeof NATURE> = {
   fire: 'fire', lava: 'lava', rage: 'fire', amber: 'fire', arcane: 'energy', ice: 'ice', frost: 'ice', raven: 'fire', shadow: 'fire', spirit: 'energy',
-  wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy',
+  wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy', dusk: 'fire',
 };
 const hslTmp = { h: 0, s: 0, l: 0 };
 /** Стихия по набору или по цвету (жёлто-красное горит, бледное и серое пылит, голубое — лёд). */

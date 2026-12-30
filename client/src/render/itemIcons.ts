@@ -10,6 +10,7 @@ import { headShape } from './anatomy';
 import { crafted } from './bake';
 import { makeEnvironment } from './env';
 import { G, part } from './toon';
+import { spectralAhead } from './spectral';
 import { forSecondRenderer, withSecondRenderer } from './charAtlas';
 
 /**
@@ -262,6 +263,7 @@ const PH = 430;
 /** Герой в облике пути, в своём снаряжении — по пояс, чуть снизу, на прозрачном фоне. */
 function* portrait(path: PathId, cls: HeroClass, eq: Equip | null): Job {
   if (!setup() || !renderer || !scene) return null;
+  if (path === 'wildcaller') yield* spectralAhead('hunt');
   const h = yield* crafted(() => {
     const m = new HeroModel(cls, false);
     m.dress(path, eq ?? emptyEquip());

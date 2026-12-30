@@ -20,7 +20,7 @@ import { CLASSES } from '../data/classes';
 import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
 import { BUILDINGS, GATE_POS, MERCHANT, PLAZA, STRUCTURES, TOWER_ANGLES, TOWN_TIME, TREB_SPOTS, UNITS, WALL_C, WALL_R, SHOP_REROLL_COST, SIEGE_GOLD, WORLD_SHOP_LAST, armyOf, emptyTown, goldMult, respawnMult, trebCount, upgradeCost, wallMult, type BuildingId, type Town, type UnitKind } from '../data/town';
 import { MOBS, mobScale, roundComposition } from '../data/mobs';
-import { PATHS, PATH_ROUND, PERK_MAX, PERK_TIME, TWIN_GAP, pathsOf, rollPerks, type HitTag, type PathId } from '../data/perks';
+import { PATHS, PATH_ROUND, PATH_SHOW, PERK_MAX, PERK_TIME, TWIN_GAP, pathsOf, rollPerks, type HitTag, type PathId } from '../data/perks';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../data/difficulty';
 import type { GameEvent, GameMsg, MinionSnap, MobSnap, PlayerSnap, Snapshot } from '../protocol';
 import { Rng } from '../rng';
@@ -91,7 +91,7 @@ export interface Player {
   beastT: number;
   faceT: number;
   lastHurt: number;
-  dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce'; trail?: number } | null;
+  dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce'; /** Дорога огня за рывком: номер зоны. */ trail?: number } | null;
   /** Карточки по ступеням, путь, предложенные после волны и взятое. */
   perks: Record<string, number>;
   path: PathId | null;
@@ -288,7 +288,7 @@ export interface Zone {
   tickT: number;
   fired: boolean;
   dmg: number;
-  /** Конус: направление и полуугол (дыхание дракона). */
+  /** Конус: направление и полуугол (дыхание дракона). Дорога огня (duskfire): направление и длина. */
   a?: number;
   arc?: number;
   /** Характер урона (связки), счётчик порывов, кто лежит в могиле. */
@@ -1683,7 +1683,13 @@ export class Game {
         break;
       case 'perk':
         if (this.timer <= 0) {
-          // Не успел выбрать — берём за него первую
+          // Не успел выбрать — берём за него первую и даём её показать
+          const idle = this.active().filter((p) => !p.picked && p.offer.length);
+          if (idle.length) {
+            for (const p of idle) this.takePerk(p, p.offer[0]);
+            this.timer = Math.max(this.timer, this.pickRest());
+            break;
+          }
           for (const p of this.players.values()) {
             if (!p.picked && p.offer.length) this.applyPerk(p, p.offer[0]);
             p.offer = [];
@@ -2937,11 +2943,13 @@ export class Game {
           }
         }
         if (p.dash !== dash) continue;
-        // Горящий след теневого рывка
-        if (dash.kind === 'shadow' && has(p, 'h_trail') && (dash.trail = (dash.trail ?? 0) - dt) <= 0) {
-          dash.trail = 0.07;
-          const zn = this.addZone('lava', p.id, pos.x, pos.z, 1.2, 2.5, 0.1, kv(this, p, 'h_trail') / 100);
+        // Огненная дорога теневого рывка: одна полоса от начала рывка до героя, тянется следом за ним
+        if (dash.kind === 'shadow' && has(p, 'h_trail') && dash.trail === undefined) {
+          const zn = this.addZone('duskfire', p.id, p.x, p.z, 1.15, 2.6, 0.05, kv(this, p, 'h_trail') / 100);
           zn.tag = 'fire';
+          zn.a = Math.atan2(dash.vx, dash.vz);
+          zn.arc = 0;
+          dash.trail = zn.id;
         }
         if (dash.t <= 0) {
           let hits = dash.hit.size;
@@ -2992,6 +3000,12 @@ export class Game {
       }
       p.x = pos.x;
       p.z = pos.z;
+      const road = dash?.trail !== undefined ? this.zones.get(dash.trail) : undefined;
+      if (road) {
+        const d = Math.hypot(p.x - road.x, p.z - road.z);
+        if (d > 0.3) road.a = Math.atan2(p.x - road.x, p.z - road.z);
+        road.arc = r2(d);
+      }
     }
   }
 
@@ -3050,7 +3064,12 @@ export class Game {
     this.events.push({ e: 'perk', pid: p.id, id, r: p.perks[id] ?? 0 });
     this.dirty = true;
     // Все выбрали — короткая пауза, чтобы полюбоваться, и дальше
-    if (this.active().every((q) => q.picked)) this.timer = Math.min(this.timer, 1.6);
+    if (this.active().every((q) => q.picked)) this.timer = this.pickRest();
+  }
+
+  /** Сколько длится показ выбранного: карточка вспыхнула — и дальше; путь — превращение героя целиком. */
+  private pickRest(): number {
+    return [...this.players.values()].some((p) => p.picked in PATHS) ? PATH_SHOW : 1.6;
   }
 
   private applyPerk(p: Player, id: string) {

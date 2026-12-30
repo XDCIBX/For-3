@@ -87,6 +87,14 @@ function stands(g: Game, t: Target): boolean {
 }
 const around = (g: Game, p: Player, x: number, z: number, r: number): Target[] => g.targetsFor(p).filter((t) => Math.hypot(t.x - x, t.z - z) - t.rad < r);
 
+/** Далеко ли точка от дороги огня (отрезок от начала рывка). */
+export function offRoad(zn: { x: number; z: number; a?: number; arc?: number }, x: number, z: number): number {
+  const dx = Math.sin(zn.a ?? 0);
+  const dz = Math.cos(zn.a ?? 0);
+  const k = Math.max(0, Math.min(zn.arc ?? 0, (x - zn.x) * dx + (z - zn.z) * dz));
+  return Math.hypot(x - zn.x - dx * k, z - zn.z - dz * k);
+}
+
 /** Удар по площади с эффектом: k — вид эффекта на клиенте. */
 function blast(g: Game, p: Player, x: number, z: number, r: number, mult: number, k: string, fx?: { stun?: number; slow?: number; slowT?: number }, skip?: Target | null) {
   for (const t of around(g, p, x, z, r)) if (!skip || g.targetId(t) !== g.targetId(skip)) g.hit(p, t, mult, fx);
@@ -709,6 +717,14 @@ export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
       return true;
     case 'lava':
       every(0.5, () => p && inside().forEach((t) => {
+        g.hit(p, t, zn.dmg);
+        g.kindle(p, t, 0.7);
+      }));
+      end();
+      return true;
+    case 'duskfire':
+      every(0.5, () => p && g.targetsFor(p).forEach((t) => {
+        if (offRoad(zn, t.x, t.z) - t.rad >= zn.r) return;
         g.hit(p, t, zn.dmg);
         g.kindle(p, t, 0.7);
       }));

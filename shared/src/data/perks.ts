@@ -15,6 +15,8 @@ export const PERK_CHOICES = 3;
 export const PERK_MAX = 3;
 /** Сколько секунд на выбор. */
 export const PERK_TIME = 30;
+/** Сколько показываем превращение, когда путь выбрали все, с. */
+export const PATH_SHOW = 4.2;
 
 export interface PerkDef {
   id: string;

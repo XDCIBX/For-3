@@ -732,9 +732,9 @@ function* shadeAll(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr:
       if (pbr[i * 2 + 1] > 0.3) pbr[i * 2] = Math.min(0.9, pbr[i * 2] + (1 - a) * 0.35 + (w - 1) * -1.2);
     }
   };
-  for (let i = 0; i < open.length; i += 12000) {
+  for (let i = 0; i < open.length; i += 6000) {
     if (i) yield;
-    tint(i, Math.min(open.length, i + 12000));
+    tint(i, Math.min(open.length, i + 6000));
   }
   if (worn) {
     yield;
@@ -747,7 +747,7 @@ function* shadeAll(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr:
  * обувь и подол — в дорожной пыли. Так деталь читается и крупно в таверне, и мелко в бою.
  */
 function* wear(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: Float32Array, index: ArrayLike<number>, face: [number, number][]): Generator<void> {
-  const cr = creases(pos, nrm, index);
+  const cr = yield* creases(pos, nrm, index);
   yield;
   for (const [a, b] of face) for (let i = a; i < b; i++) cr[i] *= 0.25;
   const rub = (from: number, to: number) => {
@@ -769,9 +769,9 @@ function* wear(pos: Float32Array, nrm: Float32Array, col: Float32Array, pbr: Flo
       }
     }
   };
-  for (let i = 0; i < cr.length; i += 20000) {
+  for (let i = 0; i < cr.length; i += 9000) {
     if (i) yield;
-    rub(i, Math.min(cr.length, i + 20000));
+    rub(i, Math.min(cr.length, i + 9000));
   }
 }
 

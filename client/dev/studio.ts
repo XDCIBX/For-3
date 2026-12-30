@@ -57,9 +57,17 @@ for (const n of names) {
     }
     if (q.has('comp')) eq.companion = makeItem(TEMPLATE_BY_ID[COMPANION_OF[n as HeroClass].id], 'relic', 1);
     h.setEquip(eq);
-    if (q.get('path')) h.setPath((q.get('path')!.split(',')[cells.length] ?? q.get('path')) as never);
+    const path = q.get('path')?.split(',');
+    // rite=0.5,1.1 — превращение: путь выбран столько секунд назад (свой миг у каждой ячейки)
+    const rite = q.get('rite')?.split(',').map(Number);
+    if (path && !rite) h.setPath((path[cells.length] ?? path[0]) as never);
     scene.add(h.root);
     for (let i = 0; i < 40; i++) h.update(1 / 30, still);
+    if (path && rite) {
+      h.change(eq, (path[cells.length] ?? path[0]) as never, true);
+      while (h.busy) h.changeStep(100);
+      for (let t = rite[cells.length] ?? rite[0]; t > 0; t -= 1 / 60) h.update(1 / 60, still);
+    }
     cells.push({ scene, upd: (dt) => h.update(dt, still), root: h.root, hero: h, mob: null });
   } else if (n.startsWith('n-')) {
     const m = new MinionModel(n.slice(2) as 'wolf');

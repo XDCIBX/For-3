@@ -282,14 +282,14 @@ export class Effects {
     });
   }
 
-  /** Столп света: два вложенных луча (цветной и светлая сердцевина) бьют вверх и сходят на нет. */
-  pillar(x: number, z: number, r: number, h: number, color: number | PalId, dur = 0.8, core = 0xffffff) {
+  /** Столп света: два вложенных луча (цветной и светлая сердцевина) бьют вверх и сходят на нет. k0 — плотность. */
+  pillar(x: number, z: number, r: number, h: number, color: number | PalId, dur = 0.8, core = 0xffffff, k0 = 1) {
     const N = natureOf(color);
-    for (const [pal, rr, op, spin, add] of [
+    for (const [pal, rr, op1, spin, add] of [
       [palette(color), r, 0.8, 1.5, N.add * 0.45],
       [[palette(color)[1], core, 0xffffff] as const, r * 0.3, 0.34, -2.5, 0.7],
     ] as const) {
-      const m = flow(beamGeo, { shape: SHAPE.wall, pal, rep: [2, 0.12 * h], flow: [0.1, -2.2], chan: [N.chan[0] * 0.6, N.chan[1] * 0.6, N.chan[2] * 0.4, 0.45], turn: true, soft: 0.28, add, heat: 0.75, a: 0.2, b: 0.12, op });
+      const m = flow(beamGeo, { shape: SHAPE.wall, pal, rep: [2, 0.12 * h], flow: [0.1, -2.2], chan: [N.chan[0] * 0.6, N.chan[1] * 0.6, N.chan[2] * 0.4, 0.45], turn: true, soft: 0.28, add, heat: 0.75, a: 0.2, b: 0.12, op: op1 * k0 });
       m.position.set(x, 0, z);
       m.scale.setScalar(0.01);
       this.add(m, dur, (k, dt) => {

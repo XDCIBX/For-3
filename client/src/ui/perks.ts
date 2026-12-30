@@ -3,7 +3,7 @@ import { getLang, pathText, perkDesc, perkName, playerName, skillName, t } from 
 import type { ClientState, PlayerInfo } from '../net/state';
 import { sfx } from '../audio/sfx';
 import { pathPortrait } from '../render/itemIcons';
-import { CLASS_BG, el, esc, onTap } from './dom';
+import { CLASS_BG, el, esc, fitText, onTap } from './dom';
 import { classIcon, skillIcon } from './icons';
 import { pathIcon, perkIcon } from './perkIcons';
 
@@ -136,6 +136,7 @@ export class PerkUi {
     const tk = team.map((p) => `${p.id}${p.pi}${p.con}`).join();
     if (tk !== this.teamKey) {
       this.teamKey = tk;
+      this.el.classList.toggle('all', team.every((p) => p.pi || (!p.con && !p.bot)));
       this.$('.perk-team').innerHTML = team
         .map((p) => {
           const pick = p.pi ? `<span class="pick" style="--pc:${perkColor(p.pi, p.c, p.pt)}">${perkIcon(p.pi)}</span><span class="pw">${esc(perkName(p.pi))}</span>` : `<span class="dots"><i></i><i></i><i></i></span>`;
@@ -218,8 +219,22 @@ export class PerkUi {
     this.picked = id;
     this.el.classList.add('picked');
     this.cards.forEach((c, i) => c.classList.add(this.offer[i] === id ? 'chosen' : 'lost'));
-    if (this.offer.length) sfx.perk(id in PATHS);
+    const path = id in PATHS;
+    if (this.offer.length && !path) sfx.perk();
     this.$('.ph-text p').textContent = t('perk.wait');
+    if (!path) return;
+    // Путь: карточки уходят, и видно, как герой превращается; в миг вспышки — его новое имя
+    if (this.offer.length) sfx.card();
+    const [name, who, , skill] = pathText(id as PathId);
+    const box = this.$('.perk-cards');
+    const r = box.getBoundingClientRect();
+    // Карточки гаснут там, где были, пока остальное перестраивается
+    Object.assign(box.style, { position: 'absolute', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px` });
+    this.el.classList.add('rite');
+    this.el.style.setProperty('--pc', PATHS[id as PathId].color);
+    const title = el(`<div class="rite-name"><b>${esc(name)}</b><i>${esc(who)}</i><span>${pathIcon(id as PathId)}${esc(skill)}</span></div>`);
+    this.el.appendChild(title);
+    fitText(title.querySelector('b')!);
   }
 
   private setFocus(i: number) {

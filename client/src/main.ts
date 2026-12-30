@@ -133,6 +133,10 @@ class App {
     this.engine.onGateSound = (e, x, z, big) => {
       sfx.gate(e, this.where(x, z, 24), big);
     };
+    this.engine.onRite = (e, path, x, z, own) => {
+      sfx.rite(e, path, this.where(x, z), own);
+      if (own && e === 'burst') this.haptic(ImpactStyle.Heavy);
+    };
     sfx.setVolume(this.settings.sound, this.settings.music);
     // Записи грузятся сразу, а зазвучит музыка с первого касания: раньше браузер не разрешает
     sfx.prepare();

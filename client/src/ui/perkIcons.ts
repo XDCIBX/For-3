@@ -96,7 +96,7 @@ const PERK_ART: Record<string, string> = {
   // Охотник
   h_brand: burst(32, 32, 1.12, '#1c2a7a', '#7aa8ff') + skull(32, 32, 0.52),
   h_rift: arc('M14 8 C34 18 34 42 14 56', '#a45bff', 6) + arc('M34 8 C54 18 54 42 34 56', '#5a92ff', 6),
-  h_trail: arc('M6 52 H58', '#5a92ff', 3) + flame(14, 40, 0.55, 0, '#3b74ff', '#e2eeff') + flame(31, 36, 0.75, 0, '#3b74ff', '#e2eeff') + flame(50, 32, 0.92, 0, '#3b74ff', '#e2eeff'),
+  h_trail: arc('M5 53 H59', '#4a1a9a', 7) + flame(12, 42, 0.62, -6, '#5a1fc0', '#c08aff') + flame(26, 37, 0.8, 0, '#6a28d8', '#d8b0ff') + flame(41, 39, 0.72, 4, '#5a1fc0', '#c08aff') + flame(53, 31, 0.95, 0, '#7a34ea', '#e8d0ff'),
   h_echo: at(22, 34, 1, 0, `<path d="M0 -22 C10 -22 12 -10 10 -4 C18 2 16 16 14 20 H-14 C-16 16 -18 2 -10 -4 C-12 -10 -10 -22 0 -22 Z" fill="#8a5cff" opacity=".45" ${ol(1, 2.4)}/>`) + at(42, 34, 1, 0, `<path d="M0 -22 C10 -22 12 -10 10 -4 C18 2 16 16 14 20 H-14 C-16 16 -18 2 -10 -4 C-12 -10 -10 -22 0 -22 Z" fill="#2c2733" ${ol(1)}/><path d="M-6 -11 H-1 M2 -11 H7" stroke="#5a92ff" stroke-width="3" stroke-linecap="round"/>`),
   h_twin: glaive(22, 24, 0.86) + glaive(43, 42, 0.86, 90),
   h_bounce: arc('M8 50 L22 24 L36 46 L46 20', '#5a92ff', 3) + glaive(46, 20, 0.74),

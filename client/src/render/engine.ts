@@ -12,7 +12,7 @@ import { SceneAO, tiltShiftPass } from './postfx';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
-import { armyOf, GATE_POS, type BuildingId, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type PathId, type Phase } from '@game/shared';
+import { armyOf, GATE_POS, type BuildingId, MOBS, PLAZA, REVIVE_R, isSiegePhase, type GameEvent, type HeroClass, type MinionKind, type MinionSnap, type MobKind, type MobSnap, type Obstacle, type PathId, type Phase } from '@game/shared';
 import type { ClientState, PlayerInfo } from '../net/state';
 import { ArenaStage } from './arena';
 import { HpBar, nameSprite } from './bars';
@@ -33,6 +33,10 @@ import { FlatBatch, flatSamples } from './flatbatch';
 import { flowSample } from './flowbatch';
 import { MinionModel } from './minions';
 import { rehearse } from './rehearse';
+import { BURST, riteFx } from './rite';
+import { looksAhead } from './pathLook';
+import { lookSamples } from './lookkit';
+import { Blaze } from './fire';
 import { spectralAhead } from './spectral';
 import { BladeTrail } from './trail';
 import { MobModel, forgeMob } from './mobs';
@@ -73,6 +77,7 @@ class HeroView {
 }
 
 const BOSS_MID = new THREE.Vector3();
+const RITE_EYE = new THREE.Vector3();
 
 class MobView {
   model: MobModel;
@@ -926,7 +931,7 @@ export class Engine {
       yield;
       const hero = yield* crafted(() => new HeroView('warrior'));
       yield;
-      extra.add(hero.model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample());
+      extra.add(hero.model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample(), ...lookSamples(), new Blaze(1, 'fire').mesh);
       this.extraGroup = extra;
     }
   }
@@ -1029,6 +1034,13 @@ export class Engine {
   /** Репетиция умений: рисунки, формы и шейдеры попадают в видеопамять до боя, а не в миг первого залпа. */
   private *prepSkills(s: Stage, who: { cls: HeroClass; path: PathId | null }[]): Generator<void> {
     const r = yield* rehearse(who, new Particles());
+    // Второй облик героев (ворон, зверь) спрятан до первого превращения: показываем прогреву его двойников
+    for (const v of this.heroes.values())
+      for (const o of v.model.formParts()) {
+        const c = o.clone(false);
+        c.visible = true;
+        r.group.add(c);
+      }
     try {
       yield* warmScene(s.scene, {
         renderer: this.renderer,
@@ -1158,6 +1170,10 @@ export class Engine {
       // Призыватель скоро выберет путь: волка духов лепим заранее, а не в миг показа карточек
       const gh = `ghost|${this.quality}`;
       if (!this.prep.key && calm && st.round >= PATH_ROUND - 3 && !this.prep.done.has(gh) && [...st.players.values()].some((p) => p.c === 'summoner')) this.prep.start(gh, spectralAhead('hunt'));
+      // Облики путей этих героев — тоже до выбора: в миг превращения собирать их поздно
+      const classes = [...new Set([...st.players.values()].filter((p) => !p.pt).map((p) => p.c))].sort();
+      const lk = `looks|${this.quality}|${classes.join()}`;
+      if (!this.prep.key && calm && classes.length && st.round >= PATH_ROUND - 2 && !this.prep.done.has(lk)) this.prep.start(lk, looksAhead(classes));
       // Умения этих героев: для острова — на заставке волны, для арены — как только она готова
       const arena = this.arenaStage && this.prep.done.has(this.stageKey(this.arenaStage)) ? this.arenaStage : null;
       const isle = st.phase === 'lobby' ? this.islands.get(this.seed) : null;
@@ -1245,7 +1261,7 @@ export class Engine {
       }
       v.info = p;
       // Боты закупаются разом — переодеваем по одному герою за снимок, своего — сразу
-      if (p.eq && (id === this.myId || !dressed)) dressed = v.model.change(p.eq, (p.pt || null) as PathId | null) || dressed;
+      if (p.eq && (id === this.myId || !dressed)) dressed = v.model.change(p.eq, (p.pt || null) as PathId | null, st.phase === 'perk' && !v.model.path) || dressed;
       v.track.push(tick, p.x, p.z);
       v.trot = p.r;
       const isMe = id === this.myId;
@@ -1265,10 +1281,10 @@ export class Engine {
       // В таверне крупным планом показываем только своего героя
       v.model.root.visible = !hidden && (!inTavern || isMe || guest);
       if (v.label) v.label.visible = !inTavern && this.phase !== 'perk' && !this.cleanShot;
-      v.bar.group.visible = !inTavern && p.al && !this.cleanShot;
+      v.bar.group.visible = !inTavern && this.phase !== 'perk' && p.al && !this.cleanShot;
       if (isMe) {
         if (this.selfRing.parent !== v.model.root) v.model.root.add(this.selfRing);
-        this.selfRing.visible = !inTavern && !this.cleanShot;
+        this.selfRing.visible = !inTavern && this.phase !== 'perk' && !this.cleanShot;
       }
     }
     for (const [id, v] of this.heroes) {
@@ -1516,6 +1532,54 @@ export class Engine {
   private pick: { b: BuildingId; from: number; until: number } | null = null;
   private pickK = 0;
   private pickAt = new THREE.Vector3();
+
+  /** Превращение своего героя: насколько камера спустилась к нему, с какой стороны смотрит и сколько секунд прошло. */
+  private riteK = 0;
+  private riteA = 0;
+  private riteT = 99;
+  /** Темнота вокруг, пока герой собирает силу. */
+  private riteDark = 0;
+  /** Звук превращения — его играет клиент. */
+  onRite: ((e: 'gather' | 'burst', path: PathId, x: number, z: number, own: boolean) => void) | null = null;
+  private startRite(v: HeroView, own: boolean) {
+    v.model.riteBorn = false;
+    const path = v.model.path;
+    if (!path) return;
+    const at = v.model.root.position;
+    if (own) {
+      this.riteT = 0;
+      this.riteK = Math.max(this.riteK, 0.001);
+      this.riteA = this.clearSide(at);
+    }
+    this.onRite?.('gather', path, at.x, at.z, own);
+    riteFx(this.effects, v.model.cls, path, () => (v.model.root.parent ? v.model.root.position : null), own, () => this.onRite?.('burst', path, at.x, at.z, own));
+  }
+  /** Сторона, с которой героя не заслоняют деревья и камни (ближе к обычному виду — лучше). */
+  private clearSide(at: THREE.Vector3): number {
+    const world = (this.stage as { world?: { obstacles: Obstacle[] } } | null)?.world;
+    // Крона шире ствола; низкое (костёр, пруд) не мешает
+    const tall = (world?.obstacles ?? []).filter((o) => !o.low && o.r > 0 && Math.hypot(o.x - at.x, o.z - at.z) < 12).map((o) => ({ x: o.x - at.x, z: o.z - at.z, r: o.kind === 'tree' ? 2.3 * o.scale : o.r + 0.6 }));
+    for (const v of this.heroes.values()) {
+      const q = v.model.root.position;
+      if (v.model.root.visible && q.distanceToSquared(at) > 0.3) tall.push({ x: q.x - at.x, z: q.z - at.z, r: 1.2 });
+    }
+    let best = 0;
+    let least = Infinity;
+    for (let i = 0; i <= 24; i++) {
+      const a = Math.ceil(i / 2) * (i % 2 ? 0.26 : -0.26);
+      let bad = Math.abs(a) * 0.22;
+      // Камера за время превращения проходит дугу — смотрим её всю
+      for (const [turn, k] of [[0.42, 0.7], [0.12, 1], [-0.15, 1]]) {
+        const [dx, dz] = [Math.sin(a + turn), Math.cos(a + turn)];
+        for (const o of tall) {
+          const along = Math.max(0, Math.min(8.2, o.x * dx + o.z * dz));
+          if (along > 0.4) bad += Math.max(0, o.r + 0.5 - Math.hypot(o.x - dx * along, o.z - dz * along)) * k;
+        }
+      }
+      if (bad < least) [best, least] = [a, bad];
+    }
+    return best;
+  }
 
   /** Звук ворот — его играет клиент (громкость по расстоянию до своего героя). */
   onGateSound: ((e: GateEvent, x: number, z: number, big: boolean) => void) | null = null;
@@ -2041,6 +2105,7 @@ export class Engine {
       const p = v.info;
       const root = v.model.root;
       const isMe = id === this.myId;
+      const was = v.rot;
       let speed = 0;
       if (inTown) {
         // Поселение: свой герой стоит на площади у знамени и смотрит на свои дома
@@ -2070,6 +2135,9 @@ export class Engine {
         v.rot = lerpAngle(v.rot, v.trot, 1 - Math.exp(-dt * 14));
         speed = v.track.v < 0.3 ? 0 : v.track.v / Math.max(1, p.stats?.speed ?? 5.5);
       }
+      if (v.model.riteBorn) this.startRite(v, isMe);
+      // Выбор пути: герой оборачивается к камере
+      if (this.phase === 'perk' && (isMe ? this.riteK > 0 : v.model.riteT < 9)) v.rot = lerpAngle(was, this.riteA, 1 - Math.exp(-dt * 6));
       root.rotation.y = v.rot;
       v.bar.group.rotation.y = -v.rot;
       // В таверне боевые состояния не показываем, даже если снимок запоздал
@@ -2228,7 +2296,7 @@ export class Engine {
     this.frameN++;
 
     // Вспышка экспозиции от тяжёлых ударов
-    this.renderer.toneMappingExposure = 0.95 * (1 + this.effects.exposure);
+    this.renderer.toneMappingExposure = 0.95 * (1 + this.effects.exposure) * (1 - 0.42 * this.riteDark);
     if (this.quality === 'ultra') {
       this.followSun(this.stage.sun);
       this.casterT -= dt;
@@ -2424,6 +2492,28 @@ export class Engine {
   /** Неподвижная камера для постановочных кадров (dev, ?shots=1). */
   camOverride: { pos: [number, number, number]; look: [number, number, number]; fov?: number } | null = null;
 
+  /** Путь выбран: камера спускается к своему герою, подаётся вперёд, пока он собирает силу, отлетает в миг вспышки и медленно обходит его. */
+  private riteShot(dt: number, offset: THREE.Vector3, zoom: number) {
+    const on = this.phase === 'perk' && this.riteT < 90;
+    if (!on) {
+      if (this.phase !== 'perk') this.riteT = 99;
+      this.riteK = this.phase === 'perk' ? this.riteK : 0;
+      this.riteDark = 0;
+      return;
+    }
+    this.riteT += dt;
+    const t = this.riteT;
+    this.riteK += (1 - this.riteK) * (1 - Math.exp(-dt * 7));
+    const dark = t < BURST ? Math.min(1, t / 0.5) : 0;
+    this.riteDark += (dark - this.riteDark) * (1 - Math.exp(-dt * (dark ? 7 : 16)));
+    const k = Math.min(1, t / BURST);
+    const back = t < BURST ? 0 : 1 - Math.exp(-(t - BURST) * 5);
+    const d = (6.6 - 1.2 * k * k + 1.5 * back) * Math.max(zoom, 0.9);
+    const a = this.riteA + 0.42 - 0.3 * k - Math.max(0, t - BURST) * 0.09;
+    RITE_EYE.set(Math.sin(a) * d, 2.1 + 0.5 * back, Math.cos(a) * d);
+    offset.lerp(RITE_EYE, this.riteK);
+  }
+
   private updateCamera(dt: number) {
     if (this.camOverride) {
       const o = this.camOverride;
@@ -2577,6 +2667,7 @@ export class Engine {
       offset = new THREE.Vector3(0, 14.5, 12).multiplyScalar(zoom);
       // Выбор усиления: камера спускается к герою и медленно обходит его
       if (this.phase === 'perk') offset.set(Math.sin(TIME.value * 0.07) * 5, 6.4, 9.5).multiplyScalar(zoom);
+      this.riteShot(dt, offset, zoom);
       // Бой с драконом: камера выше и захватывает дракона
       const dragon = [...this.mobs.values()].find((m) => m.info.k === 'dragon');
       if (dragon) {
@@ -2605,7 +2696,7 @@ export class Engine {
     const kk = 1 - Math.exp(-dt * 6);
     if (this.camPos.distanceTo(want) > 30) this.camPos.copy(want);
     else this.camPos.lerp(want, kk);
-    this.camLook.lerp(target.clone().setY(0.8), this.camLook.distanceTo(target) > 30 ? 1 : kk);
+    this.camLook.lerp(target.clone().setY(0.8 + this.riteK * 0.42), this.camLook.distanceTo(target) > 30 ? 1 : kk);
     cam.position.copy(this.camPos);
     const sh = this.effects.shake;
     if (sh > 0) {
