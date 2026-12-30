@@ -68,6 +68,7 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
 };
@@ -81,7 +82,7 @@ interface CachedFile {
   etag: string;
 }
 const fileCache = new Map<string, Promise<CachedFile | null>>();
-const SKIP_COMPRESS = new Set(['.png', '.woff', '.woff2', '.ico', '.jpg', '.webp']);
+const SKIP_COMPRESS = new Set(['.png', '.woff', '.woff2', '.ico', '.jpg', '.webp', '.mp3']);
 function cachedFile(file: string, mtime: number, size: number): Promise<CachedFile | null> {
   const key = `${file}|${mtime}|${size}`;
   let p = fileCache.get(key);

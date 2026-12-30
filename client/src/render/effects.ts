@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { own } from './bake';
 import type { HeroClass, MobKind, ProjKind, ZoneSnap } from '@game/shared';
-import type { BodyMat, HitKind } from './impact';
+import type { BodyMat, HitKind } from './hitmap';
 import { FOCUS, G, addOutline, toon } from './toon';
 import { buildTrollHammer } from './trolls';
 import type { PShape, Particles } from './particles';

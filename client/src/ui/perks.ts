@@ -164,7 +164,7 @@ export class PerkUi {
     const chips = this.$('.perk-mine .chips');
     chips.innerHTML = perkChips(me) || `<span class="none">${t('perk.mineNone')}</span>`;
     wireChips(chips, this.$('.perk-note'), () => this.st?.me);
-    if (path) sfx.fanfare();
+    if (path) sfx.pathway();
     else sfx.cards();
   }
 

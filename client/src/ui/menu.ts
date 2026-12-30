@@ -139,8 +139,8 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
         <label class="toggle">${t('set.lang')} <select class="field lang-sel" id="lang">${LANGS.map((l) => `<option value="${l.id}" ${l.id === settings.lang ? 'selected' : ''}>${l.name}</option>`).join('')}</select></label>
         <div class="label">${t('set.server')}</div>
         <input class="field" id="srv" value="${esc(settings.server)}" placeholder="ws://192.168.0.10:2567" />
-        <label class="toggle">${t('set.sound')} <input type="checkbox" id="snd" ${settings.sound ? 'checked' : ''}></label>
-        <label class="toggle">${t('set.music')} <input type="checkbox" id="mus" ${settings.music ? 'checked' : ''}></label>
+        <label class="toggle">${t('set.sound')} <input type="range" class="vol" id="snd" min="0" max="100" step="5" value="${Math.round(settings.sound * 100)}"></label>
+        <label class="toggle">${t('set.music')} <input type="range" class="vol" id="mus" min="0" max="100" step="5" value="${Math.round(settings.music * 100)}"></label>
         <label class="toggle">${t('set.quality')} <select class="field lang-sel" id="q">${(['low', 'high', 'ultra'] as const).map((v) => `<option value="${v}" ${settings.quality === v ? 'selected' : ''}>${t(v === 'low' ? 'set.qLow' : v === 'high' ? 'set.qHigh' : 'set.qUltra')}</option>`).join('')}</select></label>
         <label class="toggle">${t('set.vibration')} <input type="checkbox" id="vib" ${settings.haptics ? 'checked' : ''}></label>
         <label class="toggle">${t('set.eco')} <input type="checkbox" id="eco" ${settings.eco ? 'checked' : ''}></label>
@@ -176,10 +176,24 @@ export function settingsModal(settings: Settings, save: () => void, extra?: { la
     extraBox.appendChild(b);
   }
   const q = (id: string) => m.querySelector<HTMLInputElement>(id)!;
+  // Громкость слышно сразу: музыка меняется под пальцем, у звуков — пробный удар, когда ползунок отпустили
+  for (const id of ['#snd', '#mus']) {
+    const r = q(id);
+    const show = () => r.style.setProperty('--v', `${r.value}%`);
+    show();
+    r.addEventListener('input', () => {
+      show();
+      settings.sound = +q('#snd').value / 100;
+      settings.music = +q('#mus').value / 100;
+      sfx.setVolume(settings.sound, settings.music);
+    });
+    r.addEventListener('change', () => {
+      save();
+      if (id === '#snd') sfx.sample();
+    });
+  }
   m.querySelector('#ok')!.addEventListener('click', () => {
     settings.server = q('#srv').value.trim();
-    settings.sound = q('#snd').checked;
-    settings.music = q('#mus').checked;
     settings.quality = (m.querySelector<HTMLSelectElement>('#q')!.value as Settings['quality']) ?? 'high';
     settings.haptics = q('#vib').checked;
     settings.eco = q('#eco').checked;

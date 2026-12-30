@@ -19,7 +19,7 @@ const start = () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const server = `ws://127.0.0.1:${port}`;
-  await ctx.addInitScript(([l, q, server]) => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: 'Lyra', lang: l, quality: q, server, sound: false, music: false })), [lang, q, server]);
+  await ctx.addInitScript(([l, q, server]) => localStorage.setItem('three-heroes-settings', JSON.stringify({ name: 'Lyra', lang: l, quality: q, server, sound: 0.5, music: 0.5 })), [lang, q, server]);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => log('ОШИБКА СТРАНИЦЫ', e.message));
   await p.goto(`http://localhost:5173/${mode === 'near' ? '' : '?sleepy=1'}`, { waitUntil: 'domcontentloaded' });
@@ -27,8 +27,9 @@ const start = () => {
   log('меню');
   if (mode === 'room') await p.evaluate(() => ((document.querySelector('#code').value = 'ZZZZ'), document.querySelector('#join').click()));
   else await p.evaluate(() => document.querySelector('#create').click());
+  await p.mouse.click(5, 5); // звук просыпается от касания
   const shot = async (n) => p.screenshot({ path: `${out}/wake_${mode}_${lang}_${n}.png`, timeout: 60000 });
-  const text = () => p.evaluate(() => ({ boot: document.querySelector('#boot').className, title: document.querySelector('.vy-title')?.textContent, err: document.querySelector('#err')?.textContent, lobby: !!document.querySelector('.code'), screen: window.__app.screen }));
+  const text = () => p.evaluate(() => ({ boot: document.querySelector('#boot').className, title: document.querySelector('.vy-title')?.textContent, err: document.querySelector('#err')?.textContent, lobby: !!document.querySelector('.code'), screen: window.__app.screen, snd: `${window.__sfx?.con?.kind}/${window.__sfx?.scene}` }));
   if (mode !== 'fast' && mode !== 'near') {
     await p.waitForSelector('.vy-panel', { state: 'attached' });
     await p.waitForSelector('#boot.flying', { state: 'attached', timeout: 60000 });

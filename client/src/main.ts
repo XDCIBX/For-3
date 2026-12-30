@@ -6,7 +6,7 @@ import '@fontsource/rubik/900.css';
 import './styles.css';
 import './perks.css';
 import './voyage.css';
-import { BODY, PUSH } from './render/impact';
+import { BODY, HERO_BODY, PUSH } from './render/hitmap';
 import {
   ARENA_OBSTACLES,
   ARENA_RADIUS,
@@ -60,7 +60,8 @@ import { PerkUi, preparePaths } from './ui/perks';
 import { overScreen } from './ui/over';
 import { el, esc, onTap } from './ui/dom';
 import { autoFullscreen } from './ui/fullscreen';
-import { sfx } from './audio/sfx';
+import { cue } from './audio/cues';
+import { sfx, type Spot } from './audio/sfx';
 import { steam, type JoinInfo } from './platform/steam';
 import { reportOnce } from './report';
 import { setDetail } from './render/detail';
@@ -130,12 +131,12 @@ class App {
     this.engine = new Engine(document.getElementById('game') as HTMLCanvasElement);
     this.engine.setQuality(this.settings.quality);
     this.engine.onGateSound = (e, x, z, big) => {
-      const at = this.engine.heroPos(this.st.myId);
-      sfx.gate(e, at ? Math.max(0, 1 - Math.hypot(at.x - x, at.z - z) / 24) : 0.6, big);
+      sfx.gate(e, this.where(x, z, 24), big);
     };
-    sfx.setEnabled(this.settings.sound);
-    sfx.setMusic(this.settings.music);
-    document.addEventListener('pointerdown', () => sfx.unlock(), { once: false, capture: true });
+    sfx.setVolume(this.settings.sound, this.settings.music);
+    // Записи грузятся сразу, а зазвучит музыка с первого касания: раньше браузер не разрешает
+    sfx.prepare();
+    for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) document.addEventListener(ev, () => sfx.unlock(), { capture: true, passive: true });
     this.showMenu();
     this.native();
     fixIosFullscreenHeight();
@@ -199,9 +200,7 @@ class App {
     // Карту загрузки показываем хотя бы полторы секунды — иначе на быстром компьютере она только мелькнёт. Потом камера
     // спускается с высоты прямо к героям у костра
     setTimeout(() => {
-      if (this.voyage) return;
-      document.getElementById('boot')?.classList.add('hide');
-      this.engine.swoop();
+      if (!this.voyage) this.openGame();
     }, Math.max(300, 1900 - performance.now()));
     // Сервер мог уснуть без игроков — будим заранее, пока игрок в меню
     if (!import.meta.env.VITE_DEMO) nudge(this.settings.server);
@@ -239,6 +238,7 @@ class App {
   // ------------------------------------------------------------------ экраны
 
   private clearUi() {
+    this.enter?.();
     this.controls?.dispose();
     this.controls = null;
     this.perkUi?.dispose();
@@ -312,12 +312,47 @@ class App {
     steam.presence(code, this.settings.server, status);
   }
 
+  /**
+   * Загрузочный экран уходит. Звук браузер разрешает только после касания, поэтому, если музыка включена, а касания ещё не
+   * было, карта ждёт его: с ним вступает музыка, и камера спускается к героям.
+   */
+  private openGame() {
+    const boot = document.getElementById('boot');
+    const go = () => {
+      boot?.classList.add('hide');
+      this.engine.swoop();
+    };
+    const ask = new URLSearchParams(location.search).has('tap');
+    // Проверкам в браузере (tools/browser) экран не мешает: они ждут меню сразу
+    if (!boot || (sfx.awake && !ask) || !this.settings.music || this.screen !== 'menu' || (navigator.webdriver && !ask)) return go();
+    boot.querySelector('.bt-tap')!.textContent = t('boot.tap');
+    boot.classList.add('tap');
+    const on = (e: Event) => {
+      // Касание только открывает игру — кнопка меню под пальцем не нажимается
+      e.preventDefault();
+      e.stopPropagation();
+      sfx.unlock();
+      done();
+    };
+    const done = () => {
+      if (!boot.classList.contains('tap')) return;
+      for (const ev of ['click', 'keydown'] as const) window.removeEventListener(ev, on, true);
+      this.enter = null;
+      boot.classList.remove('tap');
+      if (!this.voyage) go();
+    };
+    for (const ev of ['click', 'keydown'] as const) window.addEventListener(ev, on, true);
+    this.enter = done;
+  }
+  /** Убрать приглашение «коснитесь»: игра уже началась сама (вернулись после вылета, вошли по приглашению). */
+  private enter: (() => void) | null = null;
+
   private showMenu(error = '') {
     this.screen = 'menu';
     this.clearUi();
     // Все классы у костра: передний ряд — бойцы, задний — маги и охотник
     this.engine.showMenu((['warrior', 'werewolf', 'dwarf', 'archer', 'mage', 'summoner', 'hunter'] as const).map((cls) => ({ cls, name: null })));
-    sfx.music('calm');
+    this.score('lobby');
     this.ui.appendChild(
       menuScreen(
         this.settings,
@@ -355,8 +390,7 @@ class App {
 
   private applySettings() {
     saveSettings(this.settings);
-    sfx.setEnabled(this.settings.sound);
-    sfx.setMusic(this.settings.music);
+    sfx.setVolume(this.settings.sound, this.settings.music);
     if (this.engine.quality !== this.settings.quality) this.engine.setQuality(this.settings.quality);
     if (this.settings.lang !== getLang()) this.relocalize();
   }
@@ -511,6 +545,7 @@ class App {
   /** Затемнение «Пауза» поверх игры у всех игроков; у хоста — кнопка «Продолжить». */
   private updatePauseOverlay() {
     const show = this.isPaused() && this.st.phase !== 'gameover';
+    sfx.muffle(show);
     if (!show) {
       this.pauseEl?.remove();
       this.pauseEl = null;
@@ -555,7 +590,11 @@ class App {
     };
     say(t('net.connecting'));
     // Сервер ответил сразу — экран ожидания не нужен
-    const timer = setTimeout(() => (this.voyage = new Voyage(this.engine, () => ctl.abort())), 450);
+    const timer = setTimeout(() => {
+      this.enter?.();
+      this.voyage = new Voyage(this.engine, () => ctl.abort());
+      this.score('world');
+    }, 450);
     try {
       const c = await openServer(this.settings.server, ctl.signal);
       clearTimeout(timer);
@@ -578,6 +617,7 @@ class App {
   private endVoyage() {
     this.voyage?.close(() => {
       this.voyage = null;
+      this.score('lobby');
       this.engine.swoop();
       for (const m of this.held.splice(0)) this.onMessage(m);
     });
@@ -818,8 +858,7 @@ class App {
     hud.el.style.display = App.noHud(ph) ? 'none' : '';
     if (this.st.me && this.controls) this.controls.setClass(this.st.me.c, this.st.me.pt, this.st.me.pk);
     this.updatePresence();
-    // Продолжили сохранённую игру или вернулись в неё посреди боя: заставки не было, музыку включаем здесь
-    if (prev === 'lobby' && ph !== 'intro' && (canMovePhase(ph) || isArenaPhase(ph))) sfx.music(ph === 'siege' || st.round >= LAIR_ROUND ? (st.round >= DRAGON_ROUND && ph === 'battle' ? 'dragon' : 'lair') : 'battle');
+    this.score(ph);
     switch (ph) {
       case 'intro': {
         const pvp = isPvpRound(st.round);
@@ -835,7 +874,6 @@ class App {
             pvp ? '#ff7a5a' : lair ? '#ff8a4a' : 'var(--gold)',
           );
         sfx.fanfare();
-        sfx.music(st.round >= DRAGON_ROUND ? 'dragon' : st.round >= LAIR_ROUND ? 'lair' : 'battle');
         if (lair) steam.achieve('DRAGON_LAIR');
         break;
       }
@@ -848,13 +886,11 @@ class App {
         break;
       case 'perk':
         this.openPerks();
-        sfx.music('calm');
         break;
       case 'tavern':
         this.tavernUi = this.makeTavern();
         this.ui.appendChild(this.tavernUi.el);
         this.updateTavernShift();
-        sfx.music('tavern');
         sfx.bell();
         break;
       case 'town':
@@ -866,13 +902,11 @@ class App {
           sfx.whoosh();
         }
         requestAnimationFrame(() => this.updateTavernShift());
-        sfx.music('calm');
         break;
       case 'world':
         hud.showBanner(t('world.banner'), t('world.bannerSub'), '#8aff7a');
         window.setTimeout(() => this.hud?.toast(t('world.hint'), 'good'), 3500);
         sfx.fanfare();
-        sfx.music('battle');
         break;
       case 'siege_prep':
         // Последние улучшения поселения и выбор цели осады
@@ -881,7 +915,6 @@ class App {
         this.ui.appendChild(townCurtain(t('prep.banner'), t('prep.bannerSub')));
         sfx.whoosh();
         requestAnimationFrame(() => this.updateTavernShift());
-        sfx.music('calm');
         break;
       case 'siege_shop': {
         // Участникам осады — лавка торговца, третьему — сетка турнира
@@ -894,7 +927,6 @@ class App {
           this.cupWait = new CupWaitUi();
           this.ui.appendChild(this.cupWait.el);
         }
-        sfx.music('tavern');
         sfx.bell();
         break;
       }
@@ -905,7 +937,6 @@ class App {
         const final = sg?.k === 'final';
         hud.showBanner(final ? t('siege.bannerFinal') : t('siege.banner', { n: (sg?.i ?? 0) + 1 }), a && d ? t(final ? 'siege.bannerFinalSub' : 'siege.bannerSub', { a: playerName(a.n), d: playerName(d.n) }) : '', final ? 'var(--gold)' : '#ff8a4a');
         sfx.fanfare();
-        sfx.music('lair');
         break;
       }
       case 'duel_intro': {
@@ -914,11 +945,9 @@ class App {
         const b = d ? st.players.get(d.b) : null;
         hud.showBanner(t('banner.duel'), a && b ? t('banner.vs', { a: playerName(a.n), b: playerName(b.n) }) : '', '#ff7a5a');
         sfx.fanfare();
-        sfx.music(st.round >= DRAGON_ROUND ? 'dragon' : st.round >= LAIR_ROUND ? 'lair' : 'battle');
         break;
       }
       case 'gameover':
-        sfx.music('calm');
         if (st.result?.win) {
           sfx.victory();
           steam.achieve('DRAGON_SLAYER');
@@ -1123,26 +1152,39 @@ class App {
   }
   private calmPause: HTMLElement | null = null;
 
-  /** Громкость события по расстоянию до своего героя. */
-  private near(x: number, z: number): number {
+  /** Музыка и шум места для фазы игры. */
+  private score(ph: Phase) {
+    const sg = this.st.snap?.sg;
+    const me = this.st.myId;
+    // Осада кончилась: победителю — победный выход. Третьему, который смотрел, — тоже
+    const won = ph === 'siege_end' ? !sg || (me !== sg.a && me !== sg.d) || me === this.siegeWon : !!this.st.result?.win;
+    const c = cue(ph, this.st.round, { final: sg?.k === 'final', won });
+    sfx.music(c.kind, c.opt);
+    sfx.place(c.place);
+  }
+  /** Кто выиграл последнюю осаду. */
+  private siegeWon = '';
+
+  /** Как слышно событие: громкость — по расстоянию до своего героя, сторона — по месту на экране. */
+  private where(x: number, z: number, far = 30): Spot {
     const at = this.engine.heroPos(this.st.myId);
-    return at ? Math.max(0, 1 - Math.hypot(at.x - x, at.z - z) / 30) : 0.6;
+    if (!at) return { v: 0.6, p: 0 };
+    return { v: Math.max(0, 1 - Math.hypot(at.x - x, at.z - z) / far), p: Math.max(-1, Math.min(1, (x - at.x) / 16)) };
   }
 
-  /** Звук удара по мобу: свои — в полную силу, чужие и дальние — тише. */
-  private mobHitSound(e: Extract<GameEvent, { e: 'dmg' }>) {
-    const kind = this.engine.mobKind(Number(e.id));
-    const at = this.engine.heroPos(this.st.myId);
-    const d = at ? Math.hypot(at.x - e.x, at.z - e.z) : 0;
-    const vol = (e.by === this.st.myId ? 1 : e.by ? 0.5 : 0.2) * Math.max(0, 1 - d / 26);
-    if (!kind || !e.by) {
-      if (vol > 0.1) sfx.hit();
-      return;
-    }
-    const how = this.engine.heroHitKind(e.by);
-    sfx.impact(how, BODY[kind], e.c, vol, PUSH[kind] < 0.3);
-    if (e.c || Math.random() < 0.3) sfx.yelp(kind, vol);
-    if (e.c && e.by === this.st.myId) this.haptic(ImpactStyle.Light);
+  /** Звук удара: свои — в полную силу, чужие и дальние — тише. У каждого героя — свой голос. */
+  private hitSound(e: Extract<GameEvent, { e: 'dmg' }>) {
+    const me = this.st.myId;
+    const at = this.where(e.x, e.z, 26);
+    const hero = e.by ? this.st.players.get(e.by) : undefined;
+    if (!hero) return sfx.hit({ v: at.v * (e.tp === 'm' ? 0.2 : 0.45), p: at.p });
+    const mob = e.tp === 'm' ? this.engine.mobKind(Number(e.id)) : null;
+    const foe = e.tp === 'p' ? this.st.players.get(String(e.id)) : undefined;
+    const body = mob ? BODY[mob] : foe ? HERO_BODY[foe.c] : 'armor';
+    const mine = e.by === me;
+    sfx.strike(hero.c, this.engine.heroHitKind(e.by!), body, e.c, mine, !!e.b, at, !!mob && PUSH[mob] < 0.3);
+    if (mob && (e.c || Math.random() < 0.22)) sfx.yelp(mob, { v: at.v * (mine ? 1 : 0.45), p: at.p });
+    if (e.c && mine && mob) this.haptic(ImpactStyle.Light);
   }
 
   private handleEvents(events: GameEvent[]) {
@@ -1153,23 +1195,17 @@ class App {
       switch (e.e) {
         case 'dmg': {
           const mine = e.tp === 'p' && e.id === me;
-          if (e.tp === 'm') {
-            // Число и звук — в миг касания клинка, вместе с искрами
-            const show = () => {
-              hud.float(String(e.v), e.c ? 'crit' : '', e.x, 2.2, e.z, e.c ? 1.0 : 0.8);
-              this.mobHitSound(e);
-            };
-            const wait = this.engine.hitDelay(e);
-            if (wait > 0.016) window.setTimeout(show, wait * 1000);
-            else show();
-            break;
-          }
-          hud.float(String(e.v), e.c ? 'crit' : mine ? 'hurt' : e.tp === 'p' ? 'hurt' : '', e.x, 2.2, e.z, e.c ? 1.0 : 0.8);
-          if (mine) {
-            sfx.hurt();
-            this.haptic(ImpactStyle.Medium);
-          } else if (e.c) sfx.crit();
-          else sfx.hit();
+          // Число и звук — в миг касания клинка, вместе с искрами
+          const show = () => {
+            hud.float(String(e.v), e.c ? 'crit' : e.tp === 'p' ? 'hurt' : '', e.x, 2.2, e.z, e.c ? 1.0 : 0.8);
+            if (mine) {
+              sfx.hurt();
+              this.haptic(ImpactStyle.Medium);
+            } else this.hitSound(e);
+          };
+          const wait = this.engine.hitDelay(e);
+          if (wait > 0.016) window.setTimeout(show, wait * 1000);
+          else show();
           break;
         }
         case 'gold':
@@ -1199,57 +1235,30 @@ class App {
         case 'cast': {
           const p = this.st.players.get(e.pid);
           if (!p) break;
+          const own = e.pid === me;
+          const at = own ? { v: 1, p: 0 } : this.where(p.x, p.z, 40);
           if (e.s === 4) {
-            const at = this.engine.heroPos(me);
-            const far = at ? Math.hypot(at.x - p.x, at.z - p.z) : 0;
-            sfx.pathCast(p.pt as PathId, (e.pid === me ? 1 : 0.6) * Math.max(0.15, 1 - far / 40));
-            if (e.pid === me) this.haptic(ImpactStyle.Heavy);
-            break;
-          }
-          const id = CLASSES[p.c].skills[e.s].id;
-          if (id === 'slash' || id === 'whirl' || id === 'twin' || id === 'glaive') sfx.swing();
-          else if (id === 'bolt' || id === 'spiritbolt') sfx.magic();
-          else if (id === 'wolves' || id === 'golem' || id === 'totem') sfx.bell();
-          else if (id === 'shadowdash') sfx.dash();
-          else if (id === 'demon' || id === 'howl' || id === 'beast') sfx.shout();
-          else if (id === 'rend') sfx.swing();
-          else if (id === 'pounce') sfx.dash();
-          else if (id === 'blast' || id === 'bomb') sfx.bow();
-          else if (id === 'turret') sfx.buy();
-          else if (id === 'fireball') sfx.fireball();
-          else if (id === 'shot' || id === 'multishot') sfx.bow();
-          else if (id === 'charge' || id === 'roll') sfx.dash();
-          else if (id === 'meteor') sfx.magic();
+            sfx.pathCast(p.pt as PathId, { v: own ? 1 : 0.6 * Math.max(0.2, at.v), p: at.p });
+            if (own) this.haptic(ImpactStyle.Heavy);
+          } else if (e.s === 0) sfx.attack(p.c, this.engine.heroWeapon(e.pid), this.engine.heroHitKind(e.pid), own, at);
+          else sfx.skill(CLASSES[p.c].skills[e.s].id, own, at);
           break;
         }
         case 'fx':
-          if (e.k === 'explode') sfx.explosion();
-          else if (e.k === 'meteor') {
-            sfx.explosion(true);
-            this.haptic(ImpactStyle.Heavy);
-          } else if (e.k === 'nova') sfx.freeze();
-          else if (e.k === 'warcry') sfx.shout();
-          else if (e.k === 'gslam' || e.k === 'quake' || e.k === 'pland') sfx.slam();
-          else if (e.k === 'hwind') sfx.shout();
-          else if (e.k === 'hthrow') sfx.swing();
-          else if (e.k === 'hcatch') sfx.slam();
-          else if (e.k === 'slam') {
-            sfx.slam();
-            this.haptic(ImpactStyle.Heavy);
-          } else if (e.k === 'bossspawn') {
-            sfx.slam();
-            // Дракона встречает свой баннер на заставке волны
-            if (this.st.phase === 'world') hud.showBanner(t('banner.boss'), '', '#ff5a3a');
-          } else sfx.fx(e.k, this.near(e.x, e.z));
+          sfx.fxEvent(e.k, this.where(e.x, e.z, 34));
+          if (e.k === 'meteor' || e.k === 'slam') this.haptic(ImpactStyle.Heavy);
+          // Дракона встречает свой баннер на заставке волны
+          else if (e.k === 'bossspawn' && this.st.phase === 'world') hud.showBanner(t('banner.boss'), '', '#ff5a3a');
           break;
         case 'mdie':
-          sfx.mobDie();
+          sfx.mobDie(this.where(e.x, e.z));
           if (e.k === 'troll') steam.achieve('TROLL_SLAYER');
           if (e.by === me) this.haptic(ImpactStyle.Light);
           break;
         case 'combo': {
           hud.combo(e.k, e.x, e.z);
-          sfx.combo(e.k, Math.max(this.near(e.x, e.z), e.a === me || e.b === me ? 0.7 : 0));
+          const at = this.where(e.x, e.z);
+          sfx.combo(e.k, { v: Math.max(at.v, e.a === me || e.b === me ? 0.7 : 0), p: at.p });
           if (e.a === me || e.b === me) this.haptic(ImpactStyle.Medium);
           break;
         }
@@ -1276,10 +1285,13 @@ class App {
           const sub = a && d ? (e.win ? t('over.siegeWin', { a: playerName(a.n), d: playerName(d.n) }) : t('over.siegeHeld', { a: playerName(a.n), d: playerName(d.n) })) : '';
           const good = (e.win && e.a === me) || (!e.win && e.d === me);
           hud.showBanner(e.win ? t('siege.won') : t('siege.held'), sub, good ? '#8aff7a' : e.a === me || e.d === me ? '#ff7a6a' : 'var(--gold)');
+          this.siegeWon = e.win ? e.a : e.d;
+          this.score(this.st.phase);
           if (good) sfx.victory();
           break;
         }
         case 'duel': {
+          sfx.cheer();
           const w = e.winner ? this.st.players.get(e.winner) : null;
           if (!w) hud.showBanner(t('banner.draw'), '', '#fff');
           else if (e.winner === me) {

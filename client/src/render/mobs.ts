@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MobKind } from '@game/shared';
-import { HitFlash, Jolt, PUSH } from './impact';
+import { PUSH } from './hitmap';
+import { HitFlash, Jolt } from './impact';
 import { leafy, G, blobShadow, glow, part, toon } from './toon';
 import { bake, releaseBaked } from './bake';
 import { MOB_ATTACKS, MOB_KEYS, chunkAt, pickDeath, type Chunk, type DieKind, type MobAttack, type MobPose } from './mobMoves';

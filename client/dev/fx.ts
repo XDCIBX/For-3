@@ -4,7 +4,7 @@ import { releaseBaked } from '../src/render/bake';
 import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
 import { MOBS, PATHS } from '@game/shared';
-import { BODY, hitKind } from '../src/render/impact';
+import { BODY, hitKind } from '../src/render/hitmap';
 import { MobModel } from '../src/render/mobs';
 import { setDetail } from '../src/render/detail';
 import type { ComboId, HeroClass, PathId, MobKind, ProjKind, ZoneKind, ZoneSnap } from '@game/shared';

@@ -25,3 +25,4 @@ deploy/vps/.env
 steam/steampipe/build/
 /run_*.png
 demo_battle.png
+__pycache__/

@@ -1,8 +1,8 @@
 Triom — third-party notices
 ===========================
 
-Triom's own code, 3D models, textures, icons, sounds, music, logo and texts were made for
-this game and are not covered by the licences below. The game includes the following third-party
+Triom's own code, 3D models, textures, icons, music (compositions), logo and texts were made
+for this game and are not covered by the licences below. The game includes the following third-party
 components, each under its own licence.
 
 ------------------------------------------------------------------------------
@@ -244,6 +244,16 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+VSCO 2 Community Edition and Versilian Community Sample Library (VCSL)
+https://github.com/sgossner/vsco-2-ce, https://github.com/sgossner/vcsl
+Used in: web, mobile, desktop (recordings of instruments in the music and sound effects)
+------------------------------------------------------------------------------
+
+CC0 1.0 Universal (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+Recorded by Versilian Studios LLC and contributors. Triom uses edited excerpts.
 
 ------------------------------------------------------------------------------
 Electron 44 (desktop builds)

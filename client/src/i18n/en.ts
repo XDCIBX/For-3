@@ -111,6 +111,7 @@ export const en: UiDict = {
   'save.fail': 'Could not save: storage is blocked or full',
 
   // Экран пробуждения сервера
+  'boot.tap': 'Tap to begin',
   'wake.connect': 'Connecting to the server…',
   'wake.waking': 'The server is waking up — usually under a minute',
   'wake.almost': 'Almost there — the server is nearly ready',

@@ -4,8 +4,9 @@ import { systemLang, tIn, type Lang } from './i18n';
 export interface Settings {
   name: string;
   server: string;
-  sound: boolean;
-  music: boolean;
+  /** Громкость звуков и музыки: 0 (выключено) … 1. */
+  sound: number;
+  music: number;
   /** Графика: низкая (слабые телефоны), высокая, ультра (ПК: живые тени, свечение). */
   quality: 'low' | 'high' | 'ultra';
   haptics: boolean;
@@ -41,10 +42,17 @@ export function loadSettings(): Settings {
   const touch = window.matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
   const quality: Settings['quality'] = window.location.protocol === 'app:' || (!touch && cores >= 4) ? 'ultra' : touch && cores <= 4 ? 'low' : 'high';
   const lang = systemLang();
-  const def: Settings = { name: tIn(lang, 'defaultName'), server: defaultServer(), sound: true, music: true, quality, haptics: true, eco: false, lang };
+  const def: Settings = { name: tIn(lang, 'defaultName'), server: defaultServer(), sound: 1, music: 1, quality, haptics: true, eco: false, lang };
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...def, ...JSON.parse(raw) };
+    if (raw) {
+      const s = { ...def, ...JSON.parse(raw) };
+      // Раньше были галочки, и «Звуки» выключали всё сразу: кто играл в тишине, пусть в ней и остаётся
+      const old = s as unknown as { sound: unknown; music: unknown };
+      if (old.sound === false) s.music = 0;
+      for (const k of ['sound', 'music'] as const) if (!Number.isFinite(s[k]) || typeof s[k] !== 'number') s[k] = old[k] === false || (k === 'music' && s.music === 0) ? 0 : 1;
+      return s;
+    }
   } catch {
     /* хранилище недоступно */
   }

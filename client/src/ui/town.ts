@@ -105,7 +105,8 @@ export class TownUi {
       const card = this.el.querySelector<HTMLElement>(`[data-b="${b}"]`)!;
       this.cards.set(b, card);
       onTap(card.querySelector<HTMLElement>('.up')!, () => {
-        if (card.classList.contains('cant') || card.classList.contains('max')) return;
+        if (card.classList.contains('max')) return;
+        if (card.classList.contains('cant')) return sfx.deny();
         sfx.click();
         this.onUpgrade(b);
       });

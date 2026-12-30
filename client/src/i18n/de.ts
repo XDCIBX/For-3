@@ -111,6 +111,7 @@ export const de: UiDict = {
   'save.fail': 'Speichern nicht möglich: Speicher gesperrt oder voll',
 
   // Экран пробуждения сервера
+  'boot.tap': 'Tippen, um zu beginnen',
   'wake.connect': 'Verbindung zum Server…',
   'wake.waking': 'Der Server wacht auf – das dauert meist unter einer Minute',
   'wake.almost': 'Gleich geschafft – der Server ist fast bereit',

@@ -1,932 +1,988 @@
-import type { ComboId, MobKind, PathId } from '@game/shared';
-import type { BodyMat, HitKind } from '../render/impact';
+import type { ComboId, HeroClass, MobKind, PathId } from '@game/shared';
+import { PUSH, type BodyMat, type HitKind } from '../render/hitmap';
+import { Ambience, type Place } from './ambience';
+import { Band, hallIr } from './band';
+import { BANK, type Inst } from './bank';
+import { Conductor, type MusicOpt } from './conductor';
+import { FX, type Fx } from './fxbank';
+import { tape, type Reel } from './library';
+import { THEMES, type MusicKind } from './themes';
 
-/** Процедурные звуки и музыка на WebAudio — никаких файлов, всё синтезируется. */
-export type MusicKind = 'none' | 'calm' | 'battle' | 'tavern' | 'lair' | 'dragon';
+export type { MusicKind } from './themes';
 
-class Sfx {
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private musicGain: GainNode | null = null;
-  private noiseBuf: AudioBuffer | null = null;
-  enabled = true;
-  musicOn = true;
-  private musicKind: MusicKind = 'none';
-  private dry: AudioNode | null = null;
-  private wet: AudioNode | null = null;
-  private step = 0;
-  private nextTime = 0;
-  private last: Record<string, number> = {};
+/**
+ * Весь звук игры. Музыка — оркестр из записей (band.ts) под управлением дирижёра (conductor.ts); звуки — короткие записи
+ * (fxbank.ts), у частых по несколько вариантов. Поверх удара героя звучит тихая нота его инструмента — всегда в тональности музыки.
+ */
 
+/** Где звучит: громкость 0..1 по расстоянию и сторона −1..1. */
+export interface Spot {
+  v: number;
+  p: number;
+}
+type At = number | Spot;
+const spot = (a: At): Spot => (typeof a === 'number' ? { v: a, p: 0 } : a);
+
+interface Play {
+  v?: number;
+  /** Сторона. */
+  p?: number;
+  /** Скорость: выше 1 — тоньше и короче. */
+  r?: number;
+  /** Когда, с. */
+  t?: number;
+  /** Доля зала. */
+  s?: number;
+  /** Не чаще, чем раз в столько мс. */
+  gap?: number;
+  /** Свой удар: в свалке его слышно лучше остального. */
+  own?: boolean;
+  /** Который вариант (иначе — случайный, но не тот же, что в прошлый раз). */
+  n?: number;
+}
+
+/** Инструмент героя для тихой ноты поверх удара: свой тембр, октава, громкость и длина. */
+const TONE: Record<HeroClass, { i: Inst; lo: number; v: number; len: number }> = {
+  warrior: { i: 'chime', lo: 57, v: 0.13, len: 0.7 },
+  mage: { i: 'glock', lo: 74, v: 0.1, len: 0.8 },
+  archer: { i: 'harp', lo: 62, v: 0.2, len: 0.8 },
+  hunter: { i: 'kalimba', lo: 62, v: 0.17, len: 0.6 },
+  summoner: { i: 'vibes', lo: 62, v: 0.13, len: 1.1 },
+  werewolf: { i: 'spic', lo: 38, v: 0.3, len: 0.4 },
+  dwarf: { i: 'lute', lo: 50, v: 0.24, len: 0.5 },
+};
+
+const LIVE = 26;
+/** Темы, под которые дерутся: музыка тише, чтобы удары и умения были слышны. */
+const LOUD = new Set<MusicKind>(['battle', 'boss', 'duel', 'lair', 'dragon', 'siege', 'world']);
+
+export class Sfx {
+  /** Громкость звуков и музыки: 0 — выключено. */
+  private vol = 1;
+  private mvol = 1;
+  private get enabled() {
+    return this.vol > 0;
+  }
+  private get musicOn() {
+    return this.mvol > 0;
+  }
+  private ctx: BaseAudioContext | null = null;
+  private bus!: GainNode;
+  private room!: GainNode;
+  private band: Band | null = null;
+  private con: Conductor | null = null;
+  private musicGain!: GainNode;
+  private duckGain!: GainNode;
+  private fx: Reel | null = null;
+  private core: Reel | null = null;
+  private amb: Ambience | null = null;
+  private last = new Map<string, number>();
+  private prev = new Map<Fx, number>();
+  /** Когда кончатся звучащие сейчас: больше LIVE сразу не играем. */
+  private ends: number[] = [];
+  /** Сколько всего звучит прямо сейчас: в свалке каждый новый звук чуть тише. */
+  private busy = 0;
+  private busyT = 0;
+  private worn = new Map<Fx, { k: number; t: number }>();
+  private heat = 0;
+  private heatT = 0;
+  private climb = 0;
+  private climbT = -9;
+  private want: { kind: MusicKind; opt: MusicOpt } = { kind: 'none', opt: {} };
+  private scene: Place = 'none';
+  /** Для проверок без колонок: «сейчас» задаёт страница. */
+  clock: number | null = null;
+
+  private get now() {
+    return this.clock ?? this.ctx?.currentTime ?? 0;
+  }
+
+  // ------------------------------------------------------------------ запуск
+
+  /** Завести звуковую систему: до первого касания браузер держит её спящей, но записи уже грузятся. */
+  prepare(ctx?: BaseAudioContext) {
+    if (this.ctx) return;
+    try {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const c = (this.ctx = ctx ?? new AC({ latencyHint: 'interactive' }));
+      const out = c.createDynamicsCompressor(); // предохранитель: громкая свалка не хрипит
+      out.threshold.value = -9;
+      out.knee.value = 8;
+      out.ratio.value = 9;
+      out.attack.value = 0.003;
+      out.release.value = 0.18;
+      out.connect(c.destination);
+      this.bus = c.createGain();
+      this.bus.gain.value = this.vol ** 1.6;
+      this.bus.connect(out);
+      this.room = c.createGain();
+      const conv = c.createConvolver();
+      conv.normalize = false;
+      conv.buffer = hallIr(c, 1.1, 0.012, 0.8);
+      const cut = c.createBiquadFilter();
+      cut.type = 'highpass';
+      cut.frequency.value = 220;
+      this.room.connect(cut).connect(conv).connect(this.bus);
+      this.musicGain = c.createGain();
+      this.musicGain.gain.value = 0;
+      this.duckGain = c.createGain();
+      this.dim = c.createBiquadFilter();
+      this.dim.type = 'lowpass';
+      this.dim.frequency.value = 18000;
+      this.duckGain.connect(this.dim).connect(this.musicGain).connect(out);
+      this.amb = new Ambience(c, this.bus);
+      void tape('fx', c).then((r) => {
+        this.fx = r;
+        this.amb!.reel = r;
+        this.amb!.place(this.scene, this.now);
+      });
+      void tape('core', c).then((r) => {
+        this.core = r;
+        this.band = new Band(c, this.duckGain, { core: r });
+        this.con = new Conductor(this.band);
+        this.follow();
+      });
+      this.applyMusic();
+      if (!ctx) window.setInterval(() => this.tick(), 60);
+    } catch {
+      this.ctx = null;
+    }
+  }
+
+  /** Касание или клавиша: звук можно включать. */
   unlock() {
-    if (this.ctx) return this.power();
-    if (!this.enabled) return; // звук выключен — звуковую систему не будим
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    this.ctx = new AC();
-    this.master = this.ctx.createGain();
-    this.master.gain.value = this.enabled ? 0.55 : 0;
-    this.master.connect(this.ctx.destination);
-    this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.musicOn ? 0.22 : 0;
-    this.musicGain.connect(this.master);
-    const len = this.ctx.sampleRate;
-    this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = this.noiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    window.setInterval(() => this.tickMusic(), 100);
+    this.prepare();
+    this.power();
   }
 
+  /** Звук уже слышен (браузер разрешил)? */
+  get awake() {
+    return this.ctx?.state === 'running';
+  }
+  /** Музыка загружена и готова играть? */
+  get ready() {
+    return !!this.con;
+  }
+
+  /** Свёрнутая игра или выключенный звук — звуковая система спит, заряд не тратится. */
   private hidden = false;
-  /** Звуковая система работает, только когда её слышно: выключенный звук и свёрнутая игра не тратят заряд. */
   private power() {
-    const c = this.ctx;
-    if (!c) return;
-    const want = this.enabled && !this.hidden;
-    if (want && c.state !== 'running') void c.resume().catch(() => {});
-    else if (!want && c.state === 'running') void c.suspend().catch(() => {});
+    const c = this.ctx as AudioContext | null;
+    if (!c?.resume) return;
+    if (this.hidden || !(this.enabled || this.musicOn)) {
+      if (c.state === 'running') void c.suspend();
+    } else if (c.state !== 'running' && c.state !== 'closed') void c.resume().catch(() => undefined);
   }
-
-  /** Приложение свернули или вернулись в него. */
+  /** Система усыпляла звук сама (звонок, другое приложение) — после возвращения просыпаемся. */
   setHidden(v: boolean) {
     this.hidden = v;
     this.power();
   }
-
-  setEnabled(v: boolean) {
-    this.enabled = v;
-    if (this.master) this.master.gain.value = v ? 0.55 : 0;
+  /** Громкость из настроек. Слух воспринимает её не прямо: половина ползунка — примерно вдвое тише на слух. */
+  setVolume(sound: number, music: number) {
+    const live = this.vol !== sound || this.mvol !== music;
+    this.vol = sound;
+    this.mvol = music;
+    if (!this.ctx || !live) return;
+    this.bus.gain.setTargetAtTime(sound ** 1.6, this.now, 0.03);
+    this.quick = true;
+    this.applyMusic();
     this.power();
   }
-  setMusic(v: boolean) {
-    this.musicOn = v;
-    if (this.musicGain) this.musicGain.gain.value = v ? 0.22 : 0;
+  /** Пробный звук к ползунку громкости. */
+  sample() {
+    this.play('coin', { v: 0.6, gap: 0 });
   }
-
-  private throttle(key: string, ms: number) {
-    const now = performance.now();
-    if ((this.last[key] ?? 0) + ms > now) return true;
-    this.last[key] = now;
-    return false;
+  /** Пауза: музыка отступает и звучит словно из соседней комнаты. */
+  private muffled = false;
+  muffle(on: boolean) {
+    if (this.muffled === on) return;
+    this.muffled = on;
+    this.applyMusic();
   }
+  private applyMusic() {
+    if (!this.ctx) return;
+    const lvl = (LOUD.has(this.want.kind) ? 0.68 : 0.88) * this.mvol ** 1.6;
+    // Громкость и пауза — сразу, сменить сцену — плавно, вместе с переходом музыки
+    const slow = !this.quick && this.muffled === this.wasMuffled;
+    this.quick = false;
+    this.wasMuffled = this.muffled;
+    this.musicGain.gain.setTargetAtTime(lvl * (this.muffled ? 0.55 : 1), this.now, slow ? 0.8 : 0.08);
+    this.dim.frequency.setTargetAtTime(this.muffled ? 750 : 18000, this.now, 0.15);
+  }
+  private dim!: BiquadFilterNode;
+  private quick = true;
+  private wasMuffled = false;
 
-  private tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.3, slide = 0, delay = 0, dest?: AudioNode) {
+  // ------------------------------------------------------------------ музыка
+
+  /** Сменить тему: переход случится на ближайшей сильной доле. */
+  music(kind: MusicKind, opt: MusicOpt = {}) {
+    this.want = { kind, opt };
+    this.applyMusic();
+    this.follow();
+  }
+  private follow() {
+    const { kind, opt } = this.want;
+    // «Грозные» инструменты догружаются заранее — задолго до логова
+    if (this.ctx && this.band && !this.band.has('epic') && (kind === 'battle' || kind === 'world' || (kind !== 'none' && THEMES[kind].needs)))
+      void tape('epic', this.ctx).then((r) => this.band && (this.band.reels.epic = r));
+    if (this.con) this.con.set(kind, this.now, opt);
+  }
+  tick() {
     const c = this.ctx;
-    if (!c || !this.master || !this.enabled || this.hidden) return;
-    const t = c.currentTime + delay;
-    const o = c.createOscillator();
-    const g = c.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(dest ?? this.master);
-    o.start(t);
-    o.stop(t + dur + 0.05);
+    if (!c || (this.clock === null && c.state !== 'running')) return;
+    const t = this.now;
+    this.cool(t);
+    this.amb?.tick(t);
+    if (!this.con || !this.musicOn) return;
+    this.con.heat = this.heat;
+    this.con.skip(t);
+    this.con.tick(t);
   }
 
-  private noise(dur: number, vol = 0.3, filter = 1200, q = 1, type: BiquadFilterType = 'bandpass', delay = 0, sweep = 0) {
+  /** Накал боя: растёт от ударов, спадает за несколько секунд. */
+  private cool(t: number) {
+    const dt = Math.max(0, Math.min(1, t - this.heatT));
+    this.heatT = t;
+    this.heat *= Math.exp(-dt / 5);
+  }
+  private warm(k: number) {
+    this.heat = Math.min(1, this.heat + k);
+  }
+
+  /** Музыка на миг уступает место большому удару. */
+  private duck(k: number, len = 0.5) {
+    if (!this.ctx) return;
+    const g = this.duckGain.gain;
+    const t = this.now;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(1 - k, t, 0.02);
+    g.setTargetAtTime(1, t + len, 0.35);
+  }
+
+  /** Место действия: шум прибоя, гул пещеры, огонь в таверне, трибуны. */
+  place(p: Place) {
+    this.scene = p;
+    this.amb?.place(p, this.now);
+  }
+
+  // ------------------------------------------------------------------ сыграть звук
+
+  play(name: Fx, o: Play = {}): boolean {
     const c = this.ctx;
-    if (!c || !this.master || !this.noiseBuf || !this.enabled || this.hidden) return;
-    const t = c.currentTime + delay;
+    if (!c || !this.enabled || !this.fx || (this.clock === null && c.state !== 'running')) return false;
+    let v = o.v ?? 1;
+    if (v < 0.03) return false;
+    const now = this.now;
+    const gap = (o.gap ?? 45) / 1000;
+    if (gap && now - (this.last.get(name) ?? -9) < gap) return false;
+    this.last.set(name, now);
+    this.busy *= Math.exp(-(now - this.busyT) * 2.4);
+    this.busyT = now;
+    // Одно и то же раз за разом приедается: каждый повтор тише, через пару секунд звук снова в полный голос
+    const w = this.worn.get(name) ?? { k: 0, t: now };
+    w.k *= Math.exp(-(now - w.t) / 1.7);
+    w.t = now;
+    this.worn.set(name, w);
+    v /= (1 + w.k * (o.own ? 0.05 : 0.22)) * (1 + this.busy * (o.own ? 0.08 : 0.3));
+    w.k++;
+    if (v < 0.03) return false;
+    this.ends = this.ends.filter((t) => t > now);
+    if (this.ends.length >= LIVE || (this.ends.length > LIVE * 0.6 && v < 0.3)) return false;
+    v *= 0.92 + Math.random() * 0.16;
+    this.busy += v;
+    const list = FX[name];
+    let n = o.n ?? Math.floor(Math.random() * list.length);
+    if (o.n === undefined && list.length > 1 && n === this.prev.get(name)) n = (n + 1) % list.length;
+    this.prev.set(name, n);
+    const z = list[n % list.length];
     const s = c.createBufferSource();
-    s.buffer = this.noiseBuf;
-    const f = c.createBiquadFilter();
-    f.type = type;
-    f.frequency.setValueAtTime(filter, t);
-    if (sweep) f.frequency.exponentialRampToValueAtTime(filter * sweep, t + dur);
-    f.Q.value = q;
+    s.buffer = this.fx.b;
+    s.playbackRate.value = (o.r ?? 1) * (0.97 + Math.random() * 0.06);
     const g = c.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f).connect(g).connect(this.master);
-    s.start(t, Math.random() * 0.5);
-    s.stop(t + dur + 0.05);
+    g.gain.value = v;
+    let tail: AudioNode = s;
+    // Далёкое — глуше
+    if (v < 0.45) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 900 + 11000 * v;
+      tail = tail.connect(f);
+    }
+    tail = tail.connect(g);
+    if (o.p && c.createStereoPanner) {
+      const pan = c.createStereoPanner();
+      pan.pan.value = Math.max(-0.8, Math.min(0.8, o.p));
+      tail = tail.connect(pan);
+    }
+    tail.connect(this.bus);
+    let wet: GainNode | null = null;
+    const send = (o.s ?? 0.16) * (this.scene === 'lair' ? 1.7 : 1);
+    if (send > 0.02) {
+      wet = c.createGain();
+      wet.gain.value = send;
+      tail.connect(wet).connect(this.room);
+    }
+    this.ends.push(now + (o.t ?? 0) + z.d);
+    s.onended = () => {
+      tail.disconnect();
+      wet?.disconnect();
+    };
+    s.start(now + (o.t ?? 0), z.o + this.fx.off, z.d);
+    return true;
   }
 
-  click() {
-    this.tone(660, 0.07, 'triangle', 0.2);
-  }
-  swing() {
-    if (this.throttle('swing', 60)) return;
-    this.noise(0.18, 0.35, 900, 0.8, 'bandpass', 0, 3);
-  }
-  bow() {
-    if (this.throttle('bow', 50)) return;
-    this.tone(220, 0.12, 'triangle', 0.15, 2.2);
-    this.noise(0.1, 0.18, 3000, 2, 'highpass');
-  }
-  magic() {
-    if (this.throttle('magic', 50)) return;
-    this.tone(880, 0.18, 'sine', 0.15, 1.8);
-    this.tone(1320, 0.14, 'triangle', 0.08, 1.5, 0.03);
-  }
-  fireball() {
-    this.noise(0.4, 0.3, 500, 1, 'lowpass', 0, 3);
-    this.tone(180, 0.3, 'sawtooth', 0.08, 2);
-  }
-  explosion(big = false) {
-    if (this.throttle('boom', 80)) return;
-    this.noise(big ? 1.0 : 0.6, big ? 0.7 : 0.5, 400, 0.7, 'lowpass', 0, 0.2);
-    this.tone(big ? 70 : 110, big ? 0.7 : 0.4, 'sine', 0.5, 0.4);
-  }
-  freeze() {
-    for (let i = 0; i < 5; i++) this.tone(1800 + i * 300, 0.25, 'sine', 0.06, 0.9, i * 0.03);
-    this.noise(0.4, 0.2, 5000, 1, 'highpass');
-  }
-  shout() {
-    this.tone(140, 0.5, 'sawtooth', 0.18, 0.8);
-    this.tone(210, 0.5, 'sawtooth', 0.12, 0.8);
-    this.noise(0.4, 0.15, 700, 1);
-  }
-  dash() {
-    this.noise(0.25, 0.3, 600, 1, 'bandpass', 0, 4);
-  }
-  /**
-   * Удар по телу: звук складывается из оружия (лезвие режет воздух, молот бухает, пуля щёлкает, магия звенит)
-   * и материала цели (кость трещит, слизь чавкает, чешуя и латы звенят, дерево стучит). vol — громкость по расстоянию.
-   */
-  impact(hit: HitKind, body: BodyMat, crit: boolean, vol: number, heavy = false) {
-    if (vol < 0.05 || this.throttle('impact', 38)) return;
-    const r = 0.88 + Math.random() * 0.26;
-    const v = Math.min(1, vol) * 1.3;
-    // Плотный низ — вес удара
-    const low = { blade: 120, blunt: 78, pierce: 150, claw: 135, magic: 170, bullet: 95 }[hit] * (heavy ? 0.7 : 1) * r;
-    this.tone(low, hit === 'blunt' || crit ? 0.2 : 0.12, 'sine', v * (hit === 'blunt' ? 0.55 : 0.38), 0.42);
-    switch (hit) {
-      case 'blade':
-        this.noise(0.11, v * 0.42, 3200 * r, 1.4, 'bandpass', 0, 0.35);
-        break;
-      case 'claw':
-        for (let i = 0; i < 3; i++) this.noise(0.06, v * 0.3, (2300 + i * 500) * r, 2, 'bandpass', i * 0.022, 0.5);
-        break;
-      case 'blunt':
-        this.noise(0.14, v * 0.6, 420 * r, 0.8, 'lowpass');
-        this.noise(0.04, v * 0.35, 1800 * r, 1);
-        break;
-      case 'pierce':
-        this.noise(0.05, v * 0.45, 2600 * r, 2.2);
-        this.noise(0.09, v * 0.25, 700 * r, 1, 'bandpass', 0.015);
-        break;
-      case 'bullet':
-        this.noise(0.05, v * 0.55, 1500 * r, 0.8);
-        this.noise(0.12, v * 0.22, 5200 * r, 3, 'bandpass', 0.01, 0.4);
-        break;
-      case 'magic':
-        this.tone(980 * r, 0.16, 'triangle', v * 0.12, 0.45);
-        this.tone(1470 * r, 0.22, 'sine', v * 0.07, 0.7, 0.01);
-        this.noise(0.13, v * 0.22, 1900 * r, 1.2, 'bandpass', 0, 0.5);
-        break;
+  /** Нота инструмента из оркестра: m — высота. */
+  private ping(i: Inst, m: number, v: number, t = 0, len = 0.8, p = 0) {
+    const c = this.ctx;
+    if (!c || !this.core || !this.enabled || (this.clock === null && c.state !== 'running') || v < 0.01) return;
+    let z = BANK[i].z[0];
+    for (const x of BANK[i].z) if (Math.abs(x[0].m - m) < Math.abs(z[0].m - m)) z = x;
+    const one = z[Math.floor(Math.random() * z.length)];
+    const s = c.createBufferSource();
+    const g = c.createGain();
+    const at = this.now + t;
+    s.buffer = this.core.b;
+    s.playbackRate.value = Math.pow(2, (m - one.m) / 12);
+    g.gain.setValueAtTime(v, at);
+    g.gain.setTargetAtTime(0, at + len * 0.4, len * 0.25);
+    let tail: AudioNode = s.connect(g);
+    if (p && c.createStereoPanner) {
+      const pan = c.createStereoPanner();
+      pan.pan.value = p * 0.7;
+      tail = tail.connect(pan);
     }
-    // Голос материала — громче самого удара: по нему и слышно, в кого попал
-    const mv = v * 1.8;
-    switch (body) {
-      case 'bone':
-        for (let i = 0; i < 3; i++) this.tone((760 + Math.random() * 700) * r, 0.045, 'square', mv * 0.075, 0.7, 0.008 + i * 0.026);
-        this.noise(0.05, mv * 0.3, 2100, 3, 'bandpass', 0.01);
+    tail.connect(this.bus);
+    const wet = c.createGain();
+    wet.gain.value = 0.45;
+    tail.connect(wet).connect(this.room);
+    s.onended = () => (tail.disconnect(), wet.disconnect());
+    s.start(at, one.o + this.core.off, Math.min(one.d, len * 1.6));
+  }
+
+  /** Ступень k лада, в котором сейчас играет музыка, не ниже lo. */
+  private degree(k: number, lo: number): number {
+    const pcs = this.con?.tones(this.now) ?? THEMES.title.scale;
+    const set = new Set(pcs);
+    let m = lo;
+    while (!set.has(m % 12)) m++;
+    for (let n = 0; n < k; ) if (set.has(++m % 12)) n++;
+    return m;
+  }
+  /** Короткий узор нот из лада: ступени, шаг по времени. */
+  private motif(i: Inst, steps: number[], lo: number, v: number, dt: number, len = 0.9, t = 0) {
+    steps.forEach((k, n) => this.ping(i, this.degree(k, lo), v, t + n * dt, len));
+  }
+
+  // ------------------------------------------------------------------ удары
+
+  /**
+   * Удар героя. У каждого свой голос: воин — кожа щита и тёплая сталь, маг — хлопок воздуха и стеклянная пыль, лучник — «тук» стрелы,
+   * вороний клинок — два взмаха пера, призыватель — выдох духа, оборотень — росчерк когтей, гном — круглое «пум».
+   * Серия ударов поднимается по ладу музыки ступень за ступенью.
+   */
+  strike(cls: HeroClass, hit: HitKind, body: BodyMat, crit: boolean, mine: boolean, basic: boolean, at: At, heavy = false) {
+    const { v: d, p } = spot(at);
+    if (d <= 0.03) return;
+    this.warm(mine ? 0.05 : 0.02);
+    // Умения бьют по многим сразу — их удары мягче: главный звук у самого умения
+    const v = d * (mine ? 0.85 : 0.34) * (basic ? 1 : 0.5);
+    const gap = mine ? 60 : 130;
+    const own = mine && basic;
+    const r = heavy ? 0.84 : 1;
+    let name: Fx;
+    let steel = 0;
+    switch (cls) {
+      case 'warrior':
+        name = hit === 'blunt' ? 'warblunt' : hit === 'pierce' ? 'warpierce' : 'warblade';
         break;
-      case 'slime':
-        this.tone(330 * r, 0.16, 'sine', mv * 0.28, 0.3, 0.01);
-        this.noise(0.17, mv * 0.35, 620 * r, 3.5, 'bandpass', 0.01, 2.2);
+      case 'mage':
+        name = 'magehit';
+        steel = hit === 'blade' ? 0.8 : 0;
         break;
-      case 'scale':
-      case 'armor':
-        this.tone(1850 * r, 0.24, 'triangle', mv * 0.1, 0.96, 0.004);
-        this.tone(2790 * r, 0.17, 'sine', mv * 0.07, 0.97, 0.004);
+      case 'archer':
+        name = 'archerhit';
         break;
-      case 'wood':
-        this.tone(290 * r, 0.07, 'square', mv * 0.13, 0.75, 0.004);
-        this.noise(0.09, mv * 0.32, 950 * r, 3, 'bandpass', 0.01);
+      case 'hunter':
+        name = 'ravenhit';
         break;
-      case 'fire':
-        this.noise(0.28, mv * 0.3, 2600 * r, 0.7, 'highpass', 0.01, 0.6);
+      case 'summoner':
+        name = 'spirithit';
+        break;
+      case 'werewolf':
+        name = hit === 'blunt' ? 'wolffist' : 'wolfclaw';
+        steel = hit === 'blade' ? 0.7 : 0;
         break;
       default:
-        this.noise(0.09, mv * 0.38, 520 * r, 1.2, 'lowpass', 0.006);
+        name = 'dwarfhit';
+        steel = hit === 'pierce' ? 0.9 : 0;
     }
-    if (crit) {
-      this.tone(1250 * r, 0.2, 'triangle', v * 0.16, 0.6);
-      this.noise(0.16, v * 0.3, 4200, 1, 'highpass', 0.01);
+    if (!this.play(name, { v, p, r, gap, own, s: 0.12 })) return;
+    if (steel) this.play('steel', { v: v * steel, p, gap, own });
+    if (body !== 'armor' || Math.random() < 0.6) {
+      const on: Fx = { flesh: 'flesh', fur: 'flesh', bone: 'bone', slime: 'slime', fire: 'fire', scale: 'metal', armor: 'metal', wood: 'wood' }[body] as Fx;
+      this.play(on, { v: v * 0.8, p, r, gap: 70, own, t: 0.012 });
     }
-  }
-  /** Короткий вскрик моба от удара — не каждый раз. */
-  yelp(kind: MobKind, vol: number) {
-    if (vol < 0.15 || this.throttle('yelp', 260)) return;
-    const base: Partial<Record<MobKind, [number, number, OscillatorType]>> = {
-      goblin: [620, 0.12, 'sawtooth'], bandit: [210, 0.14, 'sawtooth'], orc: [130, 0.2, 'sawtooth'], troll: [80, 0.34, 'sawtooth'], ogre: [88, 0.32, 'sawtooth'],
-      direwolf: [520, 0.16, 'triangle'], boar: [260, 0.16, 'sawtooth'], drake: [430, 0.18, 'sawtooth'], spitter: [350, 0.18, 'sawtooth'], dragon: [62, 0.5, 'sawtooth'], treant: [96, 0.34, 'square'],
-      spider: [940, 0.2, 'sawtooth'], spiderling: [1500, 0.08, 'sawtooth'], necro: [175, 0.3, 'sawtooth'], dawn: [155, 0.2, 'sawtooth'], dusk: [128, 0.22, 'sawtooth'],
-    };
-    const b = base[kind];
-    if (!b) return;
-    const f = b[0] * (0.88 + Math.random() * 0.26);
-    this.tone(f, b[1], b[2], vol * 0.07, 0.62, 0.03);
-    this.tone(f * 1.52, b[1] * 0.7, 'triangle', vol * 0.04, 0.55, 0.03);
-  }
-  // ------------------------------------------------------------------ усиления, пути, связки, боссы
-
-  /** Раскат грома: треск разряда и низкий гул, который уходит вдаль. */
-  private thunder(v: number, delay = 0, len = 1.3) {
-    this.noise(0.09, v * 0.7, 5200, 0.8, 'highpass', delay, 0.3);
-    this.noise(0.22, v * 0.55, 1900, 0.8, 'bandpass', delay + 0.03, 0.3);
-    this.noise(len, v * 0.6, 210, 0.7, 'lowpass', delay + 0.06, 0.35);
-    this.tone(62, len * 0.7, 'sine', v * 0.45, 0.5, delay + 0.05);
-  }
-  /** Аккорд голосов: полифония тёплых синусов (свет, луна, лес). */
-  private choir(notes: number[], v: number, dur: number, delay = 0, gap = 0.05) {
-    notes.forEach((f, i) => {
-      this.tone(f, dur, 'sine', v, 1, delay + i * gap);
-      this.tone(f * 2.003, dur * 0.8, 'triangle', v * 0.28, 1, delay + i * gap);
-    });
-  }
-  /** Вой: голос поднимается, держится и спадает. */
-  private howlVoice(f: number, v: number, delay = 0) {
-    this.tone(f, 0.35, 'triangle', v * 0.6, 1.6, delay);
-    this.tone(f * 1.6, 0.8, 'triangle', v, 0.97, delay + 0.28);
-    this.tone(f * 1.61, 0.8, 'sine', v * 0.8, 0.95, delay + 0.28);
-    this.tone(f * 1.55, 0.5, 'triangle', v * 0.5, 0.62, delay + 1);
+    if (mine) {
+      const t = this.now;
+      this.climb = t - this.climbT > 1.7 ? 0 : this.climb + 1;
+      this.climbT = t;
+      const k = this.climb < 6 ? this.climb : 3 + Math.floor(Math.random() * 4);
+      const n = TONE[cls];
+      if (basic || crit) this.ping(n.i, this.degree(k, n.lo), n.v * d * (crit ? 1.5 : 1), 0.012, n.len, p);
+    }
+    if (crit) this.play('crit', { v: d * (mine ? 0.75 : 0.3), p, gap: 130, s: 0.25 });
   }
 
-  /** Раздача карточек: три щелчка по столу и мерцание. */
-  cards() {
-    for (let i = 0; i < 3; i++) {
-      this.noise(0.07, 0.28, 2400 + i * 300, 1.6, 'bandpass', i * 0.11, 0.5);
-      this.tone(520 + i * 130, 0.09, 'triangle', 0.1, 1, i * 0.11);
-    }
-    this.choir([1047, 1319, 1568], 0.045, 0.5, 0.34);
+  /** Удар без героя: мобы, башни, войска. */
+  hit(at: At = 0.4) {
+    const { v, p } = spot(at);
+    this.warm(0.01);
+    this.play('flesh', { v: v * 0.8, p, gap: 80 });
   }
-  /** Карточка взята; путь — торжественнее. */
-  perk(path = false) {
-    if (path) {
-      this.tone(98, 1.1, 'sine', 0.4, 0.7);
-      this.noise(0.9, 0.22, 500, 0.8, 'bandpass', 0, 5);
-      this.choir([392, 523, 659, 784, 1047], 0.09, 1.3, 0.12, 0.09);
-      return;
-    }
-    this.noise(0.3, 0.16, 1200, 1, 'bandpass', 0, 4);
-    this.choir([659, 880, 1109, 1319], 0.075, 0.55, 0.02, 0.055);
+  /** Вскрик моба. */
+  yelp(kind: MobKind, at: At) {
+    const { v: d, p } = spot(at);
+    const v = d * 0.75;
+    if (v < 0.12) return;
+    // Великаны рычат редко: их бьют без передышки, и рык слился бы в гул
+    const big = PUSH[kind] < 0.3 && kind !== 'egg';
+    if (!this.free(big ? `yelp-${kind}` : 'yelp', big ? 1500 : 260)) return;
+    const say = (n: Fx, r = 1, k = 1) => this.play(n, { v: v * k, p, r, gap: 0 });
+    if (kind === 'goblin' || kind === 'bandit') say('goblin', kind === 'bandit' ? 0.62 : 1);
+    else if (kind === 'skeleton' || kind === 'necro') say('bones');
+    else if (kind === 'slime' || kind === 'ember') say('slimev', kind === 'ember' ? 0.8 : 1);
+    else if (kind === 'direwolf' || kind === 'boar') say('beast', kind === 'boar' ? 0.8 : 1.15);
+    else if (kind === 'spider' || kind === 'spiderling' || kind === 'egg') say('spider', kind === 'spider' ? 0.7 : 1.2);
+    else if (kind === 'drake' || kind === 'spitter') say('drake', kind === 'spitter' ? 0.8 : 1);
+    else if (kind === 'dragon') say('growl', 0.62, 1.1);
+    else if (kind === 'treant') say('creak', 0.8);
+    else if (kind === 'orc') say('orc');
+    else if (kind === 'ogre' || kind === 'troll') say('orc', 0.72, 1.2);
+    else say('metal', 0.8);
   }
-  /** Павший поднят: сердце и светлый взлёт. */
-  raise() {
-    this.tone(70, 0.16, 'sine', 0.5, 0.7);
-    this.tone(74, 0.2, 'sine', 0.5, 0.7, 0.2);
-    this.choir([523, 659, 784, 1047, 1319], 0.085, 0.7, 0.26, 0.07);
-  }
-  /** Связка двух героев: общий звон и свой характер. */
-  combo(k: ComboId, v: number) {
-    if (v < 0.05 || this.throttle('combo', 120)) return;
-    this.tone(784, 0.3, 'triangle', v * 0.16, 1.5);
-    this.tone(1568, 0.4, 'sine', v * 0.09, 1, 0.08);
-    this.tone(90, 0.35, 'sine', v * 0.45, 0.45);
-    if (k === 'shatter') {
-      for (let i = 0; i < 9; i++) this.tone(1900 + Math.random() * 2600, 0.16, 'triangle', v * 0.055, 0.8, i * 0.018);
-      this.noise(0.35, v * 0.5, 4200, 1, 'highpass', 0.01, 0.5);
-    } else if (k === 'steam') this.noise(0.8, v * 0.5, 3000, 0.7, 'highpass', 0, 0.4);
-    else if (k === 'wildfire') {
-      this.noise(0.8, v * 0.5, 380, 0.8, 'bandpass', 0, 4);
-      this.noise(0.5, v * 0.35, 300, 0.7, 'lowpass', 0.12);
-    } else if (k === 'arc') this.thunder(v * 0.6, 0, 0.6);
-    else {
-      this.howlVoice(330, v * 0.13);
-      this.noise(0.1, v * 0.4, 2600, 1.6, 'bandpass', 0.04, 0.5);
+
+  /** Замах или выстрел обычной атаки. */
+  attack(cls: HeroClass, weapon: string, hit: HitKind, mine: boolean, at: At) {
+    const { v: d, p } = spot(at);
+    const v = d * (mine ? 0.8 : 0.32);
+    const go = (n: Fx, r = 1, k = 1, t = 0) => this.play(n, { v: v * k, p, r, t, gap: 60, s: 0.1 });
+    switch (cls) {
+      case 'warrior':
+        go(hit === 'blunt' ? 'swingbig' : 'swing', weapon === 'axe' ? 0.85 : weapon === 'spear' ? 1.2 : 1);
+        break;
+      case 'mage':
+        if (hit === 'blade') go('swing', 1.15);
+        go('bolt', weapon === 'orb' ? 0.8 : weapon === 'wand' ? 1.15 : 1);
+        break;
+      case 'archer':
+        go(weapon === 'crossbow' || weapon === 'repeater' ? 'crossbow' : 'bow', weapon === 'repeater' ? 1.25 : weapon === 'recurve' ? 1.1 : 1);
+        if (weapon === 'harpbow') this.ping('harp', this.degree(4, 62), 0.16 * v);
+        break;
+      case 'hunter':
+        go('swinglight', weapon === 'warblades' ? 0.8 : 1);
+        break;
+      case 'summoner':
+        go('spirit', weapon === 'drum' ? 0.7 : 1);
+        if (weapon === 'bell') this.ping('chime', this.degree(3, 69), 0.07 * v);
+        if (weapon === 'drum') go('flesh', 1.1, 0.8);
+        break;
+      case 'werewolf':
+        go(hit === 'blunt' ? 'swing' : 'swinglight', 0.85);
+        break;
+      default:
+        if (weapon === 'harpoon') go('crossbow', 0.75, 1.1);
+        else go(weapon === 'handcannon' ? 'gunbig' : 'gun', weapon === 'multigun' ? 1.18 : weapon === 'runerifle' ? 1.08 : 1);
+        if (weapon === 'runerifle') this.ping('glock', this.degree(2, 74), 0.05 * v);
     }
   }
 
-  /** Умение пути: замах, у каждого свой голос; сами удары звучат из fx(). */
-  pathCast(id: PathId, v: number) {
-    if (v < 0.05) return;
+  /** Умение героя (кроме обычной атаки и умения пути). */
+  skill(id: string, mine: boolean, at: At) {
+    const { v: d, p } = spot(at);
+    const v = d * (mine ? 1 : 0.45);
+    this.warm(0.08);
+    const go = (n: Fx, k = 1, r = 1, t = 0, s = 0.2) => this.play(n, { v: v * k, p, r, t, s, gap: 30 });
+    switch (id) {
+      case 'charge':
+        go('dash');
+        go('steel', 0.7, 0.8, 0.05);
+        break;
+      case 'whirl':
+        for (let k = 0; k < 4; k++) this.play('swingbig', { v: v * (0.9 - k * 0.12), p: p + (k % 2 ? 0.35 : -0.35), r: 1 + k * 0.05, t: k * 0.17, gap: 0 });
+        break;
+      case 'warcry':
+        go('shout');
+        this.motif('chime', [0, 2, 4], 57, 0.12 * v, 0.07);
+        break;
+      case 'fireball':
+        go('ignite', 0.9);
+        go('swing', 0.6, 0.9, 0.04);
+        break;
+      case 'nova':
+        this.motif('glock', [7, 5, 4, 2, 0], 74, 0.07 * v, 0.045);
+        break;
+      case 'meteor':
+        go('rise', 0.9, 0.8);
+        break;
+      case 'multishot':
+        for (let k = 0; k < 3; k++) this.play('bow', { v: v * (0.8 - k * 0.15), p: p + (k - 1) * 0.3, r: 1 + k * 0.07, t: k * 0.035, gap: 0 });
+        break;
+      case 'roll':
+        go('dash', 0.8, 1.25);
+        break;
+      case 'rain':
+        for (let k = 0; k < 3; k++) this.play('bow', { v: v * 0.6, p: p + (k - 1) * 0.3, r: 0.9 + k * 0.08, t: k * 0.07, gap: 0 });
+        go('gust', 0.8, 1.2, 0.15);
+        this.motif('harp', [0, 2, 4, 6, 8], 62, 0.14 * v, 0.05);
+        break;
+      case 'shadowdash':
+        go('dark', 0.7, 1.35);
+        go('dash', 0.6, 1.3, 0.05);
+        break;
+      case 'glaive':
+        go('swinglight', 0.9);
+        go('swinglight', 0.7, 0.85, 0.11);
+        go('steel', 0.6, 1.2, 0.03);
+        break;
+      case 'demon':
+        go('dark', 1);
+        for (let k = 0; k < 3; k++) this.play('swingbig', { v: v * (0.55 - k * 0.1), p, r: 0.8 + k * 0.08, t: 0.28 + k * 0.16, gap: 0 });
+        break;
+      case 'wolves':
+        go('ghost', 0.8);
+        go('howl', 0.6, 1.2, 0.12, 0.4);
+        break;
+      case 'golem':
+        go('quake', 0.7);
+        go('rubble', 1, 1, 0.06);
+        go('creak', 0.7, 0.7, 0.2);
+        break;
+      case 'totem':
+        go('wood', 1.1, 0.8);
+        go('ghost', 0.7, 1.1, 0.05);
+        this.motif('kalimba', [0, 3, 5], 62, 0.13 * v, 0.09);
+        break;
+      case 'pounce':
+        go('growl', 0.8, 1.2);
+        go('dash', 0.7, 1, 0.05);
+        break;
+      case 'howl':
+        go('howl', 0.7, 1, 0, 0.45);
+        break;
+      case 'beast':
+        go('roar', 0.75, 1.2, 0, 0.3);
+        break;
+      case 'bomb':
+        go('swing', 0.8, 0.8);
+        go('click', 0.7);
+        break;
+      case 'turret':
+        go('turret');
+        break;
+      case 'quake':
+        go('steel', 0.6, 0.7);
+        break;
+      default:
+        go('swing');
+    }
+  }
+
+  /** Умение пути (пятое). */
+  pathCast(id: PathId, at: At) {
+    const { v, p } = spot(at);
+    this.warm(0.2);
+    this.duck(0.3 * v, 0.7);
+    const go = (n: Fx, k = 1, r = 1, t = 0, s = 0.28) => this.play(n, { v: v * k, p, r, t, s, gap: 0 });
     switch (id) {
       case 'paladin':
-        this.choir([392, 494, 587, 784], v * 0.12, 1, 0, 0.06);
-        this.noise(0.75, v * 0.25, 700, 0.8, 'bandpass', 0, 5);
+        go('holy');
+        go('bell', 0.8, 1, 0.1);
         break;
       case 'berserker':
-        this.shout();
-        this.tone(82, 0.8, 'sawtooth', v * 0.22, 1.35);
-        this.noise(0.8, v * 0.35, 500, 0.8, 'bandpass', 0.1, 3);
+        go('shout', 0.9, 0.85);
+        go('roar', 0.6, 1.1, 0.1);
         break;
       case 'frost':
-        this.freeze();
-        for (let i = 0; i < 3; i++) this.noise(1.6, v * 0.16, 900 + i * 500, 2.5, 'bandpass', i * 0.5, i % 2 ? 0.6 : 1.7);
+        go('frost');
+        go('gust', 1, 1.1, 0.05);
+        this.motif('glock', [8, 6, 5, 3, 1, 0], 74, 0.08 * v, 0.06);
         break;
       case 'pyro':
-        this.noise(1, v * 0.5, 260, 0.8, 'bandpass', 0, 6);
-        this.tone(880, 0.7, 'sawtooth', v * 0.06, 1.9, 0.1);
-        this.tone(1180, 0.6, 'triangle', v * 0.08, 0.6, 0.45);
+        go('ignite', 1.1, 0.85);
+        go('boom', 0.9, 0.9, 0.22);
         break;
       case 'hawkeye':
-        for (let i = 0; i < 6; i++) this.tone(260 + i * 70, 0.12, 'triangle', v * 0.07, 1.15, i * 0.09);
-        this.choir([1319, 1760], v * 0.05, 0.6, 0.1);
+        go('bow', 1.2, 0.85);
+        go('rise', 0.6, 1.4);
+        this.motif('harp', [0, 2, 4, 5, 7, 9], 57, 0.18 * v, 0.04, 1.2);
         break;
       case 'tempest':
-        this.bow();
-        this.thunder(v * 0.7, 0.35, 2);
+        go('thunder', 0.8);
+        go('zap', 1);
+        go('gust', 0.9, 1.1, 0.1);
         break;
       case 'voidlord':
-        this.tone(220, 1.5, 'sawtooth', v * 0.12, 0.2);
-        this.tone(55, 1.8, 'sine', v * 0.5, 0.8);
-        this.noise(1.6, v * 0.3, 1800, 1, 'bandpass', 0, 0.12);
+        go('dark', 1.2, 0.72);
+        go('ghost', 0.8, 0.7, 0.1);
         break;
       case 'avenger':
-        this.tone(110, 2.1, 'sawtooth', v * 0.16, 1.5);
-        this.tone(165, 2.1, 'square', v * 0.07, 1.48);
-        this.noise(2.1, v * 0.3, 1500, 1.5, 'bandpass', 0, 1.6);
+        go('dark', 0.8);
+        for (let k = 0; k < 5; k++) this.play('swinglight', { v: v * (0.8 - k * 0.08), p: p + (k % 2 ? 0.4 : -0.4), r: 0.9 + k * 0.06, t: 0.2 + k * 0.075, gap: 0 });
         break;
       case 'wildcaller':
-        this.howlVoice(300, v * 0.17);
-        this.howlVoice(372, v * 0.12, 0.16);
-        for (let i = 0; i < 10; i++) this.noise(0.06, v * 0.22, 220, 1.5, 'bandpass', 0.35 + i * 0.085);
+        go('howl', 0.9, 0.9, 0, 0.5);
+        go('howl', 0.5, 1.12, 0.25, 0.5);
+        go('ghost', 0.7, 0.8);
         break;
       case 'grove':
-        for (let i = 0; i < 7; i++) this.tone(150 + Math.random() * 130, 0.16, 'sawtooth', v * 0.05, 1.3, i * 0.09);
-        this.noise(0.9, v * 0.3, 350, 1.4, 'bandpass', 0, 1.8);
-        this.choir([392, 494, 659], v * 0.08, 1.1, 0.45, 0.1);
+        go('creak', 1, 0.75);
+        go('crack', 0.8, 0.8, 0.14);
+        go('rise', 0.7, 0.9, 0.05);
+        this.motif('kalimba', [0, 2, 4, 5, 7], 57, 0.15 * v, 0.09);
         break;
       case 'alpha':
-        this.howlVoice(262, v * 0.2);
-        this.choir([523, 659, 988], v * 0.06, 1.6, 0.6, 0.12);
+        go('howl', 1, 0.86, 0, 0.5);
+        go('growl', 0.9, 0.9, 0.1);
         break;
       case 'bloodfang':
-        this.tone(95, 0.5, 'sawtooth', v * 0.25, 0.7);
-        this.noise(0.5, v * 0.3, 400, 1.2, 'bandpass', 0, 2.5);
+        go('growl', 1.1, 0.8);
+        go('quake', 0.4, 1.3, 0.12);
+        go('quake', 0.35, 1.3, 0.42);
         break;
       case 'gunner':
-        for (let i = 0; i < 12; i++) this.noise(0.28, v * 0.22, 900 + i * 40, 1.2, 'bandpass', i * 0.055, 3.2);
+        for (let k = 0; k < 4; k++) this.play('gun', { v: v * 0.85, p: p + (k % 2 ? 0.25 : -0.25), r: 0.95 + k * 0.04, t: k * 0.09, gap: 0 });
         break;
       case 'mountain':
-        this.noise(1.8, v * 0.6, 160, 0.8, 'lowpass', 0, 1.6);
-        this.tone(42, 1.6, 'sine', v * 0.6, 1.3);
+        go('quake', 1.1, 0.85);
+        go('rubble', 1, 0.8, 0.1);
+        go('steel', 0.8, 0.6, 0.04);
         break;
     }
   }
 
-  /** Звук эффекта мира: взрывы карточек, удары путей, умения боссов. v — громкость по расстоянию. */
-  fx(k: string, v: number) {
-    if (v < 0.05 || this.throttle(`fx${k}`, k === 'zap' || k === 'lash' || k === 'moonray' ? 90 : 60)) return;
+  // ------------------------------------------------------------------ события боя
+
+  /** Связка двух героев: звук стихии и яркий взлёт нот. */
+  combo(k: ComboId, at: At) {
+    const { v, p } = spot(at);
+    this.warm(0.1);
+    const go = (n: Fx, a = 1, r = 1, t = 0) => this.play(n, { v: v * a, p, r, t, gap: 60, s: 0.3 });
+    if (k === 'shatter') go('shatter');
+    else if (k === 'steam') (go('fire', 1, 0.8), go('gust', 0.8, 1.3));
+    else if (k === 'wildfire') (go('ignite', 0.9), go('boom', 0.5, 1.2, 0.1));
+    else if (k === 'arc') go('zap');
+    else if (k === 'hunt') (go('growl', 0.7, 1.3), go('bow', 0.8, 1, 0.05));
+    if (this.free('combo-tune', 400)) this.motif('vibes', [2, 4, 7], 69, 0.16 * v, 0.07, 1);
+  }
+  private free(key: string, ms: number): boolean {
+    const t = this.now;
+    if (t - (this.last.get(key) ?? -9) < ms / 1000) return false;
+    this.last.set(key, t);
+    return true;
+  }
+
+  /** Подъём павшего. */
+  raise() {
+    this.play('holy', { v: 0.8, s: 0.4 });
+    this.motif('harp', [0, 2, 4, 5, 7, 9], 57, 0.2, 0.06, 1.4);
+  }
+
+  /** Взрывы, зоны, снаряды и умения мобов: имя эффекта — как в симуляции. */
+  fxEvent(k: string, at: At) {
+    const { v, p } = spot(at);
+    if (v < 0.04) return;
+    const go = (n: Fx, a = 1, r = 1, t = 0, s = 0.2) => this.play(n, { v: v * a, p, r, t, s, gap: 55 });
     switch (k) {
-      // Мелкие взрывы карточек
+      case 'explode':
+        go('boom', 0.9);
+        break;
+      case 'meteor':
+        go('boombig');
+        this.duck(0.4 * v);
+        break;
+      case 'nova':
+        go('frost');
+        break;
+      case 'warcry':
+      case 'hwind':
+        go('shout', 0.9);
+        break;
+      case 'gslam':
+      case 'pland':
+      case 'plandbig':
+      case 'hcatch':
+        go('quake', 0.75, 1.15);
+        break;
+      case 'quake':
+      case 'slam':
+        go('quake', 1, 0.9);
+        go('rubble', 0.7, 1, 0.08);
+        break;
+      case 'hthrow':
+      case 'hturn':
+        go('swingbig', 1.1, 0.85);
+        break;
+      case 'bossspawn':
+        go('quake', 0.75, 0.75);
+        go('roar', 0.55, 0.9, 0.1, 0.4);
+        this.duck(0.35 * v, 0.8);
+        break;
+      case 'droar':
+        go('dragon', 0.8, 1, 0, 0.4);
+        this.duck(0.45 * v, 1.6);
+        break;
+      case 'breath':
+        go('ignite', 1.1, 0.7);
+        go('growl', 0.8, 0.7);
+        break;
+      case 'gatefall':
+      case 'collapse':
+        go('crack', 1, 0.75);
+        go('boombig', 0.8, 1, 0.08);
+        go('rubble', 1.1, 0.8, 0.25);
+        break;
+      case 'howl':
+      case 'wildhunt':
+        go('howl', 0.45, 1.05, 0, 0.5);
+        break;
+      case 'volcano':
+        go('boombig', 0.8);
+        break;
+      case 'phoenix':
+        go('ignite', 0.9);
+        go('rise', 0.8, 1.2);
+        break;
+      case 'bloodstorm':
+        go('growl', 0.8);
+        break;
+      case 'barrage':
+        go('gunbig', 0.8);
+        break;
+      case 'hammer':
+        go('steel', 1, 0.7);
+        break;
       case 'rocketpop':
       case 'rocketfall':
       case 'bomblet':
-      case 'arrowpop':
-      case 'lavapop':
-      case 'wolfburst':
-      case 'brand':
-        this.noise(0.4, v * 0.42, 520, 0.7, 'lowpass', 0, 0.25);
-        this.tone(k === 'wolfburst' ? 190 : 105, 0.26, 'sine', v * 0.35, 0.4);
+        go('boom', 0.7, 1.15);
         break;
+      case 'arrowpop':
+        go('boom', 0.35, 1.35);
+        break;
+      case 'dlob':
+        go('ignite', 0.8, 0.75);
+        break;
+      case 'webburn':
+        go('fire', 1, 0.9);
+        break;
+      case 'tpulse':
+        go('spirit', 0.35, 0.8);
+        break;
+      case 'lavapop':
+        go('ignite', 0.8, 0.8);
+        go('bubble', 1, 0.7);
+        break;
+      case 'wolfburst':
       case 'shade':
       case 'echo':
-        this.tone(340, 0.35, 'sawtooth', v * 0.09, 0.3);
-        this.noise(0.4, v * 0.3, 900, 1.2, 'bandpass', 0, 0.3);
+        go('ghost', 0.8, k === 'echo' ? 1.2 : 1);
+        break;
+      case 'brand':
+        go('fire', 1.1);
         break;
       case 'zap':
-        this.noise(0.09, v * 0.4, 4600, 1, 'highpass', 0, 0.4);
-        this.tone(1500, 0.09, 'sawtooth', v * 0.06, 0.25);
+        if (this.free('arc', 160)) go('zap', 0.6, 1.1);
         break;
       case 'titan':
+        go('quake', 0.9, 0.8);
+        go('shout', 0.6, 0.8);
+        break;
       case 'spikering':
-        this.noise(0.6, v * 0.55, 260, 0.7, 'lowpass');
-        this.tone(58, 0.45, 'sine', v * 0.45, 0.5);
+        go('quake', 0.6, 1.2);
+        go('crack', 0.5, 0.9);
         break;
       case 'magnet':
       case 'gravity':
-        this.tone(150, 0.5, 'sawtooth', v * 0.08, 2.4);
+        go('dark', 0.9, 0.85);
         break;
       case 'trapsnap':
-        this.noise(0.05, v * 0.55, 3200, 3);
-        this.tone(1400, 0.2, 'triangle', v * 0.12, 0.9, 0.01);
+        go('crossbow', 1.1, 0.7);
+        go('steel', 0.8, 1.1);
         break;
       case 'moonray':
-        this.tone(1319, 0.28, 'sine', v * 0.09, 0.7);
-        this.noise(0.12, v * 0.2, 3000, 1.4, 'bandpass', 0, 0.5);
+        if (this.free('beam', 900)) go('beam', 0.6);
         break;
       case 'lash':
-        // Земля трещит, корень скрипит на замахе, свистит и бьёт (через 0,3 с)
-        this.noise(0.16, v * 0.26, 420, 1.1, 'bandpass', 0, 1.7);
-        this.tone(118 + Math.random() * 40, 0.17, 'sawtooth', v * 0.045, 1.5, 0.05);
-        this.noise(0.12, v * 0.3, 1000, 1.4, 'bandpass', 0.19, 3);
-        this.noise(0.07, v * 0.42, 2100, 1.4, 'bandpass', 0.3);
-        this.noise(0.16, v * 0.34, 260, 0.8, 'lowpass', 0.3, 0.5);
+        // Корни древа: свист замаха и удар по земле — в миг касания (0,3 с, как в игре)
+        go('swingbig', 0.8, 0.75, 0.04);
+        go('crack', 0.8, 0.85, 0.3);
         break;
       case 'rootgrip':
-        for (let i = 0; i < 4; i++) this.tone(100 + Math.random() * 70, 0.13, 'sawtooth', v * 0.04, 1.35, i * 0.08);
-        this.noise(0.5, v * 0.26, 380, 1.2, 'bandpass', 0, 1.6);
+        go('creak', 0.9, 1.1);
         break;
-      // Развязки умений путей
       case 'judge':
-        this.noise(1, v * 0.75, 320, 0.7, 'lowpass', 0, 0.3);
-        this.tone(58, 0.9, 'sine', v * 0.6, 0.5);
-        this.choir([784, 988, 1175, 1568], v * 0.1, 1.2, 0.03, 0.03);
-        this.tone(2350, 0.7, 'triangle', v * 0.09, 0.98);
+        go('holy', 0.7);
+        go('boom', 0.6, 0.9, 0.05);
         break;
       case 'phoenixend':
+        go('ignite', 1);
+        go('fall', 0.8, 1.1);
+        break;
       case 'riftend':
-        this.noise(1, v * 0.7, k === 'riftend' ? 240 : 420, 0.7, 'lowpass', 0, 0.2);
-        this.tone(64, 0.7, 'sine', v * 0.5, 0.4);
-        if (k === 'riftend') this.tone(900, 0.5, 'sawtooth', v * 0.08, 0.1);
+        go('dark', 1, 0.8);
+        go('boom', 0.6, 0.8, 0.35);
         break;
       case 'dawnshot':
-        this.noise(0.5, v * 0.5, 2600, 1, 'bandpass', 0, 0.25);
-        this.tone(1760, 0.6, 'triangle', v * 0.2, 0.35);
-        this.choir([1047, 1568, 2093], v * 0.09, 0.8, 0.02, 0.02);
-        this.tone(75, 0.4, 'sine', v * 0.5, 0.5);
+      case 'dawnland':
+        go('beam', 0.7, 1.15);
+        if (k === 'dawnland') go('quake', 0.9);
+        break;
+      case 'duskland':
+        go('dark', 0.8);
+        go('quake', 0.9, 0.9, 0.05);
         break;
       case 'massacre':
-        for (let i = 0; i < 2; i++) this.noise(0.09, v * 0.45, 2400 + i * 700, 1.8, 'bandpass', i * 0.04, 0.4);
-        this.tone(140, 0.12, 'sawtooth', v * 0.14, 0.6);
+        for (let n = 0; n < 3; n++) this.play('swingbig', { v: v * 0.8, p, r: 1 + n * 0.08, t: n * 0.09, gap: 0 });
         break;
       case 'lavalob':
-        this.noise(0.4, v * 0.45, 300, 0.9, 'bandpass', 0, 3);
-        this.tone(75, 0.25, 'sine', v * 0.4, 1.6);
+        go('bubble', 1.1, 0.6);
+        go('ignite', 0.6, 0.9);
         break;
-      // Паучиха
       case 'webshot':
-        this.noise(0.3, v * 0.45, 1500, 1.4, 'bandpass', 0, 0.35);
-        this.tone(520, 0.22, 'triangle', v * 0.1, 0.4);
-        break;
       case 'webbed':
-        this.noise(0.3, v * 0.35, 900, 2.5, 'bandpass', 0, 0.5);
+        go('web', 1, k === 'webbed' ? 0.8 : 1);
         break;
       case 'egg':
-        this.tone(210, 0.24, 'sine', v * 0.3, 0.45);
-        this.noise(0.22, v * 0.3, 600, 3, 'bandpass', 0, 2);
+        go('slime', 1.1, 0.7);
         break;
       case 'hatch':
-        this.noise(0.16, v * 0.45, 1300, 2, 'bandpass', 0, 0.5);
-        for (let i = 0; i < 5; i++) this.tone(1500 + Math.random() * 900, 0.06, 'sawtooth', v * 0.05, 1.3, 0.08 + i * 0.05);
+        go('slime', 1);
+        go('spider', 1, 1.2, 0.05);
         break;
       case 'spiderland':
-        this.slam();
-        for (let i = 0; i < 4; i++) this.noise(0.05, v * 0.4, 1800, 3, 'bandpass', 0.05 + i * 0.05);
+        go('quake', 0.9);
+        go('spider', 1.2, 0.6, 0.05);
         break;
-      // Некромант
       case 'mist':
-        this.noise(0.6, v * 0.3, 1400, 0.9, 'bandpass', 0, 0.25);
-        this.tone(440, 0.5, 'sine', v * 0.1, 0.4);
+        go('ghost', 0.9, 0.75, 0, 0.5);
         break;
       case 'bones':
-        for (let i = 0; i < 6; i++) this.tone(420 + Math.random() * 500, 0.06, 'square', v * 0.07, 0.7, i * 0.035);
-        this.noise(0.4, v * 0.45, 420, 0.9, 'lowpass');
-        break;
       case 'raisedead':
-        [98, 104, 147, 156].forEach((f, i) => this.tone(f, 1.7, 'sawtooth', v * 0.09, 1.04, i * 0.08));
-        this.noise(1.6, v * 0.35, 300, 1, 'bandpass', 0, 2);
+        go('rattle', 1.1, k === 'raisedead' ? 0.8 : 1);
+        if (k === 'raisedead') go('ghost', 0.8, 0.7);
         break;
       case 'arise':
-        this.noise(0.4, v * 0.35, 500, 1.2, 'bandpass', 0, 0.5);
-        this.tone(130, 0.4, 'sawtooth', v * 0.1, 1.4);
+        go('rattle', 0.9, 1.1);
+        go('rise', 0.5, 0.7);
         break;
       case 'ritebreak':
-        this.noise(0.5, v * 0.55, 3000, 0.9, 'highpass', 0, 0.4);
-        this.tone(620, 0.7, 'sawtooth', v * 0.14, 0.2);
-        this.choir([659, 988, 1319], v * 0.09, 0.6, 0.12);
-        break;
-      // Рыцари-близнецы
-      case 'dawnland':
-      case 'duskland':
-        this.slam();
-        this.tone(k === 'dawnland' ? 1175 : 587, 0.9, 'triangle', v * 0.13, 0.97, 0.02);
+        go('shatter', 0.8);
+        go('fall', 0.8);
         break;
       case 'lance':
-        this.noise(0.8, v * 0.4, 380, 0.9, 'bandpass', 0, 5);
-        this.tone(880, 0.6, 'triangle', v * 0.1, 1.5);
+        go('dash', 1, 0.85);
+        go('steel', 0.8, 0.9, 0.06);
         break;
       case 'crescents':
-        this.noise(0.4, v * 0.45, 2200, 1.4, 'bandpass', 0, 0.35);
-        this.tone(330, 0.5, 'sawtooth', v * 0.1, 0.5);
+        go('swingbig', 1);
+        go('swingbig', 0.8, 1.15, 0.14);
         break;
       case 'oath':
-        this.choir([294, 370, 440, 587], v * 0.14, 1.6, 0, 0.1);
+        go('bell', 0.9, 0.8);
+        go('shout', 0.5, 0.75);
         break;
       case 'twindown':
-        this.tone(90, 0.6, 'sine', v * 0.5, 0.5);
-        this.noise(0.35, v * 0.45, 2100, 2.5, 'bandpass', 0, 0.6);
-        [784, 659, 523].forEach((f, i) => this.tone(f, 0.4, 'triangle', v * 0.14, 1, 0.1 + i * 0.12));
+        go('steel', 1, 0.6);
+        go('quake', 0.6, 1.1, 0.12);
         break;
     }
   }
 
-  hit() {
-    if (this.throttle('hit', 45)) return;
-    this.noise(0.08, 0.35, 1600, 1.2);
-    this.tone(160 + Math.random() * 60, 0.08, 'square', 0.08, 0.5);
-  }
-  crit() {
-    if (this.throttle('crit', 60)) return;
-    this.noise(0.12, 0.45, 2500, 1);
-    this.tone(900, 0.12, 'square', 0.1, 0.5);
+  mobDie(at: At = 0.5) {
+    const { v, p } = spot(at);
+    this.play('poof', { v: v * 0.8, p, gap: 70 });
   }
   hurt() {
-    if (this.throttle('hurt', 120)) return;
-    this.tone(300, 0.18, 'sawtooth', 0.15, 0.5);
-    this.noise(0.12, 0.25, 800);
-  }
-  coin() {
-    if (this.throttle('coin', 70)) return;
-    this.tone(1320, 0.08, 'square', 0.07);
-    this.tone(1760, 0.15, 'square', 0.07, 1, 0.07);
-  }
-  buy() {
-    [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.15, 'triangle', 0.15, 1, i * 0.06));
-    this.coin();
-  }
-  mobDie() {
-    if (this.throttle('mdie', 60)) return;
-    this.tone(400, 0.25, 'triangle', 0.15, 0.3);
-    this.noise(0.2, 0.15, 900);
-  }
-  slam() {
-    this.noise(0.8, 0.7, 250, 0.6, 'lowpass');
-    this.tone(55, 0.6, 'sine', 0.6, 0.5);
+    this.warm(0.08);
+    this.play('hurt', { v: 0.85, gap: 160 });
   }
   death() {
-    [523, 440, 349, 262].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.18, 1, i * 0.15));
+    this.play('down', { v: 1, s: 0.4 });
+    this.motif('harp', [5, 4, 2, 0], 50, 0.2, 0.16, 1.6);
   }
   respawn() {
-    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.25, 'sine', 0.15, 1, i * 0.08));
+    this.play('rise', { v: 0.8, s: 0.3 });
+    this.motif('harp', [0, 2, 4, 5, 7], 57, 0.2, 0.07, 1.2);
   }
-  fanfare() {
-    // Свой мотив: шаг вниз и два подъёма по ре-мажору, без триольного затакта
-    const notes = [740, 587, 659, 740, 988, 880, 1109, 1175];
-    const times = [0, 0.2, 0.36, 0.46, 0.62, 0.86, 1.0, 1.16];
-    notes.forEach((f, i) => {
-      this.tone(f, 0.35, 'square', 0.08, 1, times[i]);
-      this.tone(f / 2, 0.35, 'triangle', 0.1, 1, times[i]);
-    });
+
+  // ------------------------------------------------------------------ интерфейс
+
+  click() {
+    this.play('click', { v: 0.8, s: 0.06, gap: 30 });
   }
-  victory() {
-    [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.4, 'triangle', 0.18, 1, i * 0.13));
+  /** Отказ: не хватает золота. */
+  deny() {
+    this.play('no', { v: 0.9, s: 0.06, gap: 150 });
   }
-  defeat() {
-    [392, 370, 349, 330].forEach((f, i) => this.tone(f, 0.5, 'sawtooth', 0.1, 1, i * 0.3));
+  /** Золото: монетки звенят по ладу музыки, чем чаще — тем выше. */
+  coin() {
+    this.play('coin', { v: 0.75, gap: 70, s: 0.1 });
   }
-  /** Стройка в поселении: три удара молотка по дереву и звонкий аккорд. */
-  build() {
-    for (let i = 0; i < 3; i++) {
-      this.noise(0.07, 0.45, 900, 1.5, 'bandpass', i * 0.13);
-      this.tone(190 - i * 12, 0.08, 'triangle', 0.18, 0.6, i * 0.13);
-    }
-    [659, 831, 988, 1319].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.13, 1, 0.42 + i * 0.06));
+  buy() {
+    this.play('purse', { v: 0.8 });
+    this.play('equip', { v: 0.8, t: 0.16 });
+    this.motif('vibes', [0, 4], 69, 0.14, 0.09, 1, 0.12);
   }
-  /** Переход в поселение: мягкий взлёт. */
-  whoosh() {
-    this.noise(1.1, 0.22, 300, 0.7, 'bandpass', 0, 6);
-    [392, 523, 659].forEach((f, i) => this.tone(f, 0.6, 'sine', 0.08, 1, 0.5 + i * 0.12));
+  cards() {
+    for (let k = 0; k < 3; k++) this.play('card', { v: 0.8, r: 0.95 + k * 0.06, t: k * 0.11, gap: 0 });
+    this.motif('harp', [0, 2, 4, 6], 62, 0.16, 0.09, 1.2, 0.05);
   }
-  /** Ворота города: заскрипели и пошли, створки сошлись, решётка упала. */
-  gate(e: 'open' | 'shut' | 'grate', vol: number, big: boolean) {
-    if (vol < 0.05 || this.throttle(`gate${e}`, 200)) return;
-    const v = Math.min(1, vol);
-    if (e === 'open') {
-      // Щелчок засова, затем протяжный скрип петель
-      this.noise(0.05, v * 0.35, 1400, 2);
-      this.tone(170, 0.07, 'triangle', v * 0.2, 0.6);
-      for (let i = 0; i < 5; i++) this.tone(215 + (i % 2) * 34 + i * 16, 0.15, 'sawtooth', v * 0.022, 1.25, 0.14 + i * 0.12);
-      this.noise(0.75, v * 0.12, 420, 3, 'bandpass', 0.12, 1.7);
-      if (big) for (let i = 0; i < 6; i++) this.noise(0.04, v * 0.16, 2600, 5, 'bandpass', 0.06 + i * 0.075);
-    } else if (e === 'shut') {
-      this.tone(big ? 72 : 95, 0.3, 'sine', v * 0.5, 0.5);
-      this.noise(0.16, v * 0.5, 480, 0.8, 'lowpass');
-      this.noise(0.05, v * 0.25, 1500, 2, 'bandpass', 0.24);
+  /** Герою открылся путь. */
+  pathway() {
+    this.play('rise', { v: 0.7, s: 0.3 });
+    this.motif('harp', [0, 2, 4, 5, 7, 9, 10], 50, 0.22, 0.07, 1.6);
+    this.motif('chime', [0, 4], 69, 0.12, 0.3, 2, 0.5);
+  }
+  perk(path = false) {
+    this.play('card', { v: 0.9, r: 0.9 });
+    if (path) {
+      this.play('holy', { v: 0.9, s: 0.4 });
+      this.motif('harp', [0, 2, 4, 5, 7, 9, 10, 12], 50, 0.24, 0.055, 1.8);
     } else {
-      this.noise(0.12, v * 0.35, 2400, 4);
-      for (const f of [523, 811, 1240]) this.tone(f, 0.35, 'triangle', v * 0.05, 0.96);
-      this.tone(80, 0.2, 'sine', v * 0.35, 0.5);
+      this.motif('vibes', [0, 2, 4], 69, 0.18, 0.07, 1.4);
+      this.motif('harp', [0, 4], 57, 0.2, 0.05, 1.4);
     }
+  }
+  build() {
+    this.play('build', { v: 0.9 });
+    this.motif('vibes', [0, 2, 5], 65, 0.15, 0.09, 1.2, 0.5);
+  }
+  whoosh() {
+    this.play('gust', { v: 0.8, r: 1.15, s: 0.2 });
+  }
+  /** Ворота города: створки, решётка. */
+  gate(e: 'open' | 'shut' | 'grate', at: At, big: boolean) {
+    const { v, p } = spot(at);
+    this.play(e === 'open' ? 'gateopen' : e === 'shut' ? 'gateshut' : 'grate', { v: v * (big ? 1 : 0.75), p, r: big ? 0.9 : 1.05, gap: 250 });
   }
   bell() {
-    this.tone(1046, 1.2, 'sine', 0.2);
-    this.tone(2093, 0.8, 'sine', 0.06);
+    this.play('bell', { v: 0.7, s: 0.3, gap: 300 });
   }
-
-  music(kind: MusicKind) {
-    if (this.musicKind === kind) return;
-    this.musicKind = kind;
-    this.step = 0;
-    if (this.ctx) this.nextTime = this.ctx.currentTime + 0.15;
+  cheer(v = 0.7) {
+    this.play('cheer', { v, s: 0.3, gap: 900 });
   }
-
-  /** Шина музыки: мягкий компрессор и общая реверберация — инструменты звучат в «зале», а не в лоб. */
-  private bus() {
-    const c = this.ctx!;
-    if (this.dry) return;
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -20;
-    comp.ratio.value = 3;
-    comp.attack.value = 0.02;
-    comp.release.value = 0.3;
-    // Компенсация громкости после компрессора: музыка слышна под звуками боя, но не перекрывает их
-    const makeup = c.createGain();
-    makeup.gain.value = 2.3;
-    comp.connect(makeup).connect(this.musicGain!);
-    // Тёплый верх: срезаем резкие частоты всей музыки
-    const warm = c.createBiquadFilter();
-    warm.type = 'lowpass';
-    warm.frequency.value = 6500;
-    warm.connect(comp);
-    this.dry = warm;
-    // Импульс реверберации — затухающий шум 2,8 с
-    const len = Math.floor(c.sampleRate * 2.8);
-    const ir = c.createBuffer(2, len, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
-    }
-    const conv = c.createConvolver();
-    conv.buffer = ir;
-    const wet = c.createGain();
-    wet.gain.value = 0.5;
-    conv.connect(wet).connect(comp);
-    this.wet = conv;
+  /** Сигнал начала: если музыка включена, фанфару играет она сама. */
+  fanfare() {
+    if (this.enabled && !this.musicOn) this.motif('chime', [0, 3, 5], 57, 0.2, 0.18, 1.6);
   }
-
-  /** Огибающая громкости: атака, спад до уровня sustain, отпускание. */
-  private env(g: GainNode, t: number, dur: number, vol: number, a: number, rel: number, sus = 1) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + a);
-    if (sus < 1) g.gain.exponentialRampToValueAtTime(Math.max(0.0001, vol * sus), t + a + Math.min(dur, 0.25));
-    g.gain.setValueAtTime(Math.max(0.0001, vol * sus), t + Math.max(a, dur));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(a, dur) + rel);
+  victory() {
+    if (this.enabled && !this.musicOn) this.motif('harp', [0, 2, 4, 5, 7], 57, 0.26, 0.12, 1.8);
   }
-
-  /** Подключить голос к шине: сухой сигнал и посыл в реверберацию. */
-  private out(node: AudioNode, send: number) {
-    node.connect(this.dry!);
-    if (send > 0) {
-      const g = this.ctx!.createGain();
-      g.gain.value = send;
-      node.connect(g).connect(this.wet!);
-    }
+  defeat() {
+    if (this.enabled && !this.musicOn) this.motif('harp', [5, 3, 2, 0], 50, 0.26, 0.24, 2);
   }
-
-  /** Пэд: пара расстроенных пил через мягкий фильтр, медленная атака. */
-  private pad(freqs: number[], delay: number, dur: number, vol: number, cutoff = 1400, a = 0.5) {
-    const c = this.ctx!;
-    const t = c.currentTime + delay;
-    const f = c.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(cutoff * 0.6, t);
-    f.frequency.linearRampToValueAtTime(cutoff, t + dur * 0.6);
-    f.Q.value = 0.6;
-    const g = c.createGain();
-    this.env(g, t, dur, vol, a, 1.4);
-    for (const fr of freqs)
-      for (const det of [-7, 7]) {
-        const o = c.createOscillator();
-        o.type = 'sawtooth';
-        o.frequency.value = fr;
-        o.detune.value = det;
-        o.connect(f);
-        o.start(t);
-        o.stop(t + dur + 1.6);
-      }
-    f.connect(g);
-    this.out(g, 0.55);
-  }
-
-  /** Щипок (лютня/арфа): треугольник с обертоном и быстрым затуханием. */
-  private pluck(freq: number, delay: number, vol: number, decay = 0.6, bright = 2600, send = 0.35) {
-    const c = this.ctx!;
-    const t = c.currentTime + delay;
-    const f = c.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(bright, t);
-    f.frequency.exponentialRampToValueAtTime(Math.max(300, bright * 0.25), t + decay);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    for (const [mul, type, v] of [[1, 'triangle', 1], [2, 'sine', 0.35]] as const) {
-      const o = c.createOscillator();
-      o.type = type;
-      o.frequency.value = freq * mul;
-      const og = c.createGain();
-      og.gain.value = v;
-      o.connect(og).connect(f);
-      o.start(t);
-      o.stop(t + decay + 0.05);
-    }
-    f.connect(g);
-    this.out(g, send);
-  }
-
-  /** Колокольчик: синус с негармоничным обертоном, длинный хвост. */
-  private chime(freq: number, delay: number, vol: number, decay = 2.2) {
-    const c = this.ctx!;
-    const t = c.currentTime + delay;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    for (const [mul, v] of [[1, 1], [2.76, 0.22], [5.4, 0.06]]) {
-      const o = c.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = freq * mul;
-      const og = c.createGain();
-      og.gain.value = v;
-      o.connect(og).connect(g);
-      o.start(t);
-      o.stop(t + decay + 0.05);
-    }
-    this.out(g, 0.6);
-  }
-
-  /** Мелодический голос (флейта/скрипка): треугольник с вибрато и мягкой атакой. */
-  private lead(freq: number, delay: number, dur: number, vol: number, type: OscillatorType = 'triangle', send = 0.45) {
-    const c = this.ctx!;
-    const t = c.currentTime + delay;
-    const o = c.createOscillator();
-    o.type = type;
-    o.frequency.value = freq;
-    const lfo = c.createOscillator();
-    lfo.frequency.value = 5.2;
-    const lg = c.createGain();
-    lg.gain.setValueAtTime(0, t);
-    lg.gain.linearRampToValueAtTime(freq * 0.006, t + dur * 0.6);
-    lfo.connect(lg).connect(o.frequency);
-    const f = c.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = type === 'triangle' ? 3200 : 1800;
-    const g = c.createGain();
-    this.env(g, t, dur, vol, 0.06, 0.35, 0.8);
-    o.connect(f).connect(g);
-    this.out(g, send);
-    o.start(t);
-    lfo.start(t);
-    o.stop(t + dur + 0.5);
-    lfo.stop(t + dur + 0.5);
-  }
-
-  /** Бас: синус с треугольной подкладкой. */
-  private bass(freq: number, delay: number, dur: number, vol: number) {
-    const c = this.ctx!;
-    const t = c.currentTime + delay;
-    const g = c.createGain();
-    this.env(g, t, dur * 0.85, vol, 0.015, 0.12, 0.7);
-    const f = c.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 600;
-    for (const [type, v] of [['sine', 1], ['triangle', 0.4]] as const) {
-      const o = c.createOscillator();
-      o.type = type;
-      o.frequency.value = freq;
-      const og = c.createGain();
-      og.gain.value = v;
-      o.connect(og).connect(f);
-      o.start(t);
-      o.stop(t + dur + 0.2);
-    }
-    f.connect(g);
-    this.out(g, 0.08);
-  }
-
-  /** Ударные: бочка, тайко (томы), щётка/тарелка, «малый» на шуме. */
-  private drum(kind: 'kick' | 'taiko' | 'hat' | 'snare' | 'riser', delay: number, vol: number, len = 1) {
-    const c = this.ctx!;
-    const t = c.currentTime + delay;
-    if (kind === 'kick' || kind === 'taiko') {
-      const o = c.createOscillator();
-      const g = c.createGain();
-      const [f0, f1, d] = kind === 'kick' ? [120, 42, 0.32] : [150, 70, 0.55];
-      o.frequency.setValueAtTime(f0, t);
-      o.frequency.exponentialRampToValueAtTime(f1, t + d * 0.6);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(vol, t + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(g);
-      this.out(g, kind === 'taiko' ? 0.5 : 0.1);
-      o.start(t);
-      o.stop(t + d + 0.05);
-      if (kind === 'taiko') this.noiseMusic(t, 0.12, vol * 0.5, 900, 'bandpass', 0.4);
-      return;
-    }
-    if (kind === 'hat') return this.noiseMusic(t, 0.05, vol, 7000, 'highpass', 0.1);
-    if (kind === 'snare') return this.noiseMusic(t, 0.18, vol, 1800, 'bandpass', 0.35);
-    // Нарастающий шумовой «взлёт» к концу фразы
-    const s = c.createBufferSource();
-    s.buffer = this.noiseBuf!;
-    s.loop = true;
-    const f = c.createBiquadFilter();
-    f.type = 'bandpass';
-    f.Q.value = 2;
-    f.frequency.setValueAtTime(300, t);
-    f.frequency.exponentialRampToValueAtTime(4000, t + len);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + len);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.08);
-    s.connect(f).connect(g);
-    this.out(g, 0.5);
-    s.start(t);
-    s.stop(t + len + 0.1);
-  }
-
-  private noiseMusic(t: number, dur: number, vol: number, freq: number, type: BiquadFilterType, send: number) {
-    const c = this.ctx!;
-    const s = c.createBufferSource();
-    s.buffer = this.noiseBuf!;
-    const f = c.createBiquadFilter();
-    f.type = type;
-    f.frequency.value = freq;
-    const g = c.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f).connect(g);
-    this.out(g, send);
-    s.start(t, Math.random() * 0.5);
-    s.stop(t + dur + 0.05);
-  }
-
-  private tickMusic() {
-    const c = this.ctx;
-    if (!c || this.musicKind === 'none' || !this.musicOn || !this.musicGain || c.state !== 'running') return;
-    this.bus();
-    const bpm = { calm: 70, battle: 108, tavern: 96, lair: 92, dragon: 116 }[this.musicKind];
-    const stepDur = 60 / bpm / 2;
-    // Если вкладка спала — не пытаемся догнать пропущенные ноты разом
-    if (this.nextTime < c.currentTime - 0.5) this.nextTime = c.currentTime + 0.05;
-    while (this.nextTime < c.currentTime + 0.3) {
-      this.playStep(this.step, Math.max(0, this.nextTime - c.currentTime), stepDur);
-      this.step++;
-      this.nextTime += stepDur;
-    }
-  }
-
-  /**
-   * Музыка по шагам (восьмые доли, 8 шагов в такте). Все темы — в миноре: красиво, но не весело.
-   * Остров — светлая печаль ля-минора, бой — решительный ре-минор, таверна — неспешная дорийская лютня,
-   * логово — фригийское остинато ми с тайко и нарастанием, дракон — то же быстрее, с медью и хором.
-   */
-  private playStep(i: number, delay: number, d: number) {
-    const s = i % 8;
-    const bar = Math.floor(i / 8);
-    const k = this.musicKind;
-    const N = (n: number) => 440 * Math.pow(2, (n - 69) / 12); // MIDI-нота → частота
-    if (k === 'calm') {
-      // Am – F – C – Em: мягкий пэд, арфа и редкие колокольчики
-      const prog = [[57, 60, 64], [53, 57, 60], [48, 55, 64], [52, 55, 59]];
-      const ch = prog[bar % 4];
-      if (s === 0) {
-        this.pad(ch.map(N), delay, d * 8, 0.045, 1100, 0.9);
-        this.bass(N(ch[0] - 12), delay, d * 6, 0.16);
-      }
-      const arp = [0, 1, 2, 1, 2, 1, 0, 2];
-      if (s % 2 === 0 || bar % 2 === 1) this.pluck(N(ch[arp[s]] + 12), delay, 0.06, 1.1, 2000, 0.5);
-      const mel = [76, 0, 74, 72, 71, 0, 72, 0, 69, 0, 0, 72, 71, 0, 67, 0];
-      const m = mel[(bar % 2) * 8 + s];
-      if (bar % 4 >= 2 && m) this.chime(N(m), delay, 0.05);
-    } else if (k === 'battle') {
-      // Dm – B♭ – F – C: пульс баса, ровные барабаны, мотив флейты каждые 2 такта из 4
-      const prog = [[62, 65, 69], [58, 62, 65], [53, 57, 60], [48, 52, 55]];
-      const ch = prog[bar % 4];
-      if (s === 0) this.pad(ch.map(N), delay, d * 8, 0.032, 1600, 0.25);
-      this.bass(N(ch[0] - 24 + (s === 3 || s === 7 ? 12 : 0)), delay, d, s % 2 === 0 ? 0.2 : 0.12);
-      if (s === 0 || s === 4) this.drum('kick', delay, 0.5);
-      if (s === 2 || s === 6) this.drum('snare', delay, 0.12);
-      if (s % 2 === 1) this.drum('hat', delay, 0.05);
-      this.pluck(N(ch[[0, 1, 2, 1][s % 4]] + 12), delay, 0.04, 0.35, 2400, 0.25);
-      const mel = [74, 0, 77, 76, 74, 0, 72, 74, 69, 0, 0, 0, 70, 72, 69, 0];
-      const m = mel[(bar % 2) * 8 + s];
-      if (bar % 4 >= 2 && m) this.lead(N(m), delay, d * 1.6, 0.06);
-      if (bar % 8 === 7 && s === 4) this.drum('riser', delay, 0.06, d * 4);
-    } else if (k === 'tavern') {
-      // Неспешная лютня в ре-дорийском: тёплая, без писка
-      const prog = [[50, 57, 62], [48, 55, 60], [50, 57, 62], [52, 59, 64]];
-      const ch = prog[bar % 4];
-      if (s === 0 || s === 4) this.bass(N(ch[0] - 12), delay, d * 3, 0.14);
-      if (s % 2 === 1) for (const n of ch) this.pluck(N(n + 12), delay, 0.025, 0.5, 1800, 0.3);
-      const mel = [74, 76, 77, 76, 74, 72, 74, 69, 72, 74, 76, 74, 72, 71, 69, 67, 74, 76, 77, 79, 81, 79, 77, 76, 76, 74, 72, 71, 69, 71, 72, 74];
-      this.pluck(N(mel[i % 32]), delay, 0.06, 0.55, 3000, 0.35);
-      if (s === 0 && bar % 2 === 0) this.drum('taiko', delay, 0.08);
-    } else {
-      // Логово (и дракон): фригийское остинато ми, тайко, гул, нагнетающий фильтр; каждые 8 тактов — «взлёт»
-      const dragon = k === 'dragon';
-      const phrase = bar % 8;
-      const ost = [40, 40, 41, 40, 40, 43, 41, 40];
-      this.bass(N(ost[s] + (phrase >= 4 && s === 7 ? 3 : 0)), delay, d, s === 0 ? 0.22 : 0.14);
-      if (s === 0) {
-        // Гул растёт к концу фразы — напряжение нагнетается
-        const cutoff = 500 + phrase * 260 + (dragon ? 600 : 0);
-        this.pad([N(52), N(55), N(59), N(53 + (phrase % 2))], delay, d * 8, dragon ? 0.04 : 0.034, cutoff, 0.4);
-      }
-      const taiko = dragon ? [0, 2, 3, 4, 6, 7] : [0, 3, 6];
-      if (taiko.includes(s)) this.drum('taiko', delay, s === 0 ? 0.5 : 0.28);
-      if (s === 4) this.drum(dragon ? 'snare' : 'kick', delay, dragon ? 0.16 : 0.32);
-      if (dragon || phrase >= 4) this.drum('hat', delay, s % 2 ? 0.035 : 0.02);
-      // Тревожная трель полутоном в верхах
-      if (phrase % 4 === 3 && s % 2 === 0) this.lead(N(s % 4 === 0 ? 76 : 77), delay, d * 0.9, 0.025, 'sine', 0.6);
-      if (dragon && (s === 0 || s === 3) && phrase % 2 === 0) {
-        // Медные удары хором: тяжёлый аккорд с быстрым фильтром
-        this.pad([N(40), N(47), N(52), N(53)], delay, d * 1.2, 0.07, 2200, 0.02);
-      }
-      if (phrase === 7 && s === 0) this.drum('riser', delay, dragon ? 0.12 : 0.08, d * 8);
-    }
-  }
-
-
 }
 
 export const sfx = new Sfx();

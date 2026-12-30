@@ -88,7 +88,7 @@ export class TavernUi {
     if (!b) return;
     onTap(b, () => {
       if ((this.st?.me?.g ?? 0) < SHOP_REROLL_COST) {
-        sfx.hurt();
+        sfx.deny();
         b.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 200 });
         return;
       }
@@ -256,7 +256,7 @@ export class TavernUi {
       // Запоздалый клик от нажатия на кнопку только что закрытого вопроса попадает в карточку под ним
       if (performance.now() - this.swapEnd < 450) return;
       if (card.classList.contains('cant') || card.classList.contains('wrong')) {
-        sfx.hurt();
+        sfx.deny();
         card.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 200 });
         return;
       }

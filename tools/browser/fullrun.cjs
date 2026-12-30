@@ -26,7 +26,7 @@ const { chromium } = require('playwright');
     setInterval(() => { const m = { town: 4, world: 12, siege_prep: 4, siege: 25, siege_shop: 6 }[g.phase]; if (m) g.timer = Math.min(g.timer, m); }, 300);
   });
   const T0 = Date.now();
-  let lastR = 0, frames = 0, lastPh = '';
+  let lastR = 0, frames = 0, lastPh = '', lastSnd = '';
   const fpsStart = { t: Date.now(), f: 0 };
   await p.evaluate(() => { window.__frames = 0; const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); });
   const LIMIT = Number(process.env.MIN ?? 45) * 60 * 1000;
@@ -37,10 +37,11 @@ const { chromium } = require('playwright');
       if (!a.conn) return { lost: true, screen: a.screen, ui: document.querySelector('#ui')?.innerText?.slice(0, 300) };
       const g = a.conn.room.game;
       const mem = a.engine.renderer.info.memory; const ren = a.engine.renderer.info.render;
-      return { ph: g.phase, r: g.round, mobs: g.mobs.size, geo: mem.geometries, tex: mem.textures, prog: a.engine.renderer.info.programs?.length, calls: ren.calls, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : 0, frames: window.__frames, res: g.result, dom: document.getElementsByTagName('*').length };
+      return { ph: g.phase, r: g.round, mobs: g.mobs.size, geo: mem.geometries, tex: mem.textures, prog: a.engine.renderer.info.programs?.length, calls: ren.calls, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : 0, frames: window.__frames, res: g.result, dom: document.getElementsByTagName('*').length, snd: `${window.__sfx?.con?.kind}/${window.__sfx?.scene}` };
     });
     if (st.lost) { console.log('СЕССИЯ ПОТЕРЯНА', JSON.stringify(st)); await p.screenshot({ path: 'lost.png' }); break; }
-    if (st.ph !== lastPh) console.log('  фаза', st.ph, 'волна', st.r, 't=' + ((Date.now() - T0) / 1000).toFixed(0) + 'с');
+    if (st.ph !== lastPh) { console.log('  фаза', st.ph, 'волна', st.r, 't=' + ((Date.now() - T0) / 1000).toFixed(0) + 'с'); lastSnd = ''; }
+    if (st.snd !== lastSnd) console.log('    музыка/место:', (lastSnd = st.snd));
     if (st.ph === 'gameover') { console.log('КОНЕЦ', JSON.stringify(st.res)); done = true; break; }
     if (st.r !== lastR && (st.ph === 'battle' || st.ph === 'duel')) {
       const fps = ((st.frames - fpsStart.f) / ((Date.now() - fpsStart.t) / 1000)).toFixed(1);

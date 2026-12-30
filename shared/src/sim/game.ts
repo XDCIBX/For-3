@@ -1998,7 +1998,7 @@ export class Game {
     } else if (t.kind === 'n') {
       // Стены, ворота и башни герою не по зубам — их ломают катапульты
       const build = t.n.u && STRUCTURES.includes(t.n.u.kind) ? HERO_VS_BUILD : 1;
-      dealt = this.damageMinion(t.n, v * build * (t.n.u ? 0.75 : this.versus(p, this.players.get(t.n.owner), true)), crit);
+      dealt = this.damageMinion(t.n, v * build * (t.n.u ? 0.75 : this.versus(p, this.players.get(t.n.owner), true)), crit, p.id);
     } else {
       const o = t.p;
       if (o.vulnT > 0) v *= 1 + o.vulnAmt;
@@ -2070,6 +2070,11 @@ export class Game {
     }
   }
 
+  /** Чей удар и обычная ли это атака: по этому клиент выбирает звук и миг показа. */
+  private struck(pid: string | null): { by?: string; b?: 1 } {
+    return pid ? (this.basicAttack ? { by: pid, b: 1 } : { by: pid }) : {};
+  }
+
   damageMob(m: Mob, v: number, crit: boolean, pid: string | null): number {
     if (m.spawnT > 0 || m.hp <= 0 || m.away || m.downT > 0) return 0;
     const dealt = Math.max(1, Math.round(v));
@@ -2079,7 +2084,7 @@ export class Game {
       // Моб лагеря запоминает обидчика: за ним он побежит и дальше поводка
       if (m.home && !m.foes?.includes(pid)) (m.foes ??= []).push(pid);
     }
-    this.events.push({ e: 'dmg', x: r2(m.x), z: r2(m.z), v: dealt, c: crit, tp: 'm', id: m.id, ...(pid ? { by: pid } : {}), ...(pid && this.basicAttack ? { b: 1 as const } : {}) });
+    this.events.push({ e: 'dmg', x: r2(m.x), z: r2(m.z), v: dealt, c: crit, tp: 'm', id: m.id, ...this.struck(pid) });
     if (m.hp <= 0) this.killMob(m, pid);
     return dealt;
   }
@@ -2151,17 +2156,17 @@ export class Game {
     }
     t.hp -= dmg;
     t.lastHurt = 0;
-    this.events.push({ e: 'dmg', x: r2(t.x), z: r2(t.z), v: total, c: crit, tp: 'p', id: t.id });
+    this.events.push({ e: 'dmg', x: r2(t.x), z: r2(t.z), v: total, c: crit, tp: 'p', id: t.id, ...this.struck(src) });
     if (t.hp <= 0) this.playerDie(t, src);
     return total;
   }
 
   /** Урон помощнику. */
-  damageMinion(n: Minion, v: number, crit: boolean): number {
+  damageMinion(n: Minion, v: number, crit: boolean, pid: string | null = null): number {
     if (n.hp <= 0 || !this.minions.has(n.id)) return 0;
     const dealt = Math.max(1, Math.round((v * 50) / (50 + n.armor)));
     n.hp -= dealt;
-    this.events.push({ e: 'dmg', x: r2(n.x), z: r2(n.z), v: dealt, c: crit, tp: 'n', id: n.id });
+    this.events.push({ e: 'dmg', x: r2(n.x), z: r2(n.z), v: dealt, c: crit, tp: 'n', id: n.id, ...this.struck(pid) });
     if (n.hp <= 0) this.killMinion(n, true);
     return dealt;
   }

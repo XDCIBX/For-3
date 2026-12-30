@@ -34,6 +34,11 @@
 .bt-bar { position: absolute; left: 50%; bottom: calc(9vh + env(safe-area-inset-bottom, 0px)); width: min(320px, 52vw); height: 14px; margin-left: calc(min(320px, 52vw) / -2); border-radius: 9px; border: 3px solid #2a1b14; background: rgba(27, 14, 10, 0.75); overflow: hidden; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
 .bt-bar i { display: block; height: 100%; width: 34%; border-radius: 5px; background: linear-gradient(90deg, transparent, #ffb321 40%, #fff0a0); animation: bt-bar 1.3s ease-in-out infinite; }
 @keyframes bt-bar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.bt-tap { display: none; position: absolute; left: 0; right: 0; bottom: calc(8vh + env(safe-area-inset-bottom, 0px)); padding: 0 5vw; text-align: center; font: 800 clamp(17px, 2.7vh + 0.6vw, 30px)/1.2 Rubik, system-ui, sans-serif; color: #fff3cf; text-shadow: 0 2px 0 #2a1b14, 0 0 14px rgba(20, 8, 4, 0.9), 0 0 34px rgba(20, 8, 4, 0.7); }
+#boot.tap { cursor: pointer; }
+#boot.tap .bt-tap { display: block; animation: bt-tap 1.9s ease-in-out infinite; }
+#boot.tap .bt-bar { display: none; }
+@keyframes bt-tap { 0%, 100% { opacity: 0.62; transform: scale(0.985); } 50% { opacity: 1; transform: scale(1.015); } }
 @media (prefers-reduced-motion: reduce) { .bt-map { animation-play-state: paused; } .bt-clouds i { animation-play-state: paused; } }
 </style>
 <div id="boot">
@@ -42,4 +47,5 @@
   <div class="bt-shade"></div>
   <div class="bt-logo"><!--logo--></div>
   <div class="bt-bar"><i></i></div>
+  <div class="bt-tap"></div>
 </div>

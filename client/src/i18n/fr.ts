@@ -111,6 +111,7 @@ export const fr: UiDict = {
   'save.fail': 'Sauvegarde impossible : stockage bloqué ou plein',
 
   // Экран пробуждения сервера
+  'boot.tap': 'Touchez pour commencer',
   'wake.connect': 'Connexion au serveur…',
   'wake.waking': 'Le serveur se réveille : en général, moins d’une minute',
   'wake.almost': 'Encore un instant : le serveur est presque prêt',

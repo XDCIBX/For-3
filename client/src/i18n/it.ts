@@ -111,6 +111,7 @@ export const it: UiDict = {
   'save.fail': 'Salvataggio non riuscito: memoria bloccata o piena',
 
   // Экран пробуждения сервера
+  'boot.tap': 'Tocca per iniziare',
   'wake.connect': 'Connessione al server…',
   'wake.waking': 'Il server si sta svegliando: di solito meno di un minuto',
   'wake.almost': 'Ci siamo quasi: il server è quasi pronto',

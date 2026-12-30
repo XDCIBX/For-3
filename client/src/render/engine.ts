@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY, hitKind } from './impact';
+import { BODY, hitKind } from './hitmap';
 import { installGrade } from './grade';
 import { begin, crafted, inSteps, inUse, freezeScene, releaseBaked, sleep } from './bake';
 import { DETAIL, setDetail } from './detail';
@@ -1567,6 +1567,10 @@ export class Engine {
   heroHitKind(pid: string) {
     const m = this.heroes.get(pid)?.model;
     return hitKind(m?.cls, m?.weaponTpl ?? '');
+  }
+
+  heroWeapon(pid: string): string {
+    return this.heroes.get(pid)?.model.weaponTpl ?? '';
   }
 
   /** Удары, которые клинок ещё не донёс до цели. */
