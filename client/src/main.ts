@@ -65,6 +65,7 @@ import { sfx, type Spot } from './audio/sfx';
 import { steam, type JoinInfo } from './platform/steam';
 import { reportOnce } from './report';
 import { setDetail } from './render/detail';
+import { loadFaces } from './render/heads';
 import { phaseWorld } from './render/worlds';
 import * as Shared from '@game/shared';
 import { getLang, itemName, playerName, setLang, t, tIn, tServer, type UiKey } from './i18n';
@@ -1543,4 +1544,5 @@ class App {
   }
 }
 
-new App();
+// Лица — до первой модели героя: всё это время на экране карта загрузки
+void loadFaces().then(() => new App());

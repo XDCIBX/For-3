@@ -10,4 +10,7 @@
 Пишет в `client/dev/heads/`: `base.bin` (сетка, развёртка и мимика — общая для людей), на каждую голову `<id>.bin` (вершины, волоски, размеры),
 `<id>.webp` (цвет), `<id>-n.webp` (рельеф и блеск). Рецепты — `specs.py` (люди и полулюди), `WR` в `wolf.py` (волки).
 
+В игру головы кладёт `pack.mjs`: `node tools/art/heads/pack.mjs warrior-4 mage-3` заменяет лица названных классов в `client/src/render/heads/faces.bin`, остальные
+классы остаются как есть. Сейчас там warrior-4, mage-3, archer-5, hunter-3, summoner-5, werewolf-4, dwarf-1; невыбранные варианты удалены, их можно собрать заново.
+
 Смотреть — `tools/browser/studio.cjs` с `m=warrior@2` (номер варианта), лист для выбора — `sheet.py`.

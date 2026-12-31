@@ -15,7 +15,10 @@ import { Particles } from '../src/render/particles';
 import { Effects, ProjView, ZoneView } from '../src/render/effects';
 import { comboFx, powerAura, powerFx } from '../src/render/powerfx';
 import { ReviveView } from '../src/render/revive';
+import { loadFaces } from '../src/render/heads';
 import { sandTex, repeated } from '../src/render/textures';
+
+await loadFaces();
 
 const q = new URLSearchParams(location.search);
 const quality = (q.get('q') ?? 'high') as 'low' | 'high' | 'ultra';

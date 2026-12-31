@@ -246,11 +246,11 @@ def build(s,view=False):
         side=sm(.055,-.050,Y-line+.016*f2+.010*f3)*sm(mw*1.02,mw*1.35,ax)
         soul=1-.75*g(ax-.046,.020)*g(Y-(lipD[1]-.030),.018)
         low=sm(lipD[1]-.004,lipD[1]-.022,Y)*soul*sm(mw*1.6,mw*1.3,ax)
-        a=np.maximum(side,low)*sm(my-.37,my-.27,Y+.01*f2)
+        th=s.get('throat',0); a=np.maximum(side,low)*sm(my-.37+th,my-.27+th,Y+.01*f2)
         yu=lipU[1]+.006-.020*(ax/mw)**2
         u=sm(mw*1.34,mw*.92,ax+.004*f2)*sm(yu-.004,yu+.012,Y+.004*f3)*sm(tip[1]-.040,tip[1]-.066,Y+.004*f2)*(1-.6*g(ax,.009))
         br=sm(mw*1.02,mw*1.12,ax)*sm(mw*1.42,mw*1.22,ax)*sm(lipD[1]-.06,lipD[1]-.03,Y)*sm(lipU[1]+.03,lipU[1]+.008,Y)
-        neck=sm(-.30,-.12,PP[...,2])
+        nb=s.get('nape',0); neck=sm(-.30+nb,-.12+nb,PP[...,2])
         return np.clip(np.maximum(a,mus*np.maximum(u,br)),0,1)*(1-mk['ear'])*(lipm<.3)*neck
     bm=beardmask(s.get('lowcheek',0),s.get('mus',1.))
     tone=np.ones((TS,TS,3))

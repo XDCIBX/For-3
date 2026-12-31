@@ -1,4 +1,4 @@
-// Собирает однофайловую веб-демо (dist-demo/triom.html): JS, CSS и звук встроены в страницу.
+// Собирает однофайловую веб-демо (dist-demo/triom.html): JS, CSS, звук и лица встроены в страницу.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -10,10 +10,10 @@ const boot = html.match(/<!--boot-->([\s\S]*?)<!--\/boot-->/)?.[1];
 if (!js || !css || !boot) throw new Error('Не найдены ассеты в index.html');
 const script = readFileSync(join(dir, js[1]), 'utf8').replace(/<\/script/gi, '<\\/script');
 const style = readFileSync(join(dir, css[1]), 'utf8');
-// Записи звука — данными в самой странице: рядом с ней файлов нет (читает src/audio/library.ts)
-const sounds = readdirSync(join(dir, 'assets'))
-  .filter((f) => f.endsWith('.mp3'))
-  .map((f) => `<script type="text/plain" data-snd="${f}">${readFileSync(join(dir, 'assets', f)).toString('base64')}</script>`)
+// Записи звука и лица героев — данными в самой странице: рядом с ней файлов нет (читает src/platform/asset.ts)
+const files = readdirSync(join(dir, 'assets'))
+  .filter((f) => /\.(mp3|bin)$/.test(f))
+  .map((f) => `<script type="text/plain" data-file="${f}">${readFileSync(join(dir, 'assets', f)).toString('base64')}</script>`)
   .join('\n');
 
 const page = `<title>Triom</title>
@@ -28,7 +28,7 @@ html, body { height: 100%; background: #1b1330; color-scheme: dark; }
 <canvas id="game"></canvas>
 <div id="ui"></div>
 ${boot}
-${sounds}
+${files}
 <script type="module">
 ${script}
 </script>

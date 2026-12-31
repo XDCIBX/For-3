@@ -71,7 +71,7 @@ add('summoner',3,age=.70,muscle=.55,weight=.44,skin='#c79a80',lines=.45,blush=.1
     t={HD+'rectangular':.4,CK+'volume-decr':.4,NH+'curve-convex':.4,NH+'scale-horiz-decr':.2,EB+'trans-down':.35,CH+'prominent-incr':.3})
 add('summoner',4,race=mix(asian=.7,caucasian=.3),age=.82,muscle=.45,weight=.40,skin='#b88660',lines=.85,blush=.14,dark=.35,hair=SH,brow=dict(col='#7a7680',th=.36,ang=.06,len=1.3,long=1.5,lift=.25),beard=SB,eye=dict(iris='#3a2a1c',iris2='#8c6a40'),lip='#94604e',paint=BP,
     t={CK+'bones-incr':.6,CK+'volume-decr':.4,NH+'scale-vert-incr':.2,NH+'hump-incr':.25})
-add('summoner',5,age=.90,muscle=.4,weight=.33,skin='#a98672',lines=1.0,blush=.08,dark=.6,hair=SH,brow=dict(col='#8c8892',th=.40,ang=.24,len=1.35,long=1.5,lift=.3),beard=SB,eye=dict(iris='#8fa4b0',iris2='#e6f0f4',pupil='#5a6870',glow=1.2),lip='#80564e',scars=[dict(p=[(-.12,.19),(-.13,.10),(-.135,.055)],w=.011),dict(p=[(-.14,-.05),(-.15,-.10),(-.145,-.16)],w=.011)],
+add('summoner',5,throat=.15,nape=.22,age=.90,muscle=.4,weight=.33,skin='#a98672',lines=1.0,blush=.08,dark=.6,hair=SH,brow=dict(col='#8c8892',th=.40,ang=.24,len=1.35,long=1.5,lift=.3),beard=SB,eye=dict(iris='#8fa4b0',iris2='#e6f0f4',pupil='#5a6870',glow=1.2),lip='#80564e',scars=[dict(p=[(-.12,.19),(-.13,.10),(-.135,.055)],w=.011),dict(p=[(-.14,-.05),(-.15,-.10),(-.145,-.16)],w=.011)],
     t={CK+'volume-decr':.7,CK+'inner-decr':.5,CK+'bones-incr':.7,NH+'scale-vert-incr':.45,NH+'point-down':.35,NH+'scale-horiz-decr':.25})
 # ---------------- гном: коренастый, широкое лицо, рыжая борода своя
 DH=dict(col='#a04a24',low=.02,front=.30)

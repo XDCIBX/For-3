@@ -1,7 +1,10 @@
 // Просмотр 3D-иконок предметов: /dev/items.html?r=epic (&ids=hound,falcon — только эти; &paths=dwarf — портреты путей этого класса)
 import { ITEM_TEMPLATES, PATHS, type HeroClass, type Rarity } from '@game/shared';
 import { itemIcon3d, pathPortrait } from '../src/render/itemIcons';
+import { loadFaces } from '../src/render/heads';
 import { itemIcon } from '../src/ui/icons';
+
+await loadFaces();
 
 const q = new URLSearchParams(location.search);
 const r = (q.get('r') ?? 'epic') as Rarity;

@@ -256,6 +256,17 @@ https://creativecommons.org/publicdomain/zero/1.0/
 Recorded by Versilian Studios LLC and contributors. Triom uses edited excerpts.
 
 ------------------------------------------------------------------------------
+MakeHuman assets (base mesh and targets)
+https://github.com/makehumancommunity/makehuman
+Used in: web, mobile, desktop (shape of the heroes' heads)
+------------------------------------------------------------------------------
+
+CC0 1.0 Universal (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+Made by the MakeHuman community and contributors. Triom uses modified head meshes; no
+MakeHuman program code is included.
+
+------------------------------------------------------------------------------
 Electron 44 (desktop builds)
 https://github.com/electron/electron
 ------------------------------------------------------------------------------

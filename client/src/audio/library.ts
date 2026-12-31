@@ -1,3 +1,4 @@
+import { assetBytes, embedded } from '../platform/asset';
 import { CLICK, RATE, type Track } from './bank';
 import coreUrl from './bank/core.mp3?url';
 import epicUrl from './bank/epic.mp3?url';
@@ -16,22 +17,6 @@ export interface Reel {
 const URLS: Record<Tape, string> = { core: coreUrl, epic: epicUrl, fx: fxUrl };
 /** Частота распакованной дорожки: хватает 32 кГц — памяти уходит на треть меньше. */
 const RATES: Record<Tape, number> = { core: RATE, epic: RATE, fx: RATE };
-
-/** Однофайловая версия: записи лежат в самой странице. */
-const embedded = (url: string) => document.querySelector<HTMLScriptElement>(`script[data-snd="${url.split('/').pop()}"]`);
-
-async function bytes(url: string): Promise<ArrayBuffer> {
-  const tag = embedded(url);
-  if (tag) {
-    const s = atob(tag.textContent!.trim());
-    const u = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
-    return u.buffer;
-  }
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${r.status}`);
-  return r.arrayBuffer();
-}
 
 function decode(data: ArrayBuffer, rate: number, main: BaseAudioContext): Promise<AudioBuffer> {
   const run = (c: BaseAudioContext, d: ArrayBuffer) =>
@@ -66,7 +51,7 @@ export function tape(t: Tape, main: BaseAudioContext): Promise<Reel> {
     const go = async (): Promise<Reel> => {
       for (let wait = 3; ; wait = Math.min(60, wait * 2)) {
         try {
-          const b = await decode(await bytes(URLS[t]), RATES[t], main);
+          const b = await decode(await assetBytes(URLS[t]), RATES[t], main);
           embedded(URLS[t])?.remove(); // текст записи больше не нужен
           return { b, off: shift(b) };
         } catch {

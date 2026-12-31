@@ -9,7 +9,10 @@ import { HeroModel } from '../src/render/heroes';
 import { MinionModel } from '../src/render/minions';
 import { MobModel } from '../src/render/mobs';
 import { CHAR_RIM } from '../src/render/toon';
+import { loadFaces } from '../src/render/heads';
 import { loadHeads, useHead } from './heads';
+
+await loadFaces();
 
 const q = new URLSearchParams(location.search);
 DETAIL.level = Number(q.get('detail') ?? 3) as 1 | 2 | 3;
@@ -21,6 +24,10 @@ const light = q.get('light') ?? 'day';
 const el = (Number(q.get('el') ?? (view === 'face' ? 4 : 14)) * Math.PI) / 180;
 const zoom = Number(q.get('zoom') ?? 1);
 const byRow = q.get('layout') !== 'cols';
+// cols=7 — сетка: по ячейке на героя, 7 в ряду; тогда helm=, armor=, r= и прочее — списком, своё у каждой ячейки
+const cols = Number(q.get('cols') ?? 0);
+/** Значение для ячейки i: из списка или общее. */
+const pick = (k: string, i: number) => { const l = q.get(k)?.split(','); return l && (l[i] ?? l[0]); };
 
 const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c') as HTMLCanvasElement, antialias: true, preserveDrawingBuffer: true });
 r.setSize(innerWidth, innerHeight);
@@ -55,9 +62,9 @@ for (const name of names) {
     const h = new HeroModel(n as HeroClass);
     const eq = emptyEquip();
     for (const k of ['w', 'helm', 'armor', 'boots', 'amulet', 'ring']) {
-      const t = q.get(k);
-      if (!t) continue;
-      const it = makeItem(TEMPLATE_BY_ID[t], (q.get('r') ?? 'epic') as 'epic', 1);
+      const t = pick(k, cells.length);
+      if (!t || t === '-') continue;
+      const it = makeItem(TEMPLATE_BY_ID[t], (pick('r', cells.length) ?? 'epic') as 'epic', 1);
       eq[it.slot] = it;
     }
     if (q.has('comp')) eq.companion = makeItem(TEMPLATE_BY_ID[COMPANION_OF[n as HeroClass].id], 'relic', 1);
@@ -117,14 +124,14 @@ function aim(c: (typeof cells)[number]): [THREE.Vector3, number] {
   return [at, rad / zoom];
 }
 function draw() {
-  const nr = byRow ? cells.length : rots.length;
-  const nc = byRow ? rots.length : cells.length;
+  const nr = cols ? Math.ceil(cells.length / cols) : byRow ? cells.length : rots.length;
+  const nc = cols || (byRow ? rots.length : cells.length);
   const W = innerWidth / nc;
   const H = innerHeight / nr;
   cells.forEach((c, i) => {
     const [at, rad] = aim(c);
-    rots.forEach((a, j) => {
-      const [cx, cy] = byRow ? [j, i] : [i, j];
+    (cols ? rots.slice(0, 1) : rots).forEach((a, j) => {
+      const [cx, cy] = cols ? [i % cols, Math.floor(i / cols)] : byRow ? [j, i] : [i, j];
       const x = cx * W;
       const y = innerHeight - (cy + 1) * H;
       r.setViewport(x, y, W - 2, H - 2);

@@ -17,7 +17,10 @@ import { Particles } from '../src/render/particles';
 import { PeasantModel } from '../src/render/farmfolk';
 import { KeeperModel, MerchantModel, UnitModel } from '../src/render/soldiers';
 import { CHAR_RIM } from '../src/render/toon';
+import { loadFaces } from '../src/render/heads';
 import { SiegeStage, TownStage } from '../src/render/town';
+
+await loadFaces();
 
 const q = new URLSearchParams(location.search);
 DETAIL.level = Number(q.get('detail') ?? 2) as 1 | 2 | 3;

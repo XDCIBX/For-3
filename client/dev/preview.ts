@@ -7,7 +7,10 @@ import { MobModel } from '../src/render/mobs';
 import { MinionModel } from '../src/render/minions';
 import { makeEnvironment } from '../src/render/env';
 import { COMPANION_OF, makeItem, TEMPLATE_BY_ID, emptyEquip, type MobKind } from '@game/shared';
+import { loadFaces } from '../src/render/heads';
 import { DETAIL } from '../src/render/detail';
+
+await loadFaces();
 // ?detail=1|2|3 — уровень детализации моделей
 const detailQ = Number(new URLSearchParams(location.search).get('detail'));
 if (detailQ >= 1 && detailQ <= 3) DETAIL.level = detailQ as 1 | 2 | 3;

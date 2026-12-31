@@ -7,7 +7,7 @@ import { HEADS, hairOf, type HeadCls } from './realhead';
 import { block, lathe, plate, tube } from './forge';
 import { FACE, headGeo, hoodGeo, hoodPoint, hoodRim, skinAt, type HoodSpec, idOf } from './face';
 import { sheet } from './bodywork';
-import { clipTris, featherGeo, furRing, lockBundle, type Grown, type LockSpec } from './garments';
+import { clipTris, featherGeo, furRing, lockBundle, plait, type Grown, type LockSpec } from './garments';
 import { braidTex, brocadeTex, chainTex, clothTex, engraveTex, furTex, hairTex, leatherTex, metalTex, plumeTex } from './textures';
 import { both, fbm3, horn, sculpt, type Clay } from './sculpt';
 import { G, RARITY_HEX, part, toon } from './toon';
@@ -157,10 +157,10 @@ function scalp(H: THREE.Object3D, cls: keyof typeof FACE, col: number, low = -0.
 export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
   if (under) {
     // Под шлемом с открытыми висками — только то, что из-под него видно: виски и затылок
-    if (cls !== 'warrior' && cls !== 'archer' && cls !== 'hunter') return;
-    const C = hairOf(cls, { warrior: 0x5a3820, archer: 0x6a321a, hunter: 0x1d191f }[cls], 1.35);
+    if (cls !== 'warrior' && cls !== 'archer' && cls !== 'hunter' && cls !== 'summoner') return;
+    const C = hairOf(cls, { warrior: 0x5a3820, archer: 0x6a321a, hunter: 0x1d191f, summoner: 0x57525e }[cls], 1.35);
     scalp(H, cls, C, -0.12);
-    const long = { warrior: 0.2, archer: 0.34, hunter: 0.5 }[cls];
+    const long = { warrior: 0.2, archer: 0.34, hunter: 0.5, summoner: 0.44 }[cls];
     const k = fine() ? 17 : 9;
     const sp: LockSpec[] = [];
     for (let i = 0; i < k; i++) {
@@ -236,7 +236,32 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
       // Седые дреды с костяными бусинами, откинуты назад
       const C = 0x57525e;
       scalp(H, 'summoner', C, -0.12);
-      L('h', hairline('summoner', -0.12, 0.3), C);
+      if (HEADS.summoner) {
+        // Длинные седеющие волосы зачёсаны назад и падают на плечи; в них — тонкие косички с костяными бусинами
+        const a: LockSpec[] = hairline('summoner', -0.12, 0.3);
+        const b: LockSpec[] = [];
+        for (let i = 0; i < n(19); i++) {
+          const t = i / (n(19) - 1) - 0.5;
+          (i % 3 ? a : b).push(flow(t * 2.9, 0.02, 0.88, 0.02 + hash(i) * 0.02, t * 0.2, 0.058, 0.6));
+        }
+        for (let i = 0; i < n(21); i++) {
+          const q = i / (n(21) - 1);
+          const an = Math.PI * (0.47 + q * 1.06);
+          const [x, z] = [Math.sin(an), Math.cos(an)];
+          const len = 0.4 + hash(i + 7) * 0.2;
+          const wv = 0.014 * Math.sin(i * 2.3);
+          (i % 3 === 1 ? b : a).push({ pts: [[x * 0.38, 0.24, z * 0.44], [x * 0.415 + wv, 0.05, z * 0.485], [x * 0.41 - wv, -0.2, z * 0.49 - 0.02], [x * 0.43 + wv, -0.16 - len, z * 0.5 - 0.03]], facing: [x, 0.05, z], w: 0.066, thick: 0.55 });
+        }
+        L('a', a, C);
+        L('b', b, 0x9a95a2);
+        for (const [i, [an, len]] of ([[0.5, 0.62], [0.72, 0.7], [1.28, 0.7], [1.5, 0.62]] as const).entries()) {
+          const [x, z] = [Math.sin(an * Math.PI), Math.cos(an * Math.PI)];
+          const p: V3[] = [[x * 0.4, 0.16, z * 0.47], [x * 0.445, -0.02, z * 0.52], [x * 0.45, 0.1 - len * 0.6, z * 0.53], [x * 0.46, 0.1 - len, z * 0.53]];
+          H.add(part(plait(`sumPlait${i}`, p, 0.024, 7, 0.7), i % 2 ? 0x8b8592 : C, { outline: false, map: hairTex(), rough: 0.85 }));
+          if (hi) for (const [q, c] of [[0.86, 0xe6dcc4], [0.98, i % 2 ? 0x9a58d8 : 0xe6dcc4]] as const) H.add(part(G.cyl(0.026, 0.026, 0.036, 8), c, { pos: [p[2][0] + (p[3][0] - p[2][0]) * q, p[2][1] + (p[3][1] - p[2][1]) * q, p[2][2] + (p[3][2] - p[2][2]) * q], outline: false, rough: 0.6 }));
+        }
+        break;
+      }
       const cnt = n(16);
       for (let i = 0; i < cnt; i++) {
         const a = (i / (cnt - 1) - 0.5) * 3.1;
@@ -455,7 +480,7 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
 // ============================================================ Шлемы
 
 /** Купол по профилю с вырезом для лица (без края-лесенки: сетка мелкая). */
-function openDome(key: string, prof: [number, number][], keep: (x: number, y: number, z: number) => boolean) {
+function openDome(key: string, prof: [number, number][], keep: (x: number, y: number, z: number) => boolean, cuts: number[] = []) {
   const rows: [number, number][] = [];
   const n = fine() ? 20 : 12;
   // Профиль [радиус, y] снизу вверх — равномерная выборка
@@ -467,6 +492,12 @@ function openDome(key: string, prof: [number, number][], keep: (x: number, y: nu
     while (j < seg.length - 1 && d > seg[j]) d -= seg[j++];
     const t = Math.min(1, d / seg[j]);
     rows.push([prof[j][0] + (prof[j + 1][0] - prof[j][0]) * t, prof[j][1] + (prof[j + 1][1] - prof[j][1]) * t]);
+  }
+  // Ряд ровно по краю прорези: иначе вырез идёт по диагоналям сетки — пилой
+  for (const y of cuts) {
+    const i = rows.findIndex((r) => r[1] > y);
+    const [a, b] = [rows[i - 1], rows[i]];
+    rows.splice(i, 0, [a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y]);
   }
   return clipTris(key, lathe(`${key}L`, rows, fine() ? 48 : 36), keep);
 }
@@ -622,7 +653,7 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
         ? [[0.4, -0.46], [0.44, -0.3], [0.468, -0.05], [0.468, 0.18], [0.41, 0.36], [0.26, 0.49], [0.1, 0.55], [0, 0.565]]
         : [[0.425, -0.47], [0.445, -0.3], [0.468, -0.02], [0.465, 0.2], [0.44, 0.36], [0.36, 0.45], [0.2, 0.485], [0, 0.49]];
       const slit = (x: number, y: number, z: number) => Math.atan2(Math.abs(x), z) < 1.13 && Math.abs(y - slitY) < 0.028 && Math.abs(x) > 0.03;
-      A(part(openDome(`great2${rank >= 3 ? 'k' : 'b'}`, prof, (x, y, z) => !slit(x, y, z)), body, { scale: [0.98, 1, sc], outline: false, side: THREE.DoubleSide, ...BM }));
+      A(part(openDome(`great3${rank >= 3 ? 'k' : 'b'}`, prof, (x, y, z) => !slit(x, y, z), [slitY - 0.028, slitY + 0.028]), body, { scale: [0.98, 1, sc], outline: false, side: THREE.DoubleSide, ...BM }));
       // Темнота за щелью; у эпических и выше в ней горит взгляд
       A(part(lathe('greatdark', [[0.44, -0.04], [0.445, 0.14]], 18, -1.45, 2.9), 0x0b0a0d, { scale: [0.98, 1, sc], outline: false, rough: 1 }));
       if (rank >= 2) for (const s of [-1, 1]) {

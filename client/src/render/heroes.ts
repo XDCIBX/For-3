@@ -30,7 +30,7 @@ import { iceBlock } from './ice';
 import { REST_ARM, REST_LEG, shoulderCloth, wolfBody } from './physique';
 import { horn } from './sculpt';
 import { FACE, browPiece, buildEye, buildRealEye, curve, earGeo, faceRibbon, faceZ, headGeo, hoodGeo, hoodRim, wolfHeadGeo, type HoodSpec, type EyeRig } from './face';
-import { HEADS, hairOf } from './realhead';
+import { HEADS, hairOf, slimMorphs } from './realhead';
 import { beardGeo, pauldronLame, crumpled, ostrich, vampBand, vampPoint, raggedSkirt, clipTris, shellDome, bootGeo, bootShaft, browGeo, clothLimb, featherGeo, furRing, lockBundle, plait, muzzleGeo, surfRibbon, uvTile, type LockSpec } from './garments';
 
 /**
@@ -582,6 +582,7 @@ export class HeroModel {
         // Настоящая голова: одна отрисовка со своим материалом кожи, веки и мимика — в самой форме
         this.face = new THREE.Mesh(real.geo(), real.mat);
         this.face.userData.noBake = this.face.userData.face = true;
+        this.face.onAfterRender = slimMorphs;
         this.face.castShadow = true;
         this.face.receiveShadow = true;
         this.head.add(this.face);
@@ -1428,7 +1429,7 @@ export class HeroModel {
         fr.push({ pts: [[x, 0.36, z - 0.06], [x + 0.03, 0.3, z + 0.03], [x + 0.07 + t * 0.04, 0.17 - (i % 2) * 0.03, z + 0.04]], facing: [t, 0.3, 1], w: 0.06, thick: 0.7 });
       }
       for (const sd of [-1, 1]) for (let i = 0; i < 2; i++) fr.push({ pts: [[sd * (0.3 - i * 0.03), 0.22, 0.2 + i * 0.04], [sd * (0.35 - i * 0.03), 0.05, 0.22 + i * 0.04], [sd * (0.33 - i * 0.04), -0.12 - i * 0.04, 0.22 + i * 0.03]], facing: [sd, 0, 0.6], w: 0.055, thick: 0.6 });
-      this.fringe = part(fine() ? lockBundle('archFringe', fr, this.fray) : G.box(0.4, 0.08, 0.05), hairOf('archer', 0x5a3420), { outline: 0.006, map: hairTex(), ...(fine() ? {} : { pos: [0, 0.26, 0.33] as [number, number, number] }) });
+      this.fringe = part(fine() || this.face ? lockBundle('archFringe', fr, this.fray) : G.box(0.4, 0.08, 0.05), hairOf('archer', 0x5a3420), { outline: 0.006, map: hairTex(), ...(fine() || this.face ? {} : { pos: [0, 0.26, 0.33] as [number, number, number] }) });
       H.add(this.fringe);
     }
     this.browPair(0x4a2a18, 0.028, 0.03, 0.05, 0.16);
@@ -1737,8 +1738,8 @@ export class HeroModel {
     // Короткая седая борода клином, усы и хмурые брови
     const GREY = 0x8a8690;
     // Борода прядями в два слоя: снизу темнее, сверху светлые пряди клином
-    H.add(part(beardGeo('sum0', { w: 0.3, len: 0.34, n: 15, taper: 0.75, y0: -0.245, rise: 0.25, z0: 0.35, back: 0.22, seed: 3, fray: this.fray }), 0x7a7680, { outline: 0.008, map: hairTex() }));
-    H.add(part(beardGeo('sum1', { w: 0.2, len: 0.27, n: 12, taper: 0.8, jut: 0.06, y0: -0.29, rise: 0.2, z0: 0.385, back: 0.2, seed: 4, fray: this.fray }), 0x9a96a0, { outline: false, map: hairTex() }));
+    H.add(part(beardGeo('sum0', { w: 0.3, len: 0.34, n: 15, taper: 0.75, y0: -0.245, rise: this.face ? 0.1 : 0.25, z0: 0.35, back: 0.22, seed: 3, fray: this.fray }), 0x7a7680, { outline: 0.008, map: hairTex() }));
+    H.add(part(beardGeo('sum1', { w: 0.2, len: 0.27, n: 12, taper: 0.8, jut: 0.06, y0: -0.29, rise: this.face ? 0.1 : 0.2, z0: 0.385, back: 0.2, seed: 4, fray: this.fray }), 0x9a96a0, { outline: false, map: hairTex() }));
     const sm: LockSpec[] = [];
     for (const s of [-1, 1])
       for (let i = 0; i < 6; i++) {
@@ -2714,7 +2715,8 @@ export class HeroModel {
     // Глухой шлем закрывает усы, чёлку прячет ещё и череп; борода мага выходит из-под края
     for (const m of this.mous) m.visible = helm !== 'greathelm';
     const hr = eq?.helmet ? RANK[eq.helmet.rarity] : 0;
-    for (const m of this.napeHair) m.visible = !(helm === 'greathelm' || helm === 'hood' || (helm === 'helm' && (hr === 1 || hr === 2)) || (helm === 'skullhelm' && this.cls === 'dwarf'));
+    if (this.face) this.face.visible = helm !== 'greathelm';
+    for (const m of this.napeHair) m.visible = !(helm && this.face && this.cls === 'summoner') && !(helm === 'greathelm' || helm === 'hood' || (helm === 'helm' && (hr === 1 || hr === 2)) || (helm === 'skullhelm' && this.cls === 'dwarf'));
     // Когти сложенных крыльев охотника не протыкают пелерину капюшона
     if (this.foldWings) this.foldWings.position.y = (this.foldWings.userData.y0 ??= this.foldWings.position.y) - (helm === 'hood' ? 0.16 : helm === 'greathelm' ? 0.1 : 0);
     // Стоячий ворот под глухим шлемом и капюшоном (у воина, лучника и призывателя — и под своим) ниже и уже

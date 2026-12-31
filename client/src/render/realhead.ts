@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { HeroClass } from '@game/shared';
+import { own, SLIM, slim } from './bake';
+import { atlasSolo } from './charAtlas';
 import { DETAIL } from './detail';
+import { memo } from './pace';
 import { CHAR_RIM } from './toon';
 import { textureAnisotropy } from './textures';
 
@@ -123,13 +126,13 @@ export function readHead(id: string, B: Base, buf: ArrayBuffer, map: TexImageSou
     if (y > meta.y[1] - 0.03) R *= Math.sqrt(Math.max(0, (meta.y[1] - y) / 0.03));
     return out.set(Math.sin(phi) * R, y, Math.cos(phi) * R - 0.01);
   };
-  let made: { level: number; g: THREE.BufferGeometry } | null = null;
+  const build = () => buildGeo(B, meta, pos, col, { n, S, side, hair, wide, vid }, point);
+  // Форма одна на всех героев класса. Прежнюю при смене качества не освобождаем: с ней ещё ходят собранные раньше герои
+  const made = new Map<number, THREE.BufferGeometry>();
   const geo = () => {
-    if (made?.level !== DETAIL.level) {
-      made?.g.dispose();
-      made = { level: DETAIL.level, g: buildGeo(B, meta, pos, col, { n, S, side, hair, wide, vid }, point) };
-    }
-    return made.g;
+    // Портрет в лавке рисует второй рендерер: ему нужна своя форма с вершинами, у общей их уже нет (slim)
+    if (atlasSolo()) return own(build());
+    return memo(made, DETAIL.level, () => slim(build(), false));
   };
   return { ...meta, id, geo, mat: faceMat(map, relief, meta.kind === 'wolf'), point };
 }
@@ -237,6 +240,14 @@ function buildGeo(B: Base, meta: Meta, pos: Int16Array, col: Uint8Array, H: { n:
   g.morphTargetsRelative = true;
   g.computeBoundingSphere();
   return g;
+}
+
+const GONE = new Float32Array(0);
+/** Мимика после первой отрисовки живёт в видеопамяти: копию сдвигов можно отпустить (как вершины в slim). */
+export function slimMorphs(this: THREE.Object3D) {
+  const m = this as THREE.Mesh;
+  m.onAfterRender = () => {};
+  if (SLIM.on && !m.geometry.userData.own) for (const a of m.geometry.morphAttributes.position ?? []) (a as { array: unknown }).array = GONE;
 }
 
 /** Кожа: рассеянный свет заходит за край тени и там краснеет, блеск — по рисунку (лоб, нос, губы), край подсвечен, как у всей модели. */

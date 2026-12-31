@@ -11,7 +11,10 @@ import { HeroModel } from '../src/render/heroes';
 import { UnitModel } from '../src/render/soldiers';
 import { MobModel, forgeMob } from '../src/render/mobs';
 import { islandWorld, lairWorld, openWorld } from '../src/render/worlds';
+import { loadFaces } from '../src/render/heads';
 import type { Stage } from '../src/render/env';
+
+await loadFaces();
 
 setDetail((new URLSearchParams(location.search).get('q') ?? 'high') as 'high');
 const full = { ...emptyTown(), forge: 3, armory: 2, temple: 3, shrine: 2, bank: 3, walls: 3, towers: 2, trebuchet: 2, spearmen: 3, bowmen: 3, knights: 2, catapults: 2 };

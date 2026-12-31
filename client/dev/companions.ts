@@ -5,7 +5,10 @@ import { installGrade } from '../src/render/grade';
 import { makeEnvironment } from '../src/render/env';
 import { DETAIL } from '../src/render/detail';
 import { TIME } from '../src/render/toon';
+import { loadFaces } from '../src/render/heads';
 import { CompanionModel } from '../src/render/companions';
+
+await loadFaces();
 
 const q = new URLSearchParams(location.search);
 DETAIL.level = Number(q.get('detail') ?? 3) as 1 | 2 | 3;
