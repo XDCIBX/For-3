@@ -248,6 +248,7 @@ function* render(tpl: string, rarity: Rarity, cls: HeroClass): Job {
       c.addScaledVector(X, ((b.x0 + b.x1) / 2) * r).addScaledVector(Y, mid * r);
       r *= f / 2 / 0.95;
       shoot();
+      yield;
     }
   }
   const url = cut ? faded() : renderer.domElement.toDataURL('image/png');
@@ -272,20 +273,29 @@ function* portrait(path: PathId, cls: HeroClass, eq: Equip | null): Job {
   yield;
   const still = { speed: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false };
   // Полторы секунды жизни: плащ, пламя и парящие детали успевают занять свои места
-  for (let i = 0; i < 30; i++) h.update(0.05, still);
+  for (let i = 0; i < 30; i++) {
+    h.update(0.05, still);
+    if (i % 10 === 9) yield;
+  }
   h.root.rotation.y = 0.32;
   h.root.children[0].visible = false;
   yield;
   scene.add(h.root);
   h.root.updateMatrixWorld(true);
   const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.05, 60);
-  const tall = cls === 'dwarf' ? 1.05 : cls === 'werewolf' ? 1.28 : 1.22;
-  cam.position.set(0, tall * 0.95, 5.1 * (cls === 'dwarf' ? 0.94 : 1));
-  cam.lookAt(0, tall, 0);
+  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : 1.22;
+  // Дыра, туча и дух волка висят над головой: им нужен запас сверху
+  const over = path === 'voidlord' || path === 'tempest' ? 0.14 : path === 'wildcaller' ? 0.08 : 0;
+  cam.position.set(0, tall * 0.95 + over, 5.1 * (cls === 'dwarf' ? 0.94 : 1) + over * 2.6);
+  cam.lookAt(0, tall + over, 0);
   yield* compiled(cam);
+  // Холст, отрисовка, чтение картинки и уборка — каждое в своём кадре: вместе это заметная заминка
   renderer.setSize(PW, PH, false);
+  yield 'wait';
   withSecondRenderer(() => renderer!.render(scene!, cam));
+  yield 'wait';
   const url = renderer.domElement.toDataURL('image/png');
+  yield 'wait';
   renderer.setSize(SIZE, SIZE, false);
   scene.remove(h.root);
   h.dispose();

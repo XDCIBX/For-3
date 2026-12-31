@@ -313,20 +313,20 @@ export function banditHead(cloth: number, scarf: number): THREE.Group {
   const g = new THREE.Group();
   const VC = { vertexColors: true, metal: 0, outline: false } as const;
   // Затылок и темя закрыты капюшоном
-  const skull = part(clipTris('bandit|face', headGeo('warrior'), (_x, y, z) => z > 0.02 && y > -0.3), 0xffffff, { ...VC, rough: 0.56, map: skinTex('warrior') });
+  const skull = part(clipTris('bandit|face', headGeo('bandit'), (_x, y, z) => z > 0.02 && y > -0.3), 0xffffff, { ...VC, rough: 0.56, map: skinTex('warrior') });
   skull.userData.face = true;
   g.add(skull);
   const F = FACE.warrior;
   for (const s of [-1, 1]) {
-    g.add(buildEye('warrior', { ...F.eye, skin: F.skin, lidCol: F.shadowCol }, s, faceZ('warrior')(s * F.eye.x, F.eye.y) + 0.036 - F.eye.r * 1.1).root);
-    const b = browPiece('warrior', s);
+    g.add(buildEye('warrior', { ...F.eye, skin: F.skin, lidCol: F.shadowCol }, s, faceZ('bandit')(s * F.eye.x, F.eye.y) + 0.036 - F.eye.r * 1.1).root);
+    const b = browPiece('bandit', s);
     // Брови сдвинуты к переносице
     const m = part(b.geo, 0xffffff, { ...VC, pos: b.at, rot: [0, 0, s * 0.16], rough: 0.8 });
     m.userData.face = true;
     g.add(m);
   }
   // Платок: лежит по щекам и носу, сзади уходит под капюшон, низ треугольником
-  const fz = faceZ('warrior');
+  const fz = faceZ('bandit');
   g.add(part(sculpt('bandit|scarf', () => {
     const cl: Clay[] = [];
     for (let j = 0; j < 4; j++) {

@@ -1221,7 +1221,8 @@ class App {
           }
           break;
         case 'msg':
-          hud.toast(tServer(e.k, e.p), e.kind);
+          // Кто с кем бьётся, крупно написано на заставке дуэли — не повторять
+          if (e.k !== 'm.duel') hud.toast(tServer(e.k, e.p), e.kind);
           break;
         case 'upgrade':
           if (e.pid === me) {
@@ -1315,6 +1316,11 @@ class App {
     if (!host) return;
     const t = el(`<div class="toast gold" style="position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:5">${text.replace(/</g, '&lt;')}</div>`);
     host.appendChild(t);
+    // Узкий экран: строка — внизу, между лавкой и героем, а не поверх паузы и счёта золота
+    const shop = host.querySelector('.shop')?.getBoundingClientRect(), side = host.querySelector('.side')?.getBoundingClientRect();
+    if (shop && side && innerHeight < 460 && side.left - shop.right > 90) {
+      Object.assign(t.style, { top: 'auto', bottom: '14px', left: `${(shop.right + side.left) / 2 - host.getBoundingClientRect().left}px`, maxWidth: `${side.left - shop.right - 12}px`, fontSize: '11px' });
+    }
     setTimeout(() => t.remove(), 3000);
   }
 

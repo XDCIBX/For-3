@@ -154,7 +154,8 @@ export function withSecondRenderer(draw: () => void) {
   });
   draw();
   for (const { t, pending, uploaded } of saved) {
-    seen.set(t, { count, aniso: t.anisotropy });
+    // Отрисовка могла обойтись без массива — тогда он и не загружался
+    if (t.userData.uploaded) seen.set(t, { count, aniso: t.anisotropy });
     t.layerUpdates.clear();
     for (const i of pending) t.addLayerUpdate(i);
     t.userData.uploaded = uploaded;

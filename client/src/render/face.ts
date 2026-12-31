@@ -5,6 +5,7 @@ import { DETAIL } from './detail';
 import { surfRibbon } from './garments';
 import { natural, part } from './toon';
 import { memo } from './pace';
+import { HEADS, type RealHead } from './realhead';
 
 /**
  * Лица героев. Голова — одна лепка (`headGeo`): силуэт задаётся шириной и глубиной по высоте (скулы, челюсть,
@@ -49,7 +50,7 @@ export interface FaceSpec {
   cleft?: number;
 }
 
-export const FACE: Record<Exclude<HeroClass, 'werewolf'>, FaceSpec> = {
+export const FACE: Record<Exclude<HeroClass, 'werewolf'> | 'bandit', FaceSpec> = {
   // Рыцарь: открытое мужественное лицо, крепкая челюсть, лёгкая щетина, серо-голубые глаза
   warrior: {
     skin: 0xe0a880, temple: 1, cheek: 1.0, jaw: 1.06, chin: 1.16, chinOut: 0.02, bone: 0.016, hollow: 0.012, brow: 0.02,
@@ -104,7 +105,28 @@ export const FACE: Record<Exclude<HeroClass, 'werewolf'>, FaceSpec> = {
     brows: { col: 0xa8481e, len: 0.196, thick: 0.05, arch: 0.014, angle: 0.1, lift: 0.084 },
     blush: 0.8, noseRed: 0.8, shadow: 0.26, shadowCol: 0xa05c46, age: 0.35,
   },
+  // Разбойник (brutes.ts): прежнее лицо воина
+  bandit: null!,
 };
+FACE.bandit = structuredClone(FACE.warrior);
+
+/** Настоящая голова героя (realhead.ts), если она загружена. */
+const real = (cls: string): RealHead | undefined => HEADS[cls as keyof typeof HEADS];
+/** Подставить в описание лица места глаз и рта настоящей головы: по ним ставят брови, бороды, знаки путей. */
+export function fitFace(cls: Exclude<HeroClass, 'werewolf'>, h: RealHead) {
+  const f = FACE[cls];
+  const e = h.eyes[0];
+  f.skin = parseInt(h.skin.slice(1), 16);
+  Object.assign(f.eye, { x: Math.abs(e[0]), y: e[1], r: e[3] });
+  Object.assign(f.mouth, { w: h.mw, y: h.my });
+  f.cheek = 1;
+}
+/** Поверхность черепа героя: своя лепка или настоящая голова. */
+const pointer = (cls: keyof typeof FACE) => {
+  const h = real(cls);
+  return h ? h.point : (phi: number, y: number, out: THREE.Vector3) => headPoint(FACE[cls], phi, y, out);
+};
+export const idOf = (cls: keyof typeof FACE) => real(cls)?.id ?? cls;
 
 const cache = new Map<string, THREE.BufferGeometry>();
 function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
@@ -286,18 +308,19 @@ export function faceUV(cls: keyof typeof FACE): (x: number, y: number) => [numbe
 
 /** Точка кожи и нормаль по долготе и высоте (0 — лицо, ±π — затылок): для линии роста волос. */
 export function skinAt(cls: keyof typeof FACE, phi: number, y: number): { p: THREE.Vector3; n: THREE.Vector3 } {
-  const f = FACE[cls];
-  const p = headPoint(f, phi, y, new THREE.Vector3());
-  const a = headPoint(f, phi + 0.02, y, new THREE.Vector3()).sub(p);
-  const b = headPoint(f, phi, Math.min(0.45, y + 0.01), new THREE.Vector3()).sub(p);
+  const at = pointer(cls);
+  const p = at(phi, y, new THREE.Vector3());
+  const a = at(phi + 0.02, y, new THREE.Vector3()).sub(p);
+  const b = at(phi, Math.min(0.45, y + 0.01), new THREE.Vector3()).sub(p);
   const n = a.cross(b).normalize();
   return { p, n };
 }
 
 /** Лепка головы: сетка гуще спереди и на уровне глаз–рта. Цвет — в вершинах, рисунок кожи — `skinTex`. */
 export function headGeo(cls: keyof typeof FACE): THREE.BufferGeometry {
-  return cached(`head|${cls}`, () => {
+  return cached(`head|${idOf(cls)}`, () => {
     const f = FACE[cls];
+    const at = pointer(cls);
     const nu = lod(34, 76, 100);
     const nv = lod(28, 62, 84);
     const pos: number[] = [];
@@ -306,7 +329,7 @@ export function headGeo(cls: keyof typeof FACE): THREE.BufferGeometry {
     for (let j = 0; j <= nv; j++) {
       const y = latAt(j / nv);
       for (let i = 0; i <= nu; i++) {
-        headPoint(f, phiAt((i / nu) * 2 - 1), y, v);
+        at(phiAt((i / nu) * 2 - 1), y, v);
         pos.push(v.x, v.y, v.z);
         uv.push(i / nu, j / nv);
       }
@@ -420,11 +443,11 @@ const MX = 0.42;
 const MY = 0.47;
 /** Высота лица z в точке (x, y): карта, снятая с самой лепки, — чтобы детали ложились точно на неё. */
 export function faceZ(cls: keyof typeof FACE): (x: number, y: number) => number {
-  const key = `${DETAIL.level}|${cls}`;
+  const key = `${DETAIL.level}|${idOf(cls)}`;
   let m = maps.get(key);
   if (!m) {
     m = new Float32Array(MN * MN).fill(-1);
-    const g = headGeo(cls);
+    const g = real(cls)?.geo() ?? headGeo(cls);
     const p = g.attributes.position;
     const ix = g.index!;
     const tx = (x: number) => ((x + MX) / (2 * MX)) * (MN - 1);
@@ -462,7 +485,7 @@ export function faceZ(cls: keyof typeof FACE): (x: number, y: number) => number 
 
 /** Лента по лицу: шрам, морщина, боевая раскраска. */
 export function faceRibbon(cls: keyof typeof FACE, key: string, pts: [number, number][], w: number, off = 0.004, n = 14): THREE.BufferGeometry {
-  return surfRibbon(`face|${cls}|${key}`, pts, w, faceZ(cls), off, n);
+  return surfRibbon(`face|${idOf(cls)}|${key}`, pts, w, faceZ(cls), off, n);
 }
 
 /**
@@ -475,7 +498,7 @@ export function browPiece(cls: keyof typeof FACE, side: number): { geo: THREE.Bu
   const x0 = f.eye.x - b.len * 0.52;
   const y0 = f.eye.y + b.lift;
   const at: [number, number, number] = [side * x0, y0, zf(side * x0, y0)];
-  const geo = cached(`brow|${cls}|${side}`, () => {
+  const geo = cached(`brow|${idOf(cls)}|${side}`, () => {
     const pos: number[] = [];
     const col: number[] = [];
     const idx: number[] = [];
@@ -552,7 +575,7 @@ export function browPiece(cls: keyof typeof FACE, side: number): { geo: THREE.Bu
 
 /** Ухо: раковина с завитком, козелком и мочкой; `point` — вытянутый острый кончик (эльф, охотник). */
 export function earGeo(cls: keyof typeof FACE, point = 0): THREE.BufferGeometry {
-  return cached(`ear|${cls}|${point}`, () => {
+  return cached(`ear|${idOf(cls)}|${point}`, () => {
     const f = FACE[cls];
     const nr = lod(4, 7, 9);
     const na = lod(12, 22, 28);
@@ -777,9 +800,77 @@ export function buildEye(key: string, e: EyeSpec, side: number, z: number): EyeR
   return { root, ball, lid, shut: up + low * 0.92 };
 }
 
+/**
+ * Глаз настоящей головы: только яблоко (веки — у самой головы). Радужка с волокнами, тёмным ободком и бликом; белок к
+ * уголкам розовеет, сверху его затеняет веко. Размеры — человеческие: радужка — половина яблока.
+ */
+export function buildRealEye(h: RealHead, side: number): EyeRig {
+  const e = h.eyes.find((q) => Math.sign(q[0]) === side)!;
+  const root = new THREE.Group();
+  root.position.set(e[0], e[1], e[2]);
+  root.rotation.y = side * (h.yaw ?? 0);
+  const ball = new THREE.Group();
+  ball.userData.anim = true;
+  root.add(ball);
+  const R = e[3] * 0.985;
+  const o = h.eye;
+  const c1 = new THREE.Color(o.iris ?? '#5a7088');
+  const c2 = new THREE.Color(o.iris2 ?? '#a8bccb').multiplyScalar(0.72);
+  const wc = new THREE.Color(o.white ?? '#e6ddd3');
+  const pc = new THREE.Color(o.pupil ?? '#050404');
+  const gk = o.glow ?? 1;
+  const key = `reye|${h.id}|${side}`;
+  const geo = cached(key, () => {
+    const rings = [0, 0.1, 0.17, 0.185, 0.23, 0.29, 0.35, 0.41, 0.455, 0.49, 0.515, 0.56, 0.72, 0.95, 1.2, 1.5].map((q) => (h.kind ? Math.min(1.55, q * 1.62) : q));
+    const K = h.kind ? 1.62 : 1;
+    const seg = lod(16, 28, 36);
+    return shellPatch(seg, rings.length - 1, (u, v) => {
+      const a = u * Math.PI * 2;
+      const j = Math.round(v * (rings.length - 1));
+      const q0 = rings[j];
+      const q = Math.min(1.5, q0 / K);
+      const rr = R * (1 + 0.035 * smooth(0.52, 0.2, q));
+      // Кошачий зрачок — щель
+      const pu = o.cat ? 0.17 * (0.3 + 0.7 * Math.abs(Math.sin(a)) ** 2) : 0.17;
+      const c = new THREE.Color();
+      if (q <= pu + 0.001) c.copy(pc);
+      else if (q < 0.5) {
+        const fib = 0.8 + 0.28 * Math.sin(a * 13 + Math.sin(a * 5) * 2) * Math.sin(q * 40) + 0.14 * Math.sin(a * 29);
+        c.copy(c1).lerp(c2, (0.2 + 0.65 * smooth(0.5, -1, Math.sin(a))) * smooth(0.47, 0.2, q)).multiplyScalar(Math.max(0.3, fib) * gk);
+        c.multiplyScalar(1 - 0.72 * smooth(0.4, 0.5, q));
+      } else {
+        c.copy(wc).multiplyScalar(0.35 + 0.65 * smooth(0.5, 0.57, q));
+        const [x, y] = [Math.cos(a) * Math.sin(q), Math.sin(a) * Math.sin(q)];
+        if (!o.white) c.lerp(new THREE.Color(0xc4705f), 0.5 * smooth(0.55, 1.0, Math.abs(x)) + 0.1 * Math.max(0, Math.sin(a * 17 + q * 9)) * smooth(0.6, 0.9, q));
+        c.multiplyScalar(1 - 0.5 * smooth(0.12, 0.55, y));
+      }
+      if (q < 0.5) c.multiplyScalar(1 - 0.4 * smooth(0.05, 0.45, Math.sin(a) * Math.sin(q)));
+      return { p: [Math.cos(a) * Math.sin(q0) * rr, Math.sin(a) * Math.sin(q0) * rr, Math.cos(q0) * rr], c };
+    }, true);
+  });
+  const add = (g: THREE.BufferGeometry, rough: number) => {
+    const m = part(g, 0xffffff, { vertexColors: true, rough, metal: 0, outline: false });
+    m.userData.face = true;
+    ball.add(m);
+  };
+  add(geo, 0.12);
+  add(
+    cached(`${key}|spark`, () => {
+      const g = shellPatch(10, 2, (u, v) => {
+        const a = u * Math.PI * 2;
+        const q = v * 0.075;
+        return { p: [Math.cos(a) * Math.sin(q) * R * 1.045, Math.sin(a) * Math.sin(q) * R * 1.045, Math.cos(q) * R * 1.045], c: new THREE.Color(1.9, 1.9, 1.95).multiplyScalar(1 - 0.35 * v) };
+      }, true);
+      return g.rotateX(-0.24).rotateY(-0.22);
+    }),
+    0.1,
+  );
+  return { root, ball, lid: new THREE.Group(), shut: 1 };
+}
+
 /** Пятно краски по лицу: полоса между кривыми верха и низа, сетка ложится на поверхность. */
 export function facePatch(cls: keyof typeof FACE, key: string, x0: number, x1: number, band: (x: number) => [number, number], off = 0.004, nx = 16, ny = 6): THREE.BufferGeometry {
-  return cached(`patch|${cls}|${key}`, () => {
+  return cached(`patch|${idOf(cls)}|${key}`, () => {
     const zf = faceZ(cls);
     const pos: number[] = [];
     const idx: number[] = [];

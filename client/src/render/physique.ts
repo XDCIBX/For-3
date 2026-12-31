@@ -75,7 +75,7 @@ export function wolfBody(B: Limbs, dark: number, mid: number, light: number): TH
   const S = armAt(-0.02, 0, 0), E = armAt(B.upper, 0, 0), W = armAt(B.upper + B.fore + 0.05, 0, 0);
   const H = legAt(0.03, 0, 0), K = legAt(B.thigh, 0, 0), A = legAt(B.thigh + B.shin + 0.03, 0, 0);
   const D = new THREE.Color(dark), M = new THREE.Color(mid), L = new THREE.Color(light);
-  return sculpt('wolf|body', () => [...TORSO_CLAY, ...limbsClay(B)], {
+  return sculpt(dark === 0x4e535b ? 'wolf|body' : `wolf|body|${dark}|${mid}`, () => [...TORSO_CLAY, ...limbsClay(B)], {
     cell: 0.0135, col: 0xffffff, uv: 2.4, ao: 0.62, reach: 0.06,
     // Шерсть лежит клочьями: вытянутый вдоль тела шум с острыми гребнями
     bump: (x, y, z) => {

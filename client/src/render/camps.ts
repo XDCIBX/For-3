@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Rng } from '@game/shared';
 import { fine } from './details';
+import { DETAIL } from './detail';
+import { smoothNormals } from './anatomy';
 import { shadeHex } from './architecture';
 import { lathe, plate, tube } from './forge';
 import { branchTo, gnarled } from './mobs';
@@ -63,9 +65,54 @@ export function skullProp(kind: 'man' | 'ram', s = 1): THREE.Group {
 /** Менгир: вытянутая глыба с мхом, вросшая в землю, у подножия камни. */
 export function menhir(h: number, seed: number): THREE.Group {
   const g = new THREE.Group();
-  g.add(part(boulderGeo(20 + (seed % 6), true), 0x8c8e88, { pos: [0, h * 0.42, 0], scale: [0.46, h * 0.62, 0.34], rot: [0, seed, 0], map: rockTex(), vertexColors: true, outline: false }));
+  g.add(part(boulderGeo(20 + (seed % 6), true), 0x8c8e88, { pos: [0, h * 0.34, 0], scale: [0.5, h * 0.66, 0.38], rot: [0, seed, 0], map: rockTex(), vertexColors: true, outline: false }));
   for (let i = 0; i < 3; i++) g.add(part(boulderGeo(1 + ((seed + i) % 9), i === 0, true), 0x86888a, { pos: [Math.cos(i * 2.3 + seed) * 0.48, 0.04, Math.sin(i * 2.3 + seed) * 0.42], scale: [0.2 - i * 0.03, 0.14, 0.17], rot: [0, i, 0], map: rockTex(), vertexColors: true, outline: false }));
   return g;
+}
+
+/**
+ * Корень старого дерева вдоль кривой: сечение не круглое (сверху гребень, по бокам — продольные жилы, скрученные вокруг оси), наплывы,
+ * у мягких концов — сужение. Верх подёрнут мхом (цвет вершин), низ — сырой и тёмный.
+ */
+export function rootGeo(pts: [number, number, number][], r0: number, r1: number, seed: number, moss = 0.6): THREE.BufferGeometry {
+  const fine = DETAIL.level >= 2;
+  const nv = fine ? 18 : 8, ns = fine ? 44 : 14;
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+  const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+  const P = new THREE.Vector3(), T = new THREE.Vector3(), S = new THREE.Vector3(), U = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const len = curve.getLength();
+  for (let i = 0; i <= ns; i++) {
+    const t = i / ns;
+    curve.getPoint(t, P);
+    curve.getTangent(t, T);
+    S.crossVectors(T, up).normalize();
+    U.crossVectors(S, T);
+    // Мелкие изгибы: корень огибает камни
+    P.addScaledVector(S, Math.sin(t * 9 + seed * 2.3) * r0 * 0.28).addScaledVector(U, Math.sin(t * 13 + seed) * r0 * 0.1);
+    const r = THREE.MathUtils.lerp(r0, r1, Math.pow(t, 0.85)) * (1 + 0.14 * Math.sin(t * 17 + seed * 5) * Math.sin(t * 7 + seed));
+    for (let j = 0; j <= nv; j++) {
+      const a = (j / nv) * Math.PI * 2, tw = a + t * 2.6 + seed;
+      const c = Math.cos(a), n = Math.sin(a);
+      const vein = Math.pow(Math.abs(Math.sin(tw * 2.5)), 0.55) - 0.55 + 0.35 * Math.sin(tw * 6 + t * 11);
+      const k = r * (1 + vein * 0.2 + Math.max(0, n) * 0.16);
+      pos.push(P.x + S.x * c * k * 1.12 + U.x * n * k, P.y + S.y * c * k * 1.12 + U.y * n * k, P.z + S.z * c * k * 1.12 + U.z * n * k);
+      uv.push((j / nv) * 2, (t * len) / (Math.PI * r0));
+      const patch = THREE.MathUtils.smoothstep(n * 0.75 + Math.sin(t * 11 + seed * 3 + a) * 0.35 + Math.sin(t * 29 + a * 3) * 0.16, 0.28, 0.72) * moss;
+      const shade = 0.62 + 0.38 * THREE.MathUtils.smoothstep(n, -0.7, 0.5) + vein * 0.24;
+      col.push((1 + (0.62 - 1) * patch) * shade, (1 + (1.12 - 1) * patch) * shade, (1 + (0.42 - 1) * patch) * shade);
+    }
+  }
+  for (let i = 0; i < ns; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * (nv + 1) + j, b = a + nv + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return smoothNormals(g);
 }
 
 /** Сухое дерево: узловатый ствол и кривые ветви. */
@@ -209,7 +256,7 @@ export function skullTotem(seed: number): THREE.Group {
 export function glowShrooms(spots: [number, number, number, number, number][]): THREE.Mesh {
   const parts: [THREE.BufferGeometry, number, THREE.Matrix4][] = [
     [tube('gshStem', [[0, 0, 0], [0.012, 0.1, 0.006], [0, 0.2, 0]], 0.036, 0.02, 7, 6), 0x9ab8a4, new THREE.Matrix4()],
-    [lathe('gshroom', [[0.13, 0.15], [0.135, 0.175], [0.115, 0.235], [0.07, 0.285], [0.001, 0.3]], 14), 0x3ab49c, new THREE.Matrix4()],
+    [lathe('gshroom', [[0.13, 0.15], [0.135, 0.175], [0.115, 0.235], [0.07, 0.285], [0.001, 0.3]], 14), 0x2fa08c, new THREE.Matrix4()],
     [G.cyl(0.128, 0.02, 0.05, 14), 0x9cf4d4, new THREE.Matrix4().makeTranslation(0, 0.135, 0)],
     ...Array.from({ length: 5 }, (_, i): [THREE.BufferGeometry, number, THREE.Matrix4] => [G.sphere(0.013, 6, 4), 0xe0fff2, new THREE.Matrix4().makeTranslation(Math.cos(i * 1.4) * 0.085, 0.262, Math.sin(i * 1.4) * 0.085)]),
   ];
@@ -219,13 +266,16 @@ export function glowShrooms(spots: [number, number, number, number, number][]): 
     for (const [geo, col, at] of parts) {
       const q = geo.index ? geo.toNonIndexed() : geo.clone();
       for (const a of Object.keys(q.attributes)) if (a !== 'position' && a !== 'normal') q.deleteAttribute(a);
-      q.applyMatrix4(at).applyMatrix4(M);
+      q.applyMatrix4(at);
       c.set(col);
-      q.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+      // Светится из-под шляпки: у кромки ярче, к макушке и у земли темнее
+      const y = q.attributes.position;
+      q.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: y.count }, (_, i) => { const h = y.getY(i), k = h < 0.15 ? 0.35 + h * 4.6 : Math.max(0.42, 1.25 - (h - 0.15) * 5.4); return [c.r * k, c.g * k, c.b * k]; }).flat(), 3));
+      q.applyMatrix4(M);
       all.push(q);
     }
   }
-  return new THREE.Mesh(mergeGeometries(all)!, toon(0xffffff, { vertexColors: true, emissive: 0x14b088, emissiveIntensity: 0.55 }));
+  return new THREE.Mesh(mergeGeometries(all)!, toon(0xffffff, { vertexColors: true, emissive: 0x0f9a78, emissiveIntensity: 0.24 }));
 }
 
 /** Поваленное бревно с трутовиками и мхом, спил светлый. */

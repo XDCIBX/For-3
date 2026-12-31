@@ -9,6 +9,7 @@ import { HeroModel } from '../src/render/heroes';
 import { MinionModel } from '../src/render/minions';
 import { MobModel } from '../src/render/mobs';
 import { CHAR_RIM } from '../src/render/toon';
+import { loadHeads, useHead } from './heads';
 
 const q = new URLSearchParams(location.search);
 DETAIL.level = Number(q.get('detail') ?? 3) as 1 | 2 | 3;
@@ -32,8 +33,12 @@ const still = { speed: Number(q.get('speed') ?? 0), dead: false, stun: false, fr
 const still2 = { skill: q.get('skill') ?? '', moving: Number(q.get('speed') ?? 0) > 0, windup: q.has('windup'), stun: false, frozen: q.has('frozen'), burn: false, slow: false, spawning: false, throwWind: false, hammerOut: false };
 const L = { day: ['#4a8ad0', '#d8ecf6', '#5a6a3a', 'rgba(255,250,230,1)', 0xfff1d6, 3, 0xdff2ff, 0x6a8a4a, 0.35, 0x8fa8b4], tavern: ['#5a3a20', '#c08850', '#3a2410', 'rgba(255,220,160,1)', 0xffd8a0, 2.4, 0xffe8c8, 0x5a3a20, 0.5, 0x6a4a34], lair: ['#2a0c08', '#8a3010', '#3a1008', 'rgba(255,150,70,1)', 0xffc090, 2.2, 0x8a5a50, 0xff6a20, 0.7, 0x2a1410] }[light] as [string, string, string, string, number, number, number, number, number, number];
 const env = makeEnvironment(r, L[0], L[1], L[2], L[3]);
+// warrior@2 — герой со вторым вариантом лица
+await loadHeads(names.filter((n) => n.includes('@')).map((n) => n.replace('@', '-')));
 const cells: { scene: THREE.Scene; upd: (dt: number) => void; root: THREE.Object3D; hero: HeroModel | null; mob: MobModel | null }[] = [];
-for (const n of names) {
+for (const name of names) {
+  const n = name.split('@')[0];
+  if (name.includes('@')) useHead(name.replace('@', '-'));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(L[9]);
   scene.environment = env;

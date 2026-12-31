@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Rng, type Obstacle, type WorldData } from '@game/shared';
 import { G, TIME, faceted, part, toon } from './toon';
-import { VORO_GLSL } from './magma';
+import { VORO_GLSL, lavaPoolMaterial } from './magma';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sculptAhead } from './sculpt';
 import { pacedInto } from './pace';
 import { dragonSkull, ribcage, shardMaterial, shards } from './relics';
@@ -328,12 +329,69 @@ export class LairStage implements Stage {
     sea.position.y = 3;
     this.scene.add(sea);
     const p = this.world.pond;
-    const lake = new THREE.Mesh(new THREE.CircleGeometry(p.r, 48).rotateX(-Math.PI / 2), lavaMaterial(0.45));
-    lake.position.set(p.x, 0.05, p.z);
-    this.scene.add(lake);
-    // Остывшая корка по берегу
-    const rim = new THREE.Mesh(new THREE.RingGeometry(p.r - 0.25, p.r + 0.5, 48).rotateX(-Math.PI / 2), toon(0x1a1210, { rough: 0.95 }));
-    rim.position.set(p.x, 0.06, p.z);
+    // Берег неровный: заливы и мыски; лава стоит чуть выше пола, её держит вал из застывших натёков
+    const shore = (a: number) => p.r + 0.02 + Math.sin(a * 3 + 1.1) * 0.13 + Math.sin(a * 5 + 4.2) * 0.09 + Math.sin(a * 11 + 0.6) * 0.04;
+    const n = 40 + DETAIL.level * 28;
+    const LEVEL = 0.13;
+    {
+      const pos: number[] = [0, 0, 0], sd: number[] = [p.r], idx: number[] = [];
+      const K = [0.45, 0.72, 0.88, 1.06];
+      K.forEach((k, i) => {
+        for (let j = 0; j < n; j++) {
+          const a = (j / n) * Math.PI * 2, R = shore(a);
+          pos.push(Math.cos(a) * R * k, 0, Math.sin(a) * R * k);
+          sd.push(R * (1 - k));
+          const j1 = (j + 1) % n, at = 1 + i * n;
+          if (!i) idx.push(0, at + j1, at + j);
+          else idx.push(at - n + j, at - n + j1, at + j, at - n + j1, at + j1, at + j);
+        }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('shoreD', new THREE.Float32BufferAttribute(sd, 1));
+      g.setIndex(idx);
+      const lake = new THREE.Mesh(g, lavaPoolMaterial());
+      lake.position.set(p.x, LEVEL, p.z);
+      this.scene.add(lake);
+    }
+    // Вал: крутой к лаве, пологий наружу, гребень рваный; поверх — глыбы корки, вздыбленные у кромки
+    const prof: [number, number][] = [[-0.2, -0.12], [-0.1, 0.12], [-0.03, 0.27], [0.08, 0.33], [0.22, 0.27], [0.42, 0.15], [0.7, 0.06], [1.05, -0.05]];
+    const rp: number[] = [], ri: number[] = [], ru: number[] = [];
+    for (const [i, [dr, y]] of prof.entries())
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a);
+        const lump = 0.65 + 0.75 * Math.abs(Math.sin(a * 7 + 0.4) * 0.5 + Math.sin(a * 17 + i * 0.6) * 0.32 + noise(x * 40 + i, z * 40) * 0.35);
+        const R = shore(a) + dr * (0.8 + 0.45 * Math.abs(Math.sin(a * 4 + 2.0))) + (vhash(j, i, 3) - 0.5) * 0.06;
+        rp.push(x * R, y > 0 ? y * lump : y, z * R);
+        ru.push((a / (Math.PI * 2)) * 14, i * 0.22);
+        if (i) {
+          const at = i * n, j1 = (j + 1) % n;
+          ri.push(at - n + j, at - n + j1, at + j, at - n + j1, at + j1, at + j);
+        }
+      }
+    const levee = new THREE.BufferGeometry();
+    levee.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+    levee.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2));
+    levee.setIndex(ri);
+    levee.computeVertexNormals();
+    const parts = [levee.toNonIndexed()];
+    const m = new THREE.Matrix4(), rot = new THREE.Euler(), quat = new THREE.Quaternion();
+    for (let i = 0; i < 12 + DETAIL.level * 7; i++) {
+      const h = vhash(i, 5, 1), h2 = vhash(i, 9, 4), a = ((i + h * 0.7) / (12 + DETAIL.level * 7)) * Math.PI * 2;
+      const slab = i % 3 === 0, k = 0.16 + h2 * 0.2, R = shore(a) + (slab ? -0.02 : 0.16 + h * 0.4);
+      const g = boulderGeo(40 + (i % 5), false, true).clone();
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      g.applyMatrix4(m.compose(
+        new THREE.Vector3(Math.cos(a) * R, slab ? 0.24 : 0.08 + 0.1 * (1 - h), Math.sin(a) * R),
+        quat.setFromEuler(rot.set(slab ? 0.5 * Math.sin(a) : h * 3, a * 3, slab ? -0.5 * Math.cos(a) : h2 * 3)),
+        new THREE.Vector3(k * 1.3, slab ? k * 0.5 : k * 0.9, k * 1.1),
+      ));
+      parts.push(g.index ? g.toNonIndexed() : g);
+    }
+    const rim = new THREE.Mesh(mergeGeometries(parts)!, basaltMaterial(0x483c36, 1.35));
+    rim.position.set(p.x, 0, p.z);
+    rim.castShadow = rim.receiveShadow = true;
     this.scene.add(rim);
     this.vents.push({ x: p.x, z: p.z });
   }

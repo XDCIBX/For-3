@@ -1505,6 +1505,9 @@ input.field:focus {
   flex-direction: column;
   gap: 10px;
 }
+.set-grid { display: grid; gap: 10px; align-items: center; }
+.set-srv { display: flex; flex-direction: column; gap: 6px; }
+.set-acts { display: flex; gap: 10px; align-items: center; }
 .modal h2 {
   margin: 0;
   text-align: center;
@@ -1706,6 +1709,16 @@ input.field:focus {
   .stats { font-size: 10px; }
   .side .label { font-size: 11px; }
 }
+@media (max-height: 430px) {
+  /* Настройки в два столбца: всё видно без прокрутки */
+  .modal .panel.settings { width: min(640px, 94vw); padding: 10px 16px 12px; gap: 8px; }
+  .panel.settings h2 { font-size: 20px; line-height: 1.1; }
+  .set-grid { grid-template-columns: 1fr 1fr; gap: 8px 22px; }
+  /* Заставка — ниже сообщений: на низком экране они сходились */
+  .banner { top: 41%; }
+  .toasts { top: calc(98px + var(--sat)); }
+  .toast { font-size: 13px; padding: 4px 12px; }
+}
 /* Самые маленькие телефоны: кнопки в углу меню не наезжают на название */
 @media (max-width: 760px) {
   .corner-btns { gap: 5px; }
@@ -1716,6 +1729,11 @@ input.field:focus {
   .over-box .over-title { font-size: 32px; }
   .over-box .score td, .over-box .score th { padding-top: 3px; padding-bottom: 3px; }
   .over-box .btn { padding: 7px 18px; font-size: 16px; }
+  .over-box .over-title + div { font-size: 13px; line-height: 1.2; }
+  .over-sieges { margin: 2px 0; }
+  .over-sieges ~ .over-diff { display: none; }
+  /* Кнопки всегда на виду: таблица прокручивается под ними */
+  .over-box .over-act { position: sticky; bottom: -11px; margin: 0 -14px -10px; padding: 14px 14px 10px; background: linear-gradient(rgba(44, 32, 80, 0), rgb(44, 32, 80) 34%); }
 }
 /* Узкая правая колонка таверны: ячейки снаряжения в 3 столбца, статы в 2 */
 @media (max-width: 700px) {
@@ -2112,7 +2130,7 @@ body.shots .ping { display: none !important; }
   .siege-shop .pl .tag.wait { display: none; }
   .cn i { width: 20px; height: 20px; }
   .cup-next { font-size: 11px; padding: 3px 6px; }
-  .cup-how { font-size: 11.5px; padding: 5px 8px; }
+  .cup-how { font-size: 11px; line-height: 1.2; margin-top: 2px; padding: 4px 8px; }
   .cup-wait h2 { font-size: 17px; }
   .cup-place { font-size: 13px; }
   .cup-place.p1 { font-size: 16px; }
@@ -2154,7 +2172,7 @@ body.shots .ping { display: none !important; }
   background: rgba(255, 255, 255, 0.45);
   vertical-align: 2px;
 }
-@media (hover: none) { .act-box kbd { display: none; } }
+@media (hover: none) { .act-box kbd, .sk .key { display: none; } }
 @keyframes act-pop { from { transform: scale(0.6); opacity: 0; } }
 @keyframes act-glow { 50% { filter: brightness(1.12); } }
 /* Лавка торговца поверх игры: без отметок готовности */

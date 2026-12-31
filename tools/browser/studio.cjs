@@ -7,9 +7,10 @@ const { chromium } = require('playwright');
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width, height } });
   p.on('console', (m) => m.text().match(/^(кадр|вид)/) && console.log(m.text()));
-  p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+  // Страница упала — не ждать до упора
+  const fell = new Promise((ok) => p.on('pageerror', (e) => { console.log('PAGEERROR', e.stack.split('\n').slice(0, 4).join('\n')); setTimeout(ok, 1500); }));
   await p.goto(`http://localhost:${process.env.PORT ?? 5173}/dev/${query.startsWith('s=') ? 'scene' : 'studio'}.html?` + query);
-  await p.waitForFunction(() => window.__ready, null, { timeout: 90000 }).catch((e) => console.log(e.message.slice(0, 100)));
+  await Promise.race([fell, p.waitForFunction(() => window.__ready, null, { timeout: 90000 }).catch((e) => console.log(e.message.slice(0, 100)))]);
   await p.screenshot({ path: name + '.png', timeout: 90000 });
   await b.close();
 })();

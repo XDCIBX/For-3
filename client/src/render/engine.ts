@@ -71,7 +71,7 @@ class HeroView {
     this.model = new HeroModel(cls, false);
     this.model.dress(path, eq);
     this.bar = new HpBar(1.3, 0x5ad04a);
-    this.bar.group.position.y = 2.6;
+    this.bar.group.position.y = cls === 'dwarf' ? 2.25 : 2.6;
     this.model.root.add(this.bar.group);
   }
 }
@@ -555,9 +555,10 @@ export class Engine {
       } else model.root.position.set(off * 2.3, 0, 2.6 - Math.abs(off) * 0.6);
       model.root.rotation.y = Math.atan2(-model.root.position.x * 0.5, 10 - model.root.position.z);
       let label: THREE.Sprite | null = null;
-      if (l.name) {
+      // На телефоне герои стоят за окнами лобби, а имена и так в списке
+      if (l.name && this.viewW > 900) {
         label = nameSprite(playerName(l.name), l.me ? '#ffe14a' : '#ffffff');
-        label.position.y = 2.6;
+        label.position.y = l.cls === 'dwarf' ? 2.2 : 2.6;
         model.root.add(label);
       }
       this.stage.scene.add(model.root);
@@ -1270,7 +1271,7 @@ export class Engine {
         // Текстура подписи своя у каждой — освобождаем, иначе копятся каждую волну
         disposeLabel(v.label);
         v.label = nameSprite(playerName(p.n), isMe ? '#ffe14a' : '#ffffff');
-        v.label.position.y = 3.3;
+        v.label.position.y = p.c === 'dwarf' ? 2.95 : 3.3;
         v.model.root.add(v.label);
         v.labelKey = labelKey;
       }

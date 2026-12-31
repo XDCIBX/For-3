@@ -586,11 +586,81 @@ function pushLock(o: LockOut, spec: LockSpec, segs: number, seed: number) {
   }
 }
 
-/** Пучок прядей одной геометрией (волосы, борода, шерсть, грива). В вершинах — тон пряди (корень темнее). */
-export function lockBundle(key: string, specs: LockSpec[]): THREE.BufferGeometry {
-  return cached(`bundle|${key}`, () => {
+/**
+ * Прядь, распущенная на k тонких прядок: каждая чуть своей длины, изгиба и тона, к кончику расходятся. Так волосы у
+ * настоящих голов (realhead.ts) выглядят волосами, а не полосками.
+ */
+function pushWisps(o: LockOut, spec: LockSpec, seed: number, k: number, grown?: Grown) {
+  const P = spec.pts.map((p) => new THREE.Vector3(...p));
+  const curve = new THREE.CatmullRomCurve3(P);
+  const face = new THREE.Vector3(...spec.facing).normalize();
+  const thick = spec.thick ?? 0.6;
+  const rt = Math.max(0.55, spec.root ?? 0);
+  const len = curve.getLength();
+  const segs = Math.round((len < 0.13 ? 4 : len < 0.3 ? 6 : 8) * (DETAIL.level > 2 ? 1.25 : 1));
+  const [c, tg, side, nrm, at] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  for (let q = 0; q < k; q++) {
+    const h = (n: number) => hash(seed * 31 + q * 7 + n);
+    const lane = ((q + 0.5) / k - 0.5) * 2 + (h(1) - 0.5) * 0.35;
+    const end = 0.8 + 0.2 * h(2);
+    const w = ((spec.w * 1.5) / k) * (0.8 + 0.5 * h(3));
+    const out = (h(4) - 0.5) * 0.35 + (1 - lane * lane) * 0.5;
+    const stray = (h(5) - 0.5) * 0.7;
+    const tone = 0.74 + 0.52 * h(6);
+    const base = o.pos.length / 3;
+    // Прядка, начатая на лице, растёт с линии волос
+    let from = 0;
+    if (grown) {
+      for (; from < 0.62; from += 0.02) {
+        curve.getPointAt(from, c);
+        side.crossVectors(curve.getTangentAt(from, tg), face).normalize();
+        c.addScaledVector(side, spec.w * lane * rt);
+        if (grown(c.x, c.y, c.z) > (h(8) - 0.6) * 0.03) break;
+      }
+      if (from >= 0.62) from = 0;
+    }
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const at01 = from + (end - from) * t;
+      curve.getPointAt(at01, c);
+      curve.getTangentAt(at01, tg);
+      side.crossVectors(tg, face);
+      if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
+      side.normalize();
+      nrm.crossVectors(side, tg).normalize();
+      const body = rt + (1 - rt) * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5);
+      const across = spec.w * lane * body * (1 - 0.45 * t * t) + spec.w * stray * t * t;
+      const lift = spec.w * thick * out * body;
+      const half = w * 0.5 * Math.min(1, 0.16 + t * 3.2) * Math.max(0.03, 1 - t ** 2.4);
+      at.copy(c).addScaledVector(side, across).addScaledVector(nrm, lift);
+      // Лицо — гребень из трёх точек, изнанка — плоская полоса
+      for (const [u, r, back] of [[-1, -0.25, 0], [0, 0.55, 0], [1, -0.25, 0], [1, -0.3, 1], [-1, -0.3, 1]] as const) {
+        o.pos.push(at.x + side.x * u * half + nrm.x * r * half, at.y + side.y * u * half + nrm.y * r * half, at.z + side.z * u * half + nrm.z * r * half);
+        o.uv.push(h(7) + u * 0.03, 1 - t * 0.8);
+        const v = tone * (0.72 + 0.42 * Math.min(1, t * 1.6)) * (back ? 0.6 : u ? 0.82 : 1.08);
+        o.col.push(v, v, v);
+      }
+    }
+    for (let i = 0; i < segs; i++) {
+      const a = base + i * 5;
+      for (const j of [0, 1, 3]) o.idx.push(a + j, a + 5 + j, a + j + 1, a + 5 + j, a + 6 + j, a + j + 1);
+    }
+  }
+}
+
+/** Насколько точка головы выше линии роста волос (больше нуля — волосы, меньше — лицо). */
+export type Grown = (x: number, y: number, z: number) => number;
+
+/**
+ * Пучок прядей одной геометрией (волосы, борода, шерсть, грива). В вершинах — тон пряди (корень темнее). fray — распустить каждую
+ * на столько прядок; grown — где растут волосы: корни прядок не заходят на лицо.
+ */
+export function lockBundle(key: string, specs: LockSpec[], fray = 0, grown?: Grown): THREE.BufferGeometry {
+  return cached(`bundle|${key}|${fray}`, () => {
     const segs = DETAIL.level >= 3 ? 9 : DETAIL.level === 2 ? 7 : 4;
     const o: LockOut = { pos: [], uv: [], col: [], idx: [] };
+    if (fray && DETAIL.level > 1) specs.forEach((s, i) => pushWisps(o, s, i, Math.max(3, Math.round((fray * s.w) / 0.055)), grown));
+    else
     // Короткому клоку хватает меньше колен: изгиб тот же, а мех не весит как всё остальное вместе
     specs.forEach((s, i) => {
       let l = 0;
@@ -762,6 +832,8 @@ export function uvTile(src: THREE.BufferGeometry, key: string, su: number, sv: n
 }
 
 export interface BeardOpts {
+  /** Распустить пряди на прядки (lockBundle). */
+  fray?: number;
   /** Полуширина челюсти (корни прядей). */
   w?: number;
   /** Длина бороды под подбородком. */
@@ -786,8 +858,8 @@ export interface BeardOpts {
  * Координаты головы (радиус ≈ 0.4, лицо в +z).
  */
 export function beardGeo(key: string, o: BeardOpts = {}): THREE.BufferGeometry {
-  const { w = 0.3, len = 0.36, n = 14, taper = 0.7, jut = 0.04, y0 = -0.2, rise = 0.18, z0 = 0.34, back = 0.2, seed = 1 } = o;
-  return cached(`beard|${key}`, () => {
+  const { w = 0.3, len = 0.36, n = 14, taper = 0.7, jut = 0.04, y0 = -0.2, rise = 0.18, z0 = 0.34, back = 0.2, seed = 1, fray = 0 } = o;
+  return cached(`beard|${key}|${fray}`, () => {
     const specs: LockSpec[] = [];
     const cnt = DETAIL.level >= 2 ? n : Math.ceil(n * 0.6);
     for (let i = 0; i < cnt; i++) {
@@ -809,7 +881,7 @@ export function beardGeo(key: string, o: BeardOpts = {}): THREE.BufferGeometry {
         thick: 0.7,
       });
     }
-    return lockBundle(`beard|${key}|${cnt}`, specs);
+    return lockBundle(`beard|${key}|${cnt}`, specs, fray);
   });
 }
 

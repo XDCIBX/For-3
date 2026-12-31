@@ -161,7 +161,7 @@ export function releaseBaked(root: THREE.Object3D) {
  * Потерянный видеоконтекст поэтому не восстановить на месте: игра сохраняет место и перезагружается (platform/lifeline.ts).
  * Инструментам, которые читают вершины, копии нужны: страницы dev/ и адрес с `?keep` их оставляют (`?slim` в dev/ — отпустить).
  */
-export const SLIM = { on: !(import.meta.env.DEV && (location.pathname.includes('/dev/') ? !location.search.includes('slim') : /[?&]keep/.test(location.search))) };
+export const SLIM = { on: !(import.meta.env.DEV && (location.pathname.includes('/dev/') ? !/[?&]slim\b/.test(location.search) : /[?&]keep/.test(location.search))) };
 function drop(this: THREE.BufferAttribute) {
   (this as { array: unknown }).array = NONE;
 }

@@ -13,7 +13,7 @@ import { fine } from './details';
 import { bakeStatic, bakeStaticSteps, crafted, freeze, sleep } from './bake';
 import { boulderGeo, leafCards, pebbleGeo, seaRockGeo } from './rocks';
 import { columnGeo, drumGeo, rotundaFloorGeo, stumpColumnGeo } from './ruins';
-import { boneProp, cauldron, deadTree, fallenTrunk, glowShrooms, hideTent, menhir, ribCage, skullProp, skullTotem, rackSpear, ridgeTent, sackProp, stake } from './camps';
+import { boneProp, cauldron, deadTree, fallenTrunk, glowShrooms, hideTent, menhir, ribCage, skullProp, skullTotem, rackSpear, ridgeTent, rootGeo, sackProp, stake } from './camps';
 import { wellRing, barrelProp, crateProp, firePit, lanternPost, logProp, signPost, stumpProp } from './props';
 import { butterflyWing, cabbageGeo, fallenLeaf, farFir, mushroomGeo, pumpkinGeo, tintToon, topsGeo, wheatGeo } from './plants';
 import { GRASS_COL, grassMat, grassTuft, groundMat, plantBushes, plantFlowers, plantTrees, type Sprout } from './flora';
@@ -1214,9 +1214,16 @@ const f = new THREE.Mesh(fernGeo(31 + i), toon(0x3f7d36, { map: leafTex(), side:
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.3;
       const P = (r: number, y: number, t: number): [number, number, number] => [Math.sin(a + t) * r, y, Math.cos(a + t) * r];
-      // Корень выныривает из земли горбом и уходит обратно, от горба — отросток
-      g.add(part(tube(`root${i}`, [P(1.0, -0.3, -0.1), P(1.7, 0.2, 0), P(2.5, 0.4, 0.06), P(3.4, 0.2, 0.2), P(4.6, -0.12, 0.3)], 0.27, 0.07, 9, 26), 0x6e543e, { map: barkTex(), outline: false }));
-      g.add(part(tube(`rootb${i}`, [P(2.4, 0.3, 0.05), P(2.9, 0.28, -0.12), P(3.5, 0.1, -0.24), P(4.0, -0.1, -0.27)], 0.13, 0.04, 7, 14), 0x644a36, { map: barkTex(), outline: false }));
+      // Корень выныривает из земли горбом и уходит обратно; от горба — отростки, у концов — тонкие корешки
+      const k = 0.85 + ((i * 7) % 5) * 0.09;
+      const root = (pts: [number, number, number][], r0: number, r1: number, seed: number, moss?: number) => g.add(part(rootGeo(pts, r0, r1, seed, moss), 0x7a6048, { map: barkTex(), vertexColors: true, outline: false }));
+      root([P(0.9, -0.35, -0.12), P(1.6, 0.16, 0), P(2.5, 0.36 * k, 0.07), P(3.5, 0.14, 0.2), P(4.3, 0.12 * k, 0.24), P(5.3, -0.18, 0.36)], 0.29 * k, 0.07, i * 1.7);
+      root([P(2.2, 0.22, 0.05), P(2.8, 0.26, -0.1), P(3.5, 0.08, -0.2), P(4.3, -0.12, -0.23)], 0.15 * k, 0.04, i * 2.9 + 1);
+      root([P(3.2, 0.12, 0.2), P(3.7, 0.16, 0.34), P(4.3, 0.04, 0.43), P(4.9, -0.1, 0.45)], 0.1, 0.025, i * 3.7 + 2, 0.35);
+      if (fine()) for (let j = 0; j < 4; j++) {
+        const r = 2.6 + j * 0.65, t = (j % 2 ? -1 : 1) * 0.11, at = [0.08, 0.17, 0.23, 0.26][j];
+        root([P(r, 0.12, at), P(r + 0.22, 0.13, at + t), P(r + 0.5, 0.03, at + t * 2), P(r + 0.8, -0.08, at + t * 2.4)], 0.045, 0.012, i * 5 + j, 0.2);
+      }
       g.add(part(boulderGeo(10 + i, true), 0x7e8076, { pos: P(1.9, 0.02, 0.32), rot: [0, i * 1.4, 0], scale: [0.34, 0.22, 0.28], map: rockTex(), vertexColors: true, outline: false }));
       yield;
     }

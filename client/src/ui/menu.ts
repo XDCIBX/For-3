@@ -134,18 +134,22 @@ export function menuScreen(settings: Settings, act: MenuActions, error = '', las
 export function settingsModal(settings: Settings, save: () => void, extra?: { label: string; cls: string; onClick: () => string | void; confirm?: string; /** Меню остаётся, а на кнопке — ответ. */ keep?: boolean }[]): HTMLElement {
   const m = el(`
     <div class="screen modal">
-      <div class="panel">
+      <div class="panel settings">
         <h2>${t('set.title')}</h2>
+        <div class="set-grid">
         <label class="toggle">${t('set.lang')} <select class="field lang-sel" id="lang">${LANGS.map((l) => `<option value="${l.id}" ${l.id === settings.lang ? 'selected' : ''}>${l.name}</option>`).join('')}</select></label>
-        <div class="label">${t('set.server')}</div>
-        <input class="field" id="srv" value="${esc(settings.server)}" placeholder="ws://192.168.0.10:2567" />
+        <div class="set-srv">
+          <div class="label">${t('set.server')}</div>
+          <input class="field" id="srv" value="${esc(settings.server)}" placeholder="ws://192.168.0.10:2567" />
+        </div>
         <label class="toggle">${t('set.sound')} <input type="range" class="vol" id="snd" min="0" max="100" step="5" value="${Math.round(settings.sound * 100)}"></label>
         <label class="toggle">${t('set.music')} <input type="range" class="vol" id="mus" min="0" max="100" step="5" value="${Math.round(settings.music * 100)}"></label>
         <label class="toggle">${t('set.quality')} <select class="field lang-sel" id="q">${(['low', 'high', 'ultra'] as const).map((v) => `<option value="${v}" ${settings.quality === v ? 'selected' : ''}>${t(v === 'low' ? 'set.qLow' : v === 'high' ? 'set.qHigh' : 'set.qUltra')}</option>`).join('')}</select></label>
         <label class="toggle">${t('set.vibration')} <input type="checkbox" id="vib" ${settings.haptics ? 'checked' : ''}></label>
         <label class="toggle">${t('set.eco')} <input type="checkbox" id="eco" ${settings.eco ? 'checked' : ''}></label>
+        </div>
         <div id="extra" style="display:flex;flex-direction:column;gap:8px"></div>
-        <div style="display:flex;gap:10px;align-items:center">
+        <div class="set-acts">
           <button class="btn gold" id="ok" style="flex:1">${t('set.done')}</button>
           <button class="btn ghost small" id="lic">${t('set.licences')}</button>
         </div>
