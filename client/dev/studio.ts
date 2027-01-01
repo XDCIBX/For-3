@@ -80,7 +80,15 @@ for (const name of names) {
       while (h.busy) h.changeStep(100);
       for (let t = rite[cells.length] ?? rite[0]; t > 0; t -= 1 / 60) h.update(1 / 60, still);
     }
-    cells.push({ scene, upd: (dt) => h.update(dt, still), root: h.root, hero: h, mob: null });
+    // Мимика настоящей головы, своя у каждой ячейки: mim=0:1 — глаза закрыты, 1 — ярость, 2 — крик, 3 — боль, 4 — улыбка
+    const mim = pick('mim', cells.length)?.split(':').map(Number);
+    const act = (dt: number) => {
+      h.update(dt, still);
+      const M = (h as unknown as { face: THREE.Mesh | null }).face?.morphTargetInfluences;
+      if (mim && M) M[mim[0]] = mim[1];
+    };
+    if (mim) act(0);
+    cells.push({ scene, upd: act, root: h.root, hero: h, mob: null });
   } else if (n.startsWith('n-')) {
     const m = new MinionModel(n.slice(2) as 'wolf');
     scene.add(m.root);

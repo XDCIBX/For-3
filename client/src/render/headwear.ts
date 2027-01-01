@@ -3,11 +3,11 @@ import type { HeroClass, Rarity } from '@game/shared';
 import { add, gem, PTRIM, RANK, STEEL, type Built, type GearPal } from './equipment';
 import { braid, fine, rivetRing } from './details';
 import { DETAIL } from './detail';
-import { HEADS, hairOf, type HeadCls } from './realhead';
+import { HEADS, type HeadCls } from './realhead';
 import { block, lathe, plate, tube } from './forge';
 import { FACE, headGeo, hoodGeo, hoodPoint, hoodRim, skinAt, type HoodSpec, idOf } from './face';
 import { sheet } from './bodywork';
-import { clipTris, featherGeo, furRing, lockBundle, plait, type Grown, type LockSpec } from './garments';
+import { clipTris, featherGeo, furRing, lockBundle, type Grown, type LockSpec } from './garments';
 import { braidTex, brocadeTex, chainTex, clothTex, engraveTex, furTex, hairTex, leatherTex, metalTex, plumeTex } from './textures';
 import { both, fbm3, horn, sculpt, type Clay } from './sculpt';
 import { G, RARITY_HEX, part, toon } from './toon';
@@ -158,7 +158,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
   if (under) {
     // Под шлемом с открытыми висками — только то, что из-под него видно: виски и затылок
     if (cls !== 'warrior' && cls !== 'archer' && cls !== 'hunter' && cls !== 'summoner') return;
-    const C = hairOf(cls, { warrior: 0x5a3820, archer: 0x6a321a, hunter: 0x1d191f, summoner: 0x57525e }[cls], 1.35);
+    const C = { warrior: 0x5a3820, archer: 0x6a321a, hunter: 0x1d191f, summoner: 0x57525e }[cls];
     scalp(H, cls, C, -0.12);
     const long = { warrior: 0.2, archer: 0.34, hunter: 0.5, summoner: 0.44 }[cls];
     const k = fine() ? 17 : 9;
@@ -178,7 +178,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
   switch (cls) {
     case 'warrior': {
       // Короткие русые волосы, зачёсаны набок и назад, на макушке — вихор
-      const C = hairOf('warrior', 0x5a3820, 1.35);
+      const C = 0x5a3820;
       scalp(H, 'warrior', C, -0.1);
       const a: LockSpec[] = [];
       const b: LockSpec[] = [];
@@ -196,7 +196,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
         b.push({ pts: [[x, 0.31, 0.3], [x + 0.03, 0.4 + 0.02 * Math.sin(i), 0.36], [x + 0.1, 0.43, 0.27], [x + 0.17, 0.42, 0.12]], facing: [0.1, 0.7, 0.7], w: 0.05, thick: 0.5 });
       }
       L('a', a, C);
-      L('b', b, hairOf('warrior', 0x77502e, 1.8));
+      L('b', b, 0x77502e);
       break;
     }
     case 'mage': {
@@ -212,7 +212,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
     }
     case 'archer': {
       // Каштановые волосы, растрёпанные ветром, хвост на затылке и тонкая косичка с пером
-      const C = hairOf('archer', 0x6a321a, 1.35);
+      const C = 0x6a321a;
       scalp(H, 'archer', C, -0.12);
       const a: LockSpec[] = [];
       const b: LockSpec[] = [];
@@ -228,7 +228,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
         a.push({ pts: [[dx, 0.12 + dy, -0.45], [dx * 1.8, 0.14 + dy * 1.4, -0.58], [dx * 1.6 + 0.02, -0.02 + dy, -0.68], [dx + 0.04, -0.26 - (i % 3) * 0.05, -0.66]], facing: [dx * 10, dy * 10, -0.4], w: 0.045, thick: 0.8 });
       }
       L('a', a, C);
-      L('b', b, hairOf('archer', 0x96502a, 1.8));
+      L('b', b, 0x96502a);
       H.add(part(G.torus(0.062, 0.02, Math.PI * 2, 6, 14), 0x3f7a35, { pos: [0, 0.12, -0.48], outline: false, map: leatherTex() }));
       break;
     }
@@ -236,32 +236,7 @@ export function buildHair(cls: HeroClass, H: THREE.Object3D, under = false) {
       // Седые дреды с костяными бусинами, откинуты назад
       const C = 0x57525e;
       scalp(H, 'summoner', C, -0.12);
-      if (HEADS.summoner) {
-        // Длинные седеющие волосы зачёсаны назад и падают на плечи; в них — тонкие косички с костяными бусинами
-        const a: LockSpec[] = hairline('summoner', -0.12, 0.3);
-        const b: LockSpec[] = [];
-        for (let i = 0; i < n(19); i++) {
-          const t = i / (n(19) - 1) - 0.5;
-          (i % 3 ? a : b).push(flow(t * 2.9, 0.02, 0.88, 0.02 + hash(i) * 0.02, t * 0.2, 0.058, 0.6));
-        }
-        for (let i = 0; i < n(21); i++) {
-          const q = i / (n(21) - 1);
-          const an = Math.PI * (0.47 + q * 1.06);
-          const [x, z] = [Math.sin(an), Math.cos(an)];
-          const len = 0.4 + hash(i + 7) * 0.2;
-          const wv = 0.014 * Math.sin(i * 2.3);
-          (i % 3 === 1 ? b : a).push({ pts: [[x * 0.38, 0.24, z * 0.44], [x * 0.415 + wv, 0.05, z * 0.485], [x * 0.41 - wv, -0.2, z * 0.49 - 0.02], [x * 0.43 + wv, -0.16 - len, z * 0.5 - 0.03]], facing: [x, 0.05, z], w: 0.066, thick: 0.55 });
-        }
-        L('a', a, C);
-        L('b', b, 0x9a95a2);
-        for (const [i, [an, len]] of ([[0.5, 0.62], [0.72, 0.7], [1.28, 0.7], [1.5, 0.62]] as const).entries()) {
-          const [x, z] = [Math.sin(an * Math.PI), Math.cos(an * Math.PI)];
-          const p: V3[] = [[x * 0.4, 0.16, z * 0.47], [x * 0.445, -0.02, z * 0.52], [x * 0.45, 0.1 - len * 0.6, z * 0.53], [x * 0.46, 0.1 - len, z * 0.53]];
-          H.add(part(plait(`sumPlait${i}`, p, 0.024, 7, 0.7), i % 2 ? 0x8b8592 : C, { outline: false, map: hairTex(), rough: 0.85 }));
-          if (hi) for (const [q, c] of [[0.86, 0xe6dcc4], [0.98, i % 2 ? 0x9a58d8 : 0xe6dcc4]] as const) H.add(part(G.cyl(0.026, 0.026, 0.036, 8), c, { pos: [p[2][0] + (p[3][0] - p[2][0]) * q, p[2][1] + (p[3][1] - p[2][1]) * q, p[2][2] + (p[3][2] - p[2][2]) * q], outline: false, rough: 0.6 }));
-        }
-        break;
-      }
+      L('h', hairline('summoner', -0.12, 0.3), C);
       const cnt = n(16);
       for (let i = 0; i < cnt; i++) {
         const a = (i / (cnt - 1) - 0.5) * 3.1;
@@ -724,7 +699,7 @@ export function buildHelmet(g: THREE.Group, tpl: string, r: Rarity, out: Built, 
         }
         A(sn);
       }
-      if (cls === 'dwarf') for (const [x, len, rz] of [[-0.2, 0.34, -0.12], [-0.07, 0.44, -0.04], [0.07, 0.44, 0.04], [0.2, 0.34, 0.12]] as const) {
+      if (cls === 'dwarf' && !HEADS.dwarf) for (const [x, len, rz] of [[-0.2, 0.34, -0.12], [-0.07, 0.44, -0.04], [0.07, 0.44, 0.04], [0.2, 0.34, 0.12]] as const) {
         // Борода косицами из-под шлема
         A(part(braid(len, 0.055, 7), 0xc85a2a, { pos: [x, -0.42, 0.36 - Math.abs(x) * 0.35], rot: [-0.2, 0, rz], outline: false, map: hairTex() }));
         A(part(G.torus(0.04, 0.014, Math.PI * 2, 5, 12), trim, { pos: [x + rz * len * 0.8, -0.42 - len * 0.82, 0.36 - Math.abs(x) * 0.35 + 0.16 * len], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));

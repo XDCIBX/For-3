@@ -62,8 +62,27 @@ for k in faces:
     c=[corner(i,*uv) for i,uv in zip(f,q)]
     tris.append(c[:3])
     if len(c)==4: tris.append([c[0],c[2],c[3]])
-vid=np.array(vid);vuv=np.array(vuv);tris=np.array(tris); cavtri=np.array([vuv[t].max()<.01 for t in tris])
-NV=len(vid)
+# Рот изнутри: зубы двумя дугами и язык — видны, когда герой кричит. Рисунок зубов — полоса внизу развёртки (там кожи нет)
+NSKIN=len(tris); ROW=(.005,.036); TEETH=(.06,.46)
+MOUTH={h:[F[k] for k,g in enumerate(G) if g==h] for h in('helper-upper-teeth','helper-lower-teeth','helper-tongue')}
+for h,fs in MOUTH.items():
+    v=np.unique([i for f in fs for i in f]); p=V0[v]; back=p[:,2].min(); up=h[7]=='u'; ang=lambda q:np.arctan2(q[:,0],q[:,2]-back+.02)
+    if 'teeth' in h:
+        out_=np.hypot(p[:,0]/.31,(p[:,2]-back)/.545)>.93; o=p[out_]; o=o[np.argsort(ang(o))]; a=ang(o)   # наружная дуга
+        bins=np.linspace(a.min(),a.max(),33); mid=(bins[1:]+bins[:-1])/2; near=[np.abs(a-m)<.16 for m in mid]
+        hi=np.array([o[n][:,1].max() for n in near]); lo_=np.array([o[n][:,1].min() for n in near]); ax_=np.array([o[n][:,[0,2]].mean(0) for n in near])
+        arc=np.r_[0,np.cumsum(np.hypot(*np.diff(ax_,axis=0).T))]; arc/=arc[-1]
+    for f in fs:
+        if 'teeth' in h:
+            q=V0[f]; aa=ang(q); u=np.interp(aa,mid,arc); t=(q[:,1]-np.interp(aa,mid,lo_))/(np.interp(aa,mid,hi)-np.interp(aa,mid,lo_)); t=np.clip(t if up else 1-t,0,1)
+            if (np.hypot(q[:,0]/.31,(q[:,2]-back)/.545)<.85).any(): t=t*0+.45   # изнанка
+            uv=np.c_[TEETH[0]+u*(TEETH[1]-TEETH[0]),ROW[0]+t*(ROW[1]-ROW[0])]
+        else: uv=np.full((len(f),2),DARK[0])
+        c=[corner(i,*w) for i,w in zip(f,uv)]; tris.append(c[:3])
+        if len(c)==4: tris.append([c[0],c[2],c[3]])
+vid=np.array(vid);vuv=np.array(vuv);tris=np.array(tris); cavtri=np.array([vuv[t].max()<.01 for t in tris]); cavtri[NSKIN:]=True
+NV=len(vid); INNER=np.array([vuv[i].max()<.01 for i in range(NV)]); INNER[np.unique(tris[NSKIN:])]=True
+tv={h:np.isin(vid,np.unique([i for f in fs for i in f])) for h,fs in MOUTH.items()}
 # ------------------------------------------------------------------ маски частей лица (из самих правок MakeHuman)
 def mag(names):
     m=np.zeros(len(V0))
@@ -71,7 +90,8 @@ def mag(names):
         i,x=T(n); m[i]=np.maximum(m[i],np.linalg.norm(x,axis=1))
     return m/m.max()
 both=lambda n:[n.replace('*',s) for s in 'lr']
-M={'ear':mag(both('ears/*-ear-scale-incr')),'bag':mag(both('eyes/*-eye-bag-incr')),'tip':mag(['nose/nose-point-width-incr']),'ala':mag(['nose/nose-flaring-incr']),
+M={'ear':np.maximum(mag(both('ears/*-ear-trans-up')),mag(both('ears/*-ear-trans-backward'))),   # сдвиг трогает всё ухо вместе с раковиной
+   'bag':mag(both('eyes/*-eye-bag-incr')),'tip':mag(['nose/nose-point-width-incr']),'ala':mag(['nose/nose-flaring-incr']),
    'cheek':mag(both('cheek/*-cheek-volume-incr')),'age':mag(['head/head-age-incr'])}
 sm=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 # мимика
@@ -89,6 +109,9 @@ def morphs():
         out[n]=X
     return out
 MD=morphs()
+# Язык опускается вместе с нижней челюстью (в исходных правках он остаётся у нёба)
+_lt=np.unique([i for f in MOUTH['helper-lower-teeth'] for i in f]); _tg=np.unique([i for f in MOUTH['helper-tongue'] for i in f])
+MD['shout'][_tg]+=MD['shout'][_lt].mean(0)*(.75+.75*sm(.7,1.3,V0[_tg][:,2]))[:,None]
 @njit(cache=True)
 def seen(P,N,q,zb,S,R,d,acc,bias):
     k=max(0.0,1.0)
@@ -99,18 +122,18 @@ def seen(P,N,q,zb,S,R,d,acc,bias):
         x=int(q[i,0]+.5);y=int(q[i,1]+.5)
         if x<0 or y<0 or x>=S or y>=S: acc[i,0]+=c; continue
         if q[i,2]>=zb[y,x]-bias*(1+2*(1-c)): acc[i,0]+=c
-def ao(P,N,V,t,n=160,S=420):
+def ao(P,N,V,t,n=160,S=420,c=(0,-.05,0),span=1.7,bias=.012):
     """Доля открытого неба в точках P: карты глубины с n сторон."""
     acc=np.zeros((len(P),2)); g=(1+5**.5)/2
     for k in range(n):
         y=1-2*(k+.5)/n; r=np.sqrt(1-y*y); a=2*np.pi*k/g; d=np.array([np.cos(a)*r,y,np.sin(a)*r])
         u=np.cross(d,[0,1,0] if abs(d[1])<.9 else [1,0,0]); u/=np.linalg.norm(u); w=np.cross(d,u)
-        B=np.stack([u,w,d]); c=np.array([0,-.05,0]); f=S/1.7
-        pv=(V-c)@B.T; pv=np.c_[pv[:,0]*f+S/2,pv[:,1]*f+S/2,pv[:,2]]
+        B=np.stack([u,w,d]); f=S/span
+        pv=(V-np.array(c))@B.T; pv=np.c_[pv[:,0]*f+S/2,pv[:,1]*f+S/2,pv[:,2]]
         zb=np.full((S,S),-1e9); ib=np.zeros((S,S),np.int64); bc=np.zeros((S,S,3))
         raster(pv,t,S,S,zb,ib,bc)
-        q=(P-c)@B.T; q=np.c_[q[:,0]*f+S/2,q[:,1]*f+S/2,q[:,2]]
-        seen(P,N,q,zb,S,0,d,acc,.012)
+        q=(P-np.array(c))@B.T; q=np.c_[q[:,0]*f+S/2,q[:,1]*f+S/2,q[:,2]]
+        seen(P,N,q,zb,S,0,d,acc,bias)
     return acc[:,0]/np.maximum(1e-9,acc[:,1])
 # ------------------------------------------------------------------ шум
 @njit(cache=True,parallel=True)
@@ -196,9 +219,12 @@ def build(s,view=False):
     if mz:
         x,y,z=A[:,0],A[:,1],A[:,2]; ty,cy_=A[201][1],A[5162][1]; w=np.exp(-(x/.115)**4)*sm(ty+.17,ty-.01,y)*sm(cy_-.10,cy_+.06,y)*sm(.02,.22,z)
         A=A.copy(); A[:,2]+=mz*w; A[:,1]+=mz*.12*w; A[:,0]*=1-.10*w*mz/.08
+    # Шея книзу не расходится к плечам: она уходит столбиком в ворот любой одежды, иначе кожа вылезает сквозь воротники
+    nk=s.get('neck',1.); x,y,z=A[:,0],A[:,1],A[:,2]+.045; e=np.hypot(x/(.222*nk),z/(.19*nk)); w=sm(-.33,-.47,y)*sm(.25,.15,z)*(e>1); q=1+w*(1/np.maximum(e,1)-1)
+    A=A.copy(); A[:,0]*=q; A[:,2]=z*q-.045
     # Нижнее и верхнее веко прижать к яблоку не нужно: у MakeHuman они уже по нему; губы — сомкнуть
     P=A[vid]; t=tris
-    Nn=normals(A,tri([F[k] for k in hf])); N=Nn[vid]
+    Nn=normals(A,tri([F[k] for k in hf]+sum(MOUTH.values(),[]))); N=Nn[vid]
     # глазные яблоки закрывают небо глазнице
     allV=A; eyet=tri([F[k] for k,g in enumerate(G) if g in('helper-l-eye','helper-r-eye')]); allT=np.r_[tri([F[k] for k in hf]),eyet]
     # ---- карта развёртки: точка и нормаль под каждым текселем
@@ -217,12 +243,16 @@ def build(s,view=False):
     q=np.ones(ms.shape); q[ms]=small; nn=ndi.distance_transform_edt(~ms,return_distances=False,return_indices=True); q=q[nn[0],nn[1]]
     aoT=ndi.gaussian_filter(ndi.zoom(q,st,order=1)[:TS,:TS],1.2)
     aoV=ao(P,N,allV,allT)
+    # Веко в покое сложено под бровью и закрыто от света — закрытое было бы чёрным. Его свет снимаем с почти закрытого глаза
+    clo=MD['blink']*S*(s.get('open',.13)+.8); Ac=A+clo; Nc=normals(Ac,tri([F[k] for k in hf]+sum(MOUTH.values(),[])))[vid]; Pc=Ac[vid]; mv=np.linalg.norm(clo[vid],axis=1)
+    lidT=full(sm(.006,.016,mv)[:,None])[...,0]; near_=(lidT>.02)&m; q=np.zeros((TS,TS)); PC,NC=full(Pc),full(Nc); NC/=np.maximum(1e-6,np.linalg.norm(NC,axis=-1,keepdims=True))
+    q[near_]=ao(PC[near_],NC[near_],Ac,allT); q=ndi.gaussian_filter(q,1.); aoT=np.maximum(aoT,lidT*np.minimum(.85,q)); lv=mv>.006; aoV[lv]=np.maximum(aoV[lv],(sm(.006,.016,mv[lv])*np.minimum(.85,ao(Pc[lv],Nc[lv],Ac,allT))))
     # ---- черты
     X,Y,Z=PP[...,0],PP[...,1],PP[...,2]; ax=np.abs(X); front=sm(.05,.35,NN[...,2])
     ex,eyy,er=abs(ey[0][0][0]),ey[0][0][1],ey[0][1]
     tip=A[201]; lipU=A[455]; lipM=(A[474]+A[523])/2; lipD=A[492]; chin=A[5162]; corner=A[MC]
     mw=abs(corner[0]); my=lipM[1]
-    mk={k:full(v[vid]) for k,v in M.items()}; mk['ear']=sm(.45,.95,mk['ear'])
+    mk={k:full(v[vid]) for k,v in M.items()}; mk['ear']=ndi.gaussian_filter(ndi.maximum_filter(sm(.35,.8,mk['ear']),5),1.)
     lipm=full(LIP[vid])
     def noise(k,cell,oct=4,gain=.5):
         o=np.zeros((TS,TS)); vnoise(PP,m,cell,oct,gain,s.get('seed',1)*97+k,o); return o
@@ -304,22 +334,24 @@ def build(s,view=False):
     bx0,bx1=ex-er*br.get('in',1.0),ex+er*br.get('out',1.62)
     by=eyy+er*br.get('y',1.05); arch=er*br.get('arch',.34); th=er*br.get('th',.36); ang=er*br.get('ang',.22)
     path=lambda u:(bx0+(bx1-bx0)*u,by+ang*(u-.0)*1.0+arch*np.sin(np.clip(u*1.06,0,1)*np.pi)**1.0-ang*1.6*max(0,u-.62)**1.4-(.28*er)*max(0,u-.7))
-    thick=lambda u:th*(.62+.38*sm(0,.25,u))*(1-.80*sm(.5,1,u))
+    thick=lambda u:th*(.62+.38*sm(0,.25,u))*(1-.80*sm(.5,1,u)); soft=lambda u:thick(u)*(.12+.88*sm(-.02,.30,u))
     under=Sheet()
     for sd in(-1,1):
         up=[path(u) for u in np.linspace(0,1,30)]
-        poly=[(sd*x,y+thick(u)*.42) for u,(x,y) in zip(np.linspace(0,1,30),up)]+[(sd*x,y-thick(u)*.42) for u,(x,y) in list(zip(np.linspace(0,1,30),up))[::-1]]
+        poly=[(sd*x,y+soft(u)*.40) for u,(x,y) in zip(np.linspace(0,1,30),up)]+[(sd*x,y-soft(u)*.40) for u,(x,y) in list(zip(np.linspace(0,1,30),up))[::-1]]
         under.d.polygon([px(*v) for v in poly],fill=255)
         for i in range(int(330*br.get('dens',1))):
-            u=rng.beta(1.05,1.15); x,y=path(u); hh=thick(u); v=rng.uniform(-.5,.5)
+            u=rng.beta(1.05,1.15)
+            if rng.random()>.10+.90*sm(-.02,.34,u): continue
+            x,y=path(u); hh=thick(u); v=rng.uniform(-.5,.5)*(.55+.45*sm(0,.2,u)+.25*(rng.random()<.1))
             dirn=(1.35-2.2*u if u<.35 else .58-.75*(u-.35))-.5*(v>.2)*(u>.12)+br.get('ang',.22)*.4+rng.normal(0,.13)
-            L=er*(.36+.2*rng.random())*(1-.25*u)*br.get('len',1)
+            L=er*(.34+.22*rng.random())*(1-.25*u)*(.75+.25*sm(0,.2,u))*br.get('len',1)
             p0=np.array([x+rng.normal(0,.002),y+v*hh]); p1=p0+L*.5*np.array([np.cos(dirn),np.sin(dirn)]); p2=p1+L*.5*np.array([np.cos(dirn-.5),np.sin(dirn-.5)])
-            BS.line([(sd*a,b_) for a,b_ in (p0,p1,p2)],.0030,.0006,rng.uniform(150,255),8)
+            BS.line([(sd*a,b_) for a,b_ in (p0,p1,p2)],.0024,.0004,rng.uniform(110,235),8)
             Bh.append((sd,p0,p1,p2))
-    bu=under.get(XY,.006)*front*br.get('fill',.5); bh=BS.get(XY,.0005)*front
+    bu=under.get(XY,.009)*front*br.get('fill',.5); bh=BS.get(XY,.0005)*front
     # ---- цвет
-    skin=lin(srgb(s['skin'])); skin=skin*(1-s.get('grey',.17))+(skin@np.array([.3,.59,.11]))*s.get('grey',.17)*1.02; col=skin*np.exp(-np.clip(h,-.2,2)[...,None]*HB*1.0-np.clip(mel,-.15,3)[...,None]*ML)
+    skin=lin(srgb(s['skin']))*s.get('tan',.80); skin=skin*(1-s.get('grey',.17))+(skin@np.array([.3,.59,.11]))*s.get('grey',.17)*1.02; col=skin*np.exp(-np.clip(h,-.2,2)[...,None]*HB*1.0-np.clip(mel,-.15,3)[...,None]*ML)
     col*=tone
     lipc=lin(srgb(s.get('lip','#b0665a'))); lf=np.clip(1+.10*f2+.06*f3,.6,1.4)[...,None]
     col=col*(1-lp[...,None]*.82)+lipc*lf*lp[...,None]*.82
@@ -336,17 +368,17 @@ def build(s,view=False):
     if s.get('nosecol'):
         nz_=np.sqrt((ax/.062)**2+((Y-(tip[1]-.004))/.040)**2)+.05*f2; k=np.clip(sm(1.08,.86,nz_)*sm(tip[2]-.10,tip[2]-.05,Z),0,1)[...,None]*s.get('nosea',.9); col=col*(1-k)+lin(srgb(s['nosecol']))*(1+.25*f3)[...,None]*k
     if s.get('under'):   # кожа под шерстью
-        k=furmask(s,PP,NN,ey,tip,mw,lipU,lipD,lipm,mk['ear'],f1,f2)[...,None]*.88; col=col*(1-k)+lin(srgb(s['under']))*np.clip(.8+.35*f3+.15*f2,.2,1.5)[...,None]*k
+        k=furmask(s,PP,NN,ey,tip,mw,lipU,lipD,lipm,mk['ear'],f1,f2)[...,None]*.88; col=col*(1-k)+lin(srgb(s['under']))*(np.clip(.8+.35*f3+.15*f2,.2,1.5)*(1+1.6*mk['ear']))[...,None]*k
     bc_=lin(srgb(br.get('col','#3a281c')))
     col=col*(1-bu[...,None])+(bc_*1.2+col*.12)*bu[...,None]
     col=col*(1-bh[...,None]*.94)+bc_*bh[...,None]*.94
-    hs=s.get('hair')
+    hs=s.get('hair'); scalp=0.
     phi=np.arctan2(ax,PP[...,2]+.01)
     if hs:
         # край волос: та же линия, что у шапки волос (headwear.ts), с висками и пушком
         line=hs.get('front',.30)+(hs.get('low',-.12)-hs.get('front',.30))*sm(.75,1.5,phi)-.1*sm(1.9,2.8,phi)
         v=Y-line+.012*f2+.010*f3; st1=np.zeros((TS,TS)); Q=PP.copy(); Q[...,1]*=.16; vnoise(Q,m,.012,2,.6,311,st1)
-        k=(np.clip(sm(-.012,.022,v+.006*st1)*(.88+.12*st1),0,1)*(1-mk['ear']))[...,None]*hs.get('a',.94)
+        k=(np.clip(sm(.006,.044,v+.009*st1)*(.95+.06*st1),0,1)*(1-mk['ear']))[...,None]*hs.get('a',.97); scalp=k[...,0]
         col=col*(1-k)+lin(srgb(hs['col']))*(.55+.25*st1[...,None])*k
     bd=s.get('beard')
     if bd:
@@ -360,6 +392,8 @@ def build(s,view=False):
     a_=np.clip(aoT,0,1)[...,None]; warm=a_**np.array([.80,.96,1.02])
     sh_=warm/(.97)
     col=col*np.clip(sh_,0,1.03)
+    # щель между губами: там, где губа смотрит вниз или прямо вверх, света нет
+    slit=lp*np.maximum(sm(.80,.99,-NN[...,1]),sm(.90,1.,NN[...,1])); col=col*(1-.75*slit[...,None]*np.array([.9,1.,1.]))
     col=fill(col); col=np.clip(col,0,1)
     # ---- рельеф: высоты в мерах головы → нормаль
     H=-.0009*pore-.0005*sm(.5,.05,c3[...,0])*pz+.00028*f3-.0042*fold-.0013*lips-.003*sl+.0012*scarN*(1)-.0022*scar*.0
@@ -375,16 +409,21 @@ def build(s,view=False):
     nx,ny=lim(nx),lim(ny); nz=1/np.sqrt(1+nx**2+ny**2); nx*=nz;ny*=nz
     # блеск: лоб, нос, губы маслянистее; щетина, брови матовые
     gl=.5+.16*g(ax,.09)*g(Y-(tip[1]+.03),.12)+.10*g(ax,.16)*g(Y-(eyy+.18),.09)+.30*lp-.16*bm*(stb>0)-.2*np.clip(bu+bh,0,1)-.10*mk['cheek']+.05*f2-.12*pore
+    # блеск меньше 0,2 — место закрыто от неба: ни отражений, ни света по краю (realhead.ts)
+    gl=np.clip(gl*(1-scalp),.22,1)*sm(.25,.62,aoT)*(1-slit)
     gl=fill(np.clip(gl,0,1))
+    teethstrip(col,nx,ny,gl,s)
     down=lambda q:q.reshape(TS//2,2,TS//2,2,*q.shape[2:]).mean((1,3))
     img=(np.clip(enc(down(col)),0,1)*255+.5).astype(np.uint8)
     nrm=np.stack([down(nx)*.5+.5,down(ny)*.5+.5,down(gl)],-1); nrm=(np.clip(nrm,0,1)*255+.5).astype(np.uint8)
     # ---- вершины: затенение того, чего нет в развёртке (ноздри, изнанка век и губ, полость рта)
     ui=np.clip((vuv[:,0]*TS-.5).astype(int),0,TS-1); vi=np.clip(((1-vuv[:,1])*TS-.5).astype(int),0,TS-1)
-    vc=np.clip(aoV/np.maximum(.08,aoT[vi,ui]),0,1)[:,None]**np.array([.7,1,1.1]); vc=np.repeat(vc[:,:1],1,1)*1. if vc.shape[1]==1 else vc
-    cv=np.array([vuv[i].max()<.01 for i in range(NV)]); vc[cv]=np.array([.20,.045,.04])*np.clip(aoV[cv],.12,1)[:,None]
+    vc=np.clip(aoV/np.maximum(.08,aoT[vi,ui]),0,1)[:,None]**np.array([1.,1,1] if s.get('under') else [.7,1,1.1]); vc=np.repeat(vc[:,:1],1,1)*1. if vc.shape[1]==1 else vc
+    cv=INNER; vc[cv]=np.array([.20,.045,.04])*np.clip(aoV[cv],.12,1)[:,None]
+    for h,v in tv.items():
+        z=P[v][:,2]; k=sm(z.min()-.02,z.max(),z)[:,None]; vc[v]=(np.array([.52,.50,.48]) if 'teeth' in h else np.array([.20,.052,.048]))*(.05+.95*k**1.6)
     nk=m&(PP[...,1]<-.34)&(PP[...,2]>-.05)&(bm<.05); skN=np.median(col[nk],0) if nk.sum()>200 else skin*.93
-    hx='#%02x%02x%02x'%tuple((np.clip(enc(skN),0,1)*255).round().astype(int))
+    hx='#%02x%02x%02x'%tuple((np.clip(enc(skN*[.96,.84,.76]),0,1)*255).round().astype(int))
     return dict(hex=hx,A=A,P=P,N=N,Nn=Nn,vc=vc,img=img,nrm=nrm,ey=ey,spec=s,brows=Bh,bm=bm,S=S,O=O,mw=mw,my=my,tip=tip,lipU=lipU,lipD=lipD,chin=A[CHIN],PP=PP,NN=NN,m=m,rng=rng,ear=M['ear'][vid],aoT=aoT,lipm=lipm,earT=mk['ear'])
 # угол рта: крайняя по x вершина линии рта
 _l=mag(['mouth/mouth-upperlip-volume-incr']); _d=mag(['mouth/mouth-lowerlip-volume-incr'])
@@ -425,32 +464,45 @@ def look(r,yaw,size=520,span=1.25,cy=-.02,eyecol='#4a6a86'):
     img=img.reshape(size,ss,size,ss,3).mean((1,3)); img=img/(1+img*.18)*1.05
     return (np.clip(enc(img),0,1)*255).astype(np.uint8)
 # ------------------------------------------------------------------ волоски: ресницы, брови, борода
+def teethstrip(col,nx,ny,gl,s):
+    """Зубы: 14 в ряд, у десны уже и темнее, между ними тень; сверху — десна. Клыки острее у зверя."""
+    r0,r1=int(TS*(1-ROW[1]))-2,int(TS*(1-ROW[0]))+2; c0,c1=int(TS*TEETH[0])-3,int(TS*TEETH[1])+3
+    v=(1-(np.arange(r0,r1)+.5)/TS-ROW[0])/(ROW[1]-ROW[0]); u=((np.arange(c0,c1)+.5)/TS-TEETH[0])/(TEETH[1]-TEETH[0]); U,VV=np.meshgrid(u,v)
+    w=np.cumsum([8.8,6.6,7.6,7.4,7.5,9,9]); e=np.r_[-w[::-1],0,w]; e=(e-e[0])/(e[-1]-e[0])
+    k=np.clip(np.searchsorted(e,U,side='right')-1,0,13); x=(U-e[k])/(e[k+1]-e[k])*2-1; rng=np.random.default_rng(s.get('seed',1)); tone=rng.uniform(.93,1.03,14)[k]
+    gum=.74+.16*np.abs(x)**2.2; old=float(np.clip(s.get('age',.5)*1.1,0,1)); iv=np.array([.80,.74,.60])*(1-old)+np.array([.66,.56,.38])*old
+    if s.get('fur'): iv=np.array([.70,.62,.44])
+    body=(1-.55*sm(.72,1.,np.abs(x)))*(1-.28*sm(.45,.78,VV))*(1-.18*sm(.12,0,VV))*tone; c=iv*body[...,None]
+    c=c*(1-.92*sm(.80,.97,np.abs(x))[...,None]); g_=sm(gum-.03,gum+.03,VV)[...,None]; c=c*(1-g_)+np.array([.42,.13,.12])*(.75+.25*(1-np.abs(x)))[...,None]*g_
+    col[r0:r1,c0:c1]=c; nx[r0:r1,c0:c1]=.45*x*np.abs(x); ny[r0:r1,c0:c1]=0; gl[r0:r1,c0:c1]=.85
 def furmask(s,P,N,ey,tip,mw,lipU,lipD,lipm,ear,f1,f2):
     """Где на лице растёт шерсть: по краям лица гуще, вокруг глаз, на носу и губах — голая кожа. cover 0…1."""
     c=s.get('fur',{}).get('cover',.5); ax=np.abs(P[...,0]); Y=P[...,1]; ex,eyy,er=abs(ey[0][0][0]),ey[0][0][1],ey[0][1]; g=lambda v,w:np.exp(-(v/w)**2)
     d=np.sqrt((ax/.255)**2+((Y-.03)/.285)**2)+.045*f1+.03*f2                     # от середины лица к краю
     a=sm(1.02-.50*c,1.16-.42*c,d); a=np.maximum(a,sm(lipD[1]-.01,lipD[1]-.05,Y)*(1-g(ax,.012)*.0)); a=np.maximum(a,sm(-.05,-.2,P[...,2]))
-    if c>.6: a=np.maximum(a,.9*sm(tip[1]+.02,tip[1]+.09,Y)*sm(.030,.055,ax)*(c-.4)*1.6)
+    if c>.6: a=np.maximum(a,.9*sm(tip[1]+.02,tip[1]+.09,Y)*np.maximum(sm(.030,.055,ax),sm(eyy+.03,eyy+.10,Y))*(c-.4)*1.6)
     a=a*(1-.98*np.clip(1.5*g(ax-ex,er*1.7)*g(Y-eyy,er*.95),0,1)); a=a*(1-sm(.10,.3,lipm))*(1-.95*g(ax,.055)*sm(tip[1]-.05,tip[1]-.03,Y)*sm(eyy+.03,eyy-.03,Y))
-    return np.clip(a,0,1)*(1-.75*ear)*sm(-.52,-.44,Y)
+    return np.clip(np.maximum(a,.97*ear),0,1)*sm(-.56,-.48,Y)
 def strands(r):
     s=r['spec']; rng=np.random.default_rng(s.get('seed',1)+500); out=[]  # (p0,p1,p2,side,col,width,vid,both)
     A,P,N=r['A'],r['P'],r['N']; from scipy.spatial import cKDTree
-    ok=np.where(~np.array([vuv[i].max()<.01 for i in range(NV)]))[0]; tree=cKDTree(P[ok])
+    ok=np.where(~INNER)[0]; tree=cKDTree(P[ok])
     br=s.get('brow',{}); hair=srgb(br.get('col','#3a281c'))
-    lash=srgb(s.get('lash','#120c0a'))
+    lidv=[]   # корень верхней ресницы держится за ту точку века, что движется как край века
+    bl=MD['blink']*r['S']; t6=cKDTree(np.c_[P[ok],bl[vid][ok]*3])
+    lash=srgb(s['lash']) if 'lash' in s else np.clip(hair*.5,.03,.55)
     # ресницы: корни по краю века
     for gi,(vs,_) in enumerate(LASH):
-        ec,er=r['ey'][gi//2]; upper=gi%2==1; p=A[vs]; d=np.linalg.norm(p-ec,axis=1); base=p[d<np.quantile(d,.42)]
-        az=np.arctan2(base[:,0]-ec[0],base[:,2]-ec[2]); o=np.argsort(az); az=az[o]; base=base[o]
-        n=int((46 if upper else 24)*s.get('lashes',1)); sd=np.sign(ec[0])
+        ec,er=r['ey'][gi//2]; upper=gi%2==1; p=A[vs]; d=np.linalg.norm(p-ec,axis=1); low_=d<np.quantile(d,.42); base=p[low_]; db=bl[vs][low_]
+        az=np.arctan2(base[:,0]-ec[0],base[:,2]-ec[2]); o=np.argsort(az); az=az[o]; base=base[o]; db=db[o]
+        n=int((74 if upper else 36)*s.get('lashes',1)); sd=np.sign(ec[0])
         for i in range(n):
             u=(i+.5+rng.normal(0,.25))/n; a=np.interp(u,[0,1],[az[0],az[-1]]); q=np.array([np.interp(a,az,ndi.uniform_filter1d(base[:,c],5)) for c in range(3)])
             rad=q-ec; rad/=np.linalg.norm(rad); out_=np.clip(sd*np.sin(a)*1.6,-1,1)  # к внешнему уголку длиннее
-            L=er*(.40+.16*out_)*(1 if upper else .5)*s.get('lashlen',1)*rng.uniform(.8,1.15); fan=np.array([np.sin(a)*1.25,0,np.cos(a)]); fan/=np.linalg.norm(fan)
-            up=np.array([0,1. if upper else -1.,0]); q=q-rad*er*.02
-            m=q+fan*L*.62+up*L*(.05 if upper else .16); t=m+fan*L*.28+up*L*(.42 if upper else .25)
-            side=np.cross(up,fan); out.append((q,m,t,side/np.linalg.norm(side),lash,.0030 if upper else .0020,None,1))
+            L=er*(.36+.15*out_)*(1 if upper else .45)*s.get('lashlen',1)*rng.uniform(.7,1.15)*(1-.35*abs(2*u-1)**4); tw=.10*np.sin(i*1.9+gi)+rng.normal(0,.10); fan=np.array([np.sin(a*1.35+tw)*1.35,0,np.cos(a)]); fan/=np.linalg.norm(fan)
+            up=np.array([0,1. if upper else -1.,0]); q=q-rad*er*.02; lidv.append(t6.query(np.r_[q,3*np.array([np.interp(a,az,db[:,c]) for c in range(3)])])[1])
+            m=q+fan*L*.60+up*L*(.02 if upper else .16); t=m+fan*L*.34+up*L*(.36 if upper else .22)+np.array([tw*.35*L,0,0])
+            side=np.cross(up,fan); out.append((q,m,t,side/np.linalg.norm(side),lash*rng.uniform(.8,1.2),.0017 if upper else .0011,None,1))
     def put(p0,d,L,col,w,curl,lift,nrm):
         d=d-nrm*(d@nrm); d/=max(1e-6,np.linalg.norm(d)); p1=p0+d*L*.5+nrm*L*lift; d2=d+curl; d2=d2-nrm*(d2@nrm)*.6; d2/=np.linalg.norm(d2); p2=p1+d2*L*.5+nrm*L*lift*.2
         side=np.cross(d,nrm); out.append((p0-nrm*.002,p1,p2,side/np.linalg.norm(side),col,w,None,0))
@@ -461,19 +513,19 @@ def strands(r):
         if k%max(1,int(round(1/br.get('hair3d',.8)))) : continue
         _,q=t2.query([sd*p0[0],p0[1]]); a=xy[q]; n=NN[ij[q][0],ij[q][1]]; L=np.linalg.norm(p1-p0)+np.linalg.norm(p2-p1); d=np.array([sd*(p1-p0)[0],(p1-p0)[1],0])
         tone=rng.uniform(.75,1.35)
-        put(a,d,L*br.get('long',1),np.clip(hair*tone,0,1),.0026*br.get('wide',1),np.array([sd*.5,-.35,0]),br.get('lift',.10),n)
+        put(a,d,L*br.get('long',1),np.clip(hair*tone,0,1),.0021*br.get('wide',1)*rng.uniform(.7,1.2),np.array([sd*.5,-.35,0]),br.get('lift',.10),n)
     # борода
     bd=s.get('beard')
     if bd:
         dens=r['bm']; w=dens*(m); area=np.linalg.norm(np.cross(np.gradient(PP,axis=1),np.gradient(PP,axis=0)),axis=-1)*m; area=np.minimum(area,np.quantile(area[m],.995))
-        pr=(w**1.3*area).ravel(); pr/=pr.sum(); n=bd.get('n',3200); pick=rng.choice(len(pr),n,p=pr); c1=srgb(bd['col']); c2=srgb(bd.get('col2',bd['col'])); my,mw,chin=r['my'],r['mw'],r['chin']; tip=r['tip']; gd=np.stack([ndi.gaussian_filter(rng.normal(0,1,(TS,TS)),TS*.006)*TS*.021 for _ in range(3)],-1)
+        pr=(w**1.7*area).ravel(); pr/=pr.sum(); n=bd.get('n',640); pick=rng.choice(len(pr),n,p=pr); c1=srgb(bd['col']); c2=srgb(bd.get('col2',bd['col'])); my,mw,chin=r['my'],r['mw'],r['chin']; tip=r['tip']; gd=np.stack([ndi.gaussian_filter(rng.normal(0,1,(TS,TS)),TS*.006)*TS*.021 for _ in range(3)],-1)
         for q in pick:
             j,i=divmod(q,TS); a=PP[j,i]; nn=NN[j,i]; x,y,z=a
             mus=y>r['lipU'][1]-.02 and abs(x)<mw*1.4
             if mus: d=np.array([np.sign(x)*(.75+1.2*abs(x)/mw),-.75,.1]); L=bd.get('mus',bd['len']*.8)
             else:
                 down=np.array([-x*.35,-1,.12+.5*np.exp(-((y-chin[1])/.06)**2)]); d=down; L=bd['len']*(1+bd.get('chin',.5)*np.exp(-(x/.13)**2)*sm(my-.03,my-.12,y))*(1-.55*sm(my-.02,my+.16,y))
-            d=d+gd[j,i]*bd.get('clump',.28)+rng.normal(0,bd.get('mess',.10),3); k=rng.random(); col=np.clip((c1*(1-k)+c2*k)*rng.uniform(.72,1.28),0,1)
+            d=d+gd[j,i]*bd.get('clump',.28)+rng.normal(0,bd.get('mess',.10),3); k=rng.random(); k=k*.6+.4*float(np.clip(.5+gd[j,i,0]*.5,0,1)); col=np.clip((c1*(1-k)+c2*k)*rng.uniform(.8,1.2),0,1)
             put(a,d,L*rng.uniform(.65,1.25)*(.35+.65*dens[j,i]),col,bd.get('w',.0030)*rng.uniform(.8,1.2),np.array([-x*.8,-.5,.0])*bd.get('curl',.6)+rng.normal(0,bd.get('curlr',.15),3),bd.get('lift',.16),nn)
     fu=s.get('fur')
     if fu:
@@ -481,7 +533,7 @@ def strands(r):
         area=np.linalg.norm(np.cross(np.gradient(PP,axis=1),np.gradient(PP,axis=0)),axis=-1)*m; area=np.minimum(area,np.quantile(area[m],.995)); X,Y,Z=PP[...,0],PP[...,1],PP[...,2]; ax=np.abs(X); phi=np.arctan2(ax,Z+.01)
         ln=fu.get('front',.27)+(-.10-fu.get('front',.27))*sm(.75,1.5,phi)-.15*sm(1.9,2.8,phi); sc=sm(-.015,.03,Y-ln+.02*f0)*(1-r['earT'])*m*(1-.85*sm(.29,.33,ax)*sm(-.16,-.10,Z)*sm(.10,.05,Z))
         gd=np.stack([ndi.gaussian_filter(rng.normal(0,1,(TS,TS)),TS*.006)*TS*.021 for _ in range(3)],-1); cs=[srgb(c) for c in fu['col']]   # тёмная, средняя, светлая
-        def lay(w,n,Lf,wd,lift,fall,mane):
+        def lay(w,n,Lf,wd,lift,fall,mane,short=0):
             pr=(w*area).ravel(); pr/=pr.sum()
             for q in rng.choice(len(pr),n,p=pr):
                 j,i=divmod(q,TS); a=PP[j,i]; nn=NN[j,i]; x,y,z=a; ax_=abs(x); top=sm(.10,.30,y); sg=np.sign(x)
@@ -489,25 +541,35 @@ def strands(r):
                 else:
                     low=sm(.02,-.16,y); d=np.array([sg*(.35+1.5*sm(.06,.2,ax_)*(1-low*.6)),.55*top-.85*low-.15,-.55*sm(.1,.24,ax_)]); 
                     if ax_<.07 and y>r['tip'][1]: d=np.array([x*3,1.0,-.2])
-                d=d+gd[j,i]*fu.get('clump',.3)+rng.normal(0,.10,3); k=rng.random(); lt=0 if mane else sm(-.02,-.22,y)*.75+.35*np.exp(-((ax_-.2)/.05)**2)*np.exp(-((y+.05)/.08)**2)
-                c=cs[0]*(1-k)+cs[1]*k; c=c*(1-lt)+cs[2]*lt; e_=(.35+.65*sm(.25,.95,w[j,i])) if mane else 1; L=Lf(x,y,z)*rng.uniform(.65,1.25)*(.55+.45*e_); put(a,d,L,np.clip(c*rng.uniform(.7,1.3),0,1),wd*e_*rng.uniform(.8,1.25),np.array([x*.3,-fall,-.1]),lift,nn)
-        lay(fm*(1-sc*.8),fu.get('n',3000),lambda x,y,z:fu.get('len',.05)*(.5+.5*sm(.05,.22,abs(x))+.55*sm(-.05,-.25,y)),.0052,.20,.35,False)
-        lay(sc**.7,fu.get('mane',2600),lambda x,y,z:fu.get('manelen',.2)*(.55+.45*sm(.32,.05,y))*(1+.35*sm(-.1,-.35,z)),fu.get('manew',.0085),.20,.55,True)
+                d=d+gd[j,i]*fu.get('clump',.3)+rng.normal(0,.14,3); k=np.clip(.45+.55*f0[j,i]+rng.normal(0,.16),0,1); lt=0 if mane else sm(-.02,-.22,y)*.75+.35*np.exp(-((ax_-.2)/.05)**2)*np.exp(-((y+.05)/.08)**2)
+                if not mane and y>.08: k=max(k,.38)   # на лбу без чёрных «палочек»: волос чуть темнее подшёрстка
+                if short: k=.35+.65*k; d=d+rng.normal(0,.10,3)
+                c=cs[0]*(1-k)+cs[1]*k; c=c*(1-lt)+cs[2]*lt; e_=(.35+.65*sm(.25,.95,w[j,i])) if mane else 1; L=Lf(x,y,z)*rng.uniform(.65,1.25)*(.55+.45*e_)*(1-.6*r['earT'][j,i]); put(a,d,L,np.clip(c*rng.uniform(.8,1.2),0,1),wd*e_*rng.uniform(.8,1.25),np.array([x*.3,-fall,-.1]),lift,nn)
+        lay(fm*(1-sc*.85)*(1-r['earT']),fu.get('n',1500),lambda x,y,z:fu.get('len',.05)*(.72+.28*sm(.05,.22,abs(x))+.55*sm(-.05,-.25,y)),fu.get('w',.0050),.20,.35,False)
+        # подшёрсток: короткий и густой на лбу и скулах — между длинными волосами не видно голой кожи
+        lay(fm*(1-sc*.5)*(.25+sm(.06,.14,Y))*(1-r['earT']),fu.get('down',2600),lambda x,y,z:fu.get('len',.05)*.55,fu.get('w',.0050)*.72,.12,.30,False,1)
+        # уши: развёртка видит только одну их сторону, поэтому корни берём прямо с треугольников — к кончику и назад, внутри реже
+        te=tris[(r['ear'][tris].min(1)>.5)&~cavtri]; q0,q1,q2=(P[te[:,k]] for k in range(3)); cr=np.cross(q1-q0,q2-q0); ar=np.linalg.norm(cr,axis=1); nt=cr/np.maximum(ar,1e-9)[:,None]
+        up=np.array([.2,1.,-.25])/np.linalg.norm([.2,1.,-.25]); cm=(q0+q1+q2)/3; al=np.abs(nt@up)                # на самом краю волоску некуда лечь — там он торчал бы иглой
+        we=ar*np.where(nt[:,2]>.15,.35,1.)*sm(-.17,-.08,cm[:,1])*sm(.75,.5,al)
+        for q in rng.choice(len(te),fu.get('ears',1500),p=we/we.sum()):
+            u,v=np.sort(rng.random(2)); a=q0[q]*u+q1[q]*(v-u)+q2[q]*(1-v); k=np.clip(.35+rng.normal(0,.22)-.45*sm(.16,.30,a[1]),-.5,1); c=cs[1]*(1-abs(k))+(cs[2] if k>0 else cs[0])*abs(k)
+            put(a,np.array([np.sign(a[0])*.2,1.,-.25])+rng.normal(0,.09,3),fu.get('len',.05)*rng.uniform(.55,.95),np.clip(c*rng.uniform(.8,1.2),0,1),fu.get('w',.0050)*rng.uniform(.95,1.45),np.array([0,.1,-.1]),.02,nt[q])
     ha=s.get('hair') or {}
     if ha.get('edge'):   # пушок по линии роста: тонкие короткие волоски, чтобы край был не нарисован
         f0=np.zeros((TS,TS)); vnoise(PP,m,.03,3,.5,s.get('seed',1)*17+3,f0); X,Y,Z=PP[...,0],PP[...,1],PP[...,2]; phi=np.arctan2(np.abs(X),Z+.01); ln=ha['front']+(ha['low']-ha['front'])*sm(.75,1.5,phi)-.1*sm(1.9,2.8,phi)
         area=np.linalg.norm(np.cross(np.gradient(PP,axis=1),np.gradient(PP,axis=0)),axis=-1)*m; area=np.minimum(area,np.quantile(area[m],.995))
-        v=Y-ln+.010*f0; w=np.exp(-((v-.006)/.013)**2)*sm(1.75,1.5,phi)*(1-r['earT'])*m*area; pr=w.ravel()/w.sum(); hc=srgb(ha['col'])
+        v=Y-ln+.010*f0; w=np.exp(-((v-.006)/.013)**2)*sm(1.42,1.15,phi)*(ndi.maximum_filter(r['earT'],9)<.05)*m*area; pr=w.ravel()/w.sum(); hc=srgb(ha['col'])
         for q in rng.choice(len(pr),ha['edge'],p=pr):
             j,i=divmod(q,TS); a=PP[j,i]; x,y,z=a; k=sm(.75,1.5,phi[j,i]); d=np.array([np.sign(x)*(.25+.5*abs(x))*(1-k),1.0*(1-k)-.35*k,-.15-1.1*k])+rng.normal(0,.22,3); e_=sm(-.016,.012,v[j,i])
-            put(a,d,(.020+.050*e_)*rng.uniform(.6,1.3),np.clip(hc*rng.uniform(.8,1.7),0,1),.0016+.0022*e_,np.array([0,.1*(1-k)-.3*k,-.5]),.10,NN[j,i])
+            put(a,d,(.020+.050*e_)*rng.uniform(.6,1.3),np.clip(hc*rng.uniform(.6,1.2),0,1),.0016+.0022*e_,np.array([0,.1*(1-k)-.3*k,-.5]),.10,NN[j,i])
     for sd,x,L,up in s.get('fangs',[]):
         y0=(r['lipU'][1]+r['my'])/2 if not up else (r['lipD'][1]+r['my'])/2; _,q=t2.query([sd*x,y0]); a=xy[q]; n=NN[ij[q][0],ij[q][1]]; dy=1 if up else -1; iv=srgb('#e9dfc6')
         T_=np.array([1,0,-n[0]/max(.3,n[2])]); T_/=np.linalg.norm(T_)
         for u in np.linspace(-1,1,7):
             h=1-abs(u)**1.6*.62; p0=a+n*(.004+.004*(1-u*u))+T_*u*.0085-np.array([0,dy*.010,0]); e=p0+np.array([0,dy*L*h,0])-T_*u*.0075+n*.002
             out.append((p0,(p0*.45+e*.55)+n*.003,e,T_,iv*(.80+.25*(1-abs(u-.2))),.0085,None,0))
-    P0=np.array([o[0] for o in out]); vidx=ok[tree.query(P0)[1]]
+    P0=np.array([o[0] for o in out]); vidx=ok[tree.query(P0)[1]]; vidx[:len(lidv)]=ok[np.array(lidv)]
     return out,vidx
 def skull(r,nu=64,nv=48):
     """Череп без ушей как высота над осью: азимут × высота (для волос и шлемов)."""
@@ -523,10 +585,20 @@ def skull(r,nu=64,nv=48):
     nn=ndi.distance_transform_edt(idx,return_distances=False,return_indices=True); f=tri3[nn[0],nn[1]]
     g=ndi.gaussian_filter(np.where(idx,f,tri3),4); f=np.where(idx,g,tri3); f=ndi.gaussian_filter(f,1.2)[:,W:2*W]
     return f[2::4,::4][:nv,:nu],(Y0,Y1)
+EU,EW=27,17   # сетка глазного яблока: азимут ±100°, высота ±64°
+def eyegrid(r):
+    """Сколько неба видит глазное яблоко между веками — мягкая тень век на белке."""
+    t=tri([F[k] for k in hf]); out=[]
+    az,el=np.meshgrid(np.linspace(-100,100,EU)*np.pi/180,np.linspace(-64,64,EW)*np.pi/180); d=np.stack([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)],-1).reshape(-1,3)
+    for c,er in r['ey']:
+        near=t[(np.linalg.norm(r['A'][t]-c,axis=-1)<er*3).any(1)]
+        out.append(np.clip(ao(c+d*er*.985,d,r['A'],near,240,300,c,er*6,er*.05),0,1))
+    return np.array(out)
 def q16(a,k): return np.clip(np.round(np.asarray(a)*k),-32767,32767).astype('<i2').tobytes()
+UVK=1.3
 def pack_base(path):
     can={}; dup=np.array([can.setdefault(int(v),k) for k,v in enumerate(vid)])
-    parts=[np.array([NV,len(tris),len(MORPH)],'<u4').tobytes(),tris.astype('<u2').tobytes(),(vuv*65535).round().astype('<u2').tobytes(),dup.astype('<u2').tobytes()]
+    parts=[np.array([NV,len(tris),len(MORPH)],'<u4').tobytes(),tris.astype('<u2').tobytes(),(vuv/UVK*65536).round().astype('<u2').tobytes(),dup.astype('<u2').tobytes()]
     ear=np.where(M['ear'][vid]>.35)[0]
     for n in MORPH:
         d=MD[n][vid]; i=np.where(np.linalg.norm(d,axis=1)>.0015)[0]
@@ -538,10 +610,10 @@ def pack_base(path):
     open(path,'wb').write(out); return len(out)
 def pack(r,path):
     out,vi=strands(r); sk,yr=skull(r); e=r['ey']
-    head=dict(eyes=[[*(c.round(5).tolist()),round(float(q),5)] for c,q in e],scale=r['S'].round(6).tolist(),mw=round(float(r['mw']),4),my=round(float(r['my']),4),tip=r['tip'].round(4).tolist(),chin=r['chin'].round(4).tolist(),lip=[round(float(r['lipU'][1]),4),round(float(r['lipD'][1]),4)],y=list(yr),sk=list(sk.shape),strands=len(out),lashes=sum(1 for o in out if o[7]),skin=r['hex'],eye=r['spec'].get('eye',{}),beard=bool(r['spec'].get('beard')),hair=r['spec'].get('hair',{}).get('col'),**({'coat':r['spec']['coat']} if 'coat' in r['spec'] else {}))
+    head=dict(eyes=[[*(c.round(5).tolist()),round(float(q),5)] for c,q in e],scale=r['S'].round(6).tolist(),mw=round(float(r['mw']),4),my=round(float(r['my']),4),tip=r['tip'].round(4).tolist(),chin=r['chin'].round(4).tolist(),lip=[round(float(r['lipU'][1]),4),round(float(r['lipD'][1]),4)],y=list(yr),sk=list(sk.shape),strands=len(out),lashes=sum(1 for o in out if o[7]),open=r['spec'].get('open',.13),skin=r['hex'],eye=r['spec'].get('eye',{}),beard=bool(r['spec'].get('beard')),uvk=UVK,eg=[EU,EW],hair=r['spec'].get('hair',{}).get('col'),**({'coat':r['spec']['coat']} if 'coat' in r['spec'] else {}))
     h=json.dumps(head,separators=(',',':')).encode(); h+=b' '*(-len(h)%4)
     S3=np.array([np.r_[o[0],o[1],o[2]] for o in out]); sd=np.array([o[3] for o in out]); cl=np.array([o[4] for o in out]); wd=np.array([o[5] for o in out])
-    parts=[np.array([len(h)],'<u4').tobytes(),h,q16(r['P'],40000),(np.sqrt(np.clip(r['vc'],0,1))*255).round().astype('u1').tobytes(),q16(sk,40000),q16(S3,40000),np.clip((sd*127).round(),-127,127).astype('i1').tobytes(),(cl*255).round().astype('u1').tobytes(),np.clip((wd*20000).round(),1,255).astype('u1').tobytes(),vi.astype('<u2').tobytes()]
+    parts=[np.array([len(h)],'<u4').tobytes(),h,q16(r['P'],40000),(np.sqrt(np.clip(r['vc'],0,1))*255).round().astype('u1').tobytes(),q16(sk,40000),q16(S3,40000),np.clip((sd*127).round(),-127,127).astype('i1').tobytes(),(cl*255).round().astype('u1').tobytes(),np.clip((wd*20000).round(),1,255).astype('u1').tobytes(),vi.astype('<u2').tobytes(),(eyegrid(r)*255).round().astype('u1').tobytes()]
     o=b''
     for p in parts: o+=p+b'\0'*(-len(p)%4)
     open(path+'.bin','wb').write(o)

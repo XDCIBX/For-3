@@ -800,74 +800,6 @@ export function buildEye(key: string, e: EyeSpec, side: number, z: number): EyeR
   return { root, ball, lid, shut: up + low * 0.92 };
 }
 
-/**
- * Глаз настоящей головы: только яблоко (веки — у самой головы). Радужка с волокнами, тёмным ободком и бликом; белок к
- * уголкам розовеет, сверху его затеняет веко. Размеры — человеческие: радужка — половина яблока.
- */
-export function buildRealEye(h: RealHead, side: number): EyeRig {
-  const e = h.eyes.find((q) => Math.sign(q[0]) === side)!;
-  const root = new THREE.Group();
-  root.position.set(e[0], e[1], e[2]);
-  root.rotation.y = side * (h.yaw ?? 0);
-  const ball = new THREE.Group();
-  ball.userData.anim = true;
-  root.add(ball);
-  const R = e[3] * 0.985;
-  const o = h.eye;
-  const c1 = new THREE.Color(o.iris ?? '#5a7088');
-  const c2 = new THREE.Color(o.iris2 ?? '#a8bccb').multiplyScalar(0.72);
-  const wc = new THREE.Color(o.white ?? '#e6ddd3');
-  const pc = new THREE.Color(o.pupil ?? '#050404');
-  const gk = o.glow ?? 1;
-  const key = `reye|${h.id}|${side}`;
-  const geo = cached(key, () => {
-    const rings = [0, 0.1, 0.17, 0.185, 0.23, 0.29, 0.35, 0.41, 0.455, 0.49, 0.515, 0.56, 0.72, 0.95, 1.2, 1.5].map((q) => (h.kind ? Math.min(1.55, q * 1.62) : q));
-    const K = h.kind ? 1.62 : 1;
-    const seg = lod(16, 28, 36);
-    return shellPatch(seg, rings.length - 1, (u, v) => {
-      const a = u * Math.PI * 2;
-      const j = Math.round(v * (rings.length - 1));
-      const q0 = rings[j];
-      const q = Math.min(1.5, q0 / K);
-      const rr = R * (1 + 0.035 * smooth(0.52, 0.2, q));
-      // Кошачий зрачок — щель
-      const pu = o.cat ? 0.17 * (0.3 + 0.7 * Math.abs(Math.sin(a)) ** 2) : 0.17;
-      const c = new THREE.Color();
-      if (q <= pu + 0.001) c.copy(pc);
-      else if (q < 0.5) {
-        const fib = 0.8 + 0.28 * Math.sin(a * 13 + Math.sin(a * 5) * 2) * Math.sin(q * 40) + 0.14 * Math.sin(a * 29);
-        c.copy(c1).lerp(c2, (0.2 + 0.65 * smooth(0.5, -1, Math.sin(a))) * smooth(0.47, 0.2, q)).multiplyScalar(Math.max(0.3, fib) * gk);
-        c.multiplyScalar(1 - 0.72 * smooth(0.4, 0.5, q));
-      } else {
-        c.copy(wc).multiplyScalar(0.35 + 0.65 * smooth(0.5, 0.57, q));
-        const [x, y] = [Math.cos(a) * Math.sin(q), Math.sin(a) * Math.sin(q)];
-        if (!o.white) c.lerp(new THREE.Color(0xc4705f), 0.5 * smooth(0.55, 1.0, Math.abs(x)) + 0.1 * Math.max(0, Math.sin(a * 17 + q * 9)) * smooth(0.6, 0.9, q));
-        c.multiplyScalar(1 - 0.5 * smooth(0.12, 0.55, y));
-      }
-      if (q < 0.5) c.multiplyScalar(1 - 0.4 * smooth(0.05, 0.45, Math.sin(a) * Math.sin(q)));
-      return { p: [Math.cos(a) * Math.sin(q0) * rr, Math.sin(a) * Math.sin(q0) * rr, Math.cos(q0) * rr], c };
-    }, true);
-  });
-  const add = (g: THREE.BufferGeometry, rough: number) => {
-    const m = part(g, 0xffffff, { vertexColors: true, rough, metal: 0, outline: false });
-    m.userData.face = true;
-    ball.add(m);
-  };
-  add(geo, 0.12);
-  add(
-    cached(`${key}|spark`, () => {
-      const g = shellPatch(10, 2, (u, v) => {
-        const a = u * Math.PI * 2;
-        const q = v * 0.075;
-        return { p: [Math.cos(a) * Math.sin(q) * R * 1.045, Math.sin(a) * Math.sin(q) * R * 1.045, Math.cos(q) * R * 1.045], c: new THREE.Color(1.9, 1.9, 1.95).multiplyScalar(1 - 0.35 * v) };
-      }, true);
-      return g.rotateX(-0.24).rotateY(-0.22);
-    }),
-    0.1,
-  );
-  return { root, ball, lid: new THREE.Group(), shut: 1 };
-}
-
 /** Пятно краски по лицу: полоса между кривыми верха и низа, сетка ложится на поверхность. */
 export function facePatch(cls: keyof typeof FACE, key: string, x0: number, x1: number, band: (x: number) => [number, number], off = 0.004, nx = 16, ny = 6): THREE.BufferGeometry {
   return cached(`patch|${idOf(cls)}|${key}`, () => {
@@ -978,6 +910,21 @@ export function hoodRim(o: HoodSpec, grow = 0.004, k = 0): [number, number, numb
     out.push([v.x * (1 + grow * 2), v.y * (1 + grow * 2), v.z + grow]);
   }
   return out;
+}
+
+/** Линия по самой ткани капюшона: на доле `k` от кромки к затылку, поднята над тканью на `off` (кант, тесьма). */
+export function hoodLine(o: HoodSpec, k: number, off: number, n = 48): [number, number, number][] {
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), r = new THREE.Vector3(), s = new THREE.Vector3();
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = (i / n) * Math.PI * 2 - Math.PI;
+    const a1 = Math.min(Math.PI, a + 0.04), a0 = Math.max(-Math.PI, a - 0.04);
+    hoodPoint(o, a, k, p);
+    r.subVectors(hoodPoint(o, a1, k, q), hoodPoint(o, a0, k, s));
+    q.subVectors(hoodPoint(o, a, k + 0.02, new THREE.Vector3()), hoodPoint(o, a, Math.max(0, k - 0.02), s));
+    r.cross(q).normalize();
+    if (r.dot(p) < 0) r.negate();
+    return [p.x + r.x * off, p.y + r.y * off, p.z + r.z * off];
+  });
 }
 
 /**
