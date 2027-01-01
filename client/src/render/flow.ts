@@ -128,6 +128,9 @@ export const PAL = {
   storm: [0x10307a, 0x3a9cff, 0xf0faff],
   /** Сумеречное пламя вороньего клинка: почти чёрный край, густо-фиолетовое тело, сиреневый накал. */
   dusk: [0x0e0320, 0x6420c8, 0xdcb0ff],
+  /** Купец: звонкое золото монет и карамельная розовая ярмарка. */
+  coin: [0xa85a04, 0xffc02a, 0xfff4b8],
+  party: [0x9a1458, 0xff6aa8, 0xffe9b0],
 } as const;
 export type PalId = keyof typeof PAL;
 
@@ -519,7 +522,7 @@ export const NATURE: Record<'lava' | 'fire' | 'ice' | 'energy' | 'wind' | 'dust'
 };
 const PAL_NATURE: Record<PalId, keyof typeof NATURE> = {
   fire: 'fire', lava: 'lava', rage: 'fire', amber: 'fire', arcane: 'energy', ice: 'ice', frost: 'ice', raven: 'fire', shadow: 'fire', spirit: 'energy',
-  wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy', dusk: 'fire',
+  wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy', dusk: 'fire', coin: 'energy', party: 'energy',
 };
 const hslTmp = { h: 0, s: 0, l: 0 };
 /** Стихия по набору или по цвету (жёлто-красное горит, бледное и серое пылит, голубое — лёд). */

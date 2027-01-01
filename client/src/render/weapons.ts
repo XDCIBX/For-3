@@ -8,6 +8,7 @@ import { both, horn, sculpt } from './sculpt';
 import { skull } from './undead';
 import { DETAIL } from './detail';
 import { gemGeo, GOLD, LUX, METAL, RANK, WOOD, gem, halo, type Built } from './equipment';
+import { TRADER_ARMS, traderWeapon } from './traderArms';
 import { axeHead, block, edgeWire, forged, lathe, loft, plate, runeLine, tube, wrap, type BladeSpec, type Pt } from './forge';
 
 type V3 = [number, number, number];
@@ -165,7 +166,8 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
   };
 
 
-  switch (tpl) {
+  if (TRADER_ARMS.includes(tpl)) traderWeapon(tpl, r, w, out, glowCol);
+  else switch (tpl) {
     case 'sword': {
       const len = 0.9 + rank * 0.07;
       const wd = 0.125 + rank * 0.009;
@@ -1282,6 +1284,9 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
   if (tpl === 'flail') {
     tip.position.set(0, -0.36, 0);
     (w.userData.swing as THREE.Object3D).add(tip);
+  } else if (w.userData.tipAt) {
+    tip.position.set(...(w.userData.tipAt as V3));
+    (tpl === 'purse' ? (w.userData.swing as THREE.Object3D) : w).add(tip);
   } else w.add(tip);
   w.userData.tip = tip;
   return w;

@@ -535,7 +535,7 @@ export class Hud {
       // Отряды и сооружения осады — в цветах хозяев
       for (const n of snap.S) {
         const owner = st.players.get(n.o);
-        if (!owner || n.k === 'wolf' || n.k === 'golem' || n.k === 'totem' || n.k === 'turret') continue;
+        if (!owner || n.k === 'wolf' || n.k === 'golem' || n.k === 'totem' || n.k === 'turret' || n.k === 'chest') continue;
         c.fillStyle = CLASSES[owner.c].color;
         const big = n.k === 'tower' || n.k === 'gate' || n.k === 'treb';
         if (big) c.fillRect(n.x * sc - 3.5, n.z * sc - 3.5, 7, 7);

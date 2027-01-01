@@ -6,6 +6,7 @@ import type { PalId } from './flow';
 import { Tails, tickLooks } from './lookkit';
 import type { PShape } from './particles';
 import { powerFx } from './powerfx';
+import { coinRain, confetti, firework } from './traderfx';
 
 /**
  * Превращение: путь выбран. Под героем загорается печать, сила стягивается к нему лентами со всех сторон, а в миг BURST вырывается —
@@ -119,6 +120,21 @@ const LOOK: Record<PathId, Look> = {
       E.rockSpikes(x, z, 2.4, 11, 0x5a4a44);
       crown(E, x, z, 'lava');
       E.fx.burst(x, 0.5, z, { n: 20, speed: 4, up: 6, life: 0.9, size: 0.2, colors: [0x5a4a44, 0x3a302c, 0xff7a20], gravity: 12, shape: 'chip' }, false);
+    },
+  },
+  magnate: {
+    pal: 'coin', col: [0xa85a04, 0xffc02a, 0xfff4b8], shape: 'star',
+    burst: (E, x, z) => {
+      coinRain(E, x, z, 30, { r: 2.4, up: 7, dur: 1.3 });
+      E.stain(x, z, 2.6, 'coin', 1.8, 0.6);
+      crown(E, x, z, 'coin');
+    },
+  },
+  fairmaster: {
+    pal: 'party', col: [0x9a1458, 0xff6aa8, 0xffe9b0], shape: 'star',
+    burst: (E, x, z) => {
+      confetti(E, x, 2.2, z, 50, 4);
+      for (const [i, a] of [0.5, 2.6, 4.7].entries()) E.later(0.05 + i * 0.16, () => firework(E, x + Math.sin(a) * 1.7, 2.5, z + Math.cos(a) * 1.7, i, 0.75));
     },
   },
 };

@@ -117,7 +117,7 @@ export function duel(a: Fighter, b: Fighter, round: number, seed: number, nCards
     return p;
   });
   // Третий герой смотрит с трибуны — как в игре: его не должны задевать ни умения, ни прицел
-  if (process.env.WATCH) (g.addBot() as Player).cls = HERO_CLASSES[seed % 7];
+  if (process.env.WATCH) (g.addBot() as Player).cls = HERO_CLASSES[seed % HERO_CLASSES.length];
   g.startRound = round;
   g.startGame();
   ps.forEach((p, i) => {

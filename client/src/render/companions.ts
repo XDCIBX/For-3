@@ -8,6 +8,7 @@ import { fine } from './details';
 import { furRing } from './garments';
 import { abyssTex, furTex, glyphTex, leatherTex, metalTex, moonTex, softTex, spellPageTex } from './textures';
 import { memo } from './pace';
+import { GoldPig } from './goldpig';
 
 /**
  * Спутники героев (слот companion, только реликвии): питомцы, духи и ауры. Чисто визуальные — в игре никого не
@@ -23,7 +24,7 @@ export interface CompanionInput {
   cast: number;
 }
 
-interface Companion {
+export interface Companion {
   readonly group: THREE.Group;
   update(root: THREE.Object3D, s: CompanionInput): void;
   /** Поза и ракурс для иконки лавки: поворот модели и охват кадра (центр и полуразмер). */
@@ -113,25 +114,25 @@ type PartOpts = NonNullable<Parameters<typeof part>[2]>;
 const painted = (geo: THREE.BufferGeometry, o: PartOpts = {}) => part(geo, 0xffffff, { vertexColors: true, outline: false, ...o });
 
 /** Плавная ступенька от a (0) к b (1); a > b — в обратную сторону. */
-const ss = (a: number, b: number, x: number) => (a <= b ? THREE.MathUtils.smoothstep(x, a, b) : 1 - THREE.MathUtils.smoothstep(x, b, a));
+export const ss = (a: number, b: number, x: number) => (a <= b ? THREE.MathUtils.smoothstep(x, a, b) : 1 - THREE.MathUtils.smoothstep(x, b, a));
 const wob = (x: number, y: number, z: number) => Math.sin(x * 23 + z * 17) * 0.5 + Math.sin(y * 31 - z * 27 + 1.3) * 0.3 + Math.sin(z * 51 + x * 9) * 0.2;
-const bone = (parent: THREE.Object3D, x: number, y: number, z: number) => {
+export const bone = (parent: THREE.Object3D, x: number, y: number, z: number) => {
   const g = new THREE.Group();
   g.userData.anim = true;
   g.position.set(x, y, z);
   parent.add(g);
   return g;
 };
-const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+export const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
+export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Спрайт мягкого свечения. Смешивание обычное: сложение на светлой траве и песке меняет цвет (красный желтеет). */
-function halo(color: number, size: number, opacity: number): THREE.Sprite {
+export function halo(color: number, size: number, opacity: number): THREE.Sprite {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex(), color, transparent: true, opacity, depthWrite: false, toneMapped: false }));
   s.scale.setScalar(size);
   return s;
 }
-const disposeSprites = (o: THREE.Object3D) =>
+export const disposeSprites = (o: THREE.Object3D) =>
   o.traverse((c) => {
     if ((c as THREE.Sprite).isSprite) (c as THREE.Sprite).material.dispose();
   });
@@ -187,6 +188,72 @@ class Follower {
   }
 }
 
+/** Питомец, который бежит рядом на своих ногах: где его место, как скоро он идёт и куда смотрит. */
+export class Heel {
+  readonly f = new Follower();
+  going = false;
+  sp = 0;
+  /** 0 — шаг и рысь, 1 — во весь дух. */
+  run = 0;
+  /** Сколько секунд стоит без дела. */
+  idle = 0;
+  side = 1;
+  /** От хозяина к питомцу (в координатах сцены). */
+  hx = 0;
+  hz = 0;
+  private want = new THREE.Vector3();
+
+  /** Шаг за хозяином; true — питомец только что возник на своём месте. */
+  step(root: THREE.Object3D, s: CompanionInput, gap = 0.62): boolean {
+    const { dt } = s;
+    const f = this.f;
+    // Место у ноги; если хозяин развернулся — питомец остаётся с той стороны, где стоит
+    if (!this.going && f.init) {
+      const c = Math.cos(root.rotation.y);
+      const sn = Math.sin(root.rotation.y);
+      const lx = (f.pos.x - root.position.x) * c - (f.pos.z - root.position.z) * sn;
+      if (Math.abs(lx) > 0.3) this.side = Math.sign(lx);
+    }
+    Follower.at(root, (gap + 0.3) * this.side, 0, s.speed > 0.1 ? -0.35 : 0.12, this.want);
+    const fresh = f.snap(this.want, root.rotation.y + 0.25 * -this.side);
+    if (fresh) {
+      this.going = false;
+      this.sp = 0;
+      this.idle = 3;
+    }
+    const dx = this.want.x - f.pos.x;
+    const dz = this.want.z - f.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (s.dead) this.going = false;
+    else if (this.going) this.going = d > 0.12;
+    else this.going = d > (s.speed > 0.1 ? 0.35 : 0.8);
+    const goal = this.going ? THREE.MathUtils.clamp(d * 5.5, 0.7, 9.5) : 0;
+    this.sp += (goal - this.sp) * damp(goal > this.sp ? 9 : 14, dt);
+    if (this.sp < 0.02 && !this.going) this.sp = 0;
+    if (d > 1e-3 && this.sp > 0) {
+      const m = Math.min(d, this.sp * dt);
+      f.pos.x += (dx / d) * m;
+      f.pos.z += (dz / d) * m;
+    }
+    f.pos.y = root.position.y;
+    // Не проходит сквозь хозяина
+    const hx = f.pos.x - root.position.x;
+    const hz = f.pos.z - root.position.z;
+    const hd = Math.hypot(hx, hz);
+    if (hd < gap && hd > 1e-3) {
+      f.pos.x += (hx / hd) * (gap - hd) * damp(12, dt);
+      f.pos.z += (hz / hd) * (gap - hd) * damp(12, dt);
+    }
+    this.hx = hx;
+    this.hz = hz;
+    if (this.going && d > 0.15) f.yaw += wrap(Math.atan2(dx, dz) - f.yaw) * damp(11, dt);
+    else if (Math.abs(wrap(root.rotation.y - f.yaw)) > 0.9 && !s.dead) f.yaw += wrap(root.rotation.y - f.yaw) * damp(3, dt);
+    this.run += (ss(1.6, 3.6, this.sp) - this.run) * damp(8, dt);
+    this.idle = this.going || this.sp > 0.1 ? 0 : this.idle + dt;
+    return fresh;
+  }
+}
+
 // ------------------------------------------------------------------ пёс воина
 
 interface DogLeg {
@@ -209,7 +276,7 @@ const FURC = { coat: new THREE.Color(0xa86f3c), dark: new THREE.Color(0x4c3020),
 class Hound implements Companion {
   readonly group = new THREE.Group();
   readonly icon = { rot: [0.12, 0.62, 0] as [number, number, number], c: [0, 0.42, 0.04] as [number, number, number], r: 0.55 };
-  private f = new Follower();
+  private h = new Heel();
   private rig = new THREE.Group();
   private body = new THREE.Group();
   private head = new THREE.Group();
@@ -217,21 +284,15 @@ class Hound implements Companion {
   private ears: THREE.Group[] = [];
   private tail: THREE.Group[] = [];
   private legs: DogLeg[] = [];
-  private going = false;
-  private sp = 0;
   private phase = 0;
-  private idle = 0;
   private sit = 0;
   private lie = 0;
-  private run = 0;
   private t = Math.random() * 10;
   private look = 0;
   private lookT = 2;
   private lookY = 0;
   private barkT = 9;
   private lastCast = 9;
-  private want = new THREE.Vector3();
-  private side = 1;
 
   constructor() {
     const map = fine() ? furTex() : undefined;
@@ -407,8 +468,9 @@ class Hound implements Companion {
 
   /** Постановка: высота и наклон тела, ступни — по земле обратной кинематикой, поэтому лапы не скользят. */
   private pose() {
-    const { run, sit, lie } = this;
-    const mv = Math.min(1, this.sp / 0.6);
+    const { sit, lie } = this;
+    const { run, sp, idle } = this.h;
+    const mv = Math.min(1, sp / 0.6);
     const gal = run * mv;
     const ph = this.phase;
     const B = this.body;
@@ -481,7 +543,7 @@ class Hound implements Companion {
     H.rotation.z = sit * Math.sin(this.t * 0.45) ** 5 * 0.35 * (1 - lie);
     H.position.y = 0.255 - lie * 0.16 + Math.sin(ph * Math.PI * 4) * 0.006 * mv;
     H.position.z = 0.35 + lie * 0.03;
-    const pant = this.idle < 6 || gal > 0.3 ? 0.16 + Math.sin(this.t * 15) * 0.05 : 0.02;
+    const pant = idle < 6 || gal > 0.3 ? 0.16 + Math.sin(this.t * 15) * 0.05 : 0.02;
     this.jaw.rotation.x = Math.max(bark * 0.55, pant * (1 - lie));
     this.ears.forEach((e, i) => {
       const s = i ? 1 : -1;
@@ -501,54 +563,15 @@ class Hound implements Companion {
     const { dt } = s;
     this.t += dt;
     this.barkT += dt;
-    const f = this.f;
-    // Место у ноги; если хозяин развернулся — пёс остаётся с той стороны, где стоит
-    if (!this.going && f.init) {
-      const c = Math.cos(root.rotation.y);
-      const sn = Math.sin(root.rotation.y);
-      const lx = (f.pos.x - root.position.x) * c - (f.pos.z - root.position.z) * sn;
-      if (Math.abs(lx) > 0.3) this.side = Math.sign(lx);
-    }
-    Follower.at(root, 0.92 * this.side, 0, s.speed > 0.1 ? -0.35 : 0.12, this.want);
-    if (f.snap(this.want, root.rotation.y + 0.25 * -this.side)) {
-      this.going = false;
-      this.sp = 0;
-      this.idle = 3;
-      this.sit = 1;
-    }
-    const dx = this.want.x - f.pos.x;
-    const dz = this.want.z - f.pos.z;
-    const d = Math.hypot(dx, dz);
-    if (s.dead) this.going = false;
-    else if (this.going) this.going = d > 0.12;
-    else this.going = d > (s.speed > 0.1 ? 0.35 : 0.8);
-    const goal = this.going ? THREE.MathUtils.clamp(d * 5.5, 0.7, 9.5) : 0;
-    this.sp += (goal - this.sp) * damp(goal > this.sp ? 9 : 14, dt);
-    if (this.sp < 0.02 && !this.going) this.sp = 0;
-    if (d > 1e-3 && this.sp > 0) {
-      const m = Math.min(d, this.sp * dt);
-      f.pos.x += (dx / d) * m;
-      f.pos.z += (dz / d) * m;
-    }
-    f.pos.y = root.position.y;
-    // Не проходит сквозь хозяина
-    const hx = f.pos.x - root.position.x;
-    const hz = f.pos.z - root.position.z;
-    const hd = Math.hypot(hx, hz);
-    if (hd < 0.62 && hd > 1e-3) {
-      f.pos.x += (hx / hd) * (0.62 - hd) * damp(12, dt);
-      f.pos.z += (hz / hd) * (0.62 - hd) * damp(12, dt);
-    }
-    if (this.going && d > 0.15) f.yaw += wrap(Math.atan2(dx, dz) - f.yaw) * damp(11, dt);
-    else if (Math.abs(wrap(root.rotation.y - f.yaw)) > 0.9 && !s.dead) f.yaw += wrap(root.rotation.y - f.yaw) * damp(3, dt);
-    this.run += (ss(1.6, 3.6, this.sp) - this.run) * damp(8, dt);
-    this.phase = (this.phase + (this.sp * dt) / DOG_K / THREE.MathUtils.lerp(0.24 / 0.55, 0.4 / 0.36, this.run)) % 1;
-    this.idle = this.going || this.sp > 0.1 ? 0 : this.idle + dt;
+    const { h } = this;
+    const { f } = h;
+    if (h.step(root, s)) this.sit = 1;
+    this.phase = (this.phase + (h.sp * dt) / DOG_K / THREE.MathUtils.lerp(0.24 / 0.55, 0.4 / 0.36, h.run)) % 1;
     // Хозяин бьёт — пёс вскакивает и лает
     if (s.cast < this.lastCast && !s.dead && this.barkT > 1.6) this.barkT = 0;
     this.lastCast = s.cast;
-    if (s.cast < 2.5) this.idle = Math.min(this.idle, 1);
-    this.sit += ((this.idle > 2.2 && !s.dead ? 1 : 0) - this.sit) * damp(6, dt);
+    if (s.cast < 2.5) h.idle = Math.min(h.idle, 1);
+    this.sit += ((h.idle > 2.2 && !s.dead ? 1 : 0) - this.sit) * damp(6, dt);
     this.lie += ((s.dead ? 1 : 0) - this.lie) * damp(5, dt);
     // Взгляд: чаще на хозяина, иногда по сторонам
     this.lookT -= dt;
@@ -556,7 +579,7 @@ class Hound implements Companion {
       this.lookT = 1.2 + Math.random() * 2.5;
       this.lookY = Math.random() < 0.55 ? NaN : (Math.random() - 0.5) * 1.3;
     }
-    const at = Number.isNaN(this.lookY) || s.dead ? THREE.MathUtils.clamp(wrap(Math.atan2(-hx, -hz) - f.yaw), -1, 1) : this.lookY;
+    const at = Number.isNaN(this.lookY) || s.dead ? THREE.MathUtils.clamp(wrap(Math.atan2(-h.hx, -h.hz) - f.yaw), -1, 1) : this.lookY;
     this.look += (at - this.look) * damp(5, dt);
     this.pose();
     f.place(root, this.group);
@@ -1652,6 +1675,7 @@ const MAKE: Record<string, (icon: boolean) => Companion> = {
   ancestors: (icon) => new Ancestors(icon ? 1 : -1),
   bloodmoon: () => new BloodMoon(),
   copperbot: () => new CopperBot(),
+  goldpig: () => new GoldPig(),
 };
 
 /** Спутник героя по шаблону предмета; icon — облегчённая постановка для иконки лавки. */

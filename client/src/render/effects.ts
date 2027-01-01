@@ -1056,6 +1056,17 @@ export class Effects {
     this.rattle(0.75, x, z);
   }
 
+  /** Сундук-приманка шлёпнулся на землю: монеты, пыль, знак весов. */
+  chestDown(x: number, z: number) {
+    this.light(x, 1, z, 0xffc040, 16, 5, 0.4);
+    this.sigil('trader', x, z, 1.6, 0xe0a018, 1, { spin: 1.8, op: 0.85 });
+    this.emblem('coin', x, 2.3, z, 'coin', 1.3, 0.8);
+    this.wall(x, z, 1.5, 0.8, 'dust', 0.4, { op: 0.8 });
+    this.star(x, 1.0, z, 0xfff0c0, 2.2, 0.22);
+    this.fx.burst(x, 0.8, z, { n: 16, speed: 3.2, up: 4, life: 0.7, size: 0.18, colors: [0xffd23a, 0xffffff, 0xffb020], gravity: 9, shape: 'star' });
+    this.dust(x, z, 8);
+  }
+
   /** Турель собрана: золотой круг, столбик света, искры и болтики. */
   turretUp(x: number, z: number) {
     this.light(x, 1, z, 0xffc040, 14, 5, 0.4);
@@ -1113,7 +1124,7 @@ export class Effects {
     const r = Math.random;
     if (st.includes('d')) {
       if (r() < dt * 40) this.dust(x, z, 2);
-      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : 0xffe8b0;
+      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : cls === 'trader' ? 0xffd040 : 0xffe8b0;
       if (r() < dt * 50) this.fx.glow({ x: x + (r() - 0.5) * 0.8, y: 0.3 + r() * 1.4, z: z + (r() - 0.5) * 0.8, vy: 0.5, life: 0.4, size: 0.14, color: col, drag: 2 });
     }
     if (st.includes('m') && r() < dt * 26) {
@@ -1292,6 +1303,13 @@ export class Effects {
       this.fx.burst(fx, 1.3, fz, { n: 8, speed: 2.5, up: 2, life: 0.4, size: 0.14, colors: [0xffd060, 0xff8a30], gravity: 7, shape: 'spark' });
     } else if (cls === 'werewolf' && s === 1) {
       this.star(x, 1.0, z, 0xffd0a0, 1.8, 0.15);
+    } else if (cls === 'trader' && s === 3) {
+      // Гиря: знак весов под ногами, луч вверх — оттуда она и прилетит
+      this.sigil('trader', x, z, 1.9, 0xd89010, 0.9, { spin: 1.6, op: 0.85 });
+      this.pillar(x, z, 0.4, 8, 'coin', 0.45, 0xfff4c8);
+      this.star(x, 2.3, z, 0xffe9a0, 2, 0.2);
+      this.light(x, 1.4, z, 0xffc040, 10, 5, 0.35);
+      motes(0xffd040, 9, 1.1, 'star');
     }
   }
 

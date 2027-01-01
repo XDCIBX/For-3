@@ -4,8 +4,10 @@
 // Запуск из shared/: npx tsx ../tools/sim/duel-real.ts     SEED=2 — другие игры; GATHER=60, FIGHT=45 — секунд на игры и на дуэли.
 // TUNE=5 — ещё и подобрать по этим героям DUEL_POWER, DUEL_GROW и DUEL_PAIR (столько кругов по FIGHT секунд; три четверти дуэлей — герои игр
 // с вещами равной цены, четверть — каждый в лучшем для себя комплекте одной редкости) и записать их в balance.ts. Ровные комплекты после этого проверить: duels.ts.
+// ONLY=trader — подбирать только этот класс, чужие числа не трогать.
 import { clsOf, duel, pathOf, PATH_IDS, type Spec } from './duel-lab';
 import { BUILDS } from './duel-sets';
+import { PATHS } from '../../shared/src/data/perks';
 import { fork } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { DUEL_GROW, DUEL_PAIR, DUEL_POWER } from '../../shared/src/data/balance';
@@ -71,10 +73,10 @@ function fight(seed: number, round: number, two: [HeroClass, Hero][]): number {
 
 /** Дуэли героев из запаса ms миллисекунд подряд; only — только пары с вещами равной цены. */
 function battle(pool: Pool, w: number, ms: number, only = false): Fight[] {
-  const rng = new Rng(w), res: Fight[] = [];
+  const rng = new Rng(w), res: Fight[] = [], star = process.env.ONLY as HeroClass | undefined;
   for (let k = 0, t0 = Date.now(); Date.now() - t0 < ms; k++)
     for (const r of ROUNDS) {
-      const a = rng.pick([...HERO_CLASSES]), b = rng.pick([...HERO_CLASSES]), A = pool[r]?.[a], B = pool[r]?.[b];
+      const a = star ?? rng.pick([...HERO_CLASSES]), b = rng.pick([...HERO_CLASSES]), A = pool[r]?.[a], B = pool[r]?.[b];
       if (a === b || !A || !B) continue;
       if (only && k % 4 === 1) {
         // Четверть дуэлей подбора — каждый в лучшем для себя комплекте одной редкости (у волка латы, у ворона кожа). Вес у них меньше:
@@ -114,13 +116,16 @@ function tune(res: Fight[], it: number): Tables {
   const [e0, e1, l0, l1] = [5, 10, 15, 24];
   const rise = (k: string) => (n[`${k}@${l1}`] ? rate(`${k}@${l1}`) - rate(`${k}@${l0}`) : rate(`${k}@${e1}`) - rate(`${k}@${e0}`));
   console.log('   рост от первой волны к последней: ' + Object.keys(DUEL_GROW).map((k) => `${k} ${Math.round(100 * rise(k))}`).join(' '));
-  for (const k of Object.keys(DUEL_GROW)) DUEL_GROW[k] = Math.max(-0.35, Math.min(0.35, DUEL_GROW[k] - step * 2 * rise(k)));
-  for (const k of Object.keys(DUEL_POWER)) DUEL_POWER[k] *= Math.exp(-step * 2 * (rate(k) - 0.5));
+  const star = process.env.ONLY, mine = (k: string) => !star || k === star || (PATH_IDS as readonly string[]).includes(k) && clsOf(k as Spec) === star;
+  for (const k of Object.keys(DUEL_GROW).filter(mine)) DUEL_GROW[k] = Math.max(-0.35, Math.min(0.35, DUEL_GROW[k] - step * 2 * rise(k)));
+  for (const k of Object.keys(DUEL_POWER).filter(mine)) DUEL_POWER[k] *= Math.exp(-step * 2 * (rate(k) - 0.5));
   for (const [a, row] of Object.entries(DUEL_PAIR)) for (const b of Object.keys(row)) {
     const x = n[`${a}>${b}`];
-    if (!x) continue;
+    if (!x || (!mine(a) && !mine(b))) continue;
     // Общий перевес бойцов уже учтён их силой — паре остаётся только своё
-    const own = rate(`${a}>${b}`) - 0.5 - (rate(a) - 0.5) + (rate(b) - 0.5);
+    // При ONLY остальные дерутся только с ним: их доля побед — про него же, а не про их силу
+    const all = (k: string) => (mine(k) ? rate(k) - 0.5 : 0);
+    const own = rate(`${a}>${b}`) - 0.5 - all(a) + all(b);
     row[b] = Math.min(1.4, Math.max(0.7, row[b] * Math.exp((-step * 2 * own * x[1]) / (x[1] + 120))));
   }
   return { power: DUEL_POWER, grow: DUEL_GROW, pair: DUEL_PAIR };
@@ -128,8 +133,9 @@ function tune(res: Fight[], it: number): Tables {
 function write() {
   const file = new URL('../../shared/src/data/balance.ts', 'file://' + process.argv[1]).pathname, f = (x: number) => String(+x.toFixed(2));
   const keys = Object.keys(DUEL_POWER), line = (l: string[], t = DUEL_POWER) => '  ' + l.map((k) => `${k}: ${f(t[k])}`).join(', ') + ',\n';
-  const power = line(keys.slice(0, 7)) + line(keys.slice(7));
-  const grow = line(keys.slice(0, 7), DUEL_GROW) + line(keys.slice(7), DUEL_GROW);
+  const early = keys.filter((k) => !(k in PATHS)), late = keys.filter((k) => k in PATHS);
+  const power = line(early) + line(late);
+  const grow = line(early, DUEL_GROW) + line(late, DUEL_GROW);
   const pair = Object.entries(DUEL_PAIR).map(([a, row]) => `  ${a}: { ${Object.entries(row).map(([b, v]) => `${b}: ${f(v)}`).join(', ')} },\n`).join('');
   let s = readFileSync(file, 'utf8');
   s = s.replace(/(export const DUEL_POWER[^\n]*= \{\n)[^]*?(\n?\};)/, (_, x) => x + power + '};');

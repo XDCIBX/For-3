@@ -166,6 +166,32 @@ export const PATH_CAST: Record<PathId, { dur: number; f: (sh: number) => Frames 
       [1, {}],
     ],
   },
+  // Зачерпнул обеими руками за спиной — и выплеснул вперёд целый вал золота
+  magnate: {
+    dur: 1.15,
+    f: (sh) => [
+      [0, {}],
+      [0.2, { rx: 0.7, rz: 0.45, er: 0.5, wr: 0.6, lx: 0.7, lz: -0.45, el: 0.5, y: -0.2, lean: 0.24, head: -0.1, stride: -0.12 }],
+      [0.3, { rx: 0.8, rz: 0.5, er: 0.6, wr: 0.6, lx: 0.8, lz: -0.5, el: 0.6, y: -0.24, lean: 0.28, head: -0.12, stride: -0.14, roll: 0.02 * sh }],
+      [0.46, { rx: -2.0, rz: 0.3, er: 0.1, wr: 1.2, lx: -2.0, lz: -0.3, el: 0.1, y: 0.1, lean: -0.1, head: -0.15, stride: 0.45 }],
+      [0.6, { rx: -1.5, rz: 0.55, er: 0.08, wr: 1.3, lx: -1.5, lz: -0.55, el: 0.08, y: -0.06, lean: 0.2, head: 0, stride: 0.55 }],
+      [0.82, { rx: -1.45, rz: 0.7, er: 0.15, wr: 1.2, lx: -1.45, lz: -0.7, el: 0.15, y: -0.04, lean: 0.12, stride: 0.48 }],
+      [1, {}],
+    ],
+  },
+  // Хлопнул в ладоши над головой, крутанул бёдрами — и раскинул руки: «Ярмарка открыта!»
+  fairmaster: {
+    dur: 1.15,
+    f: (sh) => [
+      [0, {}],
+      [0.16, { rx: -1.7, rz: 1.1, er: 0.3, wr: 0.8, lx: -1.7, lz: -1.1, el: 0.3, y: -0.12, lean: 0.1 }],
+      [0.28, { rx: -2.75, rz: -0.1, er: 0.5, wr: 1.0, lx: -2.75, lz: 0.1, el: 0.5, y: 0.12, lean: -0.14, head: -0.35 }],
+      [0.36, { rx: -2.75, rz: -0.12, er: 0.52, wr: 1.0, lx: -2.75, lz: 0.12, el: 0.52, y: 0.13, lean: -0.15, head: -0.35, yaw: 0.35 }],
+      [0.54, { rx: -2.2, rz: 1.05, er: 0.15, wr: 1.1, lx: -2.2, lz: -1.05, el: 0.15, y: 0.08, lean: -0.24, head: -0.3, stride: 0.3, yaw: -0.15, roll: 0.03 * sh }],
+      [0.82, { rx: -1.9, rz: 1.15, er: 0.25, wr: 1.1, lx: -1.9, lz: -1.15, el: 0.25, y: 0.02, lean: -0.18, head: -0.15, stride: 0.25 }],
+      [1, {}],
+    ],
+  },
 };
 
 /**
@@ -187,6 +213,8 @@ const SOAR: Record<HeroClass, Partial<PoseK>> = {
   // Вой: когти врозь, морда к небу
   werewolf: { rx: -0.4, rz: 1.15, er: 0.75, lx: -0.4, lz: -1.15, el: 0.75, lean: -0.32, head: -0.72 },
   dwarf: { rx: -1.35, rz: 0.75, er: 0.5, wr: 0.6, lx: -2.5, lz: -0.75, el: 0.35, lean: -0.24, head: -0.36 },
+  // Пузо вперёд, руки нараспашку: «всё моё!»
+  trader: { rx: -1.5, rz: 1.1, er: 0.35, wr: 0.5, lx: -1.5, lz: -1.1, el: 0.35, lean: -0.34, head: -0.4 },
 };
 export function riteFrames(cls: HeroClass, sh: number, sway: number): Frames {
   const up = SOAR[cls];

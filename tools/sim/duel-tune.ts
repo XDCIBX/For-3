@@ -1,6 +1,7 @@
 // Подбор DUEL_POWER и DUEL_PAIR (shared/src/data/balance.ts) по дуэлям каждого с каждым. Запуск из shared/:
 //   IT=8 REPS=40 npx tsx ../tools/sim/duel-tune.ts   → печатает таблицы (WRITE=1 — сразу пишет их в balance.ts)
 //   PATHK=1 — сначала выровнять два пути каждого класса долей силы их умений (DUEL_PATH), сила у них общая;
+//   ONLY=trader — подбирать только этот класс против остальных, чужие числа не трогать;
 //   ZERO=1 — с чистого листа; PAIRK=0 — только силу бойцов, без пар; LIM=1.3 — предел поправки пары.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { DUEL_GROW, DUEL_PAIR, DUEL_PATH, DUEL_POWER } from '../../shared/src/data/balance';
@@ -35,6 +36,8 @@ async function main() {
     lp[a] = Math.log(DUEL_POWER[a] ?? 1);
     sp.forEach((b, j) => j > i && (pr[a + '>' + b] = Math.log(DUEL_PAIR[a]?.[b] ?? 1)));
   });
+  // Кого подбираем: при ONLY — только его самого, его пути и пары с ними
+  const only = process.env.ONLY, mine = (a: string) => !only || a === only || (a in PATHS && PATHS[a as PathId].cls === only);
   const put = () => {
     for (const [sp] of groups) sp.forEach((a, i) => {
       DUEL_POWER[a] = Math.exp(lp[a]);
@@ -43,7 +46,7 @@ async function main() {
   };
   put();
   for (let it = 0; it <= IT; it++) {
-    const jobs = groups.flatMap(([, cells], gi) => cells.flatMap(([r, q], i) => cellJobs(+r, q, Math.max(4, REPS / cells.length), 1e7 * (it + 1) + gi * 1e6 + i * 5e4, 4, Math.round(REPS / cells.length / 5))));
+    const jobs = groups.flatMap(([, cells], gi) => cells.flatMap(([r, q], i) => cellJobs(+r, q, Math.max(4, REPS / cells.length), 1e7 * (it + 1) + gi * 1e6 + i * 5e4, 4, Math.round(REPS / cells.length / 5)))).filter((j) => mine(j.a.s) || mine(j.b.s));
     const res = await runAll(jobs);
     const w: Record<string, [number, number]> = {};
     jobs.forEach((j, i) => {
@@ -65,6 +68,7 @@ async function main() {
     });
     const slope: string[] = [];
     for (const [a, cs] of Object.entries(by)) {
+      if (!mine(a)) continue;
       const pts = Object.entries(cs).map(([c, [x, n]]) => ({ x: Math.log(+c), y: Math.log((x + 1) / (n - x + 1)) }));
       const mx = pts.reduce((q, t) => q + t.x, 0) / pts.length, my = pts.reduce((q, t) => q + t.y, 0) / pts.length;
       const vx = pts.reduce((q, t) => q + (t.x - mx) ** 2, 0);
@@ -80,7 +84,7 @@ async function main() {
       const d: Record<string, number> = {};
       for (const a of sp) d[a] = 0;
       sp.forEach((a, i) => sp.forEach((b, j) => {
-        if (j <= i) return;
+        if (j <= i || (!mine(a) && !mine(b))) return;
         const [x, n] = w[a + '>' + b];
         const p = (x + 1) / (n + 2);
         const lg = Math.log(p / (1 - p));
@@ -93,6 +97,7 @@ async function main() {
         }
       }));
       for (const a of sp) {
+        if (!mine(a)) continue;
         const avg = d[a] / (sp.length - 1);
         worst = Math.max(worst, Math.abs(avg));
         const mate = PATHK ? sp.find((b) => b !== a && a in PATHS && PATHS[a as PathId].cls === PATHS[b as PathId].cls) : undefined;
@@ -107,7 +112,7 @@ async function main() {
       }
       // Общий уровень не плывёт
       const m = sp.reduce((s, a) => s + lp[a], 0) / sp.length;
-      for (const a of sp) lp[a] -= m;
+      if (!only) for (const a of sp) lp[a] -= m;
     }
     console.log(`${it}: пары в среднем ±${((sumDev / cnt) * 100).toFixed(1)}, вне 30–70: ${bad}/${cnt}; ${line.join(' ')}`);
     if (it < IT) put();

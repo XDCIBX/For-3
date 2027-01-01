@@ -1,5 +1,8 @@
-export type HeroClass = 'warrior' | 'mage' | 'archer' | 'hunter' | 'summoner' | 'werewolf' | 'dwarf';
-export const HERO_CLASSES: HeroClass[] = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf'];
+import { TRADER } from './constants';
+
+export type HeroClass = 'warrior' | 'mage' | 'archer' | 'hunter' | 'summoner' | 'werewolf' | 'dwarf' | 'trader';
+/** Герои, которых можно выбрать. Купец убирается из игры одним словом: TRADER в constants.ts. */
+export const HERO_CLASSES: HeroClass[] = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', ...(TRADER ? (['trader'] as const) : [])];
 
 /** companion — спутник класса (питомец, духи, аура): только реликвия, прибавляет характеристики, сам в бою не участвует. */
 export type Slot = 'weapon' | 'helmet' | 'armor' | 'boots' | 'amulet' | 'ring' | 'companion';
@@ -67,15 +70,17 @@ export type MobKind = 'slime' | 'goblin' | 'skeleton' | 'orc' | 'troll' | 'ember
 export type ProjKind = 'arrow' | 'bolt' | 'fireball' | 'earrow' | 'rock' | 'glaive' | 'spirit' | 'hammer' | 'pellet' | 'flame'
   /** Усиления и пути героев. */
   | 'steel' | 'dark' | 'phoenix' | 'dawnarrow' | 'hunt' | 'rocket' | 'blastarrow' | 'firelet'
+  /** Купец: монеты, бочка, вал золота. */
+  | 'coin' | 'barrel' | 'goldwave'
   /** Боссы: сгусток и череп некроманта, серпы рыцаря Сумрака. */
   | 'gbolt' | 'skull' | 'crescent';
 
-/** Призванные помощники: призывателя (волк, голем, тотем) и гнома (турель). */
-export type MinionKind = 'wolf' | 'golem' | 'totem' | 'turret' | 'spearman' | 'bowman' | 'knight' | 'catapult' | 'tower' | 'gate' | 'treb';
+/** Призванные помощники: призывателя (волк, голем, тотем), гнома (турель) и купца (сундук-приманка). */
+export type MinionKind = 'wolf' | 'golem' | 'totem' | 'turret' | 'chest' | 'spearman' | 'bowman' | 'knight' | 'catapult' | 'tower' | 'gate' | 'treb';
 /** dball — огненный шар дракона (падает с неба), dfire — горящий след, breath — конус дыхания. */
 /** boulder — камень катапульты или требушета в осаде. */
 export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 'dfire' | 'breath' | 'boulder'
   /** Умения путей и усилений. */
-  | 'judge' | 'holy' | 'blizzard' | 'storm' | 'rift' | 'beam' | 'grove' | 'moon' | 'volcano' | 'lavaball' | 'rocketfall' | 'trap' | 'minimeteor' | 'lava' | 'duskfire'
+  | 'judge' | 'holy' | 'blizzard' | 'storm' | 'rift' | 'beam' | 'grove' | 'moon' | 'volcano' | 'lavaball' | 'rocketfall' | 'trap' | 'minimeteor' | 'lava' | 'duskfire' | 'weight' | 'weightlet' | 'fair'
   /** Боссы: летящий комок паутины и сама паутина, могила, костяные шипы, полоса рывка, прыжок, изморозь. */
   | 'webfall' | 'web' | 'grave' | 'bones' | 'lane' | 'leapfall' | 'rime';

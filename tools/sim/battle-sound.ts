@@ -69,7 +69,7 @@ for (t = 0; t < LEN; t += DT) {
       if (e.s === 4) add(t, 'pathCast', p.path as PathId, { v: own ? 1 : 0.6 * Math.max(0.2, w.v), p: w.p });
       else if (e.s === 0) add(t, 'attack', p.cls, p.equip.weapon?.tpl ?? '', kind(p.id), own, w);
       else add(t, 'skill', CLASSES[p.cls].skills[e.s].id, own, w);
-    } else if (e.e === 'fx') add(t, 'fxEvent', e.k, where(e.x, e.z, 34));
+    } else if (e.e === 'fx') add(t, 'fxEvent', e.k === 'purse' && e.r ? 'purse3' : e.k, where(e.x, e.z, 34));
     else if (e.e === 'mdie') add(t, 'mobDie', where(e.x, e.z));
     else if (e.e === 'gold' && e.pid === me.id) add(t + 0.45, 'coin');
     else if (e.e === 'combo') add(t, 'combo', e.k, where(e.x, e.z));

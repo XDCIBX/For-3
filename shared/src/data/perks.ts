@@ -1,5 +1,5 @@
 import type { Rng } from '../rng';
-import type { HeroClass } from '../types';
+import { HERO_CLASSES, type HeroClass } from '../types';
 import type { SkillDef } from './classes';
 
 /**
@@ -32,7 +32,7 @@ export interface PerkDef {
 
 const P = (id: string, cls: HeroClass | null, s: number, name: string, desc: string, ...v: number[][]): PerkDef => ({ id, cls, s, name, desc, v });
 
-export const PERKS: PerkDef[] = [
+const ALL_PERKS: PerkDef[] = [
   // ------------------------------------------------------------ Воин
   P('w_wave', 'warrior', 0, 'Волна клинка', 'Каждый третий удар пускает вперёд волну стали: урон {0} %.', [70, 105, 145]),
   P('w_bleed', 'warrior', 0, 'Глубокие раны', 'Удары оставляют кровоточащую рану: ещё {0} % урона за 3 с.', [26, 40, 54]),
@@ -96,6 +96,15 @@ export const PERKS: PerkDef[] = [
   P('d_rocket', 'dwarf', 2, 'Ракетница', 'Раз в 3 с турель пускает ракету: урон {0} % вокруг.', [150, 215, 280]),
   P('d_spikes', 'dwarf', 3, 'Каменный лес', 'За ударом поднимается второе кольцо шипов до 8 м: урон {0} %.', [110, 160, 210]),
   P('d_lava', 'dwarf', 3, 'Жидкий огонь', 'Удар вскрывает лаву: 3 с земля жжёт на {0} % дважды в секунду.', [28, 42, 56]),
+  // ------------------------------------------------------------ Купец
+  P('t_mint', 'trader', 0, 'Полная мошна', 'В россыпи больше монет: ещё {0}.', [2, 3, 5]),
+  P('t_hop', 'trader', 0, 'Прыгучая монета', 'Монеты отскакивают и бьют снова — соседа или того же врага. Прыжков: {0}.', [1, 2, 3]),
+  P('t_barrel', 'trader', 1, 'Бочки с горки', 'Рывок выкатывает вперёд {0} бочки: урон {1} % каждая.', [2, 3, 4], [70, 90, 110]),
+  P('t_pie', 'trader', 1, 'Пирог за пазухой', 'После рывка купец подкрепляется: лечится на {0} % здоровья и 3 с бьёт на четверть сильнее.', [4, 6, 8]),
+  P('t_mimic', 'trader', 2, 'Зубастый сундук', 'Сундук кусает всех, кто подошёл: урон {0} % дважды в секунду.', [30, 46, 62]),
+  P('t_bottom', 'trader', 2, 'Двойное дно', 'Сундук лопается на {0} % сильнее и разбрасывает {1} монет.', [25, 45, 65], [6, 8, 10]),
+  P('t_bunch', 'trader', 3, 'Связка гирь', 'Следом падают гири поменьше: {0} штук, урон 110 % каждая.', [3, 5, 7]),
+  P('t_gild', 'trader', 3, 'Позолота', 'Гиря покрывает врагов золотом: 6 с они получают на {0} % больше урона.', [20, 28, 36]),
   // ------------------------------------------------------------ Общие
   P('g_echo', null, -1, 'Эхо умений', 'Умение с вероятностью {0} % сразу готово снова, а весь урон 3 с выше на {1} %.', [12, 17, 22], [15, 20, 25]),
   P('g_guard', null, -1, 'Рунный щит', 'Каждое умение даёт щит в {0} % здоровья на 5 с.', [4, 6, 8]),
@@ -105,10 +114,12 @@ export const PERKS: PerkDef[] = [
   P('p_might', null, 4, 'Сила пути', 'Умение пути бьёт и лечит на {0} % сильнее.', [30, 55, 80]),
   P('p_haste', null, 4, 'Зов пути', 'Умение пути перезаряжается быстрее на {0} %.', [18, 30, 42]),
 ];
+/** Карточки тех героев, что есть в игре. */
+export const PERKS = ALL_PERKS.filter((p) => !p.cls || HERO_CLASSES.includes(p.cls));
 
 export const PERK_BY_ID: Record<string, PerkDef> = Object.fromEntries(PERKS.map((p) => [p.id, p]));
 
-export type PathId = 'paladin' | 'berserker' | 'frost' | 'pyro' | 'hawkeye' | 'tempest' | 'voidlord' | 'avenger' | 'wildcaller' | 'grove' | 'alpha' | 'bloodfang' | 'gunner' | 'mountain';
+export type PathId = 'paladin' | 'berserker' | 'frost' | 'pyro' | 'hawkeye' | 'tempest' | 'voidlord' | 'avenger' | 'wildcaller' | 'grove' | 'alpha' | 'bloodfang' | 'gunner' | 'mountain' | 'magnate' | 'fairmaster';
 
 export interface PathDef {
   id: PathId;
@@ -167,9 +178,15 @@ export const PATHS: Record<PathId, PathDef> = {
   mountain: path('mountain', 'dwarf', '#ff6a2a', 'Кузнец вулкана', 'Гора слушается его молота.', 'Получает на 8 % меньше урона, землетрясение бьёт на 25 % сильнее.', {
     name: 'Вулкан', desc: 'Из земли вырастает вулкан и 6 с забрасывает врагов лавовыми бомбами.', cd: 28, aim: 'point', range: 9, radius: 4,
   }),
+  magnate: path('magnate', 'trader', '#ffc933', 'Золотой магнат', 'Золото само идёт ему в руки — и в бой.', 'Чем полнее кошель, тем больнее бьёт: до +15 %.', {
+    name: 'Золотой вал', desc: 'Волна монет выше головы катится через поле: сметает врагов и тащит их за собой.', cd: 24, aim: 'dir', range: 18, radius: 2.6,
+  }),
+  fairmaster: path('fairmaster', 'trader', '#ff6fa8', 'Хозяин ярмарки', 'Где он поставил шатёр, там праздник.', 'Он и товарищи рядом получают на 7 % меньше урона.', {
+    name: 'Ярмарка', desc: 'Вырастает пёстрый шатёр: 6 с фейерверки бьют врагов, а союзники рядом лечатся и бьют на четверть сильнее.', cd: 27, aim: 'point', range: 9, radius: 5.5,
+  }),
 };
 
-export const PATH_IDS = Object.keys(PATHS) as PathId[];
+export const PATH_IDS = (Object.keys(PATHS) as PathId[]).filter((p) => HERO_CLASSES.includes(PATHS[p].cls));
 export const pathsOf = (cls: HeroClass): PathId[] => PATH_IDS.filter((p) => PATHS[p].cls === cls);
 
 /** Число карточки на её ступени (ступени с 1). */

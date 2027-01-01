@@ -107,28 +107,29 @@ export function wolfBody(B: Limbs, dark: number, mid: number, light: number): TH
 
 /**
  * Ткань на плече: закрывает стык рукава с туловищем и тянется за рукой; складки расходятся от подмышки. s — сторона (±1),
- * r — радиус рукава у плеча. Кости: торс, рука.
+ * r — радиус рукава у плеча, slim — насколько плечо ближе к шее, чем у всех (купец). Кости: торс, рука.
  */
-export function shoulderCloth(s: number, r: number): THREE.BufferGeometry {
-  return sculpt(`shoulder|${s}|${r.toFixed(3)}`, () => {
+export function shoulderCloth(s: number, r: number, slim = 0): THREE.BufferGeometry {
+  return sculpt(`shoulder|${s}|${r.toFixed(3)}${slim ? `|${slim.toFixed(3)}` : ''}`, () => {
     const list: Clay[] = [
-      { a: [0.17, 0.615, -0.005], b: [0.3, 0.61, 0], r: 0.115, r2: r * 1.12 },
+      { a: [0.17, 0.615, -0.005], b: [0.3, 0.61, 0], r: slim ? 0.1 : 0.115, r2: r * 1.12 },
       { a: [0.3, 0.61, 0], b: armAt(0.05, 0.004, 0), r: r * 1.14, r2: r * 1.1, k: 0.05 },
       { a: armAt(0.05, 0.004, 0), b: armAt(0.2, 0, 0), r: r * 1.1, r2: r * 0.86, k: 0.04 },
       // Подмышка: ткань тянется от бока к рукаву
       { a: [0.27, 0.5, 0], s: [0.055, 0.08, 0.085], k: 0.06 },
     ];
+    if (slim) for (const c of list) for (const q of [c.a, c.b]) if (q) q[0] -= slim;
     return s > 0 ? list : list.map((c) => ({ ...c, a: flip(c.a), b: c.b && flip(c.b) }));
   }, {
     cell: 0.0125, col: 0xffffff, uv: 3, ao: 0.5, reach: 0.04,
     bump: (x, y, z) => {
-      const dx = Math.abs(x) - 0.26, dy = y - 0.49;
+      const dx = Math.abs(x) + slim - 0.26, dy = y - 0.49;
       const d = Math.hypot(dx, dy);
       const a = Math.atan2(dy, dx) + z * 1.5;
       return Math.pow(Math.abs(Math.sin(a * 4.5 + 0.6)), 3) * 0.011 * ss(d, 0.03, 0.09) * (1 - ss(d, 0.15, 0.27)) - 0.002;
     },
     weights: (x, y) => {
-      const k = ss(Math.abs(x) + Math.max(0, 0.58 - y) * 0.5, 0.26, 0.42);
+      const k = ss(Math.abs(x) + slim + Math.max(0, 0.58 - y) * 0.5, 0.26, 0.42);
       return [[0, 1 - k], [1, k]];
     },
   });

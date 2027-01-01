@@ -20,6 +20,7 @@ export const CLASS_BG: Record<string, string> = {
   summoner: 'linear-gradient(180deg,#6ae0e8,#1f7f8a)',
   werewolf: 'linear-gradient(180deg,#d8945a,#7a4a24)',
   dwarf: 'linear-gradient(180deg,#f0b860,#a8662a)',
+  trader: 'linear-gradient(180deg,#ec6a98,#9c2f58)',
 };
 
 export const RARITY_CSS: Record<string, string> = {

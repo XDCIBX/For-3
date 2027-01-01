@@ -87,6 +87,15 @@ add('dwarf',4,neck=1.06,wide=1.24,age=.66,muscle=.95,weight=.6,skin='#b97c5c',li
     t={NH+'width2-incr':.6,NH+'trans-in':.2,NH+'curve-convex':.35,NH+'volume-incr':.3,HD+'square':.7,CH+'width-incr':.4,EB+'trans-down':.4})
 add('dwarf',5,neck=1.06,wide=1.25,age=.86,muscle=.7,weight=.62,skin='#d3a188',lines=.95,blush=.8,hair=DH,brow=dict(col='#b88a6a',th=.60,len=1.4,long=1.6,ang=.02,lift=.3,wide=1.3,fill=.4),beard=dict(DB,col2='#e0a070'),eye=dict(iris='#4e7a94',iris2='#bcdcea'),lip='#ac6c60',
     t={**DT,HD+'round':.3,CK+'volume-incr':.15,NH+'point-down':.3,NH+'scale-vert-incr':.2,EY+'bag-incr':.35})
+# ---------------- купец: круглое весёлое лицо, нос грушей, румянец, двойной подбородок
+TH=dict(col='#4a2814',low=-.12,front=.33)
+TT={HD+'round':.55,HD+'fat-incr':.6,CK+'volume-incr':1.,CK+'inner-incr':.5,NH+'volume-incr':1.25,NH+'point-width-incr':1.5,NH+'scale-depth-incr':.85,NH+'scale-horiz-incr':.45,NH+'width3-incr':.9,'neck/neck-double-incr':.9,MO+'angles-up':1.25,MO+'laugh-lines-in':.6,MO+'scale-horiz-incr':.35}
+add('trader',1,neck=1.04,wide=1.22,age=.64,muscle=.5,weight=.86,skin='#dfa383',lines=.34,blush=.9,hair=TH,brow=dict(col='#4f2b15',th=.56,len=1.25,long=1.25,ang=.06,arch=.56,y=1.22,lift=.22,wide=1.2),stubble=.14,stubcol='#6a4630',
+    eye=dict(iris='#3a2210',iris2='#8a5a2c'),lip='#bd6c60',t={**TT,EY+'height2-incr':.75,EY+'bag-incr':.3,NH+'point-up':.25})
+add('trader',2,neck=1.04,wide=1.24,age=.72,muscle=.45,weight=.95,skin='#d99676',lines=.5,blush=1.05,hair=TH,brow=dict(col='#55301a',th=.6,len=1.25,long=1.35,ang=.02,arch=.6,y=1.24,lift=.24,wide=1.2),stubble=.2,stubcol='#6a4630',
+    eye=dict(iris='#35302a',iris2='#7f8a72'),lip='#b9685c',t={**TT,NH+'volume-incr':1.7,NH+'scale-vert-incr':.4,NH+'scale-depth-incr':1.2,NH+'scale-horiz-incr':.8,HD+'fat-incr':.8,EY+'bag-incr':.45,EY+'height2-incr':.8})
+add('trader',3,neck=1.04,wide=1.20,age=.60,muscle=.5,weight=.80,skin='#cf9270',lines=.3,blush=.8,hair=TH,brow=dict(col='#3d2113',th=.56,len=1.2,long=1.25,ang=.08,arch=.5,y=1.2,lift=.22,wide=1.15),stubble=.2,stubcol='#5a3a28',
+    eye=dict(iris='#30405a',iris2='#7d9cc0'),lip='#b0665a',t={**TT,NH+'scale-vert-incr':.5,NH+'curve-convex':.5,NH+'volume-incr':1.5,CK+'bones-incr':.3,EY+'height2-incr':.7})
 # ---------------- оборотень: полулюди (4, 5); волчьи головы 1–3 — в wolf.py
 WT={ER+'shape-pointed':1.5,ER+'scale-vert-incr':1.8,ER+'scale-incr':.7,ER+'wing-incr':.9,ER+'rot-backward':.4,ER+'trans-up':.8,NH+'width3-incr':.6,NH+'flaring-incr':.4,NH+'width1-incr':.6,NH+'width2-incr':.8,CK+'bones-incr':1.,CH+'width-incr':.5}
 add('werewolf',4,wide=1.16,muzzle=.11,open=.22,age=.60,muscle=1.,weight=.40,tan=1,skin='#6e5c52',lines=.2,blush=.03,dark=.45,grey=.35,nosecol='#141010',under='#35312e',coat=['#26272b','#5e5c5a','#b9b1a2','#75604c'],

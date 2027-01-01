@@ -6,7 +6,7 @@ import { HERO_CLASSES } from '../../shared/src/types';
 import { BUILDINGS } from '../../shared/src/data/town';
 import { TEMPLATE_BY_ID, computeStats, makeItem } from '../../shared/src/data/items';
 import type { HeroClass } from '../../shared/src/types';
-const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss' };
+const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
 
 const N = +(process.env.N ?? 6);
 let att = 0, total = 0, capT = 0;
@@ -18,7 +18,7 @@ for (let i = FROM; i < FROM + N; i++) {
   const g = new Game(900 + i * 17);
   const ps = [0, 1, 2].map((k) => {
     const p = g.addBot() as Player;
-    p.cls = HERO_CLASSES[(i + k * 3) % 7];
+    p.cls = HERO_CLASSES[(i + k * 3) % HERO_CLASSES.length];
     return p;
   });
   g.worldTime = +(process.env.WORLD ?? 300);

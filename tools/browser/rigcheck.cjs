@@ -18,18 +18,18 @@ const { chromium } = require('playwright');
     const mob = { moving: false, windup: false, stun: false, frozen: false, burn: false, slow: false, spawning: false, throwWind: false, hammerOut: false, skill: '', act: '' };
     const list = [];
     const step = (m, fn) => (i) => { m.root.position.z += 4 * DT; fn(i); };
-    for (const c of ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf'])
+    for (const c of ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'])
       for (const form of c === 'hunter' ? ['', 'demon'] : c === 'werewolf' ? ['', 'beast'] : [''])
         list.push([`герой ${c}${form && ' ' + form}`, () => { const m = new H.HeroModel(c); return [m, step(m, (i) => { if (i % 40 === 10) m.playAttack?.(); m.update(DT, { ...hero, speed: 1, ...(form ? { [form]: true } : {}) }); })]; }]);
     for (const k of ['slime', 'goblin', 'skeleton', 'orc', 'troll', 'ember', 'drake', 'spitter', 'dragon', 'direwolf', 'bandit', 'boar', 'ogre', 'treant', 'spider', 'spiderling', 'egg', 'necro', 'dawn', 'dusk'])
       list.push([`моб ${k}`, () => { const m = new M.MobModel(k); return [m, step(m, (i) => { if (i % 50 === 20) m.playAttack(); m.update(DT, { ...mob, moving: i % 50 < 30, windup: i % 50 > 40, skill: k === 'dragon' && i > 90 ? 'BLSR'[Math.floor(i / 20) % 4] : '' }); })]; }]);
-    for (const k of ['wolf', 'golem', 'totem', 'turret']) list.push([`помощник ${k}`, () => { const m = new N.MinionModel(k); return [m, step(m, (i) => { if (i % 50 === 20) m.playAttack(); m.update(DT, i % 50 < 40); })]; }]);
+    for (const k of ['wolf', 'golem', 'totem', 'turret', 'chest']) list.push([`помощник ${k}`, () => { const m = new N.MinionModel(k); return [m, step(m, (i) => { if (i % 50 === 20) m.playAttack(); m.update(DT, i % 50 < 40); })]; }]);
     for (const k of ['spearman', 'bowman', 'knight', 'catapult', 'tower', 'gate', 'treb']) for (const lvl of [1, 5]) list.push([`войско ${k} ${lvl}`, () => { const m = new U.UnitModel(k, 0xe0533d, lvl, 10, 10); return [m, (i) => { if (!m.fixed) m.root.position.z += 4 * DT; if (i % 50 === 20) m.playAttack(); m.aim(i / 30); m.update(DT, true, i < 60 ? 2 : 6); }]; }]);
     for (const k of ['hoe', 'water', 'chop']) for (const v of [0.2, 0.8]) list.push([`крестьянин ${k} ${v}`, () => { const m = new F.PeasantModel(k, v, [0, 0, 5, 5]); return [m, () => m.update(DT)]; }]);
     list.push(['курица', () => { const m = new F.ChickenModel(0, 0, 3, 0.4); return [m, () => m.update(DT)]; }]);
     list.push(['торговец', () => { const m = new U.MerchantModel(); return [m, () => m.update(DT)]; }]);
     list.push(['хозяин', () => { const m = new U.KeeperModel(); return [m, () => m.update(DT)]; }]);
-    for (const k of ['hound', 'livingbook', 'falcon', 'abyssaura', 'ancestors', 'bloodmoon', 'copperbot']) list.push([`спутник ${k}`, () => {
+    for (const k of ['hound', 'livingbook', 'falcon', 'abyssaura', 'ancestors', 'bloodmoon', 'copperbot', 'goldpig']) list.push([`спутник ${k}`, () => {
       if (!C.CompanionModel.has(k)) throw new Error('нет такого шаблона ' + k);
       const m = new C.CompanionModel(k); const root = m.root = m.group.parent ?? new m.group.constructor(); root.add(m.group);
       return [m, (i) => { root.position.z += 4 * DT; root.updateMatrixWorld(true); m.update(root, { dt: DT, speed: 1, dead: false, cast: (i % 40) / 30 }); }];

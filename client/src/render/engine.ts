@@ -71,7 +71,7 @@ class HeroView {
     this.model = new HeroModel(cls, false);
     this.model.dress(path, eq);
     this.bar = new HpBar(1.3, 0x5ad04a);
-    this.bar.group.position.y = cls === 'dwarf' ? 2.25 : 2.6;
+    this.bar.group.position.y = cls === 'dwarf' ? 2.25 : cls === 'trader' ? 2.75 : 2.6;
     this.model.root.add(this.bar.group);
   }
 }
@@ -543,10 +543,11 @@ export class Engine {
       const off = i - (list.length - 1) / 2;
       const meIdx = list.findIndex((x) => x.me);
       if (meIdx < 0 && list.length > 3) {
-        // Главное меню: все классы у костра в два ряда — передний из 4, задний из 3
+        // Главное меню: все классы у костра в два ряда, задний стоит в просветах переднего (по 4 в ряду — ряды сдвинуты навстречу)
         const front = i < 4;
         const j = front ? i : i - 4;
-        model.root.position.set(front ? (j - 1.5) * 2.05 : (j - 1) * 2.05, 0, front ? 3.0 : 1.2);
+        const even = list.length === 8 ? 0.5 : 0;
+        model.root.position.set((front ? j - 1.5 - even * 0.5 : j - 1 - even * 0.5) * 2.05, 0, front ? 3.0 : 1.2);
       } else if (meIdx >= 0) {
         // В лобби свой герой — в центре, союзники чуть позади
         const others = list.map((_, j) => j).filter((j) => j !== meIdx);
@@ -558,7 +559,7 @@ export class Engine {
       // На телефоне герои стоят за окнами лобби, а имена и так в списке
       if (l.name && this.viewW > 900) {
         label = nameSprite(playerName(l.name), l.me ? '#ffe14a' : '#ffffff');
-        label.position.y = l.cls === 'dwarf' ? 2.2 : 2.6;
+        label.position.y = l.cls === 'dwarf' ? 2.2 : l.cls === 'trader' ? 2.75 : 2.6;
         model.root.add(label);
       }
       this.stage.scene.add(model.root);
@@ -1271,7 +1272,7 @@ export class Engine {
         // Текстура подписи своя у каждой — освобождаем, иначе копятся каждую волну
         disposeLabel(v.label);
         v.label = nameSprite(playerName(p.n), isMe ? '#ffe14a' : '#ffffff');
-        v.label.position.y = p.c === 'dwarf' ? 2.95 : 3.3;
+        v.label.position.y = p.c === 'dwarf' ? 2.95 : p.c === 'trader' ? 3.45 : 3.3;
         v.model.root.add(v.label);
         v.labelKey = labelKey;
       }
@@ -1349,6 +1350,8 @@ export class Engine {
       v.track.push(tick, n.x, n.z);
       v.trot = n.r;
       if (n.hp < v.lastHp) v.model.pop();
+      // «Кусачий сундук» купца: у приманки прорезались зубы
+      if (n.k === 'chest' && v.model instanceof MinionModel && st.players.get(n.o)?.pk?.t_mimic) v.model.wake();
       v.lastHp = n.hp;
       v.info = n;
       const mine = n.o === this.myId;
@@ -1815,8 +1818,14 @@ export class Engine {
               const y = mv ? mv.model.height * (e.k === 'webshot' ? 0.45 : 0.8) : undefined;
               if (e.k === 'massacre' && pid) this.heroes.get(pid)?.model.playCast(0);
               const prey = e.k !== 'lash' && e.k !== 'rootgrip' ? undefined : this.preyOf(e);
-              powerFx(this.effects, e, { y, prey, follow: () => (pid && this.heroes.get(pid)?.info.al && this.heroes.get(pid)!.model.root.parent ? this.heroes.get(pid)!.model.root.position : null) });
-              if (this.arenaStage && /^(judge|bloodstorm|phoenix|dawnshot|riftend|wildhunt|grove|bloodmark|barrage|volcano)$/.test(e.k)) this.arenaStage.excitement = 1;
+              const show = () => powerFx(this.effects, e, { y, prey, follow: () => (pid && this.heroes.get(pid)?.info.al && this.heroes.get(pid)!.model.root.parent ? this.heroes.get(pid)!.model.root.position : null) });
+              const me = e.k === 'purse' && pid ? this.heroes.get(pid)?.model : undefined;
+              if (me) {
+                // Мах мошны виден в миг касания, как и сам удар
+                me.finisher(!!e.r);
+                this.effects.later(Math.max(0, me.contactIn() - 0.1), show);
+              } else show();
+              if (this.arenaStage && /^(judge|bloodstorm|phoenix|dawnshot|riftend|wildhunt|grove|bloodmark|barrage|volcano|goldrush|fair)$/.test(e.k)) this.arenaStage.excitement = 1;
             }
           }
           break;
@@ -1844,6 +1853,7 @@ export class Engine {
         }
         case 'summon':
           if (e.k === 'turret') this.effects.turretUp(e.x, e.z);
+          else if (e.k === 'chest') this.effects.chestDown(e.x, e.z);
           else this.effects.summon(e.x, e.z, e.k !== 'wolf');
           break;
         case 'ndie':

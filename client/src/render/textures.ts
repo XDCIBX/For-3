@@ -1457,6 +1457,56 @@ export function rugTex() {
 }
 
 /** Шлифованный металл: продольные риски и лёгкие пятна — клинки и латы оживают на свету. */
+/** Россыпь золотых монет (вал и гора магната, нутро сундука): монеты внахлёст, у каждой гурт, блик и знак. */
+export function coinsTex() {
+  return make('coins', 256, (g, s, r) => {
+    g.fillStyle = '#6a3a06';
+    g.fillRect(0, 0, s, s);
+    const one = (x: number, y: number, q: number, k: number, a: number) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(a);
+      g.scale(1, k);
+      g.fillStyle = 'rgba(50,22,0,.55)';
+      g.beginPath();
+      g.arc(1.5, 3.5, q * 1.06, 0, Math.PI * 2);
+      g.fill();
+      const l = r.range(0.84, 1);
+      const c = (x0: number, y0: number, z0: number) => `rgb(${(x0 * l) | 0},${(y0 * l) | 0},${(z0 * l) | 0})`;
+      const gr = g.createLinearGradient(-q, -q, q, q);
+      gr.addColorStop(0, c(255, 240, 160));
+      gr.addColorStop(0.45, c(255, 200, 56));
+      gr.addColorStop(1, c(206, 126, 16));
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(0, 0, q, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = q * 0.1;
+      g.strokeStyle = c(168, 96, 10);
+      g.beginPath();
+      g.arc(0, 0, q * 0.74, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeStyle = c(255, 246, 190);
+      g.beginPath();
+      g.arc(0, 0, q * 0.92, Math.PI * 0.9, Math.PI * 1.7);
+      g.stroke();
+      g.strokeStyle = c(168, 96, 10);
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(0, -q * 0.42);
+      g.lineTo(0, q * 0.42);
+      g.moveTo(-q * 0.42, -q * 0.24);
+      g.lineTo(q * 0.42, -q * 0.24);
+      g.stroke();
+      g.restore();
+    };
+    for (let i = 0; i < 210; i++) {
+      const [x, y, q, k, a] = [r.range(0, s), r.range(0, s), r.range(13, 18), r.range(0.72, 1), r.range(0, 6.28)];
+      // Рисунок повторяется без шва
+      for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) if (x + ox > -24 && x + ox < s + 24 && y + oy > -24 && y + oy < s + 24) one(x + ox, y + oy, q, k, a);
+    }
+  });
+}
 export function metalTex() {
   // Кованая полировка: мягкие пятна, частые короткие штрихи во все стороны, редкие длинные царапины
   return make('metal', 256, (g, s, r) => {

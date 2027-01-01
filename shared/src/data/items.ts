@@ -1,9 +1,9 @@
 import type { Equip, HeroClass, Item, Rarity, Slot, Stats } from '../types';
 import { applyTown, type Town } from './town';
-import { RARITIES, SLOTS } from '../types';
+import { HERO_CLASSES, RARITIES, SLOTS } from '../types';
 import { CLASSES, PERCENT_STATS } from './classes';
 import type { Rng } from '../rng';
-import { COMPANION_CHANCE, COMPANION_ROUND, MAX_ROUNDS, SELL_BACK, SHOP_SIZE } from '../constants';
+import { COMPANION_CHANCE, COMPANION_ROUND, MAX_ROUNDS, SELL_BACK, SHOP_SIZE, TRADER_SELL } from '../constants';
 
 export interface RarityDef {
   name: string;
@@ -49,7 +49,7 @@ export const SLOT_NAMES: Record<Slot, string> = {
   companion: 'Спутник',
 };
 
-export const ITEM_TEMPLATES: ItemTemplate[] = [
+const ALL_TEMPLATES: ItemTemplate[] = [
   // --- Оружие воина ---
   { id: 'sword', slot: 'weapon', cls: 'warrior', names: ['Тренировочный меч', 'Стальной меч', 'Рунный клинок', 'Клинок Рассвета', 'Меч Пылающего Утра'], stats: { damage: 11, crit: 0.03 } },
   { id: 'axe', slot: 'weapon', cls: 'warrior', names: ['Топор дровосека', 'Боевой топор', 'Секира Берсерка', 'Погибель Титанов', 'Секира Кровавой Луны'], stats: { damage: 14, lifesteal: 0.03 } },
@@ -93,6 +93,12 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'multigun', slot: 'weapon', cls: 'dwarf', names: ['Самодельная картечница', 'Трёхстволка', 'Паровая картечница', 'Златоствол', 'Рёв Преисподней'], stats: { damage: 10, attackSpeed: 0.05 } },
   { id: 'harpoon', slot: 'weapon', cls: 'dwarf', names: ['Рыбацкий гарпун', 'Гарпунная пушка', 'Гарпун Левиафана', 'Гарпун Морского Короля', 'Гарпун Кровавых Глубин'], stats: { damage: 12, lifesteal: 0.02 } },
 
+  { id: 'purse', slot: 'weapon', cls: 'trader', names: ['Тощий кошель', 'Тугой кошель', 'Кошель Менялы', 'Бездонная Мошна', 'Мошна Огненного Клада'], stats: { damage: 11, maxHp: 15 } },
+  { id: 'steelyard', slot: 'weapon', cls: 'trader', names: ['Ржавый безмен', 'Торговый безмен', 'Безмен Честной Меры', 'Весы Судьбы', 'Безмен Последнего Долга'], stats: { damage: 12, crit: 0.03 } },
+  { id: 'cane', slot: 'weapon', cls: 'trader', names: ['Дорожная палка', 'Трость с набалдашником', 'Трость Старшины', 'Жезл Торгового Дома', 'Трость Алого Рубина'], stats: { damage: 9, attackSpeed: 0.07 } },
+  { id: 'abacus', slot: 'weapon', cls: 'trader', names: ['Рассохшиеся счёты', 'Медные счёты', 'Счёты Хитреца', 'Счёты Казначея', 'Счёты Кровавой Пошлины'], stats: { damage: 10, cdr: 0.04 } },
+  { id: 'stamp', slot: 'weapon', cls: 'trader', names: ['Деревянный штемпель', 'Чугунное клеймо', 'Клеймо Гильдии', 'Королевское Клеймо', 'Клеймо Огненного Сургуча'], stats: { damage: 13, armor: 2 } },
+
   { id: 'helm', slot: 'helmet', cls: null, names: ['Кожаная шапка', 'Железный шлем', 'Шлем Стража', 'Корона Королей', 'Корона Пепельного Владыки'], stats: { maxHp: 25, armor: 3 } },
   { id: 'hood', slot: 'helmet', cls: null, names: ['Тряпичный капюшон', 'Капюшон следопыта', 'Капюшон Тени', 'Венец Мудрости', 'Капюшон Алой Тени'], stats: { crit: 0.03, cdr: 0.03 } },
   { id: 'greathelm', slot: 'helmet', cls: null, names: ['Ржавое ведро', 'Глухой шлем', 'Шлем Молчания', 'Лик Непобедимого', 'Шлем Багровой Крепости'], stats: { armor: 5, crit: 0.02 } },
@@ -129,7 +135,10 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'ancestors', slot: 'companion', cls: 'summoner', only: 'relic', priceK: 1.3, names: ['Духи Первых Предков'], stats: { maxHp: 18, damage: 3, cdr: 0.02 } },
   { id: 'bloodmoon', slot: 'companion', cls: 'werewolf', only: 'relic', priceK: 1.3, names: ['Малая Кровавая Луна'], stats: { damage: 4, attackSpeed: 0.035, lifesteal: 0.02 } },
   { id: 'copperbot', slot: 'companion', cls: 'dwarf', only: 'relic', priceK: 1.3, names: ['Медный Помощник Кузнеца'], stats: { damage: 3.8, armor: 2.4, attackSpeed: 0.03 } },
+  { id: 'goldpig', slot: 'companion', cls: 'trader', only: 'relic', priceK: 1.3, names: ['Золотая Свинка-Копилка'], stats: { damage: 3.6, maxHp: 11, regen: 0.35 } },
 ];
+/** Вещи тех героев, что есть в игре. */
+export const ITEM_TEMPLATES = ALL_TEMPLATES.filter((t) => !t.cls || HERO_CLASSES.includes(t.cls));
 
 /** Спутник каждого класса. */
 export const COMPANION_OF = Object.fromEntries(ITEM_TEMPLATES.filter((t) => t.slot === 'companion').map((t) => [t.cls, t])) as Record<HeroClass, ItemTemplate>;
@@ -249,7 +258,7 @@ export function computeStats(cls: HeroClass, equip: Equip, town?: Town): Stats {
   return s;
 }
 
-/** Цена возврата при замене. */
-export function sellValue(it: Item): number {
-  return Math.floor(it.price * SELL_BACK);
+/** Цена возврата при замене; купец выручает больше. */
+export function sellValue(it: Item, cls?: HeroClass): number {
+  return Math.floor(it.price * (cls === 'trader' ? TRADER_SELL : SELL_BACK));
 }

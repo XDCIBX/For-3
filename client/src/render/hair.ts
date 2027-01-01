@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hatFur } from './trader';
 import type { HeroClass } from '@game/shared';
 import { DETAIL } from './detail';
 import { tileU, type Tile } from './hairmat';
@@ -426,6 +427,8 @@ interface Fall {
   w?: number;
   /** Насколько длиннее сзади, чем у висков. */
   back?: number;
+  /** Концы завиваются наружу и вверх. */
+  flip?: number;
 }
 /** Волосы, свисающие из-под шляпы или шлема: виски и затылок. */
 function falling(G: Groom, o: Fall) {
@@ -443,6 +446,12 @@ function falling(G: Groom, o: Fall) {
       const st = 0.1 * G.g();
       const path = G.grow(r, v3(Math.sin(phi) * 0.3, -1, Math.cos(phi) * 0.3), len, (p, t, n, out) => out.set(n.x * 0.05 + st * n.z, -1, n.z * 0.05 - st * n.x), (t) => 0.004 + h * sm(0, 0.15, t), { hug: 0.5 });
       if (o.wave) wave(path, o.wave * len, 1.5 * len * 1.6, a * 4 + G.g() * 0.8);
+      if (o.flip) for (const [j, q] of path.p.entries()) {
+        const t = sm(0.55, 1, j / (path.p.length - 1)) * o.flip * (0.6 + 0.8 * ((i * 0.618) % 1));
+        q.x += path.n[j].x * t;
+        q.z += path.n[j].z * t;
+        q.y += t * 0.75 * t / o.flip;
+      }
       G.card(path, { w: (o.w ?? 1) * w * (0.8 + 0.4 * G.r()), tile, c: blend(o.c, o.c2, G.r() < (o.mix ?? 0.35) ? 0.5 + 0.5 * G.r() : 0.2 * G.r()), ao, root: 0.85, tip: 0.75, hang: hangs(0), bow: 0.35 });
     }
   });
@@ -649,6 +658,7 @@ const BROWN_UP = [pair('#6e5235', '#9d7c55'), pair('#7e6040', '#b08f66')] as con
 const GREY = [pair('#4b4852', '#8f8b96'), pair('#6e6a75', '#c2bec8')] as const;
 const RED = [pair('#5e220c', '#a84a1f'), pair('#7c3414', '#cf7236')] as const;
 const AUBURN = [pair('#451c0b', '#86401c'), pair('#642a11', '#b45e2b')] as const;
+const CHESTNUT = [pair('#45240f', '#7c4822'), pair('#563017', '#94592a')] as const;
 const COAL = [pair('#0b0807', '#1e1612'), pair('#120d0b', '#33261f')] as const;
 
 const curveY = (keys: [number, number][]) => (t: number) => {
@@ -815,6 +825,38 @@ const HAIR: Record<HeroClass, (G: Groom, s: HairStyle) => void> = {
     } else falling(G, { phi0: 1.4, y0: s === 'hat' ? 0.24 : 0.13, end: -0.6, c, c2, n: 40, h: s === 'hat' ? 0.026 : 0.018, wave: 0.03 });
     for (const sd of [-1, 1]) braid(G, [[sd * 0.33, -0.16, -0.12], [sd * 0.37, -0.34, -0.15], [sd * 0.4, -0.52, -0.14], [sd * 0.4, -0.7, -0.1]], 0.078, 4, { c, c2, taper: 0.62 });
   },
+  // Каштановые волны за ушами, концы завиваются наружу; виски зачёсаны назад, пышные бакенбарды
+  trader(G, s) {
+    const [c, c2] = CHESTNUT;
+    if (s === 'none') return;
+    if (s === 'bare') swept(G, { low: -0.12, c, c2, end: -0.27, n: 84, vol: 1.15, wave: 0.03, mix: 0.45, flyaway: 1.2 });
+    else {
+      falling(G, { phi0: 1.78, y0: s === 'hat' ? 0.24 : 0.12, end: -0.27, c, c2, n: 40, h: s === 'hat' ? 0.03 : 0.018, wave: 0.03, mix: 0.45, flip: 0.085 });
+      // Виски: от лба назад, над ухом
+      if (s === 'hat') for (const sd of [-1, 1])
+        for (let i = 0; i < G.n(20); i++) {
+          const q = G.r();
+          const r = G.skull.at(sd * lerp(0.98, 1.36, q), lerp(0.25, 0.13, G.r() * (0.4 + 0.6 * q)));
+          const n = G.skull.normal(r);
+          G.card(G.grow(r, v3(0, -0.5, -1).addScaledVector(n, 0.5), 0.15 + 0.08 * G.r(), (p, t, nn, out) => out.set(0, -0.5 - 0.7 * t, -1).addScaledVector(nn, 0.15), (t) => 0.004 + 0.022 * Math.sin(Math.PI * Math.min(1, t * 0.9))), { w: 0.055 + 0.03 * G.r(), tile: q < 0.7 ? 'lock' : 'wisp', c: blend(c, c2, G.r() < 0.4 ? 0.7 : 0.1), ao: 0.45, root: 0.6, tip: 0.45, bow: 0.4 });
+        }
+    }
+    // Бакенбарды: от виска вниз по щеке, к углу челюсти шире и пышнее; лежат на коже
+    for (const sd of [-1, 1]) G.step((G) => {
+      const n = G.n(190);
+      for (let i = 0; i < n; i++) {
+        // Сверху вниз: нижние ряды ложатся первыми
+        const q = 1 - (i + 0.8 * G.r()) / n;
+        const r = G.skull.at(sd * (lerp(1.36, 1.12, q) + lerp(0.045, 0.15, q) * G.g()), lerp(0.13, -0.21, q));
+        const nn0 = G.skull.normal(r);
+        G.card(G.grow(r, v3(-sd * 0.1, -1, 0.35).addScaledVector(nn0, 0.7), 0.05 + 0.035 * q + 0.02 * G.r(), (_p, t, nn, out) => out.set(-sd * 0.1, -1, 0.6 * t + 0.2).addScaledVector(nn, 0.1), (t) => 0.002 + (0.006 + 0.014 * q) * Math.sin(Math.PI * Math.min(1, t * 0.95)), { steps: 3 }), { w: 0.02 + 0.014 * G.r(), tile: 'wisp', c: blend(c, c2, G.r() * 0.8), ao: 0.2, root: 0.6, tip: 0.6, bow: 0.2 });
+      }
+    });
+    if (s === 'hat') {
+      furLine(G, hatFur(), SABLE);
+      G.step(plume);
+    }
+  },
 };
 
 const BEARD: Partial<Record<HeroClass, (G: Groom, s: BeardStyle) => void>> = {
@@ -849,6 +891,13 @@ const BEARD: Partial<Record<HeroClass, (G: Groom, s: BeardStyle) => void>> = {
   },
 };
 
+BEARD.trader = (G, s) => {
+  if (s !== 'full') return;
+  // Пышные усы торговца: расчёсаны в стороны, концы нафабрены и закручены вверх
+  const [c, c2] = CHESTNUT;
+  moustache(G, { flow: [[0.0, -0.185, 0.45], [0.09, -0.208, 0.462], [0.19, -0.238, 0.432], [0.285, -0.215, 0.385], [0.335, -0.145, 0.365], [0.318, -0.085, 0.375], [0.275, -0.085, 0.4]], c, c2, n: 46, w: 0.052, thick: 0.05, spread: 0.034, tip: 0.35, mix: 0.45 });
+};
+
 const made = new Map<string, THREE.BufferGeometry | null>();
 /**
  * Волосы и борода героя одной формой; null — ничего не видно. Форма общая у всех героев класса с этим видом; вершины остаются
@@ -874,10 +923,100 @@ export function hairGeo(cls: HeroClass, hair: HairStyle, face: BeardStyle): THRE
   });
 }
 
+// ============================================================ Меховая оторочка
+
+/** Соболь: тёмная подпушка, рыжеватая ость. */
+const SABLE: [Pair, Pair] = [pair('#3b2517', '#6a452a'), pair('#4a2f1c', '#8a5f3a')];
+export interface FurLine {
+  curve: THREE.Curve<V3>;
+  /** Куда валик смотрит наружу на доле q. */
+  out: (q: number) => V3;
+  r: number;
+  n: number;
+  /** Насколько далеко по валику вбок растёт мех (радианы от наружной стороны); сдвиг середины. */
+  span: number;
+  turn?: number;
+  len?: number;
+}
+/** Мех по валику: ворс лежит от середины в обе стороны и немного вдоль. */
+function furLine(G: Groom, lines: FurLine[], [c, c2]: [Pair, Pair]) {
+  const T = v3(), S = v3(), N = v3(), D = v3();
+  for (const [li, L] of lines.entries()) G.step((G) => {
+    const cnt = G.n(L.n);
+    for (let i = 0; i < cnt; i++) {
+      const q = clamp((i + 0.5 + G.g() * 0.7) / cnt, 0.001, 0.999);
+      const o = L.out(q).normalize();
+      const at = L.curve.getPointAt(q);
+      T.copy(L.curve.getTangentAt(q));
+      S.crossVectors(T, o).normalize();
+      const th = (((i * 0.618) % 1) * 2 - 1) * L.span;
+      const a = th + (L.turn ?? 0);
+      N.copy(o).multiplyScalar(Math.cos(a)).addScaledVector(S, Math.sin(a));
+      D.copy(S).multiplyScalar(Math.cos(a) * (Math.sign(th) * 0.55 + th * 0.25)).addScaledVector(o, -Math.sin(a) * Math.sign(th) * 0.55).addScaledVector(T, 0.5 * G.g() + 0.3 * (li % 2 ? -1 : 1)).addScaledVector(N, 0.5).normalize();
+      const len = L.r * (L.len ?? 1.5) * (i % 3 === 0 ? 1.25 : 0.95) * (0.8 + 0.4 * G.r());
+      const p = at.clone().addScaledVector(N, L.r * 0.82);
+      const P: V3[] = [], NN: V3[] = [];
+      const steps = G.k === 1 ? 2 : 3;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        P.push(p.clone().addScaledVector(D, len * t).addScaledVector(N, len * (0.35 * t - 0.5 * t * t)).add(v3(0, -0.14 * len * t * t, 0)));
+        NN.push(N.clone().addScaledVector(D, 0.35 * t).normalize());
+      }
+      const long = i % 3 === 0;
+      G.card({ p: P, n: NN }, { w: L.r * (long ? 0.9 : 1.25) * (0.8 + 0.4 * G.r()), tile: long ? 'wisp' : 'lock', v: [long ? 0.1 : 0.42, 0.985], c: blend(c, c2, G.r() ** 1.5), ao: 0.42, root: 0.9, tip: 0.85, bow: 0.3 });
+    }
+  });
+}
+/** Страусовое перо шапки: стержень дугой назад, по бокам — пушистые бородки; качается вместе с волосами. */
+function plume(G: Groom) {
+  const spine = new THREE.CatmullRomCurve3([[0.3, 0.33, 0.4], [0.37, 0.5, 0.36], [0.4, 0.66, 0.2], [0.35, 0.74, -0.04], [0.25, 0.7, -0.28], [0.15, 0.57, -0.46], [0.11, 0.45, -0.52]].map(([x, y, z]) => v3(x, y, z)));
+  const teal: Pair = pair('#0f4f52', '#2aa39a'), lit: Pair = pair('#1c6f6c', '#7fd6c4');
+  const cream: Pair = pair('#8a6a2c', '#f2dfa6');
+  const T = v3(), up = v3();
+  const n = G.n(290);
+  const V_UP = v3();
+  for (let i = 0; i < n; i++) {
+    const q = 0.03 + 0.97 * ((i + 0.5 * G.r()) / n);
+    const at = spine.getPointAt(q);
+    T.copy(spine.getTangentAt(q));
+    // Плоскость пера слегка закручена: снаружи видна лицевая сторона
+    up.set(0.55, 0.8, 0.15).addScaledVector(T, -up.set(0.55, 0.8, 0.15).dot(T)).normalize();
+    const S = v3().crossVectors(T, up).normalize();
+    const sd = i % 2 ? 1 : -1;
+    // Бородки расходятся пучком, а не в одной плоскости: сбоку перо остаётся пушистым, а не ниткой
+    const fan = i % 3 === 0 ? 0 : (i % 3 === 1 ? 1 : -1) * (0.55 + 0.5 * G.r());
+    S.multiplyScalar(Math.cos(fan)).addScaledVector(up, sd * Math.sin(fan)).normalize();
+    up.crossVectors(S, T).multiplyScalar(up.dot(V_UP.crossVectors(S, T)) < 0 ? -1 : 1).normalize();
+    const wide = Math.sin(Math.PI * clamp(0.1 + q * 0.86, 0, 1)) ** 0.55;
+    const len = (0.19 + 0.05 * G.g()) * wide + 0.03;
+    const lean = 0.35 + 0.75 * q + 0.15 * G.g();
+    const P: V3[] = [], N: V3[] = [];
+    const K = G.k === 1 ? 3 : 5;
+    for (let k = 0; k <= K; k++) {
+      const t = k / K;
+      P.push(at.clone().addScaledVector(S, sd * len * (t - 0.28 * t * t)).addScaledVector(T, len * lean * t * (0.5 + 0.5 * t)).addScaledVector(up, len * (0.3 * Math.sin(Math.PI * t * 0.7) - 0.45 * t * t) + 0.012 * G.g() * t));
+      N.push(up.clone().addScaledVector(S, sd * 0.5 * t).normalize());
+    }
+    const tipK = sm(0.7, 1, q);
+    G.card({ p: P, n: N }, { w: 0.05 + 0.03 * G.r(), tile: i % 3 ? 'lock' : 'wisp', v: [0.2, 0.985], c: tipK > G.r() ? cream : blend(teal, lit, G.r()), ao: 0.35, root: 0.5, tip: 0.8, bow: 0.25, hang: () => 0.25 + 0.9 * q });
+  }
+  const A = v3(), Bv = v3();
+  G.rope((t) => { const q = t * 0.97; T.copy(spine.getTangentAt(q)); A.set(0.55, 0.8, 0.15).addScaledVector(T, -A.set(0.55, 0.8, 0.15).dot(T)).normalize(); Bv.crossVectors(T, A); const r = lerp(0.011, 0.003, t); return { c: spine.getPointAt(q), a: A.clone(), b: Bv.clone(), ra: r, rb: r }; }, 16, 1.1, { c: pair('#c9a865', '#efe0b0'), ring: 5, hang: () => 0.6 });
+}
+/** Меховая деталь одежды своей формой (материал — hairMat). */
+export function furTrim(key: string, lines: () => FurLine[], col?: [[string, string], [string, string]]): THREE.BufferGeometry {
+  return memo(made, `fur|${key}|${DETAIL.level}`, () => {
+    const G = new Groom(null as never, 31, `fur|${key}|${DETAIL.level}`);
+    furLine(G, lines(), col ? [pair(...col[0]), pair(...col[1])] : SABLE);
+    for (const k of pieces.keys()) if (k.startsWith(`fur|${key}`)) pieces.delete(k);
+    return G.done();
+  })!;
+}
+
 /** Что видно из волос героя под этим головным убором (вид вещи и ранг редкости; null — свой убор). */
 export function hairStyle(cls: HeroClass, helm: string | null, rank: number): [HairStyle, BeardStyle] {
   const face: BeardStyle = helm === 'greathelm' ? (cls === 'mage' || cls === 'dwarf' ? 'low' : 'none') : 'full';
-  const own: Record<HeroClass, HairStyle> = { warrior: 'none', mage: 'hat', archer: 'fringe', hunter: 'bare', summoner: 'fringe', werewolf: 'bare', dwarf: 'hat' };
+  const own: Record<HeroClass, HairStyle> = { warrior: 'none', mage: 'hat', archer: 'fringe', hunter: 'bare', summoner: 'fringe', werewolf: 'bare', dwarf: 'hat', trader: 'hat' };
   if (!helm) return [own[cls], face];
   if (helm === 'circlet') return ['bare', face];
   if (helm === 'hornhelm' || (helm === 'helm' && (rank >= 3 || rank === 0))) return ['under', face];

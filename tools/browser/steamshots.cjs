@@ -54,7 +54,7 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     const A = window.__app;
     const g = A.conn.room.game;
     // Сначала освобождаем нужные классы: себе — временный, ботам — их, затем себе нужный
-    const spare = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf'].filter((c) => !cls.includes(c));
+    const spare = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'].filter((c) => !cls.includes(c));
     A.conn.send({ t: 'pick', cls: spare[0] });
     const bots = [...g.players.values()].filter((q) => q.bot);
     bots.forEach((b, i) => A.conn.send({ t: 'botcls', id: b.id, cls: spare[i + 1] }));

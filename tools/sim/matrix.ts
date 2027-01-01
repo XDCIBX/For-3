@@ -25,7 +25,7 @@ for (let gi = FROM; gi < FROM + N; gi++) {
   const g = new Game(9000 + gi * 13);
   const diff = DIFFICULTIES[gi % 3];
   g.difficulty = diff;
-  const ps = [0, 1, 2].map((k) => { const p = g.addBot() as Player; p.cls = HERO_CLASSES[(gi * 3 + k * (1 + (gi >> 3) % 3)) % 7] as HeroClass; return p; });
+  const ps = [0, 1, 2].map((k) => { const p = g.addBot() as Player; p.cls = HERO_CLASSES[(gi * 3 + k * (1 + (gi >> 3) % 3)) % HERO_CLASSES.length] as HeroClass; return p; });
   if (ENDGAME) g.testEndgame = true;
   else g.startRound = STARTS[gi % STARTS.length];
   const rar = RARITIES[(gi >> 1) % RARITIES.length];

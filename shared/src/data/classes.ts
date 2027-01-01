@@ -142,6 +142,22 @@ export const CLASSES: Record<HeroClass, ClassDef> = {
       { id: 'quake', name: 'Землетрясение', desc: 'Удар о землю: волна ранит и оглушает всех врагов вокруг.', cd: 14, aim: 'self', range: 0, radius: 5 },
     ],
   },
+  trader: {
+    id: 'trader',
+    name: 'Купец',
+    title: 'Мастер выгодных сделок',
+    desc: 'Добродушный толстяк с тяжёлой мошной. Расталкивает врагов пузом, дурачит их сундуком-приманкой и роняет на головы пудовые гири.',
+    color: '#d8497c',
+    passive: { name: 'Деловая хватка', desc: 'Берёт с мобов на 15% больше золота, а за старую вещь при замене выручает 55% цены вместо 40%.' },
+    base: { maxHp: 295, damage: 21, armor: 14, speed: 5.0, attackSpeed: 1, crit: 0.05, cdr: 0, regen: 2.2, lifesteal: 0, skillPower: 20 },
+    difficulty: 1,
+    skills: [
+      { id: 'purse', name: 'Звонкая мошна', desc: 'Тяжёлый удар по всем перед купцом. Каждый третий рассыпает веером монеты — они бьют и дальних.', cd: 0.65, aim: 'dir', range: 2.8 },
+      { id: 'belly', name: 'Пузом вперёд', desc: 'Разбегается и сбивает врагов животом: они отлетают и вязнут.', cd: 6, aim: 'dir', range: 6.5 },
+      { id: 'chest', name: 'Сундук-приманка', desc: 'Ставит сундук с сокровищами: враги бросаются к нему, а он лопается и бьёт всех вокруг.', cd: 11, aim: 'point', range: 8, radius: 3.2 },
+      { id: 'weight', name: 'Пудовая гиря', desc: 'С неба падает огромная гиря: тяжёлый урон и оглушение.', cd: 14, aim: 'point', range: 9, radius: 3.4 },
+    ],
+  },
 };
 
 export const STAT_LABELS: Record<keyof Stats, string> = {

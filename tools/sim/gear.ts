@@ -8,7 +8,7 @@ const acc: Record<string, Record<string, number[]>> = {};
 const items: Record<string, Record<string, number>> = {};
 let seed = 5000;
 const combos: HeroClass[][] = [];
-for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) for (let k = j + 1; k < 7; k++) combos.push([HERO_CLASSES[i], HERO_CLASSES[j], HERO_CLASSES[k]]);
+for (let i = 0; i < HERO_CLASSES.length; i++) for (let j = i + 1; j < HERO_CLASSES.length; j++) for (let k = j + 1; k < HERO_CLASSES.length; k++) combos.push([HERO_CLASSES[i], HERO_CLASSES[j], HERO_CLASSES[k]]);
 for (const combo of combos) for (let rep = 0; rep < N; rep++) {
   const g = new Game(seed++);
   for (const c of combo) { const p = g.addBot() as Player; p.cls = c; p.stats = computeStats(c, p.equip); p.hp = p.stats.maxHp; }

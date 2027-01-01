@@ -53,13 +53,14 @@ const FLIGHT: Record<string, [number, number]> = {
   'archer:0': [27, 0], 'archer:1': [25, 0], 'archer:3': [0, 0.5],
   'hunter:2': [20, 0], 'summoner:0': [17, 0], 'summoner:3': [0, 0.3],
   'dwarf:0': [24, 0], 'dwarf:1': [0, 0.8],
+  'trader:1': [21, 0], 'trader:3': [0, 0.75],
   paladin: [0, 0.8], frost: [0, 0.8], pyro: [14, 0], hawkeye: [62, 0.6], tempest: [0, 0.8], voidlord: [0, 0.6],
-  wildcaller: [15, 0.1], grove: [0, 0.5], gunner: [0, 0.9], mountain: [0, 0.5],
+  wildcaller: [15, 0.1], grove: [0, 0.5], gunner: [0, 0.9], mountain: [0, 0.5], magnate: [12, 0.1], fairmaster: [0, 0.6],
 };
 
 /** Чужие удары по земле, из которых соперник в дуэли старается выйти: сперва те, что вот-вот ударят. */
 const DODGE: Record<string, number> = {
-  meteor: 1.7, bomb: 1.7, judge: 1.7, rocketfall: 1.3, lavaball: 1.3, minimeteor: 1.3,
+  meteor: 1.7, weight: 1.7, weightlet: 1.3, bomb: 1.7, judge: 1.7, rocketfall: 1.3, lavaball: 1.3, minimeteor: 1.3,
   boulder: 1.6, rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9, duskfire: 0.9,
 };
 function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
@@ -220,7 +221,7 @@ export function updateBot(g: Game, p: Player, dt: number) {
     return;
   }
 
-  const melee = p.cls === 'warrior' || p.cls === 'hunter' || p.cls === 'werewolf';
+  const melee = p.cls === 'warrior' || p.cls === 'hunter' || p.cls === 'werewolf' || p.cls === 'trader';
   const desired = melee ? 1.4 : p.cls === 'dwarf' ? 5 : p.cls === 'mage' || p.cls === 'summoner' ? 7.5 : 9;
   // Осада: своя тактика — цель и место в бою выбирает она
   const plan = g.phase === 'siege' ? siegePlan(g, p, melee, desired + 2) : null;
@@ -405,6 +406,15 @@ export function updateBot(g: Game, p: Player, dt: number) {
       else if (ready(2) && !turret && dist < 12) cast(2, aim(0.05), Math.min(dist, 4));
       else if (ready(1) && dist < sk[1].range && (near(9) >= 2 || target.kind === 'p')) cast(1, aim(0.05), dist);
       else if (ready(0) && dist < sk[0].range) cast(0);
+      break;
+    }
+    case 'trader': {
+      const chest = [...g.minions.values()].some((n) => n.owner === p.id && n.kind === 'chest');
+      const foeNear = target.kind === 'p';
+      if (ready(3) && dist < sk[3].range && (near(8) >= 3 || foeNear)) cast(3, aim(0.05), dist);
+      else if (ready(2) && !chest && dist < 8 && (near(8) >= 3 || (foeNear && dist < 5))) cast(2, aim(0.05), Math.min(dist, 5));
+      else if (ready(1) && ((dist > 3 && dist < 7) || (press('t_barrel', 't_pie') && near(3) >= (foeNear ? 1 : 2)) || near(3) >= 4)) cast(1);
+      else if (ready(0) && dist - target.rad < sk[0].range) cast(0);
       break;
     }
     case 'summoner': {

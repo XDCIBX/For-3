@@ -1,6 +1,6 @@
 // Подбор WAVE_POWER и WAVE_GROW (shared/src/data/balance.ts): чтобы в отряде из трёх разных классов каждый забирал
 // около трети убийств — в полных играх и в полном эпике/легендарках. Запуск из shared/:
-//   IT=4 WRITE=1 npx tsx ../tools/sim/pve-tune.ts
+//   IT=4 WRITE=1 npx tsx ../tools/sim/pve-tune.ts          ONLY=trader — править только этот класс, остальных не трогать
 import { readFileSync, writeFileSync } from 'node:fs';
 import { WAVE_GROW, WAVE_POWER } from '../../shared/src/data/balance';
 import { RARITY } from '../../shared/src/data/items';
@@ -18,11 +18,13 @@ async function main() {
   const REPS = +(process.env.REPS ?? 2);
   const FULL = +(process.env.FULL ?? 1);
   const STEP = +(process.env.STEP ?? 1);
+  const TUNED = HERO_CLASSES.filter((c) => !process.env.ONLY || c === process.env.ONLY);
+  const TR = TRIOS.filter((t) => !process.env.ONLY || t.includes(process.env.ONLY as HeroClass));
   for (const s of [...HERO_CLASSES, ...PATH_IDS]) WAVE_POWER[s] ??= 1;
   for (const c of HERO_CLASSES) WAVE_GROW[c] ??= 0;
   for (let it = 0; it <= IT; it++) {
-    const sets: Job[] = CELLS.flatMap(([round, rarity], ci) => TRIOS.flatMap((trio, i) => Array.from({ length: REPS }, (_, n) => ({ trio, round, rarity, seed: 1e6 * (it + 1) + ci * 1e4 + i * 50 + n }))));
-    const full: Job[] = TRIOS.flatMap((trio, i) => Array.from({ length: FULL }, (_, n) => ({ full: true, trio, round: 1, rarity: 'common' as Rarity, seed: 3e7 * (it + 1) + i * 50 + n })));
+    const sets: Job[] = CELLS.flatMap(([round, rarity], ci) => TR.flatMap((trio, i) => Array.from({ length: REPS }, (_, n) => ({ trio, round, rarity, seed: 1e6 * (it + 1) + ci * 1e4 + i * 50 + n }))));
+    const full: Job[] = TR.flatMap((trio, i) => Array.from({ length: FULL }, (_, n) => ({ full: true, trio, round: 1, rarity: 'common' as Rarity, seed: 3e7 * (it + 1) + i * 50 + n })));
     const res = await runPve<never>([...full, ...sets]);
     // Точки: класс (или путь), сила вещей, логарифм доли, вес
     const pts: { c: HeroClass; s: string; x: number; y: number; n: number; k: number }[] = [];
@@ -36,7 +38,7 @@ async function main() {
     const line: string[] = [];
     const lg = (v: number) => Math.log(clamp(v, 0.1, 0.8) * 3);
     const step = STEP / (1 + it * 0.35);
-    for (const c of HERO_CLASSES) {
+    for (const c of TUNED) {
       const lo = (mean((p) => p.c === c && p.x < 5 && p.k === 0) * 2 + mean((p) => p.c === c && p.x < 6 && p.k === 1)) / 3;
       const hi = (mean((p) => p.c === c && p.x >= 5 && p.k === 0) + mean((p) => p.c === c && p.x >= 6 && p.k === 1)) / 2;
       const sets1 = mean((p) => p.c === c && p.k === 1 && p.x > 6);

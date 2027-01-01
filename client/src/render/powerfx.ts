@@ -5,6 +5,7 @@ import { G, toon } from './toon';
 import { axeHead, runeLine, tube } from './forge';
 import { shadeGeo } from './spectral';
 import { skySword } from './powers';
+import { traderFx } from './traderfx';
 import { eruption, grip, lash, type Prey } from './grove';
 import type { PShape } from './particles';
 import { SHAPE, flow, type FlowMesh, type PalId } from './flow';
@@ -604,6 +605,7 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
   const rot = e.rot ?? 0;
   const y0 = ctx.y ?? 1.2;
   const from = new THREE.Vector3(e.fx ?? x, y0, e.fz ?? z);
+  if (traderFx(E, e, ctx.follow)) return true;
   switch (e.k) {
     // ------------------------------------------------ карточки
     case 'zap':
@@ -1116,6 +1118,9 @@ export const POWER_HIT: Record<string, [number, number, number, PalId]> = {
   gbolt: [0x7affc0, 0x0fa868, 1.7, 'spirit'],
   skull: [0x9affd0, 0x0fa868, 2.2, 'spirit'],
   crescent: [0xc8b0ff, 0x6a4af0, 2.2, 'arcane'],
+  coin: [0xffd860, 0xffb020, 1.2, 'coin'],
+  barrel: [0xf0d8a8, 0xa87040, 1.6, 'dust'],
+  goldwave: [0xffd860, 0xffb020, 2.2, 'coin'],
 };
 export function powerHit(E: Effects, x: number, z: number, k: string): boolean {
   const c = POWER_HIT[k];

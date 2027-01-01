@@ -97,7 +97,26 @@ export function limb(rTop: number, rBot: number, len: number, bulge = 0.12, n = 
 
 /** Торс: таз, талия, грудная клетка, покатые плечи; спина плоская, грудь вперёд. */
 /** Профиль торса (радиус, высота) — общий для формы и для деталей, ложащихся на грудь. */
+/** stout ≥ 2 — «груша» (купец): узкие плечи, большой круглый живот, нависающий над поясом. */
+const PEAR = 2;
 function torsoProfile(stout: number): [number, number][] {
+  if (stout >= PEAR)
+    return [
+      [0.0, -0.2],
+      [0.2, -0.185],
+      [0.322, -0.12],
+      [0.395, -0.03],
+      [0.434, 0.07],
+      [0.449, 0.17],
+      [0.438, 0.26],
+      [0.376, 0.35],
+      [0.322, 0.44],
+      [0.268, 0.53],
+      [0.234, 0.61],
+      [0.2, 0.69],
+      [0.135, 0.765],
+      [0.0, 0.785],
+    ];
   return [
     [0.0, -0.16],
     [0.17, -0.14],
@@ -122,7 +141,10 @@ function dense(p: [number, number][]): [number, number][] {
 }
 
 /** Насколько корпус шире круга: плечи шире груди, грудь шире талии. */
-const wideAt = (y: number) => 1.05 + 0.1 * Math.exp(-(((y - 0.63) / 0.1) ** 2));
+const wideAt = (y: number, stout = 0) => (stout >= PEAR ? 1.02 + 0.07 * Math.exp(-(((y - 0.62) / 0.09) ** 2)) : 1.05 + 0.1 * Math.exp(-(((y - 0.63) / 0.1) ** 2)));
+/** Глубина корпуса к ширине и насколько живот выдаётся вперёд. */
+const deepAt = (stout: number) => (stout >= PEAR ? 0.86 : 0.74);
+const bellyAt = (y: number, stout: number) => (stout >= PEAR ? 0.105 * Math.exp(-(((y - 0.17) / 0.2) ** 2)) : 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout);
 /** Грудные мышцы: плотный валик с чёткой нижней границей и ложбинкой посередине. */
 const chestAt = (x: number, y: number) => 0.043 * Math.exp(-(((y - 0.53) / (y < 0.53 ? 0.085 : 0.14)) ** 2)) * Math.exp(-(((Math.abs(x) - 0.13) / 0.115) ** 2));
 /** Спина: лопатки и ложбинка вдоль позвоночника (отрицательное — наружу). */
@@ -140,10 +162,10 @@ export function torsoFrontZ(x: number, y: number, w = 1, d = 1, stout = 0): numb
       break;
     }
   }
-  const xr = x / w / wideAt(y);
+  const xr = x / w / wideAt(y, stout);
   const sn = Math.min(1, Math.abs(xr) / Math.max(1e-4, r));
-  let z = r * Math.sqrt(1 - sn * sn) * 0.74;
-  z += chestAt(xr, y) + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
+  let z = r * Math.sqrt(1 - sn * sn) * deepAt(stout);
+  z += (stout >= PEAR ? 0.5 : 1) * chestAt(xr, y) + bellyAt(y, stout) * (stout >= PEAR ? 1 - sn * sn : 1);
   return z * d;
 }
 
@@ -159,9 +181,9 @@ export function torsoBackZ(x: number, y: number, w = 1, d = 1, stout = 0): numbe
       break;
     }
   }
-  const xr = x / w / wideAt(y);
+  const xr = x / w / wideAt(y, stout);
   const sn = Math.min(1, Math.abs(xr) / Math.max(1e-4, r));
-  let z = -r * Math.sqrt(1 - sn * sn) * 0.74 * 0.92;
+  let z = -r * Math.sqrt(1 - sn * sn) * deepAt(stout) * 0.92;
   z += backAt(xr, y);
   return z * d;
 }
@@ -181,16 +203,17 @@ export function torsoShape(w = 1, d = 1, stout = 0, cloth = 0): THREE.BufferGeom
     for (let i = 0; i < p.count; i++) {
       let x = p.getX(i);
       const y = p.getY(i);
-      let z = p.getZ(i) * 0.74;
+      let z = p.getZ(i) * deepAt(stout);
       // Грудные мышцы и лопатки
       if (z > 0) {
-        z += chestAt(x, y) + 0.02 * Math.exp(-(((y - 0.2) / 0.12) ** 2)) * stout;
+        const bare = Math.hypot(p.getX(i), p.getZ(i));
+        z += (stout >= PEAR ? 0.5 : 1) * chestAt(x, y) + bellyAt(y, stout) * (stout >= PEAR ? (p.getZ(i) / (bare || 1)) ** 2 : 1);
       } else {
         z *= 0.92;
         z += backAt(x, y);
       }
       // Плечи шире груди
-      x *= wideAt(y);
+      x *= wideAt(y, stout);
       if (cloth && DETAIL.level >= 2) {
         const a = Math.atan2(x, z);
         const r = Math.hypot(x, z);

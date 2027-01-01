@@ -43,7 +43,7 @@ if (mode === 'real' || mode === 'both') {
   const N = +(process.env.N ?? 2);
   const t = blank();
   const combos: HeroClass[][] = [];
-  for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) for (let k = j + 1; k < 7; k++) combos.push([HERO_CLASSES[i], HERO_CLASSES[j], HERO_CLASSES[k]]);
+  for (let i = 0; i < HERO_CLASSES.length; i++) for (let j = i + 1; j < HERO_CLASSES.length; j++) for (let k = j + 1; k < HERO_CLASSES.length; k++) combos.push([HERO_CLASSES[i], HERO_CLASSES[j], HERO_CLASSES[k]]);
   let seed = 5000, games = 0, reached24 = 0;
   for (const combo of combos)
     for (let rep = 0; rep < N; rep++) {
@@ -76,7 +76,7 @@ if (mode === 'eq' || mode === 'both') {
   const REPS = +(process.env.REPS ?? 12);
   const t = blank();
   // Одинаковый комплект брони у всех (оружие — своего класса): видно силу класса, а не выбор вещей
-  const weapon: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss' };
+  const weapon: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
   // Три типичных комплекта (у обоих в дуэли — один и тот же): танк, боец, заклинатель
   const BUILDS = [
     ['helm', 'plate', 'greaves', 'talisman', 'band'],
@@ -86,8 +86,8 @@ if (mode === 'eq' || mode === 'both') {
   const rarity: Record<number, string> = { 5: 'common', 10: 'rare', 15: 'epic', 20: 'legendary', 24: 'relic' };
   let seed = 90000;
   for (const round of ROUNDS)
-    for (let i = 0; i < 7; i++)
-      for (let j = i + 1; j < 7; j++)
+    for (let i = 0; i < HERO_CLASSES.length; i++)
+      for (let j = i + 1; j < HERO_CLASSES.length; j++)
         for (let rep = 0; rep < REPS; rep++) {
           const A = HERO_CLASSES[i], B = HERO_CLASSES[j];
           const g = new Game(seed++);

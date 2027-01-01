@@ -1,6 +1,6 @@
 // node saves.cjs [папка для снимков] [язык] [ширина] [высота] — сохранения в настоящей игре: волна → автосохранение → своё
 // сохранение на паузе → выход → перезагрузка страницы → «Продолжить» → то же место; поражение → «Переиграть волну».
-// Нужен vite на 5173. Части по ~50 с: PART=1 — место в бою, PART=2 — автосохранение после волны, PART=3 — поражение и порча данных; без PART — всё подряд.
+// CLS=trader — за кого играть. Нужен vite на 5173. Части по ~50 с: PART=1 — место в бою, PART=2 — автосохранение после волны, PART=3 — поражение и порча данных; без PART — всё подряд.
 const { chromium } = require('playwright');
 (async () => {
   const [out = '/tmp', lang = 'ru', W = 844, H = 390] = process.argv.slice(2);
@@ -23,7 +23,7 @@ const { chromium } = require('playwright');
   if (!part || part === 1) {
     await open('?round=6');
     check(!(await p.$('#resume')), 'без сохранений кнопки «Продолжить» нет');
-    await start('dwarf');
+    await start(process.env.CLS ?? 'dwarf');
     await p.waitForFunction(() => { const g = window.__app.conn.room.game; return g.phase === 'battle' && g.mobs.size >= 4; });
     await game((g) => { [...g.players.values()].find((x) => !x.bot).gold = 777; });
     await p.keyboard.press('KeyP');

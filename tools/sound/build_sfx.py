@@ -247,6 +247,24 @@ def dwarf_hit(i):
     return mix((lp(rec(MS + 'Conga/Tumba_HitN_v2*', 0.84 + 0.05 * i, 0.32, i), 900), 0.8), (lp(rec(MS + 'Darbuka/Darbuka_3_hit_vl1*', 0.78 + 0.05 * i, 0.2, i), 1700), 0.55), (lp(air(0.12, [(0, 900), (1, 300)], 0.7, i), 1500) * dec(0.12, 0.035), 0.5), (lp(rec(IS + 'Anvil/Anvil_Hit2_v1*', 0.62 + 0.05 * i, 0.35), 4200) * dec(0.35, 0.08), 0.16, 0.012))
 
 
+def purse_hit(i):
+    # Купец: тугой кожаный мешок — «бумф», и внутри глухо пересыпаются монеты
+    y = [(lp(rec(IS + 'Cajon/Cajon_hit1_mp*', 0.8 + 0.05 * i, 0.3, i), 1100), 0.85), (lp(rec(MS + 'Conga/Tumba_HitN_v2*', 0.7 + 0.04 * i, 0.3, i), 700) * dec(0.3, 0.08), 0.6), (lp(rec(IS + 'Shaker, Small/Mid_ShakerLowFaster_Down*', 0.62 + 0.04 * i, 0.18), 2600), 0.2, 0.012)]
+    rnd = np.random.default_rng(70 + i)
+    for k in range(5):
+        f = 1120 * 2 ** (rnd.integers(0, 9) / 12)
+        y.append((lp(ring([f, f * 1.53, f * 2.37], [0.07, 0.04, 0.02], [1, 0.45, 0.15], 0.22, i * 9 + k), 4200), rnd.uniform(0.1, 0.19), 0.016 + 0.021 * k + rnd.uniform(0, 0.012)))
+    return mix(*y)
+
+
+def belly_bump(i):
+    # Удар животом: упругий надутый бурдюк
+    t = t_(0.34)
+    f = 92 + 10 * i + 46 * np.exp(-t / 0.05) + 9 * np.sin(2 * np.pi * 13 * t) * np.exp(-t / 0.12)
+    y = np.sin(2 * np.pi * np.cumsum(f) / SR) * dec(0.34, 0.1, 0.006)
+    return mix((np.tanh(y * 1.8), 0.55), (lp(rec(DID + 'Didgeridoo1_Tap1*', 0.72 + 0.06 * i, 0.24), 800), 0.5), (lp(rec(IS + 'Cajon/Cajon_hit1_mp*', 0.68 + 0.05 * i, 0.26, i), 900), 0.7))
+
+
 def soft_steel(i):
     return steel(i, 0.35)
 
@@ -532,6 +550,28 @@ def purse(_):
     return mix(*y, (lp(rec(IS + 'Shaker, Small/Mid_ShakerLowFaster_Down*', 0.7, 0.2), 3000), 0.3))
 
 
+def coins(i):
+    # Осыпь монет: горсть, что раскатывается и стихает
+    rnd = np.random.default_rng(90 + i)
+    y = [(lp(rec(IS + 'Shaker, Small/Mid_ShakerLowFaster_Down*', 0.6 + 0.08 * i, 0.3), 2800), 0.3)]
+    for k in range(26):
+        t = 0.72 * (k / 26) ** 1.35 + rnd.uniform(0, 0.02)
+        f = 1046 * 2 ** (rnd.choice([0, 2, 4, 7, 9, 12, 14]) / 12)
+        a = (0.85 - 0.6 * k / 26) * rnd.uniform(0.35, 0.75)
+        y.append((lp(ring([f, f * 1.51, f * 2.34], [0.1, 0.05, 0.025], [1, 0.45, 0.14], 0.3, 40 * i + k), 5600), a * 0.4, t))
+    return mix(*y)
+
+
+def iron(_):
+    # Пудовая гиря: глухой чугун и долгий низкий звон
+    return mix((lp(rec(IS + 'Anvil/Anvil_Hit2_v1*', 0.34, 0.9), 2300) * dec(0.9, 0.24), 0.5), (ring([147, 221, 352, 523], [0.42, 0.3, 0.16, 0.08], [1, 0.55, 0.3, 0.12], 0.9, 3), 0.42), (lp(rec(FD + 'HDrumL_Hit_v2*', 0.7, 0.5), 500) * dec(0.5, 0.16), 1.0), (drop(120, 46, 0.4, 0.12), 0.7))
+
+
+def firework(i):
+    # Хлопушка: тёплый хлопок и тающая искристая россыпь
+    return mix((lp(rec(MS + 'Bongos/BongoL_HitMuted2_v1*', 0.62 + 0.08 * i, 0.2, i), 1100), 0.8), (lp(air(0.2, [(0, 1100), (0.3, 600), (1, 260)], 0.7, i), 1900) * dec(0.2, 0.045), 0.8), (crackle(0.55, 70, 1200, 3600, 20 + i) * dec(0.55, 0.2), 0.22, 0.05), (sparkle(0.5, 9, 1100, 2800, 60 + i, 0.09), 0.3, 0.04))
+
+
 def card(i):
     return mix((air(0.09, [(0, 1500), (0.6, 3200), (1, 2200)], 0.5, i) * bell(0.09, 0.6), 0.7), (lp(rec(IS + 'Woodblock/wood_click_pp*', 0.6, 0.06, i), 1800), 0.25, 0.07))
 
@@ -658,7 +698,7 @@ def cheer(_):
 SOUNDS = {
     'warblade': (war_blade, 4, -15), 'warblunt': (war_blunt, 3, -15), 'warpierce': (war_pierce, 3, -15),
     'magehit': (mage_hit, 4, -16), 'archerhit': (archer_hit, 4, -15), 'ravenhit': (raven_hit, 4, -16), 'spirithit': (summon_hit, 4, -16),
-    'wolfclaw': (wolf_claw, 4, -15), 'wolffist': (wolf_fist, 3, -15), 'dwarfhit': (dwarf_hit, 4, -15), 'steel': (soft_steel, 3, -21),
+    'wolfclaw': (wolf_claw, 4, -15), 'wolffist': (wolf_fist, 3, -15), 'dwarfhit': (dwarf_hit, 4, -15), 'pursehit': (purse_hit, 4, -15), 'belly': (belly_bump, 2, -16), 'steel': (soft_steel, 3, -21),
     'swing': (swing, 3, -22), 'swingbig': (swing_big, 3, -21), 'swinglight': (swing_light, 3, -23),
     'bow': (bow, 3, -20), 'crossbow': (crossbow, 3, -20), 'gun': (gun, 3, -18), 'gunbig': (gun_big, 2, -17), 'bolt': (bolt, 3, -21), 'spirit': (spirit, 3, -21),
     'flesh': (on_flesh, 2, -20), 'bone': (on_bone, 2, -21), 'slime': (on_slime, 2, -20), 'metal': (on_metal, 3, -22), 'wood': (on_wood, 2, -20), 'fire': (on_fire, 2, -22),
@@ -670,7 +710,7 @@ SOUNDS = {
     'zap': (zap, 2, -17), 'thunder': (thunder, 1, -14), 'dark': (dark, 2, -17), 'gust': (gust, 2, -20), 'dash': (dash, 2, -19), 'holy': (holy, 1, -17),
     'quake': (quake, 2, -14), 'crack': (wood_crack, 2, -17), 'creak': (creak, 2, -21), 'web': (web, 2, -19), 'bubble': (bubble, 3, -22), 'rattle': (rattle, 1, -20),
     'ghost': (ghost, 2, -19), 'rise': (rise, 1, -19), 'fall': (fall, 1, -20), 'beam': (beam, 1, -18), 'turret': (turret, 1, -18), 'poof': (poof, 3, -21),
-    'click': (click, 2, -23), 'coin': (coin, 4, -22), 'purse': (purse, 1, -19), 'card': (card, 2, -22), 'equip': (equip, 1, -19), 'build': (build, 1, -18),
+    'click': (click, 2, -23), 'coin': (coin, 4, -22), 'purse': (purse, 1, -19), 'coins': (coins, 2, -20), 'iron': (iron, 1, -14), 'firework': (firework, 3, -20), 'card': (card, 2, -22), 'equip': (equip, 1, -19), 'build': (build, 1, -18),
     'gateopen': (gate_open, 1, -19), 'gateshut': (gate_shut, 1, -17), 'grate': (grate, 1, -20), 'bell': (bell_soft, 1, -20), 'no': (no, 1, -20), 'down': (down, 1, -15),
     'sea': (sea, 1, -22), 'wind': (wind, 1, -24), 'embers': (embers, 1, -24), 'lava': (lava, 1, -20), 'crowd': (crowd, 1, -22),
     'bird': (bird, 3, -26), 'drip': (drip, 2, -25), 'cheer': (cheer, 1, -18),

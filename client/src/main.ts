@@ -23,6 +23,7 @@ import {
   isArenaPhase,
   resolveCollision,
   type GameEvent,
+  TRADER,
   type HeroClass,
   type PathId,
   type SkillDef,
@@ -356,7 +357,8 @@ class App {
     this.screen = 'menu';
     this.clearUi();
     // Все классы у костра: передний ряд — бойцы, задний — маги и охотник
-    this.engine.showMenu((['warrior', 'werewolf', 'dwarf', 'archer', 'mage', 'summoner', 'hunter'] as const).map((cls) => ({ cls, name: null })));
+    const row: HeroClass[] = TRADER ? ['warrior', 'trader', 'dwarf', 'archer', 'werewolf', 'mage', 'summoner', 'hunter'] : ['warrior', 'werewolf', 'dwarf', 'archer', 'mage', 'summoner', 'hunter'];
+    this.engine.showMenu(row.map((cls) => ({ cls, name: null })));
     this.score('lobby');
     this.ui.appendChild(
       menuScreen(
@@ -1251,7 +1253,7 @@ class App {
           break;
         }
         case 'fx':
-          sfx.fxEvent(e.k, this.where(e.x, e.z, 34));
+          sfx.fxEvent(e.k === 'purse' && e.r ? 'purse3' : e.k, this.where(e.x, e.z, 34));
           if (e.k === 'meteor' || e.k === 'slam') this.haptic(ImpactStyle.Heavy);
           // Дракона встречает свой баннер на заставке волны
           else if (e.k === 'bossspawn' && this.st.phase === 'world') hud.showBanner(t('banner.boss'), '', '#ff5a3a');

@@ -31,6 +31,8 @@ const RITE_SOUND: Record<PathId, [Fx, number, number, number][]> = {
   bloodfang: [['roar', 0.75, 1.15, 0], ['growl', 0.7, 0.9, 0.1]],
   gunner: [['gunbig', 0.7, 0.9, 0], ['turret', 0.7, 1, 0.12], ['boom', 0.4, 1.1, 0.16]],
   mountain: [['quake', 0.9, 0.9, 0], ['rubble', 0.6, 1, 0.1], ['ignite', 0.5, 0.75, 0.05]],
+  magnate: [['purse', 1, 0.9, 0], ['holy', 0.6, 1.1, 0], ['coin', 0.7, 0.9, 0.12], ['coin', 0.6, 1.1, 0.24]],
+  fairmaster: [['cheer', 0.8, 1, 0], ['boom', 0.45, 1.3, 0], ['purse', 0.5, 1.2, 0.12], ['boom', 0.35, 1.5, 0.3]],
 };
 
 /** Где звучит: громкость 0..1 по расстоянию и сторона −1..1. */
@@ -68,6 +70,7 @@ const TONE: Record<HeroClass, { i: Inst; lo: number; v: number; len: number }> =
   summoner: { i: 'vibes', lo: 62, v: 0.13, len: 1.1 },
   werewolf: { i: 'spic', lo: 38, v: 0.3, len: 0.4 },
   dwarf: { i: 'lute', lo: 50, v: 0.24, len: 0.5 },
+  trader: { i: 'pizz', lo: 57, v: 0.3, len: 0.45 },
 };
 
 const LIVE = 26;
@@ -432,6 +435,10 @@ export class Sfx {
         name = hit === 'blunt' ? 'wolffist' : 'wolfclaw';
         steel = hit === 'blade' ? 0.7 : 0;
         break;
+      case 'trader':
+        name = 'pursehit';
+        steel = hit === 'pierce' ? 0.6 : 0;
+        break;
       default:
         name = 'dwarfhit';
         steel = hit === 'pierce' ? 0.9 : 0;
@@ -508,6 +515,12 @@ export class Sfx {
         break;
       case 'werewolf':
         go(hit === 'blunt' ? 'swing' : 'swinglight', 0.85);
+        break;
+      case 'trader':
+        go(weapon === 'cane' ? 'swinglight' : weapon === 'purse' ? 'swing' : 'swingbig', weapon === 'cane' ? 0.9 : weapon === 'purse' ? 0.85 : 1.1);
+        // Костяшки счётов, чаши безмена
+        if (weapon === 'abacus') for (let k = 0; k < 3; k++) this.play('click', { v: v * (0.75 - k * 0.15), p, r: 0.85 + k * 0.1, t: 0.05 + k * 0.045, gap: 0, s: 0.05 });
+        if (weapon === 'steelyard') go('steel', 1.35, 0.3, 0.03);
         break;
       default:
         if (weapon === 'harpoon') go('crossbow', 0.75, 1.1);
@@ -602,6 +615,22 @@ export class Sfx {
       case 'quake':
         go('steel', 0.6, 0.7);
         break;
+      case 'belly':
+        go('dash', 0.8, 0.8);
+        go('belly', 0.8, 1.15, 0.02);
+        go('coins', 0.4, 1.1, 0.06);
+        break;
+      case 'chest':
+        go('wood', 1.1, 0.7);
+        go('creak', 0.9, 1.25, 0.06);
+        go('coins', 0.55, 1, 0.14);
+        this.motif('vibes', [0, 4, 7], 65, 0.12 * v, 0.07, 1, 0.14);
+        break;
+      case 'weight':
+        // Свист падающей гири: сама она грохнет в миг касания
+        go('fall', 0.6, 0.85);
+        go('swingbig', 0.6, 0.7, 0.1);
+        break;
       default:
         go('swing');
     }
@@ -676,6 +705,20 @@ export class Sfx {
         go('quake', 1.1, 0.85);
         go('rubble', 1, 0.8, 0.1);
         go('steel', 0.8, 0.6, 0.04);
+        break;
+      case 'magnate':
+        go('coins', 1.3, 0.8);
+        go('coins', 1, 1, 0.22);
+        go('quake', 0.5, 1.25);
+        this.motif('vibes', [0, 2, 4, 7, 9], 57, 0.15 * v, 0.07, 1.2);
+        break;
+      case 'fairmaster':
+        go('cheer', 0.7, 1.05);
+        go('gust', 0.7, 1.2);
+        go('firework', 0.9, 1, 0.25);
+        // Наигрыш балаганной шарманки
+        this.motif('recorder', [0, 4, 7, 4, 9, 7, 11], 69, 0.13 * v, 0.11, 0.5);
+        this.motif('pizz', [0, 7, 4, 7], 50, 0.2 * v, 0.2, 0.5);
         break;
     }
   }
@@ -914,6 +957,45 @@ export class Sfx {
       case 'twindown':
         go('steel', 1, 0.6);
         go('quake', 0.6, 1.1, 0.12);
+        break;
+      case 'purse3':
+        // Каждый третий удар купца: мошна рвётся монетами
+        go('coins', 0.55, 1.05, 0.1);
+        break;
+      case 'pie':
+        this.motif('vibes', [0, 2, 4], 62, 0.1 * v, 0.08, 1);
+        break;
+      case 'chestpop':
+        go('crack', 0.8, 1.15);
+        go('boom', 0.6, 1.1);
+        go('coins', 1.1, 1, 0.05);
+        break;
+      case 'weight':
+        go('iron', 1);
+        go('quake', 0.7, 1, 0.01);
+        go('coins', 0.45, 0.85, 0.12);
+        this.duck(0.25 * v, 0.5);
+        break;
+      case 'weightlet':
+        go('iron', 0.5, 1.5);
+        go('quake', 0.35, 1.3);
+        break;
+      case 'gild':
+        if (this.free('gild', 180)) go('coin', 0.9, 1.1);
+        break;
+      case 'goldcrash':
+        go('boom', 0.9, 0.9);
+        go('coins', 1.4, 0.85, 0.03);
+        go('coins', 1, 1.1, 0.25);
+        this.duck(0.3 * v, 0.6);
+        break;
+      case 'fair':
+        go('firework', 0.8, 0.9);
+        go('firework', 0.6, 1.1, 0.16);
+        break;
+      case 'firework':
+        // Ракета долетает за 0,3 с
+        go('firework', 0.55, 1, 0.3);
         break;
     }
   }

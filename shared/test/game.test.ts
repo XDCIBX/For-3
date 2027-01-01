@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, type Player } from '../src/sim/game';
-import { DT, MAX_ROUNDS, PVP_EVERY, isPvpRound } from '../src/constants';
+import { DT, MAX_ROUNDS, PVP_EVERY, TRADER, TRADER_GOLD, TRADER_SELL, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
-import { COMPANION_OF, TEMPLATE_BY_ID, computeStats, emptyEquip, generateShop, makeItem } from '../src/data/items';
+import { COMPANION_OF, ITEM_TEMPLATES, TEMPLATE_BY_ID, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../src/data/items';
 import { HERO_CLASSES, type HeroClass } from '../src/types';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { PATHS, PATH_IDS, PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
@@ -1555,4 +1555,99 @@ test('карточки, у которых описание раньше расх
   };
   assert.ok(dealt('mage', { g_echo: 3 }, (p) => (p.echoT = 3)) > dealt('mage', { g_echo: 3 }, () => {}) * 1.15);
   assert.ok(dealt('hunter', { h_soul: 3 }, (p) => (p.demonT = 5)) > dealt('hunter', {}, (p) => (p.demonT = 5)) * 1.1);
+});
+
+// ------------------------------------------------------------------ Купец (выключатель — TRADER в constants.ts)
+test('купец: выключатель прячет его отовсюду', () => {
+  assert.equal(HERO_CLASSES.includes('trader'), TRADER);
+  assert.equal(PATH_IDS.includes('magnate') && PATH_IDS.includes('fairmaster'), TRADER);
+  assert.equal(PERKS.some((p) => p.cls === 'trader'), TRADER);
+  assert.equal(ITEM_TEMPLATES.some((t) => t.cls === 'trader'), TRADER);
+});
+
+test('купец: с мобов больше золота, за старую вещь — больше, чем у других', { skip: !TRADER }, () => {
+  const gold = (cls: HeroClass) => {
+    const [g, p] = cardHero(cls, {});
+    const had = p.gold;
+    for (let i = 0; i < 40; i++) {
+      const m = mark(g, 3, 0, 'troll');
+      g.hit(p, { kind: 'm', m, x: m.x, z: m.z, rad: m.radius }, 1e6);
+    }
+    return p.gold - had;
+  };
+  const k = gold('trader') / gold('warrior');
+  assert.ok(Math.abs(k - TRADER_GOLD) < 0.05, `золото ×${k.toFixed(2)}`);
+  const it = makeItem(TEMPLATE_BY_ID.helm, 'epic', 10);
+  assert.equal(sellValue(it, 'trader'), Math.floor(it.price * TRADER_SELL));
+  assert.equal(sellValue(it, 'mage'), sellValue(it));
+  assert.ok(sellValue(it, 'trader') > sellValue(it) && sellValue(it, 'trader') < it.price * 0.7);
+});
+
+test('купец: каждый третий удар рассыпает монеты, пузо расталкивает, сундук приманивает и лопается, гиря оглушает', { skip: !TRADER }, () => {
+  const cast = (g: Game, p: Player, s: number, d = 3) => (p.cds.fill(0), g.handle(p.id, { t: 'cast', s, dx: 0, dz: 1, d } as never));
+  {
+    const [g, p] = cardHero('trader', { t_mint: 1 });
+    mark(g, 20, 0);
+    const seen: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const was = new Set([...g.projs.values()].map((q) => q.id));
+      cast(g, p, 0);
+      g.update(DT);
+      seen.push([...g.projs.values()].filter((q) => q.kind === 'coin' && !was.has(q.id)).length);
+      run(g, 0.7);
+    }
+    assert.deepEqual(seen, [0, 0, 5, 0, 0, 5]);
+  }
+  {
+    const [g, p] = cardHero('trader', { t_pie: 2 });
+    const m = mark(g, 0.3, 3);
+    p.hp = p.stats.maxHp / 2;
+    const hp = p.hp;
+    cast(g, p, 1, 6);
+    run(g, 0.8);
+    assert.ok(m.hp < 1e6 && Math.hypot(m.x - 0.3, m.z - 3) > 1, 'врага ударило и отбросило');
+    assert.ok(p.hp > hp + p.stats.maxHp * 0.05 && p.rageT > 1.5, 'пирог подкрепил');
+  }
+  {
+    const [g, p] = cardHero('trader', { t_bottom: 1 });
+    const m = mark(g, 5, 4);
+    m.stunT = 0;
+    cast(g, p, 2);
+    run(g, 1.2);
+    const chest = [...g.minions.values()].find((n) => n.kind === 'chest');
+    assert.ok(chest && m.tauntBy === `n${chest.id}`, 'моб пошёл к сундуку');
+    const hp = m.hp;
+    let coins = 0;
+    run(g, 5, () => ((coins = Math.max(coins, [...g.projs.values()].filter((q) => q.kind === 'coin').length)), false));
+    assert.ok(![...g.minions.values()].some((n) => n.kind === 'chest') && m.hp < hp && coins >= 5, 'сундук лопнул');
+  }
+  {
+    const [g, p] = cardHero('trader', { t_bunch: 1, t_gild: 1 });
+    const m = mark(g, 0, 4);
+    m.stunT = 0;
+    cast(g, p, 3, 4);
+    run(g, 1.1);
+    assert.ok(m.hp < 1e6 && m.stunT > 0.5, 'гиря ударила и оглушила');
+  }
+});
+
+test('купец: вал несёт врагов вперёд, ярмарка лечит и бьёт фейерверками', { skip: !TRADER }, () => {
+  {
+    const [g, p] = cardHero('trader', {}, 12);
+    p.path = 'magnate';
+    const m = mark(g, 0, 4);
+    g.handle(p.id, { t: 'cast', s: 4, dx: 0, dz: 1, d: 8 } as never);
+    run(g, 2);
+    assert.ok(m.hp < 1e6 && m.z > 5, `вал унёс врага: z ${m.z.toFixed(1)}`);
+  }
+  {
+    const [g, p] = cardHero('trader', {}, 12);
+    p.path = 'fairmaster';
+    const m = mark(g, 0, 6);
+    p.hp = p.stats.maxHp / 2;
+    const hp = p.hp;
+    g.handle(p.id, { t: 'cast', s: 4, dx: 0, dz: 1, d: 2 } as never);
+    run(g, 4);
+    assert.ok(p.hp > hp * 1.1 && m.hp < 1e6 && p.rageT > 0, 'шатёр лечит и бьёт');
+  }
 });

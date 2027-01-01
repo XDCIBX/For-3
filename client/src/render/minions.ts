@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { footfall, StepLeg } from './anatomy';
 import type { MinionKind } from '@game/shared';
-import { blobShadow, glow } from './toon';
+import { blobShadow, glow, part } from './toon';
+import { buildChest, chestMove, type ChestRig } from './traderfx';
 import { bake, own, releaseBaked } from './bake';
 import { SPIRIT_COAT, WolfBody } from './canine';
 import { sketching } from './sculpt';
@@ -24,6 +25,9 @@ export class MinionModel {
   private steps: StepLeg[] = [];
   private totem: TotemRig | null = null;
   private turret: TurretRig | null = null;
+  private chest: ChestRig | null = null;
+  private alive = false;
+  private aliveK = 0;
   private mv = 0;
   private t = Math.random() * 10;
   private walk = 0;
@@ -41,6 +45,7 @@ export class MinionModel {
     if (kind === 'wolf') this.height = this.buildWolf();
     else if (kind === 'golem') this.height = this.buildGolem();
     else if (kind === 'turret') this.height = this.buildTurret();
+    else if (kind === 'chest') this.height = this.buildChest();
     else this.height = this.buildTotem();
     if (!sketching()) bake(this.body);
   }
@@ -81,7 +86,22 @@ export class MinionModel {
     return 1.45;
   }
 
+  private buildChest(): number {
+    this.chest = buildChest(this.body, (to, geo, color, o) => {
+      const m = part(geo, color, o);
+      to.add(m);
+      return m;
+    });
+    return 1.25;
+  }
+
+  /** Карточка «Кусачий сундук»: у сундука прорезались зубы и глаза. */
+  wake() {
+    this.alive = true;
+  }
+
   playAttack() {
+    if (this.chest) this.alive = true;
     this.atkT = 0;
     this.shot++;
   }
@@ -145,6 +165,9 @@ export class MinionModel {
       T.head.position.y = 0.92 + (this.atkT < 1 ? Math.sin(t * 46) * 0.0025 : 0);
       T.gear.rotation.x += dt * (1.2 + (this.atkT < 0.6 ? 14 : 0));
       T.valve.rotation.z = Math.sin(t * 0.8) * 0.6;
+    } else if (this.chest) {
+      this.aliveK += ((this.alive ? 1 : 0) - this.aliveK) * Math.min(1, dt * 9);
+      chestMove(this.chest, t, this.atkT, this.aliveK, this.appearT);
     } else if (this.totem) {
       const T = this.totem;
       const atk = this.atkT < 0.35 ? Math.sin((this.atkT / 0.35) * Math.PI) : 0;

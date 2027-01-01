@@ -283,7 +283,7 @@ function* portrait(path: PathId, cls: HeroClass, eq: Equip | null): Job {
   scene.add(h.root);
   h.root.updateMatrixWorld(true);
   const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.05, 60);
-  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : 1.22;
+  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : cls === 'trader' ? 1.25 : 1.22;
   // Дыра, туча и дух волка висят над головой: им нужен запас сверху
   const over = path === 'voidlord' || path === 'tempest' ? 0.14 : path === 'wildcaller' ? 0.08 : 0;
   cam.position.set(0, tall * 0.95 + over, 5.1 * (cls === 'dwarf' ? 0.94 : 1) + over * 2.6);

@@ -123,7 +123,8 @@ export function buildScale(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amul
   const under = [0x5a4630, 0x2e2a2c, mul(cl, 0.35), 0x4a2a12, S.glow][rank];
   const rimC = rank >= 2 ? tr : 0;
   const SM = rank === 0 ? { rough: 0.55 } : { metal: rank === 2 ? 0.55 : 0.74, rough: 0.27, map: metalTex() };
-  const n = fine() ? 20 : 12;
+  // Живот купца широк: чешуек в ряду больше, иначе между ними видна подкладка
+  const n = cls === 'trader' ? (fine() ? 26 : 16) : fine() ? 20 : 12;
   const rows = wolf ? 5 : 9;
   const top = 0.72;
   const step = 0.084;
@@ -146,7 +147,7 @@ export function buildScale(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amul
         const q = B.P(a, y - step, 0.022);
         const R = Math.hypot(p[0], p[2]);
         const R2 = Math.hypot(q[0], q[2]);
-        L.push({ p, n: [Math.sin(a), 0.1, Math.cos(a)], d: [Math.sin(a) * (R2 - R), -step, Math.cos(a) * (R2 - R)], w: ((Math.PI * 2) / n) * Math.max(R, R2) * 1.02, h: step * 1.55 });
+        L.push({ p, n: [Math.sin(a), 0.1, Math.cos(a)], d: [Math.sin(a) * (R2 - R), -step, Math.cos(a) * (R2 - R)], w: ((Math.PI * 2) / n) * Math.max(R, R2) * (cls === 'trader' ? 1.38 : 1.02), h: step * (cls === 'trader' ? 1.75 : 1.55) });
       }
     }
     return L;

@@ -22,11 +22,12 @@ const HITS: Record<HeroClass, readonly [b: number, s: number]> = {
   summoner: [0.8, 4.8],
   werewolf: [1.9, 4.5],
   dwarf: [1.6, 5.4],
+  trader: [2.4, 4.4],
 };
 /** Насколько классу важна живучесть (урон — 1): бойцы ближнего боя получают в 5–8 раз больше ударов, чем стрелки. Подобрано прогонами игр. */
-const TOUGH: Record<HeroClass, number> = { warrior: 1.35, hunter: 1.35, werewolf: 1.35, dwarf: 0.75, summoner: 0.65, mage: 0.65, archer: 0.65 };
+const TOUGH: Record<HeroClass, number> = { warrior: 1.35, hunter: 1.35, werewolf: 1.35, dwarf: 0.75, summoner: 0.65, mage: 0.65, archer: 0.65, trader: 1.35 };
 /** За сколько секунд боя засчитывать восстановление и вампиризм: бойца бьют всё время, стрелка — изредка и сразу сильно. */
-const HEAL_TIME: Record<HeroClass, number> = { warrior: 8, hunter: 8, werewolf: 8, dwarf: 4, summoner: 3, mage: 3, archer: 3 };
+const HEAL_TIME: Record<HeroClass, number> = { warrior: 8, hunter: 8, werewolf: 8, dwarf: 4, summoner: 3, mage: 3, archer: 3, trader: 8 };
 
 /** Сила героя с такими характеристиками (логарифм: прибавка 0,05 — на 5 % сильнее); tough — вес живучести. */
 export function heroPower(cls: HeroClass, st: Stats, tough = TOUGH[cls]): number {
@@ -62,7 +63,7 @@ export function pickPurchase(g: Game, p: Player): Item | null {
     .filter((it) => !it.cls || it.cls === p.cls)
     .map((it) => {
       const old = p.equip[it.slot];
-      return { it, cost: it.price - (old ? sellValue(old) : 0), gain: power({ ...p.equip, [it.slot]: it }) - base };
+      return { it, cost: it.price - (old ? sellValue(old, p.cls) : 0), gain: power({ ...p.equip, [it.slot]: it }) - base };
     })
     .filter((o) => o.cost <= p.gold && o.gain > 0.01 && o.gain > Math.max(0, o.cost) * rate);
   // Товаров не больше десятка — перебираем все наборы «по вещи в место», что по карману

@@ -195,6 +195,16 @@ interface Part {
    * плавно переходит от своей кости к той ноге, над которой висит. Задаётся userData.cling = [4 кости] у меша.
    */
   cling?: { bones: number[]; p: [number, number, number] };
+  /** Мягкое место тела (живот купца): корпус → своя кость. Задаётся у корня — userData.soft. */
+  soft?: { bones: [number, number]; c: [number, number, number]; r: [number, number, number] };
+}
+
+/** Мягкое место: всё, что лежит на кости `from` рядом с точкой `at` (в её осях), плавно переходит к кости `to`. */
+export interface Soft {
+  from: THREE.Object3D;
+  to: THREE.Object3D;
+  at: [number, number, number];
+  r: [number, number, number];
 }
 
 const shines = (m: THREE.MeshStandardMaterial) => m.emissive.getHex() !== 0 && m.emissiveIntensity > 0;
@@ -406,12 +416,25 @@ function clingWeights(c: NonNullable<Part['cling']>, pos: Float32Array, si: Uint
   }
 }
 
+/** Веса мягкого места: в середине — своя кость, к краям и за спину — корпус. */
+function softWeights({ bones, c, r }: NonNullable<Part['soft']>, pos: Float32Array, si: Uint16Array, sw: Float32Array, from: number, n: number) {
+  for (let i = from; i < from + n; i++) {
+    const x = (pos[i * 3] - c[0]) / r[0], y = (pos[i * 3 + 1] - c[1]) / r[1], z = (pos[i * 3 + 2] - c[2]) / r[2];
+    const d = Math.max(0, 1 - (x * x + y * y + (z > 0 ? z * z * 0.25 : z * z)));
+    const k = d * d * (3 - 2 * d);
+    si[i * 4] = bones[0];
+    si[i * 4 + 1] = bones[1];
+    sw[i * 4] = 1 - k;
+    sw[i * 4 + 1] = k;
+  }
+}
+
 /** Склеенная форма деталей: из запаса, посчитанная сразу или (внутри inSteps) поставленная в очередь. */
 function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = false): THREE.BufferGeometry {
   const key = parts
     .map((p) => {
       const mt = p.mesh.material as THREE.MeshStandardMaterial;
-      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${shines(mt) ? `${mt.emissive.getHexString()}*${mt.emissiveIntensity}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
+      return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${shines(mt) ? `${mt.emissive.getHexString()}*${mt.emissiveIntensity}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.soft ? `s${[...p.soft.bones, ...p.soft.c, ...p.soft.r].map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
     .join('|') + (withUv ? 'uv' : '') + (char ? (worn ? 'worn' : 'char') : '') + (parts[0]?.bone !== undefined ? 'skin' : '') + (atlasSolo() ? 'solo' : '');
   const known = geoCache.get(key);
@@ -551,7 +574,7 @@ function writePart({ pos, nrm, uvs, col, pbr, layer, glow, si, sw, index }: Page
           sw[(v0 + i) * 4 + c] = W0[j + c];
         }
       }
-    }
+    } else if (p.soft) softWeights(p.soft, pos, si, sw, v0, all);
     else
       // Жёсткая привязка к одной кости: деталь движется вместе со своей группой (рука, голова…)
       for (let i = v0; i < v0 + all; i++) {
@@ -857,6 +880,8 @@ export function bake(root: THREE.Object3D, worn = false) {
   walk(root, 0);
   // Гибкие детали: номера костей цепочки и места их опор (в координатах склейки)
   const pv = new THREE.Vector3();
+  const soft = root.userData.soft as Soft | undefined;
+  const softAt = soft ? pv.set(...soft.at).applyMatrix4(soft.from.matrixWorld).applyMatrix4(inv).toArray() : ([0, 0, 0] as [number, number, number]);
   for (const p of [...parts, ...[...live.values()].flat()]) {
     const rig = p.mesh.userData.bones as THREE.Object3D[] | undefined;
     if (rig && p.mesh.geometry.attributes.skinIndex) p.rig = rig.map((b) => Math.max(0, bones.indexOf(b)));
@@ -867,7 +892,10 @@ export function bake(root: THREE.Object3D, worn = false) {
       continue;
     }
     const chain = p.mesh.userData.chain as THREE.Object3D[] | undefined;
-    if (!chain) continue;
+    if (!chain) {
+      if (soft && !p.rig && p.bone === bones.indexOf(soft.from)) p.soft = { bones: [p.bone, bones.indexOf(soft.to)], c: softAt, r: soft.r };
+      continue;
+    }
     const idx = chain.map((b) => bones.indexOf(b));
     if (idx.some((i) => i < 0)) continue;
     p.chain = { bones: idx, p: chain.map((b) => pv.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).toArray()) };

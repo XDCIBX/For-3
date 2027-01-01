@@ -23,6 +23,7 @@ export const SKILL_TAGS: Record<HeroClass, HitTag[]> = {
   summoner: ['spark', 'feral', 'heavy', 'spark', 'feral'],
   werewolf: ['feral', 'heavy', null, null, 'feral'],
   dwarf: ['spark', 'heavy', 'spark', 'heavy', 'heavy'],
+  trader: ['heavy', 'wind', 'spark', 'heavy', 'wind'],
 };
 
 /** Число карточки героя (0 — не взята). */
@@ -341,6 +342,27 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
       if (p.path === 'alpha') for (const q of alliesOf(g, p)) if (dist(p, q) < 9) q.rageT = Math.max(q.rageT, 4);
       break;
     }
+    case 'trader:0':
+      // Каждый третий удар рассыпает монеты
+      if (p.nth % 3 === 0) spillCoins(g, p, p, rot, 3 + pv(p, 't_mint'), 0.5 + 0.1 * pv(p, 't_mint'), COIN_HIT, 7.5);
+      break;
+    case 'trader:1': {
+      const n = pv(p, 't_barrel');
+      for (let i = 0; i < n; i++) {
+        const a = rot + (i - (n - 1) / 2) * 0.34;
+        const pr = g.fireProj(p, 'barrel', Math.sin(a), Math.cos(a), 11.5, 11, kv(g, p, 't_barrel', 1) / 100, 0.6, 0);
+        pr.pierce = 99;
+        pr.tag = 'heavy';
+      }
+      break;
+    }
+    case 'trader:3':
+      for (let i = 0; i < pv(p, 't_bunch'); i++) {
+        const a = g.rng.range(0, Math.PI * 2);
+        const r = g.rng.range(2.2, 4.8);
+        g.addZone('weightlet', p.id, tx + Math.cos(a) * r, tz + Math.sin(a) * r, 1.9, 0, 1.15 + i * 0.16, 1.1 * duelCard(g, 't_bunch')).tag = 'heavy';
+      }
+      break;
     case 'dwarf:3': {
       const at = { x: p.x, z: p.z };
       if (has(p, 'd_spikes')) {
@@ -355,8 +377,53 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
   }
 }
 
+/** Монета россыпи: доля силы атаки. */
+const COIN_HIT = 0.34;
+/** Кошель магната: полный — когда в нём примерно трёхволновой заработок. */
+export const purseFill = (g: Game, p: Player): number => Math.min(1, p.gold / (60 + 30 * Math.min(25, g.round)));
+
+/** Хозяин ярмарки рядом (или он сам): товарищей бережёт. */
+export function fairShare(g: Game, t: Player): boolean {
+  if (t.path === 'fairmaster') return true;
+  if (g.phase === 'duel' || g.phase === 'siege') return false;
+  for (const q of g.players.values()) if (q !== t && q.alive && q.path === 'fairmaster' && dist(q, t) < 8) return true;
+  return false;
+}
+
+/** Россыпь монет купца: n штук веером от точки at. Бьют как обычная атака, если brought — ударом мошны. */
+export function spillCoins(g: Game, p: Player, at: { x: number; z: number }, rot: number, n: number, arc: number, mult: number, reach: number) {
+  const ring = arc > 6;
+  for (let i = 0; i < n; i++) {
+    const a = rot + (ring ? (i / n) * Math.PI * 2 : n > 1 ? (i / (n - 1) - 0.5) * arc : 0);
+    const pr = g.fireProj(p, 'coin', Math.sin(a), Math.cos(a), 17 + (i % 2) * 1.5, reach, mult, 0.3, 0);
+    pr.x = at.x + Math.sin(a) * 0.9;
+    pr.z = at.z + Math.cos(a) * 0.9;
+    if (has(p, 't_hop')) pr.keen = pv(p, 't_hop');
+  }
+}
+
+/** Сундук-приманка лопается: взрыв, «Двойное дно» — ещё и монеты. */
+export function chestPop(g: Game, p: Player, x: number, z: number) {
+  const more = kv(g, p, 't_bottom') / 100;
+  g.tagged('spark', () => {
+    blast(g, p, x, z, 3.2, CHEST_POP * (1 + more), 'chestpop', { slow: 0.3, slowT: 1.5 });
+    if (more) spillCoins(g, p, { x, z }, 0, pv(p, 't_bottom', 1), 7, 0.32 * duelCard(g, 't_bottom'), 7);
+  });
+}
+/** Взрыв сундука и гиря: доля силы умений. */
+export const CHEST_POP = 2.5;
+export const WEIGHT_HIT = 3;
+
 /** Приземление рывка или прыжка: карточки «Сокрушитель», «Неудержимый», «Вторая добыча», «Горящий след». */
 export function dashEnd(g: Game, p: Player, kind: string, hits: number, pos: { x: number; z: number }) {
+  if (kind === 'belly') {
+    if (has(p, 't_pie')) {
+      heal(g, p, (pv(p, 't_pie') / 100) * duelCard(g, 't_pie'));
+      p.rageT = Math.max(p.rageT, 3 * Math.min(1, duelCard(g, 't_pie')));
+      g.events.push({ e: 'fx', k: 'pie', x: r2(pos.x), z: r2(pos.z), pid: p.id });
+    }
+    return;
+  }
   if (kind === 'charge') {
     if (has(p, 'w_crush')) {
       g.tagged('heavy', () => blast(g, p, pos.x, pos.z, 3, kv(g, p, 'w_crush') / 100, 'crush', { stun: g.phase === 'duel' ? 0.3 : 0.7 }));
@@ -537,6 +604,18 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
     case 'mountain':
       g.addZone('volcano', p.id, tx, tz, R, 6, 0.5, 1.6 * pw).tag = 'heavy';
       break;
+    case 'magnate': {
+      // Вал идёт строем: одна широкая волна, каждого бьёт раз и тащит перед собой
+      const pr = g.fireProj(p, 'goldwave', dx, dz, 12, sk.range, 3.8 * pw, R, 0);
+      pr.pierce = 99;
+      pr.ghost = true;
+      pr.end = { r: 4.2, mult: 1.8 * pw, k: 'goldcrash' };
+      g.events.push({ e: 'fx', k: 'goldrush', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
+      break;
+    }
+    case 'fairmaster':
+      g.addZone('fair', p.id, tx, tz, R, 6, 0.6, 1.05 * pw).tag = 'fire';
+      break;
   }
 }
 
@@ -705,6 +784,44 @@ export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
       });
       end();
       return true;
+    case 'fair':
+      // Шатёр встал: под его пологом отряд лечится и бьёт сильнее, а фейерверки летят во врагов
+      once(() => p && g.events.push({ e: 'fx', k: 'fair', x: r2(zn.x), z: r2(zn.z), r: zn.r, pid: p.id }));
+      every(0.38, () => {
+        if (!p) return;
+        for (const q of alliesOf(g, p)) if (dist(q, zn) < zn.r + 0.5) {
+          heal(g, q, 0.011 * pathPower(g, p));
+          q.rageT = Math.max(q.rageT, 0.6);
+        }
+        const near = around(g, p, zn.x, zn.z, 10);
+        const t = near.length ? near[g.rng.int(0, near.length - 1)] : null;
+        const a = g.rng.range(0, Math.PI * 2);
+        const r = g.rng.range(3, 7);
+        const at = t ? { x: t.x, z: t.z } : { x: zn.x + Math.cos(a) * r, z: zn.z + Math.sin(a) * r };
+        zn.n = (zn.n ?? 0) + 1;
+        g.events.push({ e: 'fx', k: 'firework', fx: r2(zn.x), fz: r2(zn.z), x: r2(at.x), z: r2(at.z), r: zn.n % 5, pid: p.id });
+        g.after(0.3, () => g.tagged('fire', () => around(g, p, at.x, at.z, 2).forEach((q) => g.hit(p, q, zn.dmg))));
+      });
+      end();
+      return true;
+    case 'weight':
+    case 'weightlet': {
+      const big = zn.kind === 'weight';
+      if (p) {
+        const hitAll = around(g, p, zn.x, zn.z, zn.r);
+        for (const t of hitAll) {
+          // Как и метеор, гиря не критует: одним ударом толпу не снести
+          g.hit(p, t, 0, big ? { stun: duel ? 0.6 : 1.1 } : { stun: duel ? 0.15 : 0.4 }, g.rollDamage(p, zn.dmg, false));
+          if (big && has(p, 't_gild') && t.kind !== 'n') {
+            g.expose(t.kind === 'm' ? t.m : t.p, 6, kv(g, p, 't_gild') / 100);
+            g.events.push({ e: 'fx', k: 'gild', x: r2(t.x), z: r2(t.z), r: r2(t.rad), pid: p.id, ...preyId(t) });
+          }
+        }
+        g.events.push({ e: 'fx', k: big ? 'weight' : 'weightlet', x: r2(zn.x), z: r2(zn.z), r: zn.r, pid: p.id });
+      }
+      g.zones.delete(zn.id);
+      return true;
+    }
     case 'lavaball':
     case 'rocketfall':
     case 'minimeteor':
@@ -776,7 +893,13 @@ export function projHit(g: Game, p: Player, pr: Proj, t: Target) {
     }
   } else if (pr.kind === 'pellet') {
     if (has(p, 'd_burn')) dot(g, p, t, 'burn', 3, (kv(g, p, 'd_burn') / 100) * 0.6, true);
-  } else if (pr.kind === 'phoenix') dot(g, p, t, 'burn', 3, 0.6);
+  } else if (pr.kind === 'goldwave') {
+    // Вал подхватывает и несёт врагов вперёд
+    const l = Math.hypot(pr.vx, pr.vz) || 1;
+    g.slow(p, t, 0.45, 1.5);
+    pull(g, t, t.x + (pr.vx / l) * 6, t.z + (pr.vz / l) * 6, 3.2);
+  } else if (pr.kind === 'barrel') g.slow(p, t, 0.3, 1);
+  else if (pr.kind === 'phoenix') dot(g, p, t, 'burn', 3, 0.6);
 }
 
 /** Снаряд кончился: разрывная стрела, феникс, ракета турели. */

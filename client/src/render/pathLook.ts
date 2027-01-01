@@ -8,11 +8,12 @@ import { Blaze, type FlameId } from './fire';
 import { plate, tube, type Pt } from './forge';
 import { glowSprite } from './fxkit';
 import { featherGeo } from './garments';
-import { Matter, Swarm, Tails, birdGeo, fangHorn, form, moth, pieces, plain, shardGeo, tickLooks, volume, type MatterKind, type Piece, type V3 } from './lookkit';
+import { Matter, Swarm, Tails, birdGeo, fangHorn, form, moth, painted, pieces, plain, shardGeo, tickLooks, volume, type Daub, type MatterKind, type Piece, type V3 } from './lookkit';
 import type { PShape, Particles } from './particles';
 import { boulderGeo, leafCards } from './rocks';
 import { spectralAhead, wolfFrame } from './spectral';
 import { leafCardTex } from './textures';
+import { pennants, pinwheel } from './traderfx';
 import { G, leafy, part } from './toon';
 
 /**
@@ -24,6 +25,7 @@ import { G, leafy, part } from './toon';
 const TAU = Math.PI * 2;
 const R = Math.random;
 const pick = <T>(a: T[]): T => a[(R() * a.length) | 0];
+const pick2 = <T>(i: number, a: T[]): T => a[i % a.length];
 const clamp = THREE.MathUtils.clamp;
 /** Сколько герой собирает силу, прежде чем облик начнёт расти, и сколько он растёт, с. */
 export const GATHER = 0.95;
@@ -102,25 +104,6 @@ const lineGeo = () => {
   g.setIndex(idx);
   return g;
 };
-
-/** Слить крашеные детали: цвет — в вершинах, одна отрисовка. */
-function painted(list: [THREE.BufferGeometry, number, V3?, V3?, (number | V3)?][]): THREE.BufferGeometry {
-  const c = new THREE.Color();
-  const geos = list.map(([g0, hex, p = [0, 0, 0], r = [0, 0, 0], s = 1]) => {
-    const g = g0.index ? g0.toNonIndexed() : g0.clone();
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-    g.applyMatrix4(M.compose(V.set(...p), Q.setFromEuler(E.set(...r)), typeof s === 'number' ? V2.set(s, s, s) : V2.set(...s)));
-    c.set(hex);
-    const n = g.attributes.position.count;
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return g;
-  });
-  const out = mergeGeometries(geos)!;
-  for (const g of geos) g.dispose();
-  return out;
-}
 
 /** Перья крыла света: маховые веером, над ними два ряда кроющих. arm — кость крыла (вправо), side — сторона. */
 function wingOfLight(side: number): THREE.BufferGeometry {
@@ -1002,6 +985,172 @@ export class PathLook {
     this.eyes(0xff8a30);
     this.steps.push(({ t, blaze, flash, g }) => (glow.material.opacity = (0.26 + Math.sin(t * 2.2) * 0.06 + blaze * 0.4 + flash * 0.4) * g(0, 0.5)));
     this.motes = { rate: 8, colors: [0xff8a30, 0xffc050, 0xd03008], size: 0.11, vy: 1.2, r: 0.8, y: [0.3, 1.9], shape: 'spark' };
+  }
+
+  // -------------------------------------------------------------- купец
+
+  /** Золотой магнат: за спиной — огромная монета торгового дома в венце слитков, вокруг катятся золотые, на плечах — гора монет. */
+  private magnate() {
+    const gold = this.lit(0xffffff, 0xa06400, 0.55, { metal: 0.75, rough: 0.24, vc: true });
+    const disc = this.float(this.back, new THREE.Group(), [0, 0.13, -0.1]);
+    // Не шире плеч со шапкой: с игровой камеры из-за монеты видно купца
+    disc.scale.setScalar(0.82);
+    // Монета: рельефный обод с насечкой, поле, весы
+    const big = form('mgCoin', () => {
+      const l: Daub[] = [
+        [new THREE.CylinderGeometry(0.5, 0.5, 0.05, 56), 0xe39a12, [0, 0, 0], [Q90, 0, 0]],
+        [G.torus(0.5, 0.036, TAU, 8, 64), 0xffd04a],
+        [G.torus(0.39, 0.01, TAU, 6, 56), 0xffe48a, [0, 0, 0.028]],
+        [G.torus(0.39, 0.01, TAU, 6, 56), 0xffe48a, [0, 0, -0.028]],
+      ];
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * TAU;
+        l.push([G.box(0.016, 0.026, 0.066), 0xffe48a, [Math.sin(a) * 0.53, Math.cos(a) * 0.53, 0], [0, 0, -a]]);
+      }
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * TAU;
+        for (const z of [-0.03, 0.03]) l.push([G.ico(0.016, 1), 0xfff0b0, [Math.sin(a) * 0.445, Math.cos(a) * 0.445, z]]);
+      }
+      // Весы с обеих сторон
+      for (const s of [-1, 1]) {
+        const z = s * 0.036;
+        const bar = (x0: number, y0: number, x1: number, y1: number, w: number) => l.push([G.box(Number(Math.hypot(x1 - x0, y1 - y0).toFixed(3)), w, 0.026), 0xfff0b0, [(x0 + x1) / 2, (y0 + y1) / 2, z], [0, 0, Math.atan2(y1 - y0, x1 - x0)]]);
+        bar(0, -0.22, 0, 0.2, 0.034);
+        bar(-0.11, -0.235, 0.11, -0.235, 0.04);
+        bar(-0.24, 0.13, 0, 0.17, 0.03);
+        bar(0, 0.17, 0.24, 0.13, 0.03);
+        l.push([G.ico(0.034, 1), 0xfff6d0, [0, 0.22, z]]);
+        for (const q of [-1, 1]) {
+          bar(q * 0.24, 0.13, q * 0.31, -0.05, 0.012);
+          bar(q * 0.24, 0.13, q * 0.17, -0.05, 0.012);
+          l.push([new THREE.CylinderGeometry(0.085, 0.045, 0.045, 14), 0xffe48a, [q * 0.24, -0.07, z * 0.6], [0, 0, 0], [1, 1, 0.35]]);
+        }
+      }
+      return painted(l);
+    });
+    const face = this.mesh(big, gold);
+    // Слитки и самоцветы веером вокруг монеты
+    const bar = plate('mgBar', [[-0.045, 0], [0.045, 0], [0.034, 0.17], [-0.034, 0.17]], 0.05, 0.012);
+    const crown = this.mesh(form('mgCrown', () => pieces(Array.from({ length: 18 }, (_, i): Piece => {
+      const a = (i / 18) * TAU;
+      const long = i % 2 === 0;
+      return [long ? bar : shardGeo(0.026, 0.15, 5, 0.2), [Math.sin(a) * 0.6, Math.cos(a) * 0.6, 0], [0, 0, -a], long ? 1 : 1.1, (i % 9) / 9];
+    }), true)), this.stuff('gem', 0xb86a04, 0xffc430, 0xfffbe0, { on: [0.2, 0.85], blaze: 1 }));
+    const halo = this.spark(0xffb830, 2.1, 0.34);
+    halo.position.z = -0.1;
+    disc.add(face, crown, halo);
+    // Монеты катятся вокруг по двум наклонным кругам
+    const c = form('mgFly', () => plain(G.cyl(0.085, 0.085, 0.024, 18), [0, 0, 0]));
+    const fly = form('mgFly2', () => painted([[c, 0xffc62e, [0, 0, 0], [0, 0, Q90]], [G.torus(0.08, 0.012, TAU, 6, 22), 0xffe68a, [0, 0, 0], [0, Q90, 0]], ...[-1, 1].map((s): Daub => [G.box(0.01, 0.08, 0.016), 0xb87410, [s * 0.014, 0, 0]])]));
+    this.circle(fly, gold, 7, { r: 1.0, y: 0.5, speed: 1.7, wob: 0.07, tilt: 0.3, nose: 'throw', burst: 0.4, size: 1.05 }, this.trail(7, 0.05, 0xa85a04, 0xffc02a, 0xfff6c8, { torn: 0.45, add: 0.6, op: 0.85 }));
+    // На плечах — насыпано
+    for (const [arm, s] of [[this.rig.armL, -1], [this.rig.armR, 1]] as const) {
+      const heap = form(`mgHeap${s}`, () => {
+        const l: Daub[] = [];
+        for (let i = 0; i < 13; i++) {
+          const a = i * 2.4;
+          const d = 0.022 * Math.sqrt(i) * 1.5;
+          l.push([G.cyl(0.046, 0.046, 0.013, 14), pick2(i, [0xffc62e, 0xffd858, 0xf0ac20]), [s * 0.05 + Math.sin(a) * d * 1.25, 0.155 - d * 0.55 + (i % 3) * 0.008, Math.cos(a) * d * 1.5 - 0.01], [Math.cos(a) * d * 4.5, i, -Math.sin(a) * d * 4.5]]);
+        }
+        return painted(l);
+      });
+      this.solid(arm, part(heap, 0xffffff, { vertexColors: true, metal: 0.75, rough: 0.28, emissive: 0x7a4a00, emissiveIntensity: 0.35, outline: false }));
+    }
+    this.eyes(0xffd24a);
+    this.steps.push(({ t, a, blaze, flash, g }) => {
+      const k = g(0, 0.5);
+      // Монета выкатывается ребром и поворачивается лицом
+      face.scale.setScalar(Math.max(0.001, k * (1 + blaze * 0.1)));
+      disc.rotation.set(0, (1 - k) * 7 + Math.sin(t * 0.9) * 0.16 + blaze * Math.sin(t * 6) * 0.2, 0);
+      crown.rotation.z = a * 0.22;
+      halo.material.opacity = (0.3 + Math.sin(t * 2.3) * 0.05 + blaze * 0.35 + flash * 0.5) * k;
+    });
+    this.motes = { rate: 8, colors: [0xffd040, 0xfff2b0, 0xffaa18], size: 0.15, vy: 0.55, r: 0.8, y: [0.3, 2.1], shape: 'star', spin: 3 };
+  }
+
+  /** Хозяин ярмарки: за спиной — арка с полосатым верхом, вертушками и фонариками, вокруг летят шары и ленты. */
+  private fairmaster() {
+    const paint = this.lit(0xffffff, 0x40202a, 0.5, { rough: 0.55, vc: true });
+    const glowy = this.lit(0xffffff, 0xffb060, 0.9, { rough: 0.35, vc: true });
+    const gate = this.float(this.back, new THREE.Group(), [0, -0.02, -0.08]);
+    const arch = form('fmArch', () => {
+      const l: Daub[] = [];
+      // Маркиза веером: клинья двух цветов с фестонами
+      const n = 11;
+      for (let i = 0; i < n; i++) {
+        const [a0, a1] = [-1.45 + (i / n) * 2.9, -1.45 + ((i + 1) / n) * 2.9];
+        const pos: number[] = [];
+        const P = (a: number, d: number, z: number): V3 => [Math.sin(a) * d, Math.cos(a) * d * 0.94 - 0.1, z];
+        const quad = (A: V3, B: V3, C: V3, E2: V3) => {
+          for (const q of [A, B, C, C, B, E2, A, C, B, C, E2, B]) pos.push(...q);
+        };
+        for (let j = 0; j < 4; j++) {
+          const [q0, q1] = [a0 + ((a1 - a0) * j) / 4, a0 + ((a1 - a0) * (j + 1)) / 4];
+          const scal = (q: number) => 0.045 * Math.sin(((q - a0) / (a1 - a0)) * Math.PI);
+          const pf = (q: number) => 0.03 * Math.sin(((q - a0) / (a1 - a0)) * Math.PI);
+          quad(P(q0, 0.4, 0), P(q0, 0.66, 0.05 + pf(q0)), P(q1, 0.4, 0), P(q1, 0.66, 0.05 + pf(q1)));
+          quad(P(q0, 0.66, 0.05 + pf(q0)), P(q0, 0.71 + scal(q0), 0.0), P(q1, 0.66, 0.05 + pf(q1)), P(q1, 0.71 + scal(q1), 0.0));
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.computeVertexNormals();
+        l.push([g, i % 2 ? 0xfff2dc : 0xf0447e]);
+      }
+      const rim = (r: number, w: number, c: number): Daub => [tube(`fmRim${r}`, Array.from({ length: 21 }, (_, i): V3 => { const a = -1.5 + i * 0.15; return [Math.sin(a) * r, Math.cos(a) * r * 0.94 - 0.1, 0.01]; }), w, w, 7, 44), c];
+      l.push(rim(0.4, 0.02, 0xffc838), rim(0.665, 0.016, 0xffc838));
+      for (let i = 0; i <= 10; i++) {
+        const a = -1.45 + i * 0.29;
+        l.push([G.ico(0.026, 1), 0xfff0b0, [Math.sin(a) * 0.4, Math.cos(a) * 0.376 - 0.1, 0.02]]);
+      }
+      for (const s of [-1, 1]) l.push(...pennants([s * 0.64, -0.14, 0], [s * 0.1, -0.5, 0.03], 0.1, 5, 0.11, `fmPen${s}`, s > 0 ? 2 : 0));
+      return painted(l);
+    });
+    const body = this.mesh(arch, paint);
+    gate.add(body);
+    // Фонарики качаются под аркой
+    const lamp = form('fmLamp', () => painted([[G.cyl(0.004, 0.004, 0.1, 5), 0xffc838, [0, -0.05, 0]], [G.cyl(0.026, 0.026, 0.02, 8), 0xffc838, [0, -0.1, 0]], [G.sphere(0.055, 12, 9), 0xffe29a, [0, -0.155, 0], [0, 0, 0], [1, 1.1, 1]], [G.torus(0.055, 0.005, TAU, 5, 16), 0xf0447e, [0, -0.155, 0], [Q90, 0, 0]], [G.cyl(0.026, 0.02, 0.02, 8), 0xffc838, [0, -0.215, 0]]]));
+    const lamps = [-1, 0, 1].map((i) => {
+      const g = new THREE.Group();
+      g.position.set(Math.sin(i * 0.85) * 0.54, Math.cos(i * 0.85) * 0.5 - 0.1 + (i ? 0 : 0.14), 0.06);
+      g.add(this.mesh(lamp, glowy));
+      const s = this.spark(0xffb850, 0.42, 0.6);
+      s.position.y = -0.155;
+      g.add(s);
+      gate.add(g);
+      return { g, s };
+    });
+    // Вертушки по краям и на макушке
+    const wheel = pinwheel(0.17);
+    const wheels = ([[-0.72, 0.16, 0.04, 1], [0.72, 0.16, 0.04, -1], [0, 0.62, 0.05, 1.3]] as const).map(([x, y, z, q]) => {
+      const m = this.mesh(wheel, paint);
+      m.position.set(x, y, z);
+      m.userData.q = q;
+      gate.add(m);
+      return m;
+    });
+    const halo = this.spark(0xff7ab0, 2.0, 0.24);
+    halo.position.z = -0.08;
+    gate.add(halo);
+    // Жонглёрские шары с лентами-хвостами
+    const ball = form('fmBall', () => painted([[G.sphere(0.07, 14, 10), 0xf0447e], [G.torus(0.071, 0.012, TAU, 6, 20), 0xffd23a, [0, 0, 0], [Q90, 0, 0]], [G.torus(0.071, 0.012, TAU, 6, 20), 0x3ad0c0], [G.ico(0.02, 1), 0xfff0b0, [0, 0.075, 0]], [G.ico(0.02, 1), 0xfff0b0, [0, -0.075, 0]]]));
+    this.circle(ball, glowy, 5, { r: 0.98, y: 0.55, speed: 1.8, wob: 0.14, tilt: 0.34, nose: 'tumble', burst: 0.4 }, this.trail(5, 0.07, 0xa8185c, 0xff6aa8, 0xffe9c0, { torn: 0.25, add: 0.45, op: 0.85 }));
+    this.steps.push(({ t, a, blaze, flash, run, g }) => {
+      const k = g(0, 0.55);
+      const pop = k < 1 ? k * (1 + Math.sin(k * Math.PI) * 0.25) : 1;
+      body.scale.set(pop, Math.max(0.001, g(0.08, 0.62)), pop);
+      wheels.forEach((m, i) => {
+        m.rotation.z = a * m.userData.q * (2.2 + run * 3) + i;
+        m.scale.setScalar(Math.max(0.001, g(0.3 + i * 0.12, 0.7 + i * 0.12) * (1 + blaze * 0.25)));
+      });
+      lamps.forEach(({ g: o, s }, i) => {
+        o.rotation.z = Math.sin(t * 2.2 + i * 1.7) * 0.18;
+        o.rotation.x = Math.sin(t * 1.7 + i) * 0.14 - run * 0.3;
+        o.scale.setScalar(Math.max(0.001, g(0.25 + i * 0.1, 0.65 + i * 0.1)));
+        s.material.opacity = 0.5 + 0.14 * Math.sin(t * 5 + i * 2) + blaze * 0.3;
+      });
+      halo.material.opacity = (0.22 + blaze * 0.35 + flash * 0.5) * k;
+    });
+    this.motes = { rate: 9, colors: [0xff5a8c, 0xffd23a, 0x3ad0c0, 0x9a7aff], size: 0.14, vy: -0.35, r: 0.85, y: [1.5, 2.6], shape: 'chip', spin: 7 };
   }
 
   // -------------------------------------------------------------- кадр

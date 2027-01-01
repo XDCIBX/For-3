@@ -485,12 +485,14 @@ input.field:focus {
 }
 .classes {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* Все классы в один ряд, сколько бы их ни было */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 5px;
 }
 /* На больших экранах — два ряда, чтобы помещались имена классов */
 @media (min-width: 980px) and (min-height: 560px) {
-  .classes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .classes { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .cls-card .cn { font-size: 13px; letter-spacing: 0; }
 }
 .cls-card {

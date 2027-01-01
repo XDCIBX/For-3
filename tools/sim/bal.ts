@@ -55,7 +55,7 @@ if (mode === 'all' || mode === 'pve') {
 
 if (mode === 'all' || mode === 'pvp') {
   const tiers: [string, number][] = (process.env.TIERS ?? 'common:1,rare:6,epic:11,legendary:16,relic:18').split(',').map((x) => { const [a, b] = x.split(':'); return [a, +b] as [string, number]; });
-  const weapon: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss' };
+  const weapon: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
   const wins: Record<string, number> = {};
   const games: Record<string, number> = {};
   for (const c of HERO_CLASSES) { wins[c] = 0; games[c] = 0; }

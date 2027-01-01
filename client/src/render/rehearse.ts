@@ -35,6 +35,7 @@ const CLASS: Record<HeroClass, Part> = {
   summoner: { fx: [(E) => E.hit(0, 0, 'spirit'), (E) => E.summon(0, 0, false), (E) => E.summon(0, 0, true), (E) => E.totemPulse(0, 0, 5.5), (E) => E.golemSlam(0, 0, 2.2), (E) => E.unsummon(0, 0)], proj: ['spirit'], minion: ['wolf', 'wolf', 'golem', 'totem'] },
   werewolf: { fx: [(E) => E.rend(0, 0, 0), (E) => E.pounce(0, 0), (E) => E.pounceLand(0, 0, 2.6), (E) => E.howl(0, 0, 6), (E) => E.beast(0, 0)] },
   dwarf: { fx: [(E) => E.muzzle(0, 0, 0), (E) => E.explosion(0, 0, 3), (E) => E.turretUp(0, 0), (E) => E.quake(0, 0, 5), (E) => E.hit(0, 0, 'pellet')], proj: ['pellet'], zone: ['bomb'], minion: ['turret'] },
+  trader: { fx: [f('purse', 1), f('belly'), f('pie'), f('chestpop'), f('weight', 3.4), f('weightlet', 1.5), f('gild', 1)], proj: ['coin', 'barrel'], zone: ['weight', 'weightlet'], minion: ['chest'] },
 };
 
 const PATH: Record<PathId, Part> = {
@@ -52,6 +53,8 @@ const PATH: Record<PathId, Part> = {
   bloodfang: { fx: [f('bloodmark', 7), f('massacre')] },
   gunner: { fx: [f('barrage'), f('rocketpop', 2.1)], zone: ['rocketfall'] },
   mountain: { fx: [f('volcano', 6), f('lavalob'), f('lavapop', 2)], zone: ['volcano', 'lavaball'] },
+  magnate: { fx: [f('goldrush'), f('goldcrash', 2.6)], proj: ['goldwave'] },
+  fairmaster: { fx: [f('fair', 5.5), ...[0, 1, 2, 3, 4].map((r) => f('firework', r))], zone: ['fair'] },
 };
 
 /** Эффекты карточек: срабатывают у любого класса. */

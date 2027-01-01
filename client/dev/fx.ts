@@ -185,6 +185,8 @@ function setupPower(skill: string): boolean {
       }
       case 'gunner': at(0, () => F('barrage', 0, 0)); for (let i = 0; i < 12; i++) { const q = i * 2.4; const d = R * Math.sqrt((i + 0.5) / 12); const [px, pz] = [X + 1 + Math.cos(q) * d, Math.sin(q) * d]; at(0, () => Z('rocketfall', px, pz, 2.1, 0.75 + i * 0.13, 0)); at(0.75 + i * 0.13, () => F('rocketpop', px, pz, { r: 2.1 })); } break;
       case 'mountain': at(0, () => Z('volcano', X, 0, R, 0.5, 6)); at(0.5, () => F('volcano', X, 0, { r: R })); for (let i = 0; i < 9; i++) { const [px, pz] = [X + Math.cos(i * 2.4) * 5, Math.sin(i * 2.4) * 5]; at(0.6 + i * 0.45, () => { F('lavalob', px, pz, { fx: X, fz: 0 }); Z('lavaball', px, pz, 2, 0.7, 0); }); at(1.3 + i * 0.45, () => F('lavapop', px, pz, { r: 2 })); } break;
+      case 'magnate': at(0, () => { F('goldrush', 0, 0); proj('goldwave', ROT, 12); }); at(0.95, () => { projs.forEach((q) => q.obj.removeFromParent()); projs = []; F('goldcrash', 11.5, 0, { r: 4.2 }); }); break;
+      case 'fairmaster': at(0, () => Z('fair', X, 0, R, 0.6, 6)); at(0.6, () => F('fair', X, 0, { r: R })); for (let i = 0; i < 9; i++) at(1 + i * 0.5, () => { const q = i * 2.4; F('firework', X + Math.cos(q) * 3.4, Math.sin(q) * 2.6, { fx: X, fz: 0, r: i % 5 }); }); break;
     }
     return true;
   }
@@ -322,6 +324,35 @@ function setup(skill: string) {
       for (let k = 0.3; k < 3; k += 0.6) at(k, () => { effects.muzzle(DX * 4, DZ * 4, ROT, false); proj('pellet', ROT, 24, 5); });
       break;
     case 'dwarf:3': at(0, () => effects.quake(0, 0, 5)); break;
+    case 'trader:0': case 'trader:0b': {
+      const third = ss === '0b';
+      at(0, () => powerFx(effects, { k: 'purse', x: 0, z: 0, rot: ROT, ...(third ? { r: 1 } : {}) }, { follow: () => h.root.position, y: 1.6 }));
+      if (third) at(0.1, () => { for (let i = -2; i <= 2; i++) proj('coin', ROT + i * 0.24, 17 + (i & 1) * 1.5, 1.2); });
+      break;
+    }
+    case 'trader:1':
+      at(0, () => powerFx(effects, { k: 'belly', x: 0, z: 0, rot: ROT }, { follow: () => h.root.position, y: 1.6 }));
+      heroPath = (t) => [DX * 21 * Math.min(t, 0.31), DZ * 21 * Math.min(t, 0.31)];
+      st.dash = true;
+      stFlags = 'd';
+      break;
+    case 'trader:1b': at(0, () => { for (let i = -1; i <= 1; i++) proj('barrel', ROT + i * 0.35, 11.5, 0.8); }); break;
+    case 'trader:2':
+      at(0, () => {
+        effects.chestDown(DX * 4, DZ * 4);
+        const m = new MinionModel('chest');
+        m.root.position.set(DX * 4, 0, DZ * 4);
+        m.root.rotation.y = Number(q.get('crot') ?? 0.5);
+        scene.add(m.root);
+        minions.push(m);
+      });
+      for (const k of [1.2, 2]) at(k, () => minions[0]?.playAttack());
+      at(2.8, () => { minions.forEach((m) => m.root.removeFromParent()); minions = []; powerFx(effects, { k: 'chestpop', x: DX * 4, z: DZ * 4, r: 3.2 }, { follow: () => h.root.position, y: 1.6 }); });
+      break;
+    case 'trader:3':
+      at(0, () => zone('weight', DX * 6, DZ * 6, 3.4, 0, 0.95));
+      at(0.95, () => { zones.forEach((z) => z.obj.removeFromParent()); zones = []; powerFx(effects, { k: 'weight', x: DX * 6, z: DZ * 6, r: 3.4 }, { follow: () => h.root.position, y: 1.6 }); });
+      break;
   }
 }
 
@@ -403,7 +434,7 @@ let mob: MobModel | null = null;
   const h = hero!;
   h.setEquip({ weapon: { id: w, slot: 'weapon', tpl: w, rarity: 'epic' } } as never);
   const how = hitKind(cls, w);
-  const melee = cls === 'warrior' || cls === 'hunter' || cls === 'werewolf';
+  const melee = cls === 'warrior' || cls === 'hunter' || cls === 'werewolf' || cls === 'trader';
   const R = MOBS[kind].radius;
   const D = melee ? R + 1.15 : 3.4;
   h.root.position.set(2.5 - D, 0, 0);

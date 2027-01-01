@@ -87,7 +87,8 @@ if (process.env.PVE_WORKER)
 
 /** Все тройки классов. */
 export const TRIOS: HeroClass[][] = [];
-for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) for (let k = j + 1; k < 7; k++) TRIOS.push([HERO_CLASSES[i], HERO_CLASSES[j], HERO_CLASSES[k]]);
+const CN = HERO_CLASSES.length;
+for (let i = 0; i < CN; i++) for (let j = i + 1; j < CN; j++) for (let k = j + 1; k < CN; k++) TRIOS.push([HERO_CLASSES[i], HERO_CLASSES[j], HERO_CLASSES[k]]);
 
 /** Прогнать задания на всех процессорах. */
 export async function runPve<T>(jobs: Job[]): Promise<T[]> {

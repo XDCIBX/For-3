@@ -14,6 +14,7 @@ import {
   REVIVE_R,
   REVIVE_TIME,
   TAVERN_TIME,
+  TRADER_GOLD,
   isPvpRound,
 } from '../constants';
 import { CLASSES } from '../data/classes';
@@ -33,7 +34,7 @@ import { canSave, checkpoint, packLive, savedEquip, unpackLive, type Save } from
 import { DUEL_DMG, DUEL_STEADY, duelEven, duelGap, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
 import { nextSiege, siegeOut, siegePlaces, siegeWinner, type SiegePair, type SiegeResult } from './siegeCup';
-import { SKILL_TAGS, afterCast, castPath, comboOf, dashEnd, dot, duelCard, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, pv, updateDots, updatePerkZone } from './perks';
+import { SKILL_TAGS, WEIGHT_HIT, afterCast, castPath, chestPop, comboOf, dashEnd, dot, duelCard, fairShare, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, purseFill, pv, updateDots, updatePerkZone } from './perks';
 
 export interface Player {
   id: string;
@@ -91,7 +92,7 @@ export interface Player {
   beastT: number;
   faceT: number;
   lastHurt: number;
-  dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce'; /** Дорога огня за рывком: номер зоны. */ trail?: number } | null;
+  dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce' | 'belly'; /** Дорога огня за рывком: номер зоны. */ trail?: number } | null;
   /** Карточки по ступеням, путь, предложенные после волны и взятое. */
   perks: Record<string, number>;
   path: PathId | null;
@@ -248,6 +249,8 @@ const MINION_POWER = 0.9;
 const MINION_POWER_DUEL = 1.3;
 /** Выстрел турели гнома (доля урона гнома). */
 const TURRET_SHOT = 1.2;
+/** С какого расстояния мобы бегут к сундуку купца. */
+const CHEST_LURE = 8;
 
 /** Призванный помощник (волк, голем, тотем). */
 export interface Minion {
@@ -1603,7 +1606,7 @@ export class Game {
     const it = this.shop[idx];
     if (it.cls && it.cls !== p.cls) return;
     const old = p.equip[it.slot];
-    const refund = old ? sellValue(old) : 0;
+    const refund = old ? sellValue(old, p.cls) : 0;
     if (p.gold + refund < it.price) return;
     p.gold += refund - it.price;
     p.equip[it.slot] = it;
@@ -1956,6 +1959,8 @@ export class Game {
     if (p.cls === 'werewolf' && p.hp < p.stats.maxHp * 0.4) v *= 1.15;
     // Берсерк злее с каждой раной; вожак духов ведёт стаю
     if (p.path === 'berserker') v *= 1 + 0.3 * (1 - Math.max(0, p.hp) / p.stats.maxHp);
+    // Магнат бьёт тем больнее, чем полнее кошель
+    if (p.path === 'magnate') v *= 1 + 0.15 * purseFill(this, p);
     if (this.minionStrike && p.path === 'wildcaller') v *= 1.15;
     const crit = canCrit && this.rng.next() < p.stats.crit;
     if (crit) v *= p.cls === 'archer' ? 2.2 : 2;
@@ -2112,7 +2117,7 @@ export class Game {
     this.events.push({ e: 'mdie', id: m.id, k: m.kind, by: killerId, x: r2(m.x), z: r2(m.z) });
     const killer = killerId ? this.players.get(killerId) : undefined;
     if (killer) {
-      const g = Math.max(1, Math.round(m.gold * this.rng.range(0.9, 1.15) * goldMult(killer.town)));
+      const g = Math.max(1, Math.round(m.gold * this.rng.range(0.9, 1.15) * goldMult(killer.town) * (killer.cls === 'trader' ? TRADER_GOLD : 1)));
       killer.gold += g;
       killer.kills++;
       onKill(this, killer);
@@ -2129,6 +2134,8 @@ export class Game {
     if (t.cls === 'dwarf') v *= 0.88;
     if (t.path === 'paladin') v *= 0.9;
     else if (t.path === 'mountain') v *= 0.92;
+    // Хозяин ярмарки бережёт и себя, и товарищей рядом
+    if (fairShare(this, t)) v *= 0.93;
     if (t.cls === 'summoner') {
       // Связь душ: треть урона забирает на себя ближайший помощник
       let link: Minion | null = null;
@@ -2190,6 +2197,8 @@ export class Game {
       return;
     }
     const o = this.players.get(n.owner);
+    // Сундук-приманка лопается — и сломанный, и сам по себе
+    if (n.kind === 'chest' && o && isCombatPhase(this.phase)) chestPop(this, o, n.x, n.z);
     // Взрывная стая: волк уходит со взрывом
     if (n.kind === 'wolf' && o && has(o, 's_burst') && isCombatPhase(this.phase)) {
       this.minionStrike = true;
@@ -2514,6 +2523,30 @@ export class Game {
         this.events.push({ e: 'fx', k: 'quake', x: r2(p.x), z: r2(p.z), r: 5, pid: p.id });
         break;
       }
+      // ---------------- Купец
+      case 'trader:0': {
+        for (const t of this.targetsFor(p)) {
+          const ox = t.x - p.x;
+          const oz = t.z - p.z;
+          const d = Math.hypot(ox, oz);
+          if (d - t.rad > def.range) continue;
+          if (d > 0.8 && (ox * dx + oz * dz) / d < Math.cos((62 * Math.PI) / 180)) continue;
+          this.hit(p, t, 1.05);
+        }
+        this.events.push({ e: 'fx', k: 'purse', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id, ...((p.nth + 1) % 3 === 0 ? { r: 1 } : {}) });
+        break;
+      }
+      case 'trader:1':
+        p.dash = { vx: dx * 21, vz: dz * 21, t: 0.31, hit: new Set(), kind: 'belly' };
+        this.events.push({ e: 'fx', k: 'belly', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
+        break;
+      case 'trader:2':
+        for (const n of [...this.minions.values()]) if (n.owner === p.id && n.kind === 'chest') this.killMinion(n, false);
+        this.summon(p, 'chest', tx, tz);
+        break;
+      case 'trader:3':
+        this.addZone('weight', p.id, tx, tz, 3.4, 0, duel ? 0.75 : 0.95, WEIGHT_HIT);
+        break;
     }
   }
 
@@ -2550,7 +2583,7 @@ export class Game {
   }
 
   /** Характеристики помощников растут вместе со снаряжением призывателя. */
-  summon(p: Player, kind: 'wolf' | 'golem' | 'totem' | 'turret', x: number, z: number, life?: number): Minion {
+  summon(p: Player, kind: 'wolf' | 'golem' | 'totem' | 'turret' | 'chest', x: number, z: number, life?: number): Minion {
     const st = p.stats;
     // В дуэли помощники хрупче, чтобы бой шёл между героями
     const hpm = this.phase === 'duel' ? 0.75 : 1;
@@ -2561,10 +2594,11 @@ export class Game {
       golem: { hp: mhp * (this.phase === 'duel' ? 0.9 : 1.1) * hpm, armor: st.armor + 12, speed: 3.6, radius: 0.85, life: 16 },
       totem: { hp: 9999, armor: 999, speed: 0, radius: 0.5, life: 8 },
       turret: { hp: mhp * 0.55 * hpm, armor: st.armor + 6, speed: 0, radius: 0.6, life: 12 },
+      chest: { hp: mhp * 0.6 * hpm, armor: st.armor + 6, speed: 0, radius: 0.6, life: 4.5 },
     }[kind];
     const pos = { x, z };
     resolveCollision(pos, spec.radius, this.obstacles, this.bound);
-    if (kind === 'turret' || kind === 'totem') this.clearOfEnemies(p, pos, spec.radius);
+    if (kind === 'turret' || kind === 'totem' || kind === 'chest') this.clearOfEnemies(p, pos, spec.radius);
     const n: Minion = {
       id: this.nextId++,
       kind,
@@ -2643,6 +2677,32 @@ export class Game {
               rk.end = { r: owner.path === 'gunner' ? 2.8 : 2.3, mult: (kv(this, owner, 'd_rocket') / 100) * twin, k: 'rocketpop' };
             }
             n.rot = Math.atan2(ddx, ddz);
+            this.events.push({ e: 'natk', id: n.id });
+          }
+        }
+        continue;
+      }
+      if (n.kind === 'chest') {
+        // Блеск золота: мобы бросаются к сундуку, у соперника в дуэли разбегаются глаза
+        if (n.pulse <= 0) {
+          n.pulse = 0.5;
+          for (const m of this.mobs.values()) {
+            if (Math.hypot(m.x - n.x, m.z - n.z) < CHEST_LURE) {
+              m.tauntT = 0.9;
+              m.tauntBy = `n${n.id}`;
+            }
+          }
+          if (this.phase === 'duel') for (const t of enemies) if (Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 4) this.slow(owner, t, 0.3, 0.7);
+        }
+        // Зубастый сундук
+        if (has(owner, 't_mimic') && n.atkCd <= 0) {
+          const near = enemies.filter((t) => Math.hypot(t.x - n.x, t.z - n.z) - t.rad < 2.4);
+          if (near.length) {
+            n.atkCd = 0.5;
+            n.rot = Math.atan2(near[0].x - n.x, near[0].z - n.z);
+            this.minionStrike = true;
+            this.tagged('feral', () => near.forEach((t) => this.hit(owner, t, kv(this, owner, 't_mimic') / 100, { slow: 0.25, slowT: 0.7 })));
+            this.minionStrike = false;
             this.events.push({ e: 'natk', id: n.id });
           }
         }
@@ -2928,8 +2988,9 @@ export class Game {
         pos.x += dash.vx * dt;
         pos.z += dash.vz * dt;
         dash.t -= dt;
-        if (dash.kind === 'charge' || dash.kind === 'shadow') {
+        if (dash.kind === 'charge' || dash.kind === 'shadow' || dash.kind === 'belly') {
           const shadow = dash.kind === 'shadow';
+          const belly = dash.kind === 'belly';
           for (const t of this.targetsFor(p)) {
             // Отражённый урон или конец дуэли мог оборвать рывок посреди удара
             if (p.dash !== dash) break;
@@ -2937,7 +2998,14 @@ export class Game {
             if (dash.hit.has(tid)) continue;
             if (Math.hypot(t.x - pos.x, t.z - pos.z) < t.rad + 1.3) {
               dash.hit.add(tid);
-              if (shadow) this.tagged('wind', () => this.hit(p, t, p.path === 'voidlord' ? 1.45 : 1.2, { slow: 0.4, slowT: 1.5 }));
+              if (belly) {
+                // Отскакивают от живота вперёд и в сторону
+                this.tagged('wind', () => this.hit(p, t, 1.35, { slow: 0.4, slowT: 1.8 }));
+                const l = Math.hypot(dash.vx, dash.vz) || 1;
+                const [ux, uz] = [dash.vx / l, dash.vz / l];
+                const side = (t.x - p.x) * uz - (t.z - p.z) * ux >= 0 ? 1 : -1;
+                pull(this, t, t.x + ux * 5 + uz * side * 3, t.z + uz * 5 - ux * side * 3, 2.6);
+              } else if (shadow) this.tagged('wind', () => this.hit(p, t, p.path === 'voidlord' ? 1.45 : 1.2, { slow: 0.4, slowT: 1.5 }));
               else this.tagged('heavy', () => this.hit(p, t, 1.3, { stun: 1.1 }));
             }
           }
@@ -2988,7 +3056,7 @@ export class Game {
       resolveCollision(pos, PLAYER_RADIUS, obs, bound);
       // Турель — твёрдая: сквозь неё не пройти
       for (const n of this.minions.values()) {
-        if (n.kind !== 'turret') continue;
+        if (n.kind !== 'turret' && n.kind !== 'chest') continue;
         const ox = pos.x - n.x;
         const oz = pos.z - n.z;
         const d = Math.hypot(ox, oz);
@@ -3587,7 +3655,7 @@ export class Game {
               } else if (pr.keen) {
                 pr.keen--;
                 pr.turn = 0.12;
-                if (!pr.back) pr.dmg *= 0.6 * duelCard(this, 'h_bounce');
+                if (!pr.back) pr.dmg *= 0.6 * duelCard(this, pr.kind === 'coin' ? 't_hop' : 'h_bounce');
                 pr.back = true;
                 done = false;
               }

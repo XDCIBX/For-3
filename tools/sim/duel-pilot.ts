@@ -18,7 +18,7 @@ export interface Hands {
 }
 export const newHands = (k: Pilot, rng: Rng): Hands => ({ k, lag: [0, -1, -1, -1, -1], rng, strafe: rng.next() < 0.5 ? 1 : -1, think: 0 });
 
-const MELEE = new Set(['warrior', 'hunter', 'werewolf']);
+const MELEE = new Set(['warrior', 'hunter', 'werewolf', 'trader']);
 
 export function fly(g: Game, p: Player, h: Hands, dt: number) {
   if (g.phase !== 'duel' || !p.alive) return;

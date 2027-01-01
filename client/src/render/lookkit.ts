@@ -691,6 +691,27 @@ export class Tails {
   }
 }
 
+/** Слить крашеные детали: цвет — в вершинах, одна отрисовка. */
+export type Daub = [THREE.BufferGeometry, number, V3?, V3?, (number | V3)?];
+export function painted(list: Daub[]): THREE.BufferGeometry {
+  const c = new THREE.Color();
+  const geos = list.map(([g0, hex, p = [0, 0, 0], r = [0, 0, 0], s = 1]) => {
+    const g = g0.index ? g0.toNonIndexed() : g0.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    g.applyMatrix4(M4.compose(P.set(...p), Q.setFromEuler(new THREE.Euler(...r)), typeof s === 'number' ? new THREE.Vector3(s, s, s) : new THREE.Vector3(...s)));
+    if (M4.determinant() < 0) flip(g);
+    c.set(hex);
+    const n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  });
+  const out = mergeGeometries(geos)!;
+  for (const g of geos) g.dispose();
+  return out;
+}
+
 // ------------------------------------------------------------------ формы
 
 const forms = new Map<string, THREE.BufferGeometry>();

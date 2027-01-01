@@ -67,7 +67,7 @@ for (let gi = 0; gi < N; gi++) {
   const g = new Game(SEED + gi);
   for (let i = 0; i < 3; i++) {
     const p = g.addBot() as Player;
-    p.cls = HERO_CLASSES[(gi + i * 3) % 7];
+    p.cls = HERO_CLASSES[(gi + i * 3) % HERO_CLASSES.length];
   }
   if (process.env.ENDGAME === '1') g.testEndgame = true;
   g.startGame();

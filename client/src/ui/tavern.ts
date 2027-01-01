@@ -9,7 +9,7 @@ import { COIN, MUG, classIcon, itemIcon } from './icons';
 import { itemIcon3d } from '../render/itemIcons';
 
 const EMPTY_ICON: Record<string, string> = { weapon: 'weapon', helmet: 'helm', armor: 'plate', boots: 'boots', amulet: 'amulet', ring: 'ring', companion: 'companion' };
-const DEFAULT_WEAPON: Record<string, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss' };
+const DEFAULT_WEAPON: Record<string, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
 
 const MAIN_STATS: StatKey[] = ['maxHp', 'damage', 'skillPower', 'armor', 'speed', 'attackSpeed', 'crit', 'cdr', 'regen', 'lifesteal'];
 
@@ -330,7 +330,7 @@ export class TavernUi {
     const me = st.me!;
     const cur = me.eq?.[it.slot] ?? null;
     const wrong = !!it.cls && it.cls !== me.c;
-    const refund = cur ? sellValue(cur) : 0;
+    const refund = cur ? sellValue(cur, me.c) : 0;
     const cant = me.g + refund < it.price;
     card.classList.toggle('wrong', wrong);
     card.classList.toggle('cant', !wrong && cant);

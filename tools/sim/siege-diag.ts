@@ -6,7 +6,7 @@ import { HERO_CLASSES, type HeroClass } from '../../shared/src/types';
 import { BUILDINGS, PLAZA, GATE_POS, WALL_C, WALL_R } from '../../shared/src/data/town';
 import { TEMPLATE_BY_ID, computeStats, makeItem } from '../../shared/src/data/items';
 
-const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss' };
+const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
 const N = +(process.env.N ?? 21);
 const FROM = +(process.env.FROM ?? 0);
 const LV = +(process.env.LV ?? 3);
@@ -18,7 +18,7 @@ for (let i = FROM; i < FROM + N; i++) {
   const g = new Game(5000 + i * 31);
   const ps = [0, 1].map((k) => {
     const p = g.addBot() as Player;
-    p.cls = HERO_CLASSES[(k ? i + 1 + Math.floor(i / 7) : i) % 7];
+    p.cls = HERO_CLASSES[(k ? i + 1 + Math.floor(i / HERO_CLASSES.length) : i) % HERO_CLASSES.length];
     return p;
   });
   g.startRound = 25;
