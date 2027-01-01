@@ -16,6 +16,7 @@ export const it: UiDict = {
   'menu.continue': '▶ Continua: ondata {n}',
   'menu.saves': '💾 Salvataggi',
   'menu.testEndgame': '🧪 Test: mondo aperto (20.000 oro)',
+  'menu.testPath': '🧪 Test: scelta della via (ondata 10)',
   'menu.help': '❓ Come si gioca',
   'menu.settings': '⚙ Impostazioni',
   'menu.codeErr': 'Inserisci il codice stanza di 4 caratteri',

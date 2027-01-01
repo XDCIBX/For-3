@@ -372,7 +372,8 @@ class App {
             if (e) this.resumeSave(e, e.net && !import.meta.env.VITE_DEMO);
           },
           saves: () => this.showSaves(),
-          testEndgame: () => this.startLocal(true),
+          testEndgame: () => this.startLocal({ endgame: true }),
+          testPath: () => this.startLocal({ path: true }),
           saveSettings: () => this.applySettings(),
         },
         error,
@@ -454,6 +455,8 @@ class App {
     this.screen = 'lobby';
     this.clearUi();
     this.engine.menuShift = 0;
+    const test = this.conn instanceof LocalConnection && this.conn.testPath;
+    this.engine.pathsSoon = test;
     this.lobby = new LobbyScreen(
       {
         pick: (cls: HeroClass) => {
@@ -475,6 +478,7 @@ class App {
         invite: steam.ok ? () => steam.invite(this.st.code, this.settings.server) : undefined,
       },
       !!this.conn?.local,
+      test ? t('menu.testPath') : '',
     );
     this.ui.appendChild(this.lobby.el);
     this.updatePresence();
@@ -652,7 +656,7 @@ class App {
     }
   }
 
-  private startLocal(endgame = false) {
+  private startLocal(test: { endgame?: boolean; path?: boolean } = {}) {
     let cls: HeroClass | undefined;
     try {
       const c = localStorage.getItem(LAST_CLS_KEY) as HeroClass | null;
@@ -660,7 +664,7 @@ class App {
     } catch {
       /* нет доступа к хранилищу — герой по умолчанию */
     }
-    this.attach(new LocalConnection(this.settings.name, { endgame, cls }));
+    this.attach(new LocalConnection(this.settings.name, { ...test, cls }));
   }
 
   // ------------------------------------------------------------------ сохранения (saves.ts, shared/src/sim/save.ts)

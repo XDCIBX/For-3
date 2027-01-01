@@ -930,6 +930,43 @@ test('осада: бот входит в пролом, стоит на площ�
   assert.ok(on / t > 0.3, `бот на площади ${Math.round((on / t) * 100)} % времени`);
 });
 
+test('проверка путей: из лобби — сразу выбор пути у всех, потом таверна, поселение и 11-я волна', () => {
+  for (const cls of HERO_CLASSES) {
+    const g = new Game(310);
+    g.testPath = true;
+    const a = g.addPlayer('Аня') as Player;
+    g.handle(a.id, { t: 'addBot' });
+    g.handle(a.id, { t: 'addBot' });
+    for (const p of g.players.values()) if (p.bot && p.cls === cls) g.handle(a.id, { t: 'botcls', id: p.id, cls: HERO_CLASSES.find((c) => ![...g.players.values()].some((q) => q.cls === c))! });
+    g.handle(a.id, { t: 'pick', cls });
+    g.handle(a.id, { t: 'ready', v: true });
+    g.handle(a.id, { t: 'start' });
+    assert.equal(a.cls, cls);
+    assert.equal(g.phase, 'perk');
+    assert.equal(g.round, 10);
+    for (const p of g.players.values()) {
+      assert.equal(p.path, null);
+      assert.deepEqual(p.offer, pathsOf(p.cls));
+      assert.equal(Object.values(p.perks).reduce((s, n) => s + n, 0), 9);
+      assert.ok((['weapon', 'armor', 'helmet', 'boots', 'amulet', 'ring'] as const).every((s) => p.equip[s] && (!p.equip[s]!.cls || p.equip[s]!.cls === p.cls)));
+    }
+    // Игру можно сохранить, не выбрав: продолжение — с того же выбора
+    assert.equal(g.point?.at, 'done');
+    assert.equal(g.point?.H.find((h) => h.c === cls)?.pt, null);
+    g.handle(a.id, { t: 'perk', id: pathsOf(cls)[1] });
+    assert.equal(a.path, pathsOf(cls)[1]);
+    run(g, 20, () => g.phase === 'tavern');
+    assert.equal(g.phase, 'tavern');
+    assert.ok([...g.players.values()].every((p) => p.path));
+    g.handle(a.id, { t: 'ready', v: true });
+    run(g, 90, () => g.phase === 'town');
+    g.handle(a.id, { t: 'ready', v: true });
+    run(g, 90, () => g.round === 11);
+    assert.equal(g.round, 11);
+    assert.equal(g.phase, 'intro');
+  }
+});
+
 test('проверка эндгейма: поселение, затем открытый мир; в свой город входят через ворота и улучшают его на площади', () => {
   const g = new Game(777);
   g.testEndgame = true;

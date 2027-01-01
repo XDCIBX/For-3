@@ -16,6 +16,7 @@ export const el: UiDict = {
   'menu.continue': '▶ Συνέχεια: κύμα {n}',
   'menu.saves': '💾 Αποθηκεύσεις',
   'menu.testEndgame': '🧪 Δοκιμή: ανοιχτός κόσμος (20.000 χρυσός)',
+  'menu.testPath': '🧪 Δοκιμή: επιλογή δρόμου (κύμα 10)',
   'menu.help': '❓ Πώς παίζεται',
   'menu.settings': '⚙ Ρυθμίσεις',
   'menu.codeErr': 'Εισαγάγετε τον τετραψήφιο κωδικό δωματίου',

@@ -41,7 +41,7 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
   };
   // Экран загрузки ушёл; временной кнопки теста на витрине не нужно
   await p.waitForSelector('#boot.hide', { state: 'attached', timeout: TMO });
-  await p.addStyleTag({ content: '#test-endgame { display: none !important; } #boot { display: none; }' });
+  await p.addStyleTag({ content: '.test-row { display: none !important; } #boot { display: none; }' });
   if (scene === 'menu') {
     await wait(4000);
     await shot('menu');

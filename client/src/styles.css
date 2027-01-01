@@ -173,7 +173,16 @@ body {
   .save-act { flex: 1 1 100%; }
   .save-act .btn:not(.save-del) { flex: 1 1 0; min-width: 0; }
 }
-/* Временная кнопка проверки эндгейма в главном меню */
+/* Временные кнопки проверки в главном меню */
+.menu-box .test-row .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  line-height: 1.12;
+  white-space: normal;
+}
 .btn.test-endgame {
   background: linear-gradient(180deg, #9d7ae8, #6a48c4);
   box-shadow: 0 4px 0 #3d2780, inset 0 2px 0 rgba(255, 255, 255, 0.35);
@@ -1690,6 +1699,7 @@ input.field:focus {
   .menu-box.has-saves .logo { width: min(270px, 44vh); margin: 0 0 2px 2px; }
   .menu-box.has-saves .logo small { display: none; }
   .menu-box .btn { padding: 7px 14px; font-size: 16px; }
+  .menu-box .test-row .btn { padding: 4px 6px; font-size: 11.5px; }
   input.field { padding: 6px 10px; font-size: 16px; }
   .err { min-height: 0; font-size: 12px; }
   .item .slot-tag { display: none; }

@@ -16,6 +16,7 @@ export const fr: UiDict = {
   'menu.continue': '▶ Continuer : vague {n}',
   'menu.saves': '💾 Sauvegardes',
   'menu.testEndgame': '🧪 Test : monde ouvert (20 000 or)',
+  'menu.testPath': '🧪 Test : choix de la voie (vague 10)',
   'menu.help': '❓ Comment jouer',
   'menu.settings': '⚙ Options',
   'menu.codeErr': 'Saisissez le code du salon (4 caractères)',

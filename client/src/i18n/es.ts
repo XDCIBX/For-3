@@ -16,6 +16,7 @@ export const es: UiDict = {
   'menu.continue': '▶ Continuar: oleada {n}',
   'menu.saves': '💾 Partidas',
   'menu.testEndgame': '🧪 Prueba: mundo abierto (20 000 de oro)',
+  'menu.testPath': '🧪 Prueba: elegir senda (oleada 10)',
   'menu.help': '❓ Cómo jugar',
   'menu.settings': '⚙ Ajustes',
   'menu.codeErr': 'Introduce el código de sala de 4 caracteres',

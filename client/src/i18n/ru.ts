@@ -18,6 +18,7 @@ export const ru = {
   'menu.continue': '▶ Продолжить: волна {n}',
   'menu.saves': '💾 Сохранения',
   'menu.testEndgame': '🧪 Тест: открытый мир (20 000 золота)',
+  'menu.testPath': '🧪 Тест: выбор пути (10-я волна)',
   'menu.help': '❓ Как играть',
   'menu.settings': '⚙ Настройки',
   'menu.codeErr': 'Введите код комнаты из 4 символов',

@@ -131,6 +131,8 @@ export class WsConnection implements Connection {
 /** Локальная игра: та же комната и симуляция, но прямо в приложении (без сети). */
 export class LocalConnection implements Connection {
   readonly local = true;
+  /** «Тест: выбор пути»: герои выбираются в лобби, дальше — как после 10-й волны. */
+  readonly testPath: boolean;
   rtt = 0;
   onMessage: (m: S2C) => void = () => {};
   onClose: (reason: string) => void = () => {};
@@ -142,7 +144,7 @@ export class LocalConnection implements Connection {
   private last = performance.now();
 
   /** save — продолжить сохранённую игру: с точного места, а если оно от другой версии игры — с контрольной точки. */
-  constructor(name: string, opts: { endgame?: boolean; cls?: HeroClass; save?: Save } = {}) {
+  constructor(name: string, opts: { endgame?: boolean; path?: boolean; cls?: HeroClass; save?: Save } = {}) {
     this.room = new Room('СОЛО', opts.save?.seed);
     let token = '';
     if (opts.save) {
@@ -161,6 +163,7 @@ export class LocalConnection implements Connection {
     }
     // Временная кнопка меню «Тест: открытый мир» — старт сразу после 25-й волны
     if (opts.endgame) this.room.game.testEndgame = true;
+    this.testPath = this.room.game.testPath = !!opts.path;
     // ?round=5 — начать одиночную игру с указанного раунда (удобно для проверки ПвП и боссов)
     const r = Number(new URLSearchParams(window.location.search).get('round'));
     if (r > 1) this.room.game.startRound = r;

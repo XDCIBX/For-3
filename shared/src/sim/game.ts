@@ -30,6 +30,7 @@ import { HERO_CLASSES } from '../types';
 import { ARENA_OBSTACLES, SIEGE_CAMP, cityMerchant, cityPlaza, generateOpenWorld, generateSiegeMap, generateWorld, hitsSolid, obstaclesNear, resolveCollision, shotBlocked, worldFor, worldForPhase, type Camp, type Obstacle, type WorldData } from '../world';
 import { navigate, newNav, type Nav } from '../path';
 import { updateBot } from './bot';
+import { midKit } from './botShop';
 import { canSave, checkpoint, packLive, savedEquip, unpackLive, type Save } from './save';
 import { DUEL_DMG, DUEL_STEADY, duelEven, duelGap, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
@@ -242,6 +243,8 @@ const TOTEM_PULSE = 0.14;
 const TOTEM_PULSE_DUEL = 0.1;
 /** Золото у каждого героя при проверке эндгейма (кнопка меню). */
 export const TEST_ENDGAME_GOLD = 20000;
+/** Золото у каждого при проверке путей: столько обычно остаётся к концу 10-й волны. */
+export const TEST_PATH_GOLD = 250;
 /** Сколько длится открытый мир при проверке эндгейма, с. */
 export const TEST_WORLD_TIME = 120;
 /** Доля силы умений, с которой бьют помощники (волки, голем, тотем, турель): на волнах и в дуэлях. */
@@ -438,6 +441,8 @@ export class Game {
   startRound = 1;
   /** Проверка эндгейма (временная кнопка меню, только одиночная игра): старт сразу с открытого мира. */
   testEndgame = false;
+  /** Проверка путей (временная кнопка меню, только одиночная игра): из лобби — сразу к выбору пути, как после 10-й волны. */
+  testPath = false;
   /** Сложность комнаты (выбирает хост в лобби). */
   difficulty: Difficulty = 'easy';
   private nextId = 1;
@@ -735,8 +740,9 @@ export class Game {
       p.perks = {};
       p.path = null;
       // Старт не с первой волны (тренировка, проверки): карточки и путь за пропущенные волны
-      this.grantPerks(p, (this.testEndgame ? MAX_ROUNDS : this.round) - 1);
+      this.grantPerks(p, (this.testEndgame ? MAX_ROUNDS : this.testPath ? PATH_ROUND : this.round) - 1);
     }
+    if (this.testPath) return this.startPathTest();
     if (this.testEndgame) {
       this.startEndgameTest();
       return;
@@ -836,6 +842,22 @@ export class Game {
     this.worldTime = TEST_WORLD_TIME;
     // Сначала минута в своём поселении (улучшения на 20 000), затем — открытый мир
     this.enterTown();
+  }
+
+  /** Как после 10-й волны: вещи, дома и золото — обычные для неё; каждый выбирает путь, дальше игра идёт своим чередом. */
+  private startPathTest() {
+    this.round = PATH_ROUND;
+    this.world = worldFor(this.seed, this.round);
+    for (const p of this.players.values()) {
+      p.gold = TEST_PATH_GOLD;
+      p.equip = midKit(p.cls, PATH_ROUND - 2);
+      p.town = { ...emptyTown(), forge: 1, armory: 1, temple: 1 };
+      p.stats = computeStats(p.cls, p.equip, p.town);
+      p.hp = p.stats.maxHp;
+    }
+    this.point = checkpoint(this, 'done');
+    this.placeAtCamp();
+    this.enterPerks();
   }
 
   isPvpRound(r = this.round) {

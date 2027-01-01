@@ -1,7 +1,7 @@
 import { isPvpRound } from '../constants';
-import { computeStats, sellValue } from '../data/items';
+import { ITEM_TEMPLATES, computeStats, emptyEquip, makeItem, sellValue } from '../data/items';
 import { upgradeCost, type Town } from '../data/town';
-import type { HeroClass, Item, Stats } from '../types';
+import type { Equip, HeroClass, Item, Stats } from '../types';
 import type { Game, Player } from './game';
 
 /**
@@ -44,6 +44,22 @@ function toughNow(g: Game, p: Player): number {
   const w = TOUGH[p.cls] * (low <= 0 ? 1.7 : low < 0.3 ? 1.35 : low > 0.75 ? 0.65 : 1);
   // Впереди дуэль: там лишняя стойкость засчитывается лишь отчасти (duelEven) — нужнее урон
   return isPvpRound(g.round + 1) ? w * 0.6 : w;
+}
+
+/** Обычный комплект героя к 10-й волне (проверки, старт с середины): оружие эпическое, остальное редкое; вещи — самые подходящие классу. */
+export function midKit(cls: HeroClass, round: number): Equip {
+  const eq = emptyEquip();
+  for (const slot of ['weapon', 'armor', 'helmet', 'boots', 'amulet', 'ring'] as const) {
+    let best = -Infinity;
+    for (const tpl of ITEM_TEMPLATES) {
+      // Глухой шлем прячет лицо — а смотрят здесь как раз на героя
+      if (tpl.slot !== slot || tpl.id === 'greathelm' || (tpl.cls ? tpl.cls !== cls : slot === 'weapon')) continue;
+      const it = makeItem(tpl, slot === 'weapon' ? 'epic' : 'rare', round);
+      const power = heroPower(cls, computeStats(cls, { ...eq, [slot]: it }));
+      if (power > best) [best, eq[slot]] = [power, it];
+    }
+  }
+  return eq;
 }
 
 /** Что купить сейчас: лучшая на свои деньги пара-тройка вещей в разные места; берётся самая нужная. null — ничего не нужно. */

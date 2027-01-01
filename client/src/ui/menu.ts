@@ -22,6 +22,8 @@ export interface MenuActions {
   saves(): void;
   /** Временная кнопка: одиночная игра сразу с открытого мира (после 25-й волны). */
   testEndgame(): void;
+  /** Временная кнопка: лобби, а по «Начать» — сразу выбор пути (после 10-й волны). */
+  testPath(): void;
   saveSettings(): void;
 }
 
@@ -41,7 +43,10 @@ export function menuScreen(settings: Settings, act: MenuActions, error = '', las
             <button class="btn" id="join">${t('menu.join')}</button>
           </div>
           <button class="btn green" id="solo">${t('menu.solo')}</button>
-          <button class="btn small test-endgame" id="test-endgame">${t('menu.testEndgame')}</button>
+          <div class="row test-row">
+            <button class="btn small test-endgame" id="test-path">${t('menu.testPath')}</button>
+            <button class="btn small test-endgame" id="test-endgame">${t('menu.testEndgame')}</button>
+          </div>
           <div class="err" id="err">${esc(error)}</div>
         </div>
       </div>
@@ -51,7 +56,7 @@ export function menuScreen(settings: Settings, act: MenuActions, error = '', las
       </div>
       <div class="version">v1.1 · Triom</div>
     </div>`);
-  for (const id of ['#create', '#solo', '#test-endgame', '#resume']) {
+  for (const id of ['#create', '#solo', '#resume']) {
     const b = root.querySelector<HTMLElement>(id);
     if (b) fitText(b);
   }
@@ -100,13 +105,14 @@ export function menuScreen(settings: Settings, act: MenuActions, error = '', las
     autoFullscreen();
     act.solo();
   });
-  root.querySelector('#test-endgame')!.addEventListener('click', () => {
-    sfx.unlock();
-    sfx.click();
-    saveName();
-    autoFullscreen();
-    act.testEndgame();
-  });
+  for (const [id, f] of [['#test-endgame', act.testEndgame], ['#test-path', act.testPath]] as const)
+    root.querySelector(id)!.addEventListener('click', () => {
+      sfx.unlock();
+      sfx.click();
+      saveName();
+      autoFullscreen();
+      f();
+    });
   root.querySelector('#settings')!.addEventListener('click', () => {
     sfx.unlock();
     sfx.click();
@@ -264,14 +270,15 @@ export class LobbyScreen {
   private pickFor: string | null = null;
   private lastKey = '';
 
-  constructor(act: LobbyActions, local: boolean) {
+  /** note — чем эта одиночная игра необычна (проверка путей). */
+  constructor(act: LobbyActions, local: boolean, note = '') {
     this.act = act;
     this.el = el(`
       <div class="screen lobby">
         <div class="lobby-left">
           <div class="panel code-box">
             <div style="flex:1">
-              <div class="label">${local ? t('lobby.solo') : t('lobby.code')}</div>
+              <div class="label">${note || (local ? t('lobby.solo') : t('lobby.code'))}</div>
               <div class="code" ${local ? 'data-local="1"' : ''}>${local ? t('lobby.soloCode') : '----'}</div>
             </div>
             ${local ? '' : `<button class="btn small ghost" id="share">${t('lobby.copy')}</button>`}

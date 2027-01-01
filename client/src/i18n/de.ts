@@ -16,6 +16,7 @@ export const de: UiDict = {
   'menu.continue': '▶ Weiterspielen: Welle {n}',
   'menu.saves': '💾 Spielstände',
   'menu.testEndgame': '🧪 Test: offene Welt (20.000 Gold)',
+  'menu.testPath': '🧪 Test: Pfadwahl (Welle 10)',
   'menu.help': '❓ Spielanleitung',
   'menu.settings': '⚙ Einstellungen',
   'menu.codeErr': 'Gib den 4-stelligen Raumcode ein',

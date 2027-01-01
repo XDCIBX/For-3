@@ -183,7 +183,7 @@ const LIVE_KEYS = [
 /** Чего в снимке нет намеренно: пересчитывается каждый тик, строится заново или живёт один миг. */
 export const LIVE_SKIP = [
   'seed', 'world', 'rng', 'perkRng', 'gameId', 'saved', 'point', 'paused', 'events', 'result', 'queue', 'dirty', 'minionStrike', 'basicAttack', 'tag', 'inCombo',
-  'unitTgtCount', 'siegeFront', 'plazaFoes',
+  'unitTgtCount', 'siegeFront', 'plazaFoes', 'testPath',
 ];
 export const liveKeys = (): readonly string[] => LIVE_KEYS;
 

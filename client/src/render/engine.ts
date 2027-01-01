@@ -1137,6 +1137,9 @@ export class Engine {
     return !this.prep.key;
   }
 
+  /** «Тест: выбор пути» — пути выбирают сразу из лобби: облики готовим уже там. */
+  pathsSoon = false;
+
   /** Порция подготовки между кадрами (зовёт main перед кадром — в лобби и в игре). */
   prepare(st: ClientState) {
     // Игра окончена — впереди меню: его остров к логову уже освобождён, собираем снова, пока игрок смотрит итоги
@@ -1150,7 +1153,7 @@ export class Engine {
     if (!this.prep.key) {
       // Мобы — для следующей волны; на заставке — для этой, если в лобби не успели (сразу нажали «Старт»)
       const calm = st.phase !== 'intro';
-      const next = st.phase === 'lobby' ? 1 : calm ? st.round + 1 : st.round;
+      const next = st.phase === 'lobby' ? (this.pathsSoon ? PATH_ROUND + 1 : 1) : calm ? st.round + 1 : st.round;
       const mk = `mobs|${this.seed}|${next}|${this.quality}`;
       const mobs = () => {
         if (!this.prep.key && next <= DRAGON_ROUND && !this.prep.done.has(mk)) this.prep.start(mk, this.prepMobs(next, Math.max(1, st.players.size)));
@@ -1171,11 +1174,11 @@ export class Engine {
       }
       // Призыватель скоро выберет путь: волка духов лепим заранее, а не в миг показа карточек
       const gh = `ghost|${this.quality}`;
-      if (!this.prep.key && calm && st.round >= PATH_ROUND - 3 && !this.prep.done.has(gh) && [...st.players.values()].some((p) => p.c === 'summoner')) this.prep.start(gh, spectralAhead('hunt'));
+      if (!this.prep.key && calm && (this.pathsSoon || st.round >= PATH_ROUND - 3) && !this.prep.done.has(gh) && [...st.players.values()].some((p) => p.c === 'summoner')) this.prep.start(gh, spectralAhead('hunt'));
       // Облики путей этих героев — тоже до выбора: в миг превращения собирать их поздно
       const classes = [...new Set([...st.players.values()].filter((p) => !p.pt).map((p) => p.c))].sort();
       const lk = `looks|${this.quality}|${classes.join()}`;
-      if (!this.prep.key && calm && classes.length && st.round >= PATH_ROUND - 2 && !this.prep.done.has(lk)) this.prep.start(lk, looksAhead(classes));
+      if (!this.prep.key && calm && classes.length && (this.pathsSoon || st.round >= PATH_ROUND - 2) && !this.prep.done.has(lk)) this.prep.start(lk, looksAhead(classes));
       // Умения этих героев: для острова — на заставке волны, для арены — как только она готова
       const arena = this.arenaStage && this.prep.done.has(this.stageKey(this.arenaStage)) ? this.arenaStage : null;
       const isle = st.phase === 'lobby' ? this.islands.get(this.seed) : null;

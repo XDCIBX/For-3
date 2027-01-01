@@ -16,6 +16,7 @@ export const en: UiDict = {
   'menu.continue': '▶ Continue: wave {n}',
   'menu.saves': '💾 Saves',
   'menu.testEndgame': '🧪 Test: open world (20,000 gold)',
+  'menu.testPath': '🧪 Test: choosing a path (wave 10)',
   'menu.help': '❓ How to play',
   'menu.settings': '⚙ Settings',
   'menu.codeErr': 'Enter the 4-character room code',
