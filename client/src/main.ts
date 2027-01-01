@@ -1264,7 +1264,7 @@ class App {
           break;
         }
         case 'fx':
-          sfx.fxEvent(e.k === 'purse' && e.r ? 'purse3' : e.k, this.where(e.x, e.z, 34));
+          sfx.fxEvent(e.k === 'purse' && e.r ? 'purse3' : e.k, this.where(e.x, e.z, 34), e.k === 'hourblade' || e.k === 'catleap' ? e.r : 1);
           if (e.k === 'meteor' || e.k === 'slam') this.haptic(ImpactStyle.Heavy);
           // Дракона встречает свой баннер на заставке волны
           else if (e.k === 'bossspawn' && this.st.phase === 'world') hud.showBanner(t('banner.boss'), '', '#ff5a3a');

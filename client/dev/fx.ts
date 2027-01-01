@@ -413,7 +413,10 @@ function reset() {
   effects.clear();
   fx.clear();
   for (const p of projs) drop(p.obj);
-  for (const z of [...zones, ...leaving]) drop(z.obj);
+  for (const z of [...zones, ...leaving]) {
+    z.dispose();
+    drop(z.obj);
+  }
   leaving = [];
   revive = null;
   for (const m of minions) drop(m.root);

@@ -52,7 +52,7 @@ const FRAG = /* glsl */ `
     float n = texture2D(uNoise, vP.xy * 0.33 + up).r * 0.5 + texture2D(uNoise, vP.zy * 0.33 + up + 0.37).r * 0.5;
     float m = texture2D(uNoise, vP.xz * 0.9 + vec2(uTime * 0.05, 0.0)).g;
     // Низ и рваные места тают
-    float low = uMelt > 0.0 ? smoothstep(0.0, uMelt, vH + (n - 0.5) * uMelt * 0.9) : 1.0;
+    float low = uMelt > 0.0 ? smoothstep(0.0, uMelt, vH + (n - 0.5) * uMelt * 0.9) : uMelt < 0.0 ? 1.0 - smoothstep(-uMelt * 0.35, -uMelt, vH + (n - 0.5) * 0.5) : 1.0;
     float cut = smoothstep(uErode - 0.12, uErode + 0.12, n * 0.75 + m * 0.35 + 0.02);
     float live = low * cut;
     if (live * uOp < 0.02) discard;
@@ -101,7 +101,7 @@ export class Gloom extends THREE.ShaderMaterial {
   /** Распад: 0 — целая, 1 — рассыпалась. */
   set erode(v: number) { this.uniforms.uErode.value = v; }
   set hot(v: number) { this.uniforms.uHot.value = v; }
-  /** До какой высоты от земли тает низ. */
+  /** До какой высоты от земли тает низ; меньше нуля — тает верх: до этой высоты над началом координат детали. */
   set melt(v: number) { this.uniforms.uMelt.value = v; }
 }
 

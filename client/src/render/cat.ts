@@ -129,7 +129,7 @@ export interface CatPose {
 }
 export const catPose = (): CatPose => ({ t: 0, ph: 0, mv: 0, run: 0, sit: 0, crouch: 0, reach: 0, land: 0, look: 0, nod: 0, lash: 0, arch: 0, wash: 0 });
 
-interface Leg { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; front: boolean; side: number }
+export interface CatLeg { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; front: boolean; side: number }
 
 export class CatBody {
   readonly group = new THREE.Group();
@@ -140,7 +140,8 @@ export class CatBody {
   readonly ears: THREE.Group[] = [];
   readonly tail: THREE.Group[] = [];
   readonly eyes: THREE.Object3D[] = [];
-  private legs: Leg[] = [];
+  /** Передние левая и правая, задние левая и правая. */
+  readonly legs: CatLeg[] = [];
 
   /** night — без глазных яблок и усов: у зверя из тени глаза свои (umbrafx.ts). */
   constructor(coat: CatCoat = COAT, night = false) {

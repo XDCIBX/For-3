@@ -207,13 +207,13 @@ export function buildUmbra(k: UmbraKit) {
     const pts: V3[] = Array.from({ length: 21 }, (_, i) => { const a = (i / 20) * PI2 + ph; return [Math.sin(a) * R * 1.07, y + tilt * Math.cos(a) + 0.008 * Math.sin(a * 3 + ph), Math.cos(a) * R - 0.012]; });
     return part(crumpled(name, tube(name, pts, r, r, 14, fine() ? 84 : 32, 0.9), 0.009, [7, 30, 7]), C.scarf, SC);
   };
-  sc.add(ring('umScarf0', 0.268, 0.765, -0.03, 0.062, 0), ring('umScarf1', 0.292, 0.828, -0.05, 0.056, 1.1));
+  sc.add(ring('umScarf0', 0.245, 0.765, -0.03, 0.058, 0), ring('umScarf1', 0.256, 0.824, -0.04, 0.052, 1.1));
   // Полоски поперёк шарфа
   if (fine()) for (const a of [0.35, 0.52, 2.6, 2.77, 4.3, 4.47]) {
-    const R = 0.292, r = 0.0585;
-    sc.add(part(G.torus(r, 0.0075, PI2, 5, 20), C.scarf2, { ...SC, pos: [Math.sin(a) * R * 1.07, 0.828 - 0.05 * Math.cos(a - 1.1) + 0.006, Math.cos(a) * R - 0.012], rot: [0, a + Math.PI / 2, 0], scale: [1, 0.92, 1.6] }));
+    const R = 0.256, r = 0.0545;
+    sc.add(part(G.torus(r, 0.0075, PI2, 5, 20), C.scarf2, { ...SC, pos: [Math.sin(a) * R * 1.07, 0.824 - 0.04 * Math.cos(a - 1.1) + 0.006, Math.cos(a) * R - 0.012], rot: [0, a + Math.PI / 2, 0], scale: [1, 0.92, 1.6] }));
   }
-  sc.add(part(crumpled('umKnot', G.sphere(0.064, 14, 10), 0.014, [20, 20, 20]), C.scarf, { ...SC, pos: [-0.15, 0.8, -0.3], scale: [1, 1.1, 0.85] }));
+  sc.add(part(crumpled('umKnot', G.sphere(0.064, 14, 10), 0.014, [20, 20, 20]), C.scarf, { ...SC, pos: [-0.14, 0.8, -0.272], scale: [0.95, 1.05, 0.8] }));
   base(sc);
   k.neck(sc);
   for (const [i, x, len, w] of [[0, -0.16, 0.98, 0.105], [1, -0.08, 0.78, 0.095]] as const) {

@@ -525,6 +525,38 @@ export const clawTex = () =>
     }
   });
 
+/** Фонарь теневого театра: пятно света, в котором плывут вырезанные из бумаги звёзды, месяцы и рыбки. */
+export const lampTex = () =>
+  paint('lamp', 512, 0.55, (p) => {
+    const g = p.g;
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [k, a] of [[0, 0.34], [0.7, 0.26], [0.9, 0.3], [0.955, 0.42], [0.975, 0.12], [1, 0]]) gr.addColorStop(k, `rgba(255,255,255,${a})`);
+    g.save();
+    g.fillStyle = gr;
+    p.disc(0, 0, 1);
+    g.restore();
+    const star = (r: number, n = 5) => p.fill(Array.from({ length: n * 2 }, (_, i): P => { const a = (i / (n * 2)) * TAU, q = i % 2 ? r * 0.42 : r; return [Math.sin(a) * q, -Math.cos(a) * q]; }));
+    const fish = (k: number) => {
+      p.blob([[-0.1 * k, 0], [-0.04 * k, -0.055 * k], [0.05 * k, -0.045 * k], [0.11 * k, 0], [0.05 * k, 0.045 * k], [-0.04 * k, 0.055 * k]]);
+      p.fill([[0.08 * k, 0], [0.16 * k, -0.06 * k], [0.14 * k, 0], [0.16 * k, 0.06 * k]]);
+      p.cut(() => p.disc(-0.055 * k, -0.012 * k, 0.012 * k));
+    };
+    p.a(0.95).turn(6, (i) => {
+      g.translate(0, -0.72);
+      g.rotate(0.4 * (i % 3) - 0.3);
+      if (i % 2) lune(p, 0, 0, 0.1);
+      else star(0.115);
+    });
+    p.a(0.9).turn(6, (i) => {
+      g.translate(0, -0.47);
+      g.rotate(i * 1.3);
+      if (i % 2) fish(1.05);
+      else star(0.07);
+    }, TAU / 12);
+    p.a(0.8).turn(12, (i) => { g.translate(0, i % 2 ? -0.88 : -0.6); star(i % 3 ? 0.03 : 0.042, 4); }, TAU / 24);
+    p.a(0.8).turn(5, () => { g.translate(0, -0.22); star(0.045, 4); });
+  });
+
 /** Граница опасной области: тонкая черта и мягкий отсвет внутрь — без толстого обруча. */
 export function edgeTex(): THREE.CanvasTexture {
   let t = cache.get('edge');

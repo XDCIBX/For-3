@@ -3,7 +3,8 @@ import type { HeroClass, MinionKind, PathId, ProjKind, ZoneKind } from '@game/sh
 import { Effects, ProjView, ZoneView } from './effects';
 import { FLOW_TIME, releaseFlow } from './flow';
 import { crafted, inSteps, releaseBaked } from './bake';
-import { CatBody } from './cat';
+import { catForms } from './nightcat';
+import { nightForms } from './midnight';
 import { powerFx } from './powerfx';
 import { MinionModel } from './minions';
 import { sculptAhead } from './sculpt';
@@ -101,6 +102,7 @@ export function* rehearse(who: { cls: HeroClass; path: PathId | null }[], fx: Pa
   const views: THREE.Object3D[] = [];
   yield* sculptAhead(() => void shadeGeo());
   if (who.some((w) => w.path === 'grove')) yield* groveAhead();
+  if (who.some((w) => w.path === 'midnight')) yield* nightForms();
   for (const p of parts) {
     for (const run of p.fx) {
       run(E);
@@ -114,7 +116,7 @@ export function* rehearse(who: { cls: HeroClass; path: PathId | null }[], fx: Pa
       yield;
     }
     for (const k of p.zone ?? []) {
-      if (k === 'nightcat') yield* crafted(() => new CatBody(undefined, true));
+      if (k === 'nightcat') yield* crafted(catForms);
       const v = new ZoneView({ id: 0, k, ...S, r: 3.5, t: 0, dur: 3, delay: 0.5 });
       views.push(v.obj);
       group.add(v.obj);

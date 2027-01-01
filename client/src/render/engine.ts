@@ -75,7 +75,7 @@ class HeroView {
     this.model = new HeroModel(cls, false);
     this.model.dress(path, eq);
     this.bar = new HpBar(1.3, 0x5ad04a);
-    this.bar.group.position.y = cls === 'umbra' ? 2.15 : cls === 'dwarf' ? 2.25 : cls === 'trader' ? 2.75 : 2.6;
+    this.bar.group.position.y = cls === 'umbra' ? 2.04 : cls === 'dwarf' ? 2.25 : cls === 'trader' ? 2.75 : 2.6;
     this.model.root.add(this.bar.group);
   }
 }
@@ -564,7 +564,7 @@ export class Engine {
       // На телефоне герои стоят за окнами лобби, а имена и так в списке
       if (l.name && this.viewW > 900) {
         label = nameSprite(playerName(l.name), l.me ? '#ffe14a' : '#ffffff');
-        label.position.y = l.cls === 'umbra' ? 2.12 : l.cls === 'dwarf' ? 2.2 : l.cls === 'trader' ? 2.75 : 2.6;
+        label.position.y = l.cls === 'umbra' ? 2.02 : l.cls === 'dwarf' ? 2.2 : l.cls === 'trader' ? 2.75 : 2.6;
         model.root.add(label);
       }
       this.stage.scene.add(model.root);
@@ -1280,7 +1280,7 @@ export class Engine {
         // Текстура подписи своя у каждой — освобождаем, иначе копятся каждую волну
         disposeLabel(v.label);
         v.label = nameSprite(playerName(p.n), isMe ? '#ffe14a' : '#ffffff');
-        v.label.position.y = p.c === 'umbra' ? 2.85 : p.c === 'dwarf' ? 2.95 : p.c === 'trader' ? 3.45 : 3.3;
+        v.label.position.y = p.c === 'umbra' ? 2.74 : p.c === 'dwarf' ? 2.95 : p.c === 'trader' ? 3.45 : 3.3;
         v.model.root.add(v.label);
         v.labelKey = labelKey;
       }

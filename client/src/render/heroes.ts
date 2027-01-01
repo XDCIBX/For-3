@@ -53,7 +53,7 @@ const BUILD: Record<HeroClass, { thigh: number; shin: number; upper: number; for
   // Купец: большой живот «грушей», узкие плечи, короткие тонкие ноги и крупная голова
   trader: { thigh: 0.345, shin: 0.325, upper: 0.28, fore: 0.255, head: 0.64, k: 0.95, stout: 2, limb: 1.0 },
   // Тень: ребёнок — ниже гнома и тонкий, голова крупнее, чем у взрослых
-  umbra: { thigh: 0.37, shin: 0.355, upper: 0.275, fore: 0.25, head: 0.74, k: 0.7, stout: 0, limb: 0.9 },
+  umbra: { thigh: 0.37, shin: 0.355, upper: 0.275, fore: 0.25, head: 0.58, k: 0.7, stout: 0, limb: 0.9 },
 };
 /** Телосложение: воин широк в плечах, лучник тонок и лёгок, охотник высок и поджар, оборотень громаден. */
 const FRAME: Record<HeroClass, THREE.Vector3> = {
