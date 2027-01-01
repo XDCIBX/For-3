@@ -101,7 +101,7 @@ export const SHAPE = {
   vortex: 7,
   /** Знак лицом к камере: узор горит внутри рисунка mask. */
   mark: 8,
-  /** Полоса на земле со скруглёнными концами (roadGeo): a — длина в долях полуширины, b — где начинает таять край. */
+  /** Полоса на земле со скруглёнными концами (roadGeo): a — длина в долях полуширины, b — где начинает таять край; b < 0 — начало уже выгорело до −b. */
   road: 9,
 } as const;
 
@@ -319,9 +319,9 @@ const FRAG = /* glsl */ `
       vec2 q = vec2(p.x, vUv.y * (uA + 2.0) - 1.0);
       c = q * 0.5;
       // Края рвутся крупно, а не ровной лентой
-      r = length(vec2(q.x, q.y - clamp(q.y, 0.0, uA))) + (texture2D(uNoise, c * 0.35 + uSeed * 2.3).r - 0.5) * 0.6;
+      r = length(vec2(q.x, q.y - clamp(q.y, max(0.0, -uB), max(uA, -uB)))) + (texture2D(uNoise, c * 0.35 + uSeed * 2.3).r - 0.5) * 0.6;
       if (r > 1.0) discard;
-      m = (1.0 - smoothstep(uB, 1.0, r)) * (1.0 - smoothstep(0.84, 1.0, abs(p.x)));
+      m = (1.0 - smoothstep(uB < 0.0 ? 0.2 : uB, 1.0, r)) * (1.0 - smoothstep(0.84, 1.0, abs(p.x)));
     } else if (uShape == 8) {
       c = p * 0.5;
       m = texture2D(uMask, vUv).a;

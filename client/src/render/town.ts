@@ -12,6 +12,7 @@ import { buildHouse, buildShrine } from './houses';
 import { fine } from './details';
 import { bakePiece, bakeStatic, bakeStaticSteps, crafted, releaseBaked } from './bake';
 import { dirtPatch, noise2, ribbon, trackMat } from './tracks';
+import { plazaEdge, type Mouth } from './paving';
 import { DETAIL, count } from './detail';
 import { boulderGeo } from './rocks';
 import { groundMat, plantBushes, plantFlowers, plantGrass, plantTrees, type PlantedTree, type Sprout } from './flora';
@@ -516,11 +517,6 @@ export class CityModel {
     inlay.position.set(PLAZA.x, 0.035, PLAZA.z);
     inlay.receiveShadow = true;
     s.add(inlay);
-    const ash = ashlarTex();
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      s.add(part(wbox(0.62, 0.14, 0.26, 1), i % 2 ? 0x9a9088 : 0x8a8078, { pos: [PLAZA.x + Math.cos(a) * 3.85, 0.07, PLAZA.z + Math.sin(a) * 3.85], rot: [0, -a + Math.PI / 2, 0], outline: false, map: ash }));
-    }
     const path = (x0: number, z0: number, x1: number, z1: number, w: number, mat: THREE.Material) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), mat);
@@ -529,17 +525,29 @@ export class CityModel {
       m.receiveShadow = true;
       s.add(m);
     };
-    // Тропинки к домам — утоптанная земля с рваным мягким краем и лёгким изгибом
-    const trail = trackMat(trackTex('trail'));
+    // Тропинки к домам — утоптанная земля с рваным мягким краем и лёгким изгибом. У площади тропинка расходится шире,
+    // упирается в порог из плит, а пыль с неё разнесена по брусчатке
+    const trail = trackMat(trackTex('trail')), dust = trackMat(trackTex('plain'), 0xf2ead8);
+    const edge = PLAZA.r + 0.25;
+    const mouths: Mouth[] = [{ a: Math.PI / 2, half: 1.2 }];
     for (const [i, b] of (['forge', 'armory', 'temple', 'shrine', 'bank'] as const).entries()) {
       const ex = SPOTS[b].x * 0.84, ez = SPOTS[b].z * 0.84;
       const dx = ex - PLAZA.x, dz = ez - PLAZA.z;
       const l = Math.hypot(dx, dz);
       const bend = (i % 2 ? 1 : -1) * 0.28;
       const at = (k: number, side: number) => new THREE.Vector3(PLAZA.x + dx * k - (dz / l) * side, 0, PLAZA.z + dz * k + (dx / l) * side);
-      const rib = ribbon(new THREE.CatmullRomCurve3([at(0, 0), at(0.4, bend * 0.5), at(0.7, bend), at(1, 0)]), 0.6, 0.32, trail, { vLen: 4, from: PLAZA.r - 0.2, y: 0.022, jitter: 0.8 });
+      const way = new THREE.CatmullRomCurve3([at(0, 0), at(0.4, bend * 0.5), at(0.7, bend), at(1, 0)]);
+      const m = way.getPointAt(edge / way.getLength());
+      mouths.push({ a: Math.atan2(m.z - PLAZA.z, m.x - PLAZA.x), half: 0.78, stray: true });
+      const from = edge + 0.32;
+      const rib = ribbon(way, 0.6, 0.32, trail, { vLen: 4, from, fadeIn: 0.22, fadeOut: 1.6, y: 0.022, jitter: 0.8, wide: (d) => 1 + 0.3 * Math.exp(-(d - from) / 0.6) });
+      const spill = ribbon(way, 0.42, 0.45, dust, { vLen: 5, from: PLAZA.r - 1.5, to: from + 0.5, fadeIn: 1.7, fadeOut: 0.4, y: 0.06, jitter: 1.6, alpha: 0.36 });
       if (rib) s.add(rib);
+      if (spill) s.add(spill);
     }
+    const curb = plazaEdge(edge, mouths);
+    curb.position.set(PLAZA.x, 0, PLAZA.z);
+    s.add(curb);
     // У домов земля вытоптана
     for (const b of ['forge', 'armory', 'temple', 'shrine', 'bank'] as const) {
       const d = dirtPatch(b === 'shrine' ? 2.9 : 3.2, 0.014, 0xe6dcc4);

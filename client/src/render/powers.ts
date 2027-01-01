@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { own } from './bake';
-import type { ProjKind, ZoneKind, ZoneSnap } from '@game/shared';
+import { PHOENIX_BURN, PHOENIX_V, roadAsh, type ProjKind, type ZoneKind, type ZoneSnap } from '@game/shared';
+import { DETAIL } from './detail';
 import { G, addOutline, toon } from './toon';
 import type { Particles } from './particles';
 import { headShape } from './anatomy';
 import { plate, tube } from './forge';
-import { arcGeo, beamGeo, crystalGeo, easeOut, flatGeo, glowSprite, laneTex, roadGeo, curtainGeo, texMat, trailGeo, wallGeo } from './fxkit';
+import { arcGeo, beamGeo, crystalGeo, easeOut, flatGeo, glowSprite, laneTex, roadGeo, curtainGeo, linkGeo, texMat, trailGeo, wallGeo } from './fxkit';
 import { arcTex, cloudTex, crackTex, dangerTex, frostTex, paleMoonTex, ringTex, runeTex, scorchTex, sigilTex, softTex, starTex, streamTex, webTex } from './textures';
 import { SHAPE, flow, natureOf, palette, quadGeo, type FlowMesh, type FlowOpts, type PalId } from './flow';
 import { Blaze } from './fire';
@@ -34,7 +35,7 @@ export interface PowerZone {
   update(dt: number, t: number, z: ZoneSnap, fx: Particles, life: number): void;
 }
 
-export const POWER_ZONES = new Set<ZoneKind>(['judge', 'holy', 'blizzard', 'storm', 'rift', 'beam', 'grove', 'moon', 'volcano', 'lavaball', 'rocketfall', 'trap', 'minimeteor', 'lava', 'duskfire', 'webfall', 'web', 'grave', 'bones', 'lane', 'leapfall', 'rime', 'weight', 'weightlet', 'fair']);
+export const POWER_ZONES = new Set<ZoneKind>(['judge', 'holy', 'blizzard', 'storm', 'rift', 'beam', 'grove', 'moon', 'volcano', 'lavaball', 'rocketfall', 'trap', 'minimeteor', 'lava', 'duskfire', 'firepath', 'webfall', 'web', 'grave', 'bones', 'lane', 'leapfall', 'rime', 'weight', 'weightlet', 'fair']);
 
 /** Граница области: тонкая и неяркая — взгляд должен цепляться за само умение. */
 const border = (color: number, r: number) => layer(edgeTex(), color, r, 0.08, false, 0);
@@ -201,7 +202,8 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
             const c = Math.cos(o.rotation.y);
             const n = Math.sin(o.rotation.y);
             const p = { x: o.position.x + c * s - n * R(), y: 1.0 + R() * 1.6, z: o.position.z - n * s - c * R() };
-            fx.glow({ ...p, vx: R() - 0.5, vy: 0.8 + R() * 1.6, vz: R() - 0.5, life: 0.5 + R() * 0.4, size: 0.3 + R() * 0.45, grow: -0.6, color: pick([0xff5a14, 0xff9a28, 0xffd860]) });
+            if (R() < 0.3) fx.glow({ ...p, shape: 'wisp', vx: R() - 0.5, vy: 0.8 + R() * 1.6, vz: R() - 0.5, life: 0.45 + R() * 0.35, size: 0.3 + R() * 0.3, grow: -0.5, color: pick([0xd83a08, 0xff6a14, 0xff8a24]) });
+            else fx.glow({ ...p, shape: 'spark', vx: (R() - 0.5) * 2 - n * 3, vy: 0.4 + R() * 2.2, vz: (R() - 0.5) * 2 - c * 3, life: 0.5 + R() * 0.5, size: 0.06 + R() * 0.06, color: pick([0xff7a1c, 0xffb040, 0xffe08a]), gravity: 1.5, drag: 1.5 });
           });
         },
       };
@@ -1174,6 +1176,121 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
             if (w < 0.55) fx.glow({ ...p, shape: 'flame', y: 0.25 + R() * 0.5, vx: (R() - 0.5) * 0.6, vy: 1.6 + R() * 1.5, vz: (R() - 0.5) * 0.6, life: 0.55 + R() * 0.3, size: 0.24 + R() * 0.16, grow: -0.3, color: pick([0x7a2cff, 0x9a55ff, 0x5a1ad0]) });
             else if (w < 0.85) fx.glow({ ...p, shape: 'spark', y: 0.2, vx: (R() - 0.5) * 1.4, vy: 2.2 + R() * 2.4, vz: (R() - 0.5) * 1.4, life: 0.7 + R() * 0.4, size: 0.09, color: pick([0xe0b8ff, 0xb070ff]), gravity: 2.5, drag: 1 });
             else fx.puff({ ...p, y: 0.7 + R() * 0.6, vx: (R() - 0.5) * 0.5, vy: 0.9, vz: (R() - 0.5) * 0.5, life: 0.9, size: 0.5, grow: 0.8, color: pick([0x1c0f30, 0x2e1850]), alpha: 0.32, drag: 1 });
+          });
+        },
+      };
+    }
+    case 'firepath': {
+      // Дорога огня за фениксом: земля раскаляется и чернеет под его хвостом, над ней в рост человека встаёт пламя. Огонь
+      // бежит вслед за птицей, горит волнами, а потом так же вслед выгорает, и на чёрной полосе дотлевают угли
+      const LEN = PHOENIX_V * (z0.dur - PHOENIX_BURN);
+      const W = r0 * 1.2;
+      const strip = (w: number, y: number, op: FlowOpts) => {
+        const m = flow(roadGeo, op);
+        m.position.y = y;
+        m.userData.w = w;
+        m.renderOrder = 2 + y;
+        o.add(m);
+        return m;
+      };
+      const halo = strip(W * 1.9, 0.05, { shape: SHAPE.road, pal: [0xa03a08, 0xff8a28, 0xffc870], rep: [0.4, 0.4], flow: [0, 0.14], chan: [0.9, 0.1, 0, 0], soft: 0.9, add: 0.8, b: 0, erode: 0.08, heat: 0.5, op: 0 });
+      const char = strip(W * 1.12, 0.06, { shape: SHAPE.road, pal: [0x0c0604, 0x1e0e08, 0x3a1a0c], rep: [1.3, 1.3], flow: [0, 0], chan: [0.7, 0.3, 0, 0], soft: 0.5, add: 0, b: 0.2, erode: 0.18, heat: 0.6, op: 0 });
+      const coals = strip(W * 0.95, 0.07, { shape: SHAPE.road, pal: [0x7a2a08, 0xff5a10, 0xffd070], rep: [1.9, 1.2], flow: [0.012, 0.03], chan: [0.4, 0.6, 0, 0], soft: 0.2, add: 0.95, b: 0.15, erode: 0.5, warp: 0.45, heat: 0.75, op: 0 });
+      const fire = strip(W, 0.09, { shape: SHAPE.road, pal: 'fire', rep: [0.9, 0.7], flow: [0.05, 0.6], chan: natureOf('fire').chan, soft: 0.3, add: 0.7, b: 0.2, erode: 0.28, warp: 0.4, heat: 0.72, op: 0 });
+      const strips = [halo, char, coals, fire] as const;
+      // Стена пламени — звеньями внахлёст: каждое вспыхивает под хвостом птицы и гаснет в свой черёд
+      const STEP = 3.4;
+      const walls = Array.from({ length: Math.ceil(LEN / STEP) * 3 }, (_, i) => {
+        // Два рваных занавеса по бокам и мягкое жаркое тело между ними
+        const side = (i % 3) - 1, core = side === 0, d = Math.floor(i / 3) * STEP - 0.5 + (core ? 0.9 : 0);
+        const m = flow(linkGeo, core
+          ? { shape: SHAPE.wall, pal: 'fire', rep: [1.1, 0.3], flow: [0.03, -1.1], chan: [0.6, 0.15, 0, 0.25], turn: true, soft: 0.6, add: 0.8, a: 0.02, b: 0.45, erode: 0.12, warp: 0.3, heat: 0.7, op: 0 }
+          : { shape: SHAPE.wall, pal: 'fire', rep: [1.6, 0.5], flow: [0.05 * side, -1.5 - R() * 0.4], chan: [0.3, 0.3, 0, 0.4], turn: true, soft: 0.26, add: 0.65, a: 0.03, b: 0.42, erode: 0.24, warp: 0.35, heat: 0.8, op: 0 });
+        m.position.set(side * (0.3 + R() * 0.2) * r0, 0.02, d);
+        m.rotation.z = -side * (0.08 + R() * 0.12);
+        m.renderOrder = core ? 3.4 : 3.5;
+        o.add(m);
+        return { m, d, h: core ? 2.6 : 2.5 + R() * 0.9, op: core ? 0.6 : 1, erode: core ? 0.12 : 0.24, on: 0, ph: R() * 6 };
+      });
+      // Языки в четыре неровных ряда: посередине выше, по краям — низкие лепестки
+      const n = [48, 72, 92][DETAIL.level - 1];
+      const bz = Blaze.take(n, 'fire');
+      bz.foot = 0.75;
+      o.add(bz.mesh);
+      const row = [0.05, -0.48, 0.44, -0.72, 0.7];
+      const T = Array.from({ length: n }, (_, i) => {
+        const k = i % 5;
+        return { d: ((i + 0.5 + (R() - 0.5) * 0.9) / n) * (LEN + 0.6), x: (row[k] + (R() - 0.5) * 0.26) * r0, s: (k === 0 ? 2.9 : k < 3 ? 2.2 : 1.45) * (0.72 + R() * 0.5), late: (R() - 0.35) * 0.55, on: 0 };
+      });
+      // Вспыхнув, пламя оседает: сквозь него должно быть видно врагов
+      const calm = (d: number, t: number) => 0.8 + 0.2 * Math.exp(-Math.max(0, t - d / PHOENIX_V - 0.55) / 0.5);
+      return {
+        fade: 2.4,
+        update(dt, t, z, fx, life) {
+          o.rotation.y = z.a ?? 0;
+          // Огонь отстаёт от птицы на длину хвоста
+          const L = Math.max(0.01, Math.min(z.arc ?? 0, (t - 0.13) * PHOENIX_V));
+          const ash = Math.min(L, roadAsh(t));
+          const born = Math.min(1, t / 0.15);
+          // Земля остывает медленнее, чем гаснет пламя
+          const cool = Math.pow(life, 0.8);
+          for (const m of strips) {
+            const w = m.userData.w as number;
+            m.scale.set(w, 1, L + w * 2);
+            m.position.z = L / 2;
+            m.material.a = L / w;
+          }
+          const gone = (m: FlowMesh) => -Math.max(0.001, ash / (m.userData.w as number));
+          halo.material.b = gone(halo);
+          fire.material.b = gone(fire);
+          halo.material.op = 0.34 * born * clamp01((L - ash) * 0.6) * (0.9 + Math.sin(t * 7) * 0.1);
+          fire.material.op = born * clamp01((L - ash) * 0.6);
+          char.material.op = 0.86 * born * Math.min(1, life * 1.5);
+          coals.material.op = born * Math.min(1, cool * 1.5);
+          coals.material.erode = 0.54 + Math.sin(t * 3.1) * 0.03 + (1 - cool) * 0.15;
+          // Угли остывают: из жёлтых — в тускло-рыжие
+          coals.material.uniforms.uHeat.value = 0.75 * (0.3 + 0.7 * cool * cool);
+          for (const c of walls) {
+            const lit = L > c.d + STEP * 0.55 && ash < c.d + STEP * 0.5;
+            c.on += ((lit ? 1 : 0) - c.on) * (1 - Math.exp(-dt * (lit ? 12 : 4.5)));
+            c.m.visible = c.on > 0.02;
+            if (!c.m.visible) continue;
+            // Вал жара пробегает по дороге: пламя дышит волнами, а не стоит забором
+            const wave = 1 + 0.16 * Math.sin(c.d * 0.75 - t * 4.2) + 0.07 * Math.sin(t * 9 + c.ph);
+            const flare = lit ? 1 + 0.7 * Math.sin(Math.min(1, c.on) * Math.PI) : 1;
+            const len = Math.min(STEP * 1.75, Math.max(0.6, L - c.d + 0.4));
+            c.m.scale.set(r0 * 0.24, c.h * wave * flare * (0.3 + 0.7 * c.on) * calm(c.d, t), len);
+            c.m.material.uniforms.uRep.value.x = Math.max(0.5, len * 0.32);
+            c.m.material.op = c.op * Math.min(1, c.on * 1.5);
+            c.m.material.erode = c.erode + (1 - c.on) * 0.5;
+          }
+          bz.tick();
+          // Верхушки сносит туда, куда пролетела птица
+          bz.lean.set(0, 0, 0);
+          T.forEach((q, i) => {
+            const lit = L > q.d && ash < q.d + q.late * 3 && t - q.d / PHOENIX_V < PHOENIX_BURN + q.late && life > 0.55;
+            q.on += ((lit ? 1 : 0) - q.on) * (1 - Math.exp(-dt * (lit ? 13 : 6)));
+            const pop = lit ? 1 + 0.8 * Math.sin(Math.min(1, q.on) * Math.PI) : 1;
+            const wave = 1 + 0.2 * Math.sin(q.d * 0.75 - t * 4.2) + 0.07 * Math.sin(t * 7 + i * 2.1);
+            bz.set(i, q.x, 0.02, q.d, q.on > 0.35 ? q.s * q.on * pop * wave * calm(q.d, t) : 0);
+          });
+          const a = z.a ?? 0;
+          const spot = (from: number, to: number, k = 0.85) => {
+            const x = (R() * 2 - 1) * r0 * k, d = from + R() * (to - from);
+            return { x: z.x + Math.cos(a) * x + Math.sin(a) * d, z: z.z - Math.sin(a) * x + Math.cos(a) * d };
+          };
+          if (L - ash > 0.5) rate(dt, 4.2 * (L - ash), () => {
+            const p = spot(ash, L);
+            const w = R();
+            if (w < 0.2) fx.glow({ ...p, shape: 'wisp', y: 1 + R() * 0.9, vx: (R() - 0.5) * 0.7, vy: 1.9 + R() * 1.8, vz: (R() - 0.5) * 0.7, life: 0.45 + R() * 0.3, size: 0.3 + R() * 0.2, grow: -0.35, color: pick([0xe04408, 0xff6a14, 0xff8a24]) });
+            else if (w < 0.88) fx.glow({ ...p, shape: 'spark', y: 0.3 + R() * 0.8, vx: (R() - 0.5) * 1.8, vy: 2.6 + R() * 3, vz: (R() - 0.5) * 1.8, life: 0.8 + R() * 0.7, size: 0.085, color: pick([0xffe08a, 0xffa030]), gravity: 1.6, drag: 1 });
+            else fx.puff({ ...p, y: 2.4 + R() * 0.9, vx: (R() - 0.5) * 0.6, vy: 1.3, vz: (R() - 0.5) * 0.6, life: 1.5, size: 0.8, grow: 1.5, color: pick([0x3a201a, 0x4a2c22]), alpha: 0.07, drag: 1 });
+          });
+          // Над выгоревшим — дымок и редкие искры
+          else if (life < 1) rate(dt, 9 * cool, () => {
+            const p = spot(0, L, 0.7);
+            if (R() < 0.5) fx.puff({ ...p, y: 0.15, vx: (R() - 0.5) * 0.3, vy: 0.8, vz: (R() - 0.5) * 0.3, life: 1.3, size: 0.35, grow: 0.7, color: 0x3a322c, alpha: 0.22, drag: 1 });
+            else fx.glow({ ...p, shape: 'spark', y: 0.1, vx: (R() - 0.5) * 0.5, vy: 1 + R(), vz: (R() - 0.5) * 0.5, life: 0.8, size: 0.06, color: 0xff9a40, drag: 1 });
           });
         },
       };

@@ -230,8 +230,8 @@ export interface Proj {
   poison?: number;
   /** Череп некроманта: кого преследует. */
   seek?: string;
-  /** Феникс: до следующего очага огня. */
-  drip?: number;
+  /** Феникс: дорога огня, что тянется за ним (зона firepath). */
+  road?: number;
 }
 
 /** Множитель золота с мобов и боссов. */
@@ -294,7 +294,7 @@ export interface Zone {
   tickT: number;
   fired: boolean;
   dmg: number;
-  /** Конус: направление и полуугол (дыхание дракона). Дорога огня (duskfire): направление и длина. */
+  /** Конус: направление и полуугол (дыхание дракона). Дорога огня (duskfire, firepath): направление и длина. */
   a?: number;
   arc?: number;
   /** Характер урона (связки), счётчик порывов, кто лежит в могиле. */
@@ -3699,11 +3699,9 @@ export class Game {
             break;
           }
         }
-        // Феникс роняет огонь на землю
-        if (pr.kind === 'phoenix' && (pr.drip = (pr.drip ?? 0.12) - dt) <= 0) {
-          pr.drip = 0.17;
-          this.addZone('lava', owner.id, pr.x, pr.z, 1.7, 3, 0.1, 0.2).tag = 'fire';
-        }
+        // За фениксом тянется дорога огня
+        const road = pr.road === undefined ? undefined : this.zones.get(pr.road);
+        if (road) road.arc = r2(Math.hypot(pr.x - road.x, pr.z - road.z));
         if (!done && ((!pr.ghost && pr.kind !== 'phoenix' && hitsSolid(pr.x, pr.z, pr.r * 0.5, obs)) || pr.life <= 0)) {
           if (pr.explodeR > 0) this.explode(pr, owner);
           else if (pr.life > 0) this.events.push({ e: 'hit', x: r2(pr.x), z: r2(pr.z), k: pr.kind });

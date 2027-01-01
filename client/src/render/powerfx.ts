@@ -748,10 +748,10 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
       E.vortex(x, z, 2.6, 'fire', 0.8, { spin: 7, op: 0.9 });
       E.star(x + s, 1.7, z + c, 0xfff0b0, 3.4, 0.24);
       E.swirl(x, z, { r: 1.6, h: 3, dur: 0.5, rate: 160, colors: [0xff6a18, 0xffc040, 0xff3a10], size: 0.42, spin: 9 });
-      E.dashTrail(x, z, rot, 14, 1.4, (px, pz) => {
-        const o = (R() - 0.5) * 2;
-        E.fx.glow({ x: px + c * o, y: 0.15, z: pz - s * o, vy: 1.4 + R() * 1.6, life: 0.6 + R() * 0.5, size: 0.42, grow: -0.5, color: pick([0xff6a18, 0xffb030, 0xff3a10]) });
-      });
+      for (let i = 0; i < 26; i++) {
+        const o = (R() - 0.5) * 2.4, v = 4 + R() * 9;
+        E.fx.glow({ x: x + c * o, y: 0.4 + R(), z: z - s * o, vx: s * v, vy: 1 + R() * 3, vz: c * v, shape: 'spark', life: 0.5 + R() * 0.5, size: 0.08 + R() * 0.05, color: pick([0xff8a24, 0xffc050, 0xffe8a0]), gravity: 3, drag: 1.6 });
+      }
       E.light(x, 2, z, 0xff8a30, 40, 12, 0.5);
       E.rattle(0.3, x, z);
       return true;

@@ -1688,3 +1688,28 @@ test('купец: вал несёт врагов вперёд, ярмарка л
     assert.ok(p.hp > hp * 1.1 && m.hp < 1e6 && p.rageT > 0, 'шатёр лечит и бьёт');
   }
 });
+
+test('феникс оставляет одну сплошную дорогу огня: жжёт по всей длине и догорает от начала', () => {
+  const [g, p] = cardHero('mage', {}, 12);
+  p.path = 'pyro';
+  const near = mark(g, 0, 3);
+  const far = mark(g, 0, 15);
+  const aside = mark(g, 6, 8);
+  g.handle(p.id, { t: 'cast', s: 4, dx: 0, dz: 1, d: 10 } as never);
+  run(g, 1.6);
+  const roads = [...g.zones.values()].filter((z) => z.kind === 'firepath');
+  assert.equal(roads.length, 1, 'дорога одна, а не цепочка пятен');
+  assert.ok((roads[0].arc ?? 0) > 17, `тянется за птицей на весь полёт: ${roads[0].arc}`);
+  const burns = (sec: number) => {
+    const was = [near, far].map((m) => m.hp);
+    run(g, sec);
+    return [near, far].map((m, i) => was[i] - m.hp > 0);
+  };
+  assert.deepEqual(burns(1), [true, true], 'горит от начала до конца');
+  assert.equal(aside.hp, 1e6, 'в стороне от дороги огня нет');
+  run(g, 1.7);
+  const late = burns(0.7);
+  assert.deepEqual(late, [false, true], 'начало уже догорело, конец ещё горит');
+  run(g, 2);
+  assert.ok(![...g.zones.values()].some((z) => z.kind === 'firepath'), 'дорога погасла');
+});

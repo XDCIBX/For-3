@@ -9,18 +9,21 @@ export const flatGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
 export const trailGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
 /** Полоса на земле вдоль +z: середина в начале координат, ширина 2, длина 1 (`SHAPE.road`: v — вдоль полосы). */
 export const roadGeo = new THREE.PlaneGeometry(2, 1).rotateX(-Math.PI / 2).scale(1, 1, -1);
-/** Занавес огня над полосой: вдоль +z (0…1), высота 1, слегка извивается, к концам ниже; u — вдоль, v — вверх. */
-export const curtainGeo = (() => {
+/** Занавес огня над полосой: вдоль +z (0…1), высота 1, слегка извивается, к концам ниже (end — доля высоты на концах); u — вдоль, v — вверх. */
+const curtain = (end: number) => {
   const g = new THREE.PlaneGeometry(1, 1, 28, 1).translate(0, 0.5, 0).rotateY(-Math.PI / 2).translate(0, 0, 0.5);
   const p = g.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const u = p.getZ(i);
     p.setX(i, Math.sin(u * 17) * 0.55 + Math.sin(u * 41 + 1) * 0.25);
-    p.setY(i, p.getY(i) * (0.3 + 0.7 * Math.sqrt(Math.sin(Math.PI * Math.min(1, Math.max(0, u * 0.94 + 0.03))))));
+    p.setY(i, p.getY(i) * (end + (1 - end) * Math.sqrt(Math.sin(Math.PI * Math.min(1, Math.max(0, u * 0.94 + 0.03))))));
   }
   g.computeVertexNormals();
   return g;
-})();
+};
+export const curtainGeo = curtain(0.3);
+/** Звено длинного вала: концы сходят на нет, звенья ложатся внахлёст без видимых торцов. */
+export const linkGeo = curtain(-0.3);
 /** Стенка ударной волны: открытый цилиндр радиусом 1 и высотой 1, основание на земле. */
 export const wallGeo = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true).translate(0, 0.5, 0);
 /** Столп света: слегка сужается кверху. */

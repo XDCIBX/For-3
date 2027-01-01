@@ -2,7 +2,7 @@ import { PLAYER_RADIUS } from '../constants';
 import type { MobKind } from '../types';
 import { resolveCollision } from '../world';
 import type { Game, Mob, Victim, Zone } from './game';
-import { offRoad } from './perks';
+import { isRoad, offRoad } from './perks';
 
 /**
  * Боссы острова со своими правилами:
@@ -463,7 +463,7 @@ export function updateBossZone(g: Game, zn: Zone, dt: number): boolean {
       if (zn.kind === 'web') {
         // Огонь героев выжигает паутину
         for (const q of g.zones.values()) {
-          if (q.owner && q.kind === 'duskfire' && offRoad(q, zn.x, zn.z) < zn.r + q.r * 0.8) {
+          if (q.owner && isRoad(q.kind) && offRoad(q, zn.x, zn.z) < zn.r + q.r * 0.8) {
             burnWeb(g, zn);
             return true;
           }

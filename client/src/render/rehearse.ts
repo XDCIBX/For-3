@@ -42,7 +42,7 @@ const PATH: Record<PathId, Part> = {
   paladin: { fx: [f('judge', 5)], zone: ['judge', 'holy'] },
   berserker: { fx: [f('bloodstorm', 6)] },
   frost: { fx: [], zone: ['blizzard'] },
-  pyro: { fx: [f('phoenix'), f('phoenixend', 4)], proj: ['phoenix'] },
+  pyro: { fx: [f('phoenix'), f('phoenixend', 4)], proj: ['phoenix'], zone: ['firepath'] },
   hawkeye: { fx: [f('draw', 28), f('dawnshot', 28)], proj: ['dawnarrow'] },
   tempest: { fx: [f('bolt', 1.4)], zone: ['storm'] },
   voidlord: { fx: [f('riftend', 5)], zone: ['rift'] },

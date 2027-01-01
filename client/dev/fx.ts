@@ -126,6 +126,8 @@ function setupPower(skill: string): boolean {
     if (kind === 'lane' || kind === 'beam') { v.data.a = ROT; v.data.arc = 1.5; }
     // Дорога огня: тянется за рывком 0,22 с
     if (kind === 'duskfire') { v.data.a = ROT; v.data.arc = 0; for (let i = 1; i <= 5; i++) at(time + i * 0.045, () => (v.data.arc = i * 1.32)); }
+    // Дорога за фениксом: 1,43 с полёта
+    if (kind === 'firepath') { v.data.a = ROT; v.data.arc = 0; for (let i = 1; i <= 30; i++) at(time + i * 0.0477, () => (v.data.arc = i * 0.667)); }
     at(time + delay + dur, () => {
       zones = zones.filter((q) => q !== v);
       leaving.push(v);
@@ -151,7 +153,7 @@ function setupPower(skill: string): boolean {
       case 'paladin': at(0, () => Z('judge', X, 0, R, 0.8, 0)); at(0.8, () => { F('judge', X, 0, { r: R }); Z('holy', X, 0, R + 0.6, 0.2, 5); }); break;
       case 'berserker': stFlags = 'o'; at(0, () => F('bloodstorm', 0, 0, { r: R })); break;
       case 'frost': at(0, () => Z('blizzard', X, 0, R, 0.4, 5)); break;
-      case 'pyro': at(0, () => { F('phoenix', 0, 0); proj('phoenix', ROT, 14); }); at(0.95, () => { projs.forEach((q) => q.obj.removeFromParent()); projs = []; F('phoenixend', 13.5, 0, { r: 4 }); }); break;
+      case 'pyro': at(0, () => { F('phoenix', 0, 0); proj('phoenix', ROT, 14); Z('firepath', 0.6, 0, 1.7, 0.1, 5.43); }); at(1.43, () => { projs.forEach((q) => q.obj.removeFromParent()); projs = []; F('phoenixend', 20.6, 0, { r: 4 }); }); break;
       case 'hawkeye': stFlags = 'a'; at(0, () => F('draw', 0, 0, { r: 28 })); at(0.6, () => { stFlags = ''; F('dawnshot', 0, 0, { r: 28 }); proj('dawnarrow', ROT, 62); }); break;
       case 'tempest': at(0, () => Z('storm', X, 0, R, 0.6, 5)); for (let i = 0; i < 14; i++) at(0.6 + i * 0.33, () => { const q = i * 2.4; F('bolt', X + Math.cos(q) * (1 + (i % 4)), Math.sin(q) * (1 + (i % 4)), { r: 1.4 }); }); break;
       case 'voidlord': at(0, () => Z('rift', X, 0, R, 0.35, 2.6)); at(2.95, () => F('riftend', X, 0, { r: R * 0.8 })); break;

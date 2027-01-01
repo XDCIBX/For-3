@@ -1,5 +1,5 @@
 import { PLAYER_RADIUS } from '../constants';
-import { PATHS, perkVal, type ComboId, type HitTag } from '../data/perks';
+import { PATHS, PHOENIX_BURN, PHOENIX_V, perkVal, roadAsh, type ComboId, type HitTag } from '../data/perks';
 import { MOBS } from '../data/mobs';
 import { DUEL_CARD, DUEL_PATH } from '../data/balance';
 import type { HeroClass } from '../types';
@@ -88,13 +88,23 @@ function stands(g: Game, t: Target): boolean {
 }
 const around = (g: Game, p: Player, x: number, z: number, r: number): Target[] => g.targetsFor(p).filter((t) => Math.hypot(t.x - x, t.z - z) - t.rad < r);
 
-/** Далеко ли точка от дороги огня (отрезок от начала рывка). */
-export function offRoad(zn: { x: number; z: number; a?: number; arc?: number }, x: number, z: number): number {
+/** Ближайшая к точке горящая точка дороги огня; null — дорога уже выгорела. */
+export function onRoad(zn: { kind: string; x: number; z: number; a?: number; arc?: number; t: number }, x: number, z: number): { x: number; z: number } | null {
   const dx = Math.sin(zn.a ?? 0);
   const dz = Math.cos(zn.a ?? 0);
-  const k = Math.max(0, Math.min(zn.arc ?? 0, (x - zn.x) * dx + (z - zn.z) * dz));
-  return Math.hypot(x - zn.x - dx * k, z - zn.z - dz * k);
+  const end = zn.arc ?? 0;
+  const ash = zn.kind === 'firepath' ? roadAsh(zn.t) : 0;
+  if (ash > end) return null;
+  const k = Math.max(ash, Math.min(end, (x - zn.x) * dx + (z - zn.z) * dz));
+  return { x: zn.x + dx * k, z: zn.z + dz * k };
 }
+/** Далеко ли точка от дороги огня. */
+export function offRoad(zn: Parameters<typeof onRoad>[0], x: number, z: number): number {
+  const q = onRoad(zn, x, z);
+  return q ? Math.hypot(x - q.x, z - q.z) : Infinity;
+}
+/** Зоны-дороги: полоса от начала вдоль направления, а не круг. */
+export const isRoad = (k: string) => k === 'duskfire' || k === 'firepath';
 
 /** Удар по площади с эффектом: k — вид эффекта на клиенте. */
 function blast(g: Game, p: Player, x: number, z: number, r: number, mult: number, k: string, fx?: { stun?: number; slow?: number; slowT?: number }, skip?: Target | null) {
@@ -539,9 +549,14 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
       g.addZone('blizzard', p.id, tx, tz, R, 5, 0.4, 0.42 * pw).tag = 'cold';
       break;
     case 'pyro': {
-      const pr = g.fireProj(p, 'phoenix', dx, dz, 14, sk.range, 2.7 * pw, 1.8, 0);
+      const pr = g.fireProj(p, 'phoenix', dx, dz, PHOENIX_V, sk.range, 2.7 * pw, 1.8, 0);
       pr.pierce = 99;
       pr.end = { r: 4, mult: 1.6 * pw, k: 'phoenixend' };
+      const road = g.addZone('firepath', p.id, pr.x, pr.z, 1.7, sk.range / PHOENIX_V + PHOENIX_BURN, 0.1, 0.2);
+      road.tag = 'fire';
+      road.a = Math.atan2(dx, dz);
+      road.arc = 0;
+      pr.road = road.id;
       g.events.push({ e: 'fx', k: 'phoenix', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
       break;
     }
@@ -840,6 +855,7 @@ export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
       end();
       return true;
     case 'duskfire':
+    case 'firepath':
       every(0.5, () => p && g.targetsFor(p).forEach((t) => {
         if (offRoad(zn, t.x, t.z) - t.rad >= zn.r) return;
         g.hit(p, t, zn.dmg);

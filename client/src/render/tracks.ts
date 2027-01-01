@@ -37,7 +37,7 @@ export function ribbon(
   half: number,
   soft: number,
   mat: THREE.Material,
-  o: { vLen: number; uScale?: number; from?: number; to?: number; fadeIn?: number; fadeOut?: number; y?: number; jitter?: number },
+  o: { vLen: number; uScale?: number; from?: number; to?: number; fadeIn?: number; fadeOut?: number; y?: number; jitter?: number; alpha?: number; /** Во сколько раз шире на расстоянии d от начала. */ wide?: (d: number) => number },
 ): THREE.Mesh | null {
   const L = curve.getLength();
   const from = Math.max(0, o.from ?? 0);
@@ -64,7 +64,7 @@ export function ribbon(
     const nz = T.x;
     const nl = Math.hypot(nx, nz) || 1;
     const side = (sgn: number) => {
-      const e = half * (1 + jit * (0.1 * Math.sin(d * 1.1 + sgn * 1.7) + 0.06 * Math.sin(d * 2.9 + sgn * 4.1)));
+      const e = half * (o.wide?.(d) ?? 1) * (1 + jit * (0.1 * Math.sin(d * 1.1 + sgn * 1.7) + 0.06 * Math.sin(d * 2.9 + sgn * 4.1)));
       const sf = soft * (0.75 + 0.5 * (0.5 + 0.5 * Math.sin(d * 1.7 + sgn * 3)));
       return [e, sf];
     };
@@ -75,7 +75,7 @@ export function ribbon(
     let fade = 1;
     if (o.fadeIn) fade = Math.min(fade, (d - from) / o.fadeIn);
     if (o.fadeOut) fade = Math.min(fade, (to - d) / o.fadeOut);
-    fade = Math.max(0, Math.min(1, fade));
+    fade = Math.max(0, Math.min(1, fade)) * (o.alpha ?? 1);
     const lum = 0.95 + 0.07 * noise2(P.x * 0.6, P.z * 0.6);
     for (let k = 0; k < C; k++) {
       const off = offs[k];

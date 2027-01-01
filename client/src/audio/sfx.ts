@@ -59,6 +59,8 @@ interface Play {
   own?: boolean;
   /** Который вариант (иначе — случайный, но не тот же, что в прошлый раз). */
   n?: number;
+  /** Долгий звук (огонь горит): столько секунд, плавно вступая и стихая. */
+  len?: number;
 }
 
 /** Инструмент героя для тихой ноты поверх удара: свой тембр, октава, громкость и длина. */
@@ -345,12 +347,20 @@ export class Sfx {
       wet.gain.value = send;
       tail.connect(wet).connect(this.room);
     }
-    this.ends.push(now + (o.t ?? 0) + z.d);
+    const d = Math.min(z.d, o.len ?? z.d);
+    if (o.len) {
+      const at = now + (o.t ?? 0);
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(v, at + 0.3);
+      g.gain.setValueAtTime(v, at + d * 0.65);
+      g.gain.linearRampToValueAtTime(0, at + d);
+    }
+    this.ends.push(now + (o.t ?? 0) + d);
     s.onended = () => {
       tail.disconnect();
       wet?.disconnect();
     };
-    s.start(now + (o.t ?? 0), z.o + this.fx.off, z.d);
+    s.start(now + (o.t ?? 0), z.o + this.fx.off, d);
     return true;
   }
 
@@ -814,6 +824,8 @@ export class Sfx {
       case 'phoenix':
         go('ignite', 0.9);
         go('rise', 0.8, 1.2);
+        // Дорога огня потрескивает, пока горит
+        this.play('embers', { v: v * 0.8, p, t: 0.2, len: 5.2, gap: 0 });
         break;
       case 'bloodstorm':
         go('growl', 0.8);

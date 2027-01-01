@@ -31,7 +31,7 @@ function fireMaterial(carried = false): THREE.ShaderMaterial {
 /** Программа шейдера — одна на вид (костёр, на существе, стайка); цвета и прочее — в параметрах. */
 function flameMaterial(kind: '' | 'CARRIED' | 'FLOCK', pal: FlameId): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: time, uC: { value: FLAME[pal].map((c) => new THREE.Vector3(...c)) }, uLean: { value: new THREE.Vector3() }, uOp: { value: 1 } },
+    uniforms: { uTime: time, uC: { value: FLAME[pal].map((c) => new THREE.Vector3(...c)) }, uLean: { value: new THREE.Vector3() }, uOp: { value: 1 }, uFoot: { value: 0.3 } },
     defines: kind ? { [kind]: 1 } : {},
     transparent: true,
     depthWrite: false,
@@ -43,6 +43,7 @@ function flameMaterial(kind: '' | 'CARRIED' | 'FLOCK', pal: FlameId): THREE.Shad
     vertexShader: /* glsl */ `
       varying vec2 vP;
       varying float vPh;
+      varying float vFine;
       #ifdef CARRIED
         attribute float phase;
       #endif
@@ -62,8 +63,11 @@ function flameMaterial(kind: '' | 'CARRIED' | 'FLOCK', pal: FlameId): THREE.Shad
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), camUp, 0.45));
         vP = position.xy;
+        // Большому огню — мелкие струи: иначе это просто увеличенная свечка
+        vFine = 1.0;
         #ifdef FLOCK
           vPh = tongue.x;
+          vFine = clamp(s * 0.55, 1.0, 2.2);
           vec3 base = c + (right * position.x * 0.4 * tongue.y + up * (position.y * 1.5 - 0.08)) * s + uLean * position.y * position.y * s;
           gl_Position = projectionMatrix * viewMatrix * vec4(base, 1.0);
           return;
@@ -79,8 +83,10 @@ function flameMaterial(kind: '' | 'CARRIED' | 'FLOCK', pal: FlameId): THREE.Shad
       uniform float uTime;
       uniform vec3 uC[4];
       uniform float uOp;
+      uniform float uFoot;
       varying vec2 vP;
       varying float vPh;
+      varying float vFine;
       float h(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
       float n(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -102,15 +108,17 @@ function flameMaterial(kind: '' | 'CARRIED' | 'FLOCK', pal: FlameId): THREE.Shad
           #ifdef FLOCK
             // В стайке языки сливаются: подножие тает, и луковиц не видно
             foot *= 0.62 + 0.38 * smoothstep(0.0, 0.5, y);
+            // Сплошной вал огня: язык растёт широким основанием прямо из жара, а не висит каплей
+            if (uFoot > 0.5) foot = 1.0;
           #endif
         #else
           float foot = smoothstep(-0.25, 0.22, y);
         #endif
         float w = 0.74 * pow(1.0 - k, 0.72) * foot;
         // Струи: узкие вытянутые волокна бегут вверх, к кромке рвут пламя на лоскуты
-        float st = n(vec2(x * 7.5 + vPh * 1.7, y * 2.6 - t * 4.4));
-        float st2 = n(vec2(x * 15.0 - vPh, y * 6.0 - t * 6.2));
-        float d = (w - abs(x)) / 0.74 - b * 0.34 * k - (st * 0.3 + st2 * 0.12) * (0.25 + 0.95 * k);
+        float st = n(vec2(x * 7.5 * vFine + vPh * 1.7, y * 2.6 * vFine - t * 4.4));
+        float st2 = n(vec2(x * 15.0 * vFine - vPh, y * 6.0 * vFine - t * 6.2));
+        float d = (w - abs(x)) / 0.74 - b * 0.34 * k - (st * 0.3 + st2 * 0.12) * (0.25 + 0.95 * k) * (0.6 + 0.4 * vFine);
         float al = smoothstep(0.0, 0.1, d);
         if (al < 0.01) discard;
         float hot = clamp(d * 1.25 - y * 0.42 + 0.12 + (st - 0.5) * 0.4, 0.0, 1.0);
@@ -119,7 +127,7 @@ function flameMaterial(kind: '' | 'CARRIED' | 'FLOCK', pal: FlameId): THREE.Shad
         c = mix(c, uC[3], smoothstep(0.56, 0.9, hot));
         al *= uOp;
         #ifdef FLOCK
-          al *= smoothstep(-0.02, 0.3, y);
+          al *= smoothstep(-0.02, uFoot, y);
         #endif
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -203,6 +211,8 @@ export class Blaze {
   }
   get lean(): THREE.Vector3 { return this.mat.uniforms.uLean.value; }
   set op(v: number) { this.mat.uniforms.uOp.value = v; }
+  /** До какой доли высоты тает подножие языков; больше 0,5 — языки вырастают из сплошного жара. */
+  set foot(v: number) { this.mat.uniforms.uFoot.value = v; }
   /** Язык i: место основания и высота (0 — погас). */
   set(i: number, x: number, y: number, z: number, s: number) {
     this.mesh.setMatrixAt(i, M.makeScale(s, s, s).setPosition(x, y, z));
@@ -221,6 +231,7 @@ export class Blaze {
     b.mesh.userData.flowFree = false;
     b.mesh.userData.release = () => free.push(b);
     b.op = 1;
+    b.foot = 0.3;
     b.lean.set(0, 0, 0);
     for (let i = 0; i < n; i++) b.set(i, 0, 0, 0, 0);
     return b;

@@ -119,6 +119,12 @@ export const PERKS = ALL_PERKS.filter((p) => !p.cls || HERO_CLASSES.includes(p.c
 
 export const PERK_BY_ID: Record<string, PerkDef> = Object.fromEntries(PERKS.map((p) => [p.id, p]));
 
+/** Полёт феникса: скорость и сколько секунд горит каждое место под ним. */
+export const PHOENIX_V = 14;
+export const PHOENIX_BURN = 4;
+/** Докуда дорога за фениксом уже выгорела: гаснет от начала к концу, с той же скоростью, с какой он летел. */
+export const roadAsh = (t: number) => Math.max(0, (t - PHOENIX_BURN) * PHOENIX_V);
+
 export type PathId = 'paladin' | 'berserker' | 'frost' | 'pyro' | 'hawkeye' | 'tempest' | 'voidlord' | 'avenger' | 'wildcaller' | 'grove' | 'alpha' | 'bloodfang' | 'gunner' | 'mountain' | 'magnate' | 'fairmaster';
 
 export interface PathDef {

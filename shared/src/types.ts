@@ -81,6 +81,6 @@ export type MinionKind = 'wolf' | 'golem' | 'totem' | 'turret' | 'chest' | 'spea
 /** boulder — камень катапульты или требушета в осаде. */
 export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 'dfire' | 'breath' | 'boulder'
   /** Умения путей и усилений. */
-  | 'judge' | 'holy' | 'blizzard' | 'storm' | 'rift' | 'beam' | 'grove' | 'moon' | 'volcano' | 'lavaball' | 'rocketfall' | 'trap' | 'minimeteor' | 'lava' | 'duskfire' | 'weight' | 'weightlet' | 'fair'
+  | 'judge' | 'holy' | 'blizzard' | 'storm' | 'rift' | 'beam' | 'grove' | 'moon' | 'volcano' | 'lavaball' | 'rocketfall' | 'trap' | 'minimeteor' | 'lava' | 'duskfire' | 'firepath' | 'weight' | 'weightlet' | 'fair'
   /** Боссы: летящий комок паутины и сама паутина, могила, костяные шипы, полоса рывка, прыжок, изморозь. */
   | 'webfall' | 'web' | 'grave' | 'bones' | 'lane' | 'leapfall' | 'rime';
