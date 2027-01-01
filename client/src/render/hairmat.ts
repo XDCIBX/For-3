@@ -241,7 +241,8 @@ export const HAIR_LIGHT = /* glsl */ `
     float a = dot( normalize( T + N * ( 0.09 + s ) ), Hv );
     float b = dot( normalize( T + N * ( s * 1.4 - 0.16 ) ), Hv );
     float lit = smoothstep( -0.25, 0.45, dot( N, L ) );
-    vec3 under = ( sqrt( tint ) * 0.55 + tint * 0.5 ) * mix( 0.45, 1.0, smoothstep( 0.0, 0.12, tint.g ) );
+    // На краю карточки сглаживание выносит цвет за её границу: корень из отрицательного — белая точка
+    vec3 under = ( sqrt( max( tint, vec3( 0.0 ) ) ) * 0.55 + tint * 0.5 ) * mix( 0.45, 1.0, smoothstep( 0.0, 0.12, tint.g ) );
     return ( vec3( 0.105, 0.115, 0.13 ) * pow( max( 0.0, 1.0 - a * a ), 80.0 ) + under * 0.36 * pow( max( 0.0, 1.0 - b * b ), 9.0 ) * ( 0.35 + 0.9 * id ) ) * lit;
   }
   float hairWrap( const in vec3 N, const in vec3 L ) { float d = saturate( ( dot( N, L ) + 0.3 ) / 1.3 ); return d * ( 0.55 + 0.45 * d ); }`;
@@ -283,7 +284,7 @@ export function hairMat(): THREE.MeshStandardMaterial & { userData: { sway: THRE
         `vec4 hairC = texture2D( map, vMapUv );
         hairId = hairC.g;
         // Тон волоска и тень между волосками
-        diffuseColor.rgb = vTint * hairC.r * mix( 0.62, 1.12, hairC.b );
+        diffuseColor.rgb = max( vTint, vec3( 0.0 ) ) * hairC.r * mix( 0.62, 1.12, hairC.b );
         diffuseColor.a = hairC.a;`,
       )
       .replace('#include <alphatest_fragment>', `float AA = diffuseColor.a;\nvec2 hairPx = fwidth( vMapUv ) * vec2( 512.0, 128.0 );\nfloat hairFar = smoothstep( 1.0, 2.4, max( hairPx.x, hairPx.y ) );\ndiffuseColor.a = ${HAIR_EDGE};\nif ( diffuseColor.a < 0.02 ) discard;`)

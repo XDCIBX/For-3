@@ -6,6 +6,7 @@ import { buildChest, chestMove, type ChestRig } from './traderfx';
 import { bake, own, releaseBaked } from './bake';
 import { SPIRIT_COAT, WolfBody } from './canine';
 import { sketching } from './sculpt';
+import { ShadeDouble } from './umbrafx';
 import { buildGolem, buildTotem, buildTurret, type GolemRig, type TotemRig, type TurretRig } from './constructs';
 
 const SPIRIT = 0x6ff0ff;
@@ -26,6 +27,7 @@ export class MinionModel {
   private totem: TotemRig | null = null;
   private turret: TurretRig | null = null;
   private chest: ChestRig | null = null;
+  private double: ShadeDouble | null = null;
   private alive = false;
   private aliveK = 0;
   private mv = 0;
@@ -46,6 +48,7 @@ export class MinionModel {
     else if (kind === 'golem') this.height = this.buildGolem();
     else if (kind === 'turret') this.height = this.buildTurret();
     else if (kind === 'chest') this.height = this.buildChest();
+    else if (kind === 'double') this.height = (this.double = new ShadeDouble(this.body)).height;
     else this.height = this.buildTotem();
     if (!sketching()) bake(this.body);
   }
@@ -54,6 +57,7 @@ export class MinionModel {
   dispose() {
     this.root.removeFromParent();
     releaseBaked(this.root);
+    this.double?.dispose();
   }
 
   /** Дух волка: то же лепное тело, что у лютых волков, но из света — руны на боках, тающие лапы. */
@@ -168,7 +172,8 @@ export class MinionModel {
     } else if (this.chest) {
       this.aliveK += ((this.alive ? 1 : 0) - this.aliveK) * Math.min(1, dt * 9);
       chestMove(this.chest, t, this.atkT, this.aliveK, this.appearT);
-    } else if (this.totem) {
+    } else if (this.double) this.double.update(t, mv, this.atkT, this.shot, this.appearT, Math.min(1, this.dying * 2.5));
+    else if (this.totem) {
       const T = this.totem;
       const atk = this.atkT < 0.35 ? Math.sin((this.atkT / 0.35) * Math.PI) : 0;
       T.top.position.y = 1.9 + Math.sin(t * 2.5) * 0.025;

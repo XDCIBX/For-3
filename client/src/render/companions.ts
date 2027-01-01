@@ -9,6 +9,7 @@ import { furRing } from './garments';
 import { abyssTex, furTex, glyphTex, leatherTex, metalTex, moonTex, softTex, spellPageTex } from './textures';
 import { memo } from './pace';
 import { GoldPig } from './goldpig';
+import { RoofCat } from './roofcat';
 
 /**
  * Спутники героев (слот companion, только реликвии): питомцы, духи и ауры. Чисто визуальные — в игре никого не
@@ -1676,6 +1677,7 @@ const MAKE: Record<string, (icon: boolean) => Companion> = {
   bloodmoon: () => new BloodMoon(),
   copperbot: () => new CopperBot(),
   goldpig: () => new GoldPig(),
+  roofcat: () => new RoofCat(),
 };
 
 /** Спутник героя по шаблону предмета; icon — облегчённая постановка для иконки лавки. */

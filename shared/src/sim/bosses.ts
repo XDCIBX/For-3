@@ -56,8 +56,7 @@ function ahead(g: Game, p: { x: number; z: number; input: { mx: number; mz: numb
 function pound(g: Game, x: number, z: number, r: number, dmg: number, stun: number, k: string, id: number) {
   for (const p of alive(g)) {
     if (Math.hypot(p.x - x, p.z - z) < r + PLAYER_RADIUS) {
-      g.damagePlayer(p, dmg * g.rng.range(0.9, 1.1), false, null);
-      p.stunT = Math.max(p.stunT, stun);
+      if (g.damagePlayer(p, dmg * g.rng.range(0.9, 1.1), false, null)) p.stunT = Math.max(p.stunT, stun);
     }
   }
   for (const n of [...g.minions.values()]) if (n.kind !== 'totem' && Math.hypot(n.x - x, n.z - z) < r + n.radius) g.damageMinion(n, dmg, false);
@@ -332,7 +331,7 @@ function twinAct(g: Game, m: Mob, a: Act, dt: number, rage: boolean): boolean {
       for (const p of alive(g)) {
         if (seen.has(p.id) || Math.hypot(p.x - m.x, p.z - m.z) > C.w + PLAYER_RADIUS) continue;
         seen.add(p.id);
-        g.damagePlayer(p, m.dmg * C.dmg, false, null);
+        if (!g.damagePlayer(p, m.dmg * C.dmg, false, null)) continue;
         p.stunT = Math.max(p.stunT, 0.6);
         g.events.push({ e: 'hit', x: r2(p.x), z: r2(p.z), k: 'dawn' });
       }
@@ -443,7 +442,7 @@ export function updateBossZone(g: Game, zn: Zone, dt: number): boolean {
     case 'webfall':
       for (const p of alive(g)) {
         if (Math.hypot(p.x - zn.x, p.z - zn.z) < zn.r + PLAYER_RADIUS * 0.5) {
-          g.damagePlayer(p, zn.dmg, false, null);
+          if (!g.damagePlayer(p, zn.dmg, false, null)) continue;
           p.slowT = Math.max(p.slowT, 1.1);
           p.slowAmt = Math.max(p.slowAmt, 0.85);
           g.events.push({ e: 'fx', k: 'webbed', x: r2(p.x), z: r2(p.z), pid: p.id });
@@ -480,7 +479,7 @@ export function updateBossZone(g: Game, zn: Zone, dt: number): boolean {
     case 'bones':
       for (const p of alive(g)) {
         if (Math.hypot(p.x - zn.x, p.z - zn.z) < zn.r + PLAYER_RADIUS * 0.6) {
-          g.damagePlayer(p, zn.dmg * g.rng.range(0.9, 1.1), false, null);
+          if (!g.damagePlayer(p, zn.dmg * g.rng.range(0.9, 1.1), false, null)) continue;
           p.slowT = Math.max(p.slowT, 1.2);
           p.slowAmt = Math.max(p.slowAmt, 0.4);
         }

@@ -7,7 +7,7 @@ const by: Record<string, number> = {};
 for (let s = 0; s < N; s++) {
   const g = new Game(9100 + s * 13) as any;
   g.addBot(); g.addBot(); g.addBot();
-  const CL = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'] as const;
+  const CL = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'] as const;
   [...g.players.values()].forEach((p: any, i: number) => { p.cls = CL[(s * 3 + i) % CL.length]; p.stats = computeStats(p.cls, p.equip); p.hp = p.stats.maxHp; });
   let src = '?';
   const wrap = (name: string, tag: (...a: any[]) => string) => { const o = g[name].bind(g); g[name] = (...a: any[]) => { const prev = src; src = tag(...a); const r = o(...a); src = prev; return r; }; };

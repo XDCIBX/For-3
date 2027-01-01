@@ -140,6 +140,8 @@ export interface ZoneSnap {
 export type GameEvent =
   /** by — кто ударил (герой), b — обычной атакой: по ним клиент выбирает искры, звук и сторону отдачи. */
   | { e: 'dmg'; x: number; z: number; v: number; c: boolean; tp: 'm' | 'p' | 'n'; id: string | number; by?: string; b?: 1 }
+  /** Герой увернулся: удар прошёл мимо. */
+  | { e: 'dodge'; id: string; x: number; z: number; by?: string }
   | { e: 'heal'; x: number; z: number; v: number }
   /** why — ключ перевода причины (why.round, why.duelWin…). */
   | { e: 'gold'; pid: string; v: number; x: number; z: number; why?: string }

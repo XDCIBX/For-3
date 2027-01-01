@@ -36,6 +36,7 @@ import { rehearse } from './rehearse';
 import { BURST, riteFx } from './rite';
 import { looksAhead } from './pathLook';
 import { lookSamples } from './lookkit';
+import { umbraSamples } from './umbrafx';
 import { Blaze } from './fire';
 import { spectralAhead } from './spectral';
 import { BladeTrail } from './trail';
@@ -67,11 +68,14 @@ class HeroView {
   trot = 0;
   info!: PlayerInfo;
   whirlT = 0;
+  /** Тень в дыму; соперник ли мне этот герой сейчас. */
+  gone = false;
+  enemy = false;
   constructor(cls: HeroClass, path: PathId | null = null, eq: PlayerInfo['eq'] | null = null) {
     this.model = new HeroModel(cls, false);
     this.model.dress(path, eq);
     this.bar = new HpBar(1.3, 0x5ad04a);
-    this.bar.group.position.y = cls === 'dwarf' ? 2.25 : cls === 'trader' ? 2.75 : 2.6;
+    this.bar.group.position.y = cls === 'umbra' ? 2.15 : cls === 'dwarf' ? 2.25 : cls === 'trader' ? 2.75 : 2.6;
     this.model.root.add(this.bar.group);
   }
 }
@@ -496,11 +500,13 @@ export class Engine {
       this.releaseMob(m);
     }
     this.mobs.clear();
-    for (const p of this.projs.values()) p.obj.removeFromParent();
+    for (const v of [...this.projs.values(), ...this.zones.values(), ...this.fadingZones]) {
+      v.obj.removeFromParent();
+      releaseBaked(v.obj);
+      v.dispose();
+    }
     this.projs.clear();
-    for (const z of this.zones.values()) z.obj.removeFromParent();
     this.zones.clear();
-    for (const z of this.fadingZones) z.obj.removeFromParent();
     this.fadingZones = [];
     for (const n of [...this.minions.values(), ...this.fading]) n.model.dispose();
     this.minions.clear();
@@ -543,11 +549,10 @@ export class Engine {
       const off = i - (list.length - 1) / 2;
       const meIdx = list.findIndex((x) => x.me);
       if (meIdx < 0 && list.length > 3) {
-        // Главное меню: все классы у костра в два ряда, задний стоит в просветах переднего (по 4 в ряду — ряды сдвинуты навстречу)
+        // Главное меню: все классы у костра в два ряда, задний — в просветах переднего; каждый ряд стоит по центру
         const front = i < 4;
-        const j = front ? i : i - 4;
-        const even = list.length === 8 ? 0.5 : 0;
-        model.root.position.set((front ? j - 1.5 - even * 0.5 : j - 1 - even * 0.5) * 2.05, 0, front ? 3.0 : 1.2);
+        const j = front ? i - 1.5 : i - 4 - (list.length - 5) / 2;
+        model.root.position.set(j * 2.05, 0, front ? 3.0 : 1.2);
       } else if (meIdx >= 0) {
         // В лобби свой герой — в центре, союзники чуть позади
         const others = list.map((_, j) => j).filter((j) => j !== meIdx);
@@ -559,7 +564,7 @@ export class Engine {
       // На телефоне герои стоят за окнами лобби, а имена и так в списке
       if (l.name && this.viewW > 900) {
         label = nameSprite(playerName(l.name), l.me ? '#ffe14a' : '#ffffff');
-        label.position.y = l.cls === 'dwarf' ? 2.2 : l.cls === 'trader' ? 2.75 : 2.6;
+        label.position.y = l.cls === 'umbra' ? 2.12 : l.cls === 'dwarf' ? 2.2 : l.cls === 'trader' ? 2.75 : 2.6;
         model.root.add(label);
       }
       this.stage.scene.add(model.root);
@@ -933,7 +938,7 @@ export class Engine {
       yield;
       const hero = yield* crafted(() => new HeroView('warrior'));
       yield;
-      extra.add(hero.model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample(), ...lookSamples(), new Blaze(1, 'fire').mesh);
+      extra.add(hero.model.root, mob.model.root, nameSprite('-', '#ffffff'), flow(flatGeo, { shape: SHAPE.disc, pal: 'fire' }), new BladeTrail().mesh, ...batchSamples(), ...flatSamples(), flowSample(), ...lookSamples(), ...umbraSamples(), new Blaze(1, 'fire').mesh);
       this.extraGroup = extra;
     }
   }
@@ -1275,16 +1280,17 @@ export class Engine {
         // Текстура подписи своя у каждой — освобождаем, иначе копятся каждую волну
         disposeLabel(v.label);
         v.label = nameSprite(playerName(p.n), isMe ? '#ffe14a' : '#ffffff');
-        v.label.position.y = p.c === 'dwarf' ? 2.95 : p.c === 'trader' ? 3.45 : 3.3;
+        v.label.position.y = p.c === 'umbra' ? 2.85 : p.c === 'dwarf' ? 2.95 : p.c === 'trader' ? 3.45 : 3.3;
         v.model.root.add(v.label);
         v.labelKey = labelKey;
       }
       const enemy = (st.phase.startsWith('duel') || (siege !== null && st.phase === 'siege' && (this.myId === siege.a || this.myId === siege.d))) && !isMe;
+      v.enemy = enemy;
       v.bar.setColor(isMe ? 0x5ad04a : enemy ? 0xe8463a : 0x4aa8ff);
       v.bar.set(p.hp / Math.max(1, p.mhp), p.shm ? p.sh / p.mhp : 0);
       const hidden = (!p.con && !p.bot) || p.st.includes('x');
       // В таверне крупным планом показываем только своего героя
-      v.model.root.visible = !hidden && (!inTavern || isMe || guest);
+      v.model.root.visible = !hidden && (!inTavern || isMe || guest) && !(p.st.includes('n') && p.al && enemy);
       if (v.label) v.label.visible = !inTavern && this.phase !== 'perk' && !this.cleanShot;
       v.bar.group.visible = !inTavern && this.phase !== 'perk' && p.al && !this.cleanShot;
       if (isMe) {
@@ -1404,8 +1410,8 @@ export class Engine {
       let v = this.zones.get(z.id);
       if (!v) {
         v = new ZoneView(z);
-        // Луна и луч привязаны к герою: ведём их за моделью, а не рывками по снимкам
-        if (z.k === 'moon' || z.k === 'beam') {
+        // Луна, луч и ножи на нитках привязаны к герою: ведём их за моделью, а не рывками по снимкам
+        if (z.k === 'moon' || z.k === 'beam' || z.k === 'threads') {
           let bd = 2;
           for (const h of this.heroes.values()) {
             const d = Math.hypot(h.info.x - z.x, h.info.z - z.z);
@@ -1822,13 +1828,13 @@ export class Engine {
               if (e.k === 'massacre' && pid) this.heroes.get(pid)?.model.playCast(0);
               const prey = e.k !== 'lash' && e.k !== 'rootgrip' ? undefined : this.preyOf(e);
               const show = () => powerFx(this.effects, e, { y, prey, follow: () => (pid && this.heroes.get(pid)?.info.al && this.heroes.get(pid)!.model.root.parent ? this.heroes.get(pid)!.model.root.position : null) });
-              const me = e.k === 'purse' && pid ? this.heroes.get(pid)?.model : undefined;
+              const me = (e.k === 'purse' || e.k === 'stab') && pid ? this.heroes.get(pid)?.model : undefined;
               if (me) {
-                // Мах мошны виден в миг касания, как и сам удар
-                me.finisher(!!e.r);
+                // Мах мошны и укол Тени видны в миг касания, как и сам удар
+                if (e.k === 'purse') me.finisher(!!e.r);
                 this.effects.later(Math.max(0, me.contactIn() - 0.1), show);
               } else show();
-              if (this.arenaStage && /^(judge|bloodstorm|phoenix|dawnshot|riftend|wildhunt|grove|bloodmark|barrage|volcano|goldrush|fair)$/.test(e.k)) this.arenaStage.excitement = 1;
+              if (this.arenaStage && /^(judge|bloodstorm|phoenix|dawnshot|riftend|wildhunt|grove|bloodmark|barrage|volcano|goldrush|fair|midnight|catland)$/.test(e.k)) this.arenaStage.excitement = 1;
             }
           }
           break;
@@ -1857,6 +1863,7 @@ export class Engine {
         case 'summon':
           if (e.k === 'turret') this.effects.turretUp(e.x, e.z);
           else if (e.k === 'chest') this.effects.chestDown(e.x, e.z);
+          else if (e.k === 'double') this.effects.doubleUp(e.x, e.z);
           else this.effects.summon(e.x, e.z, e.k !== 'wolf');
           break;
         case 'ndie':
@@ -1876,6 +1883,9 @@ export class Engine {
             if (wait > 0.016) this.pendingHits.push({ t: wait, e, nth: ++hits });
             else this.mobHit(e, ++hits);
           }
+          break;
+        case 'dodge':
+          this.heroes.get(e.id)?.model.sidestep();
           break;
         case 'mdie': {
           this.effects.death(e.x, e.z, e.k);
@@ -2169,6 +2179,17 @@ export class Engine {
         demon: fst.includes('m'),
         beast: fst.includes('v'),
       });
+      // Тень: в дыму — прозрачный силуэт (сопернику не видна вовсе, лишь след темноты), в шаге сквозь тень — чернила
+      if (p.c === 'umbra') {
+        const gone = fst.includes('n') && p.al;
+        const foe = gone && v.enemy;
+        v.model.setVeil(gone ? 'veil' : fst.includes('d') ? 'ink' : null);
+        if (gone !== v.gone) {
+          v.gone = gone;
+          if (foe || !gone) v.model.root.visible = !foe;
+        }
+        if (foe && Math.random() < dt * 5) this.fx.puff({ x: root.position.x + (Math.random() - 0.5) * 0.4, y: 0.12, z: root.position.z + (Math.random() - 0.5) * 0.4, vy: 0.35, life: 0.55, size: 0.24, grow: 0.3, color: 0x2b2d4c, alpha: 0.35 });
+      }
       if (v.model.impact) {
         if (root.visible) this.effects.thud(root.position.x, root.position.z, 1);
         v.model.impact = 0;
@@ -2294,6 +2315,7 @@ export class Engine {
       if (z.leave(dt, this.fx)) continue;
       z.obj.removeFromParent();
       releaseBaked(z.obj);
+      z.dispose();
       this.fadingZones.splice(i, 1);
     }
     this.updateRevives(dt);

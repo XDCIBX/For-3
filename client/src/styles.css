@@ -501,8 +501,8 @@ input.field:focus {
 }
 /* На больших экранах — два ряда, чтобы помещались имена классов */
 @media (min-width: 980px) and (min-height: 560px) {
-  .classes { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .cls-card .cn { font-size: 13px; letter-spacing: 0; }
+  .classes { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .cls-card .cn { font-size: 13px; letter-spacing: 0; min-height: 16px; }
 }
 .cls-card {
   position: relative;
@@ -523,6 +523,7 @@ input.field:focus {
   margin: 0 auto;
 }
 .cls-card .cn {
+  display: block;
   font-weight: 900;
   font-size: 11.5px;
   letter-spacing: -0.3px;
@@ -940,6 +941,18 @@ input.field:focus {
 }
 .fl.heal {
   color: #8aff7a;
+}
+.fl.dodge {
+  font-size: 13px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  color: #dfe9ff;
+  -webkit-text-stroke: 2px rgb(30 34 64 / 75%);
+}
+.fl.dodge.far {
+  font-size: 11px;
+  color: #c3cde6;
 }
 
 /* ---------- Управление ---------- */
@@ -1362,6 +1375,9 @@ input.field:focus {
   padding: 1px 4px;
   border-radius: 5px;
 }
+/* Узкая колонка на телефоне: название уступает место числам «было → станет» */
+.stats > div > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats > div > b { flex: none; white-space: nowrap; }
 .stats i {
   font-style: normal;
   font-size: 0.9em;

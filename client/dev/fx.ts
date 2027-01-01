@@ -138,9 +138,11 @@ function setupPower(skill: string): boolean {
   st = { whirl: false, dash: false, demon: false, beast: false, buff: false };
   heroPath = null;
   if (type === 'path') {
-    const p = PATHS[k as PathId];
+    // double — подмастерье кукловода
+    const id = (k === 'double' ? 'puppeteer' : k) as PathId;
+    const p = PATHS[id];
     setHero(p.cls);
-    hero!.setPath?.(k as PathId);
+    hero!.setPath?.(id);
     hero!.root.position.set(0, 0, 0);
     hero!.root.rotation.y = ROT;
     at(0, () => {
@@ -187,6 +189,32 @@ function setupPower(skill: string): boolean {
       }
       case 'gunner': at(0, () => F('barrage', 0, 0)); for (let i = 0; i < 12; i++) { const q = i * 2.4; const d = R * Math.sqrt((i + 0.5) / 12); const [px, pz] = [X + 1 + Math.cos(q) * d, Math.sin(q) * d]; at(0, () => Z('rocketfall', px, pz, 2.1, 0.75 + i * 0.13, 0)); at(0.75 + i * 0.13, () => F('rocketpop', px, pz, { r: 2.1 })); } break;
       case 'mountain': at(0, () => Z('volcano', X, 0, R, 0.5, 6)); at(0.5, () => F('volcano', X, 0, { r: R })); for (let i = 0; i < 9; i++) { const [px, pz] = [X + Math.cos(i * 2.4) * 5, Math.sin(i * 2.4) * 5]; at(0.6 + i * 0.45, () => { F('lavalob', px, pz, { fx: X, fz: 0 }); Z('lavaball', px, pz, 2, 0.7, 0); }); at(1.3 + i * 0.45, () => F('lavapop', px, pz, { r: 2 })); } break;
+      case 'midnight':
+        at(0, () => Z('midnight', X, 0, 5.5, 0.5, 3.4));
+        for (let n = 1; n <= 12; n++) at(0.5 + (n - 1) * 0.2, () => F('hourblade', X + Math.cos(n * 2.4) * (1 + (n % 4)), Math.sin(n * 2.4) * (1 + (n % 4)), { fx: X, fz: 0, r: n }));
+        at(3.4, () => F('midnight', X, 0, { r: 5.5 }));
+        break;
+      case 'puppeteer': {
+        const P3 = [[X, 0], [X - 2.5, 1.8], [X + 3, -0.6], [X, 2.4]];
+        at(0, () => Z('nightcat', P3[0][0], P3[0][1], 3.2, 0.45, 2.9));
+        for (let n = 1; n <= 3; n++) {
+          const [[ax, az], [bx, bz]] = [P3[n - 1], P3[n]];
+          at(0.45 + (n - 1) * 0.75, () => { F('catleap', bx, bz, { fx: ax, fz: az, r: n }); for (const z of zones) z.data = { ...z.data, x: bx, z: bz }; });
+          at(0.83 + (n - 1) * 0.75, () => F('catland', bx, bz, { r: 3.2, rot: n }));
+        }
+        break;
+      }
+      case 'double':
+        at(0, () => {
+          effects.doubleUp(2, 1);
+          const m = new MinionModel('double');
+          m.root.position.set(2, 0, 1);
+          m.root.rotation.y = ROT;
+          scene.add(m.root);
+          minions.push(m);
+        });
+        for (let k = 0.5; k < 3; k += 0.5) at(k, () => minions[0]?.playAttack());
+        break;
       case 'magnate': at(0, () => { F('goldrush', 0, 0); proj('goldwave', ROT, 12); }); at(0.95, () => { projs.forEach((q) => q.obj.removeFromParent()); projs = []; F('goldcrash', 11.5, 0, { r: 4.2 }); }); break;
       case 'fairmaster': at(0, () => Z('fair', X, 0, R, 0.6, 6)); at(0.6, () => F('fair', X, 0, { r: R })); for (let i = 0; i < 9; i++) at(1 + i * 0.5, () => { const q = i * 2.4; F('firework', X + Math.cos(q) * 3.4, Math.sin(q) * 2.6, { fx: X, fz: 0, r: i % 5 }); }); break;
     }
@@ -228,6 +256,7 @@ function setup(skill: string) {
   stFlags = '';
   heroPath = null;
   const at = (t: number, fn: () => void) => acts.push({ t, fn });
+  const U = (k: string, o: object = {}) => powerFx(effects, { k, x: 0, z: 0, rot: ROT, ...o }, { follow: () => h.root.position, y: 1.3 });
   at(0, () => {
     h.playCast(s);
     effects.cast(cls, s, 0, 0, ROT);
@@ -351,6 +380,22 @@ function setup(skill: string) {
       for (const k of [1.2, 2]) at(k, () => minions[0]?.playAttack());
       at(2.8, () => { minions.forEach((m) => m.root.removeFromParent()); minions = []; powerFx(effects, { k: 'chestpop', x: DX * 4, z: DZ * 4, r: 3.2 }, { follow: () => h.root.position, y: 1.6 }); });
       break;
+    case 'umbra:0': at(0, () => U('stab')); at(0.42, () => U('stab')); break;
+    case 'umbra:1':
+      at(0, () => hero!.setVeil('ink'));
+      at(0.15, () => hero!.setVeil(null));
+      at(0, () => U('slip', { fx: 0, fz: 0, x: DX * 7, z: DZ * 7 }));
+      at(0.15, () => U('slipout', { x: DX * 7, z: DZ * 7, r: 1 }));
+      heroPath = (t) => [DX * 46 * Math.min(t, 0.15), DZ * 46 * Math.min(t, 0.15)];
+      break;
+    case 'umbra:1b':
+      at(0, () => zone('gift', 0, 0, 2.7, 0.6, 0.6));
+      at(0.6, () => { zones.forEach((z) => z.obj.removeFromParent()); zones = []; U('giftpop', { r: 2.7 }); });
+      heroPath = (t) => [DX * 46 * Math.min(t, 0.15), DZ * 46 * Math.min(t, 0.15)];
+      break;
+    case 'umbra:2': at(0.05, () => hero!.setVeil('veil')); at(0, () => { U('smoke', { r: 3.6 }); zone('smoke', 0, 0, 3.6, 0, 4); }); stFlags = 'n'; break;
+    case 'umbra:3': at(0, () => { U('threads', { r: 7 }); zone('threads', 0, 0, 7, 0, 1.05); }); break;
+    case 'umbra:k': at(0, () => { for (let i = -1; i <= 1; i++) proj('knife', ROT + i * 0.22, 15, 1); }); break;
     case 'trader:3':
       at(0, () => zone('weight', DX * 6, DZ * 6, 3.4, 0, 0.95));
       at(0.95, () => { zones.forEach((z) => z.obj.removeFromParent()); zones = []; powerFx(effects, { k: 'weight', x: DX * 6, z: DZ * 6, r: 3.4 }, { follow: () => h.root.position, y: 1.6 }); });
@@ -378,6 +423,7 @@ function reset() {
   zones = [];
   minions = [];
   acts = [];
+  hero?.setVeil(null);
   time = 0;
   effects.shake = 0;
 }
@@ -436,7 +482,7 @@ let mob: MobModel | null = null;
   const h = hero!;
   h.setEquip({ weapon: { id: w, slot: 'weapon', tpl: w, rarity: 'epic' } } as never);
   const how = hitKind(cls, w);
-  const melee = cls === 'warrior' || cls === 'hunter' || cls === 'werewolf' || cls === 'trader';
+  const melee = cls === 'warrior' || cls === 'hunter' || cls === 'werewolf' || cls === 'trader' || cls === 'umbra';
   const R = MOBS[kind].radius;
   const D = melee ? R + 1.15 : 3.4;
   h.root.position.set(2.5 - D, 0, 0);

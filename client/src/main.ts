@@ -23,7 +23,6 @@ import {
   isArenaPhase,
   resolveCollision,
   type GameEvent,
-  TRADER,
   type HeroClass,
   type PathId,
   type SkillDef,
@@ -357,7 +356,7 @@ class App {
     this.screen = 'menu';
     this.clearUi();
     // Все классы у костра: передний ряд — бойцы, задний — маги и охотник
-    const row: HeroClass[] = TRADER ? ['warrior', 'trader', 'dwarf', 'archer', 'werewolf', 'mage', 'summoner', 'hunter'] : ['warrior', 'werewolf', 'dwarf', 'archer', 'mage', 'summoner', 'hunter'];
+    const row: HeroClass[] = ['warrior', 'trader', 'umbra', 'dwarf', 'archer', 'werewolf', 'mage', 'summoner', 'hunter'];
     this.engine.showMenu(row.map((cls) => ({ cls, name: null })));
     this.score('lobby');
     this.ui.appendChild(
@@ -1217,6 +1216,14 @@ class App {
           const wait = this.engine.hitDelay(e);
           if (wait > 0.016) window.setTimeout(show, wait * 1000);
           else show();
+          break;
+        }
+        case 'dodge': {
+          // Маленькая надпись сбоку от героя — там, где появилось бы число урона, но не поверх других цифр
+          const mine = e.id === me;
+          const at = this.where(e.x, e.z, 26);
+          hud.dodge(e.id, t('hud.dodge'), e.x, e.z, mine);
+          sfx.dodge(mine, at);
           break;
         }
         case 'gold':

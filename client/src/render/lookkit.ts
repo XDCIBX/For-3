@@ -139,7 +139,8 @@ const HOLE = () => /* glsl */ `
       p = q;
     }
     // Кольцо захваченного света и тень вокруг шара — дыра читается и на белом песке
-    float ring = exp(-pow((rmin - 1.56) * 7.5, 2.0)) * (1.0 - fell);
+    float rd2 = (rmin - 1.56) * 7.5;
+    float ring = exp(-rd2 * rd2) * (1.0 - fell);
     float ra = clamp(ring * 1.1, 0.0, 1.0) * (1.0 - al);
     col += (uHotC * 1.6 + 0.35) * ra;
     al += ra;

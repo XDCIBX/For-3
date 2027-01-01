@@ -388,6 +388,9 @@ def build(s,view=False):
         sh=Sheet(); 
         for l in q_['lines']: sh.line(l,q_.get('w0',.01),q_.get('w1',.006),255,24,q_.get('wm',.014))
         k=(sh.get(XY,.0016)*front*np.clip(.92+.25*f3+.15*f2,0,1))[...,None]*q_.get('a',.85); col=col*(1-k)+lin(srgb(q_['col']))*k
+    for q_ in s.get('soot',[]):   # мазок сажи: (x, y), полуоси, наклон, плотность
+        c_,s_=np.cos(q_[4]),np.sin(q_[4]); u_,v_=(X-q_[0]),(Y-q_[1]); d_=np.sqrt(((u_*c_+v_*s_)/q_[2])**2+((v_*c_-u_*s_)/q_[3])**2)+.22*f2+.10*f3
+        k=(sm(1.15,.35,d_)*front*np.clip(.75+.35*f3,0,1)*(1-lp))[...,None]*q_[5]; col=col*(1-k)+lin(srgb('#2b2624'))*k
     # под веками и в складках кровь ближе — тени тёплые
     a_=np.clip(aoT,0,1)[...,None]; warm=a_**np.array([.80,.96,1.02])
     sh_=warm/(.97)

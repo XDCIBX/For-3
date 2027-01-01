@@ -297,7 +297,34 @@ const SIGIL: Record<HeroClass, (p: Pen) => void> = {
     p.a(0.7).turn(12, () => p.fill([[-0.012, -0.66], [0.012, -0.66], [0.012, -0.6], [-0.012, -0.6]]), TAU / 24);
     scales(p, 0.5);
   },
+  // Месяц в паутине нитей, по кругу — двенадцать ножей остриём наружу
+  umbra(p) {
+    p.a(0.9).ring(0.97, 0.014);
+    p.a(0.55).ring(0.62, 0.01);
+    p.a(0.95).turn(12, () => {
+      p.fill([[0, -0.94], [0.026, -0.82], [0.02, -0.72], [-0.02, -0.72], [-0.026, -0.82]]);
+      p.fill([[-0.05, -0.72], [0.05, -0.72], [0.05, -0.7], [-0.05, -0.7]]);
+      p.fill([[-0.009, -0.7], [0.009, -0.7], [0.009, -0.65], [-0.009, -0.65]]);
+    });
+    // Нити: звезда через пять
+    const pt = (i: number): P => [Math.sin((i / 12) * TAU) * 0.62, -Math.cos((i / 12) * TAU) * 0.62];
+    p.a(0.5);
+    for (let i = 0; i < 12; i++) p.line([pt(i), pt(i + 5)], 0.007);
+    p.cut(() => p.a(1).disc(0, 0, 0.3));
+    p.a(1);
+    lune(p, 0, 0, 0.25);
+  },
 };
+/** Месяц рогами вправо-вверх. */
+function lune(p: Pen, x: number, y: number, r: number) {
+  const g = p.g;
+  g.beginPath();
+  g.arc(x, y, r, -0.35, -0.35 - 1.2, false);
+  const [cx, cy] = [x + Math.cos(-0.95) * r * 0.5, y + Math.sin(-0.95) * r * 0.5];
+  const R1 = Math.hypot(x + Math.cos(-0.35) * r - cx, y + Math.sin(-0.35) * r - cy);
+  g.arc(cx, cy, R1, Math.atan2(y + Math.sin(-1.55) * r - cy, x + Math.cos(-1.55) * r - cx), Math.atan2(y + Math.sin(-0.35) * r - cy, x + Math.cos(-0.35) * r - cx), true);
+  g.fill();
+}
 
 /** Печать героя на земле. */
 export const sigilOf = (cls: HeroClass) => paint(`sigil-${cls}`, 512, 0.9, SIGIL[cls]);
@@ -413,10 +440,90 @@ const EMBLEM = {
     p.turn(5, () => p.fill([[-0.05, -0.14], [0.05, -0.14], [0.05, -0.46], [-0.05, -0.46]]));
     p.disc(0, 0, 0.17);
   },
+  // Ночь: месяц и подвешенная к нему на нитке звезда
+  night(p: Pen) {
+    p.a(0.95);
+    lune(p, -0.04, 0.06, 0.8);
+    p.a(0.8).line([[0.3, -0.62], [0.3, -0.3]], 0.02);
+    p.a(1).fill(Array.from({ length: 10 }, (_, i): P => {
+      const a = (i / 10) * TAU, r = i % 2 ? 0.09 : 0.22;
+      return [0.3 + Math.sin(a) * r, -0.12 - Math.cos(a) * r];
+    }));
+  },
+  // Кошачья голова: уши, прорези глаз, усы
+  cat(p: Pen) {
+    p.a(0.95);
+    p.blob([[-0.62, -0.1], [-0.6, -0.42], [-0.2, -0.42], [0.2, -0.42], [0.6, -0.42], [0.62, -0.1], [0.5, 0.4], [0.2, 0.66], [-0.2, 0.66], [-0.5, 0.4]]);
+    p.mirror(() => p.fill([[0.16, -0.36], [0.56, -0.92], [0.62, -0.12]]));
+    p.cut(() => {
+      p.mirror(() => p.fill([[0.11, 0.12], [0.24, -0.06], [0.46, -0.1], [0.36, 0.12], [0.22, 0.17]]));
+      p.fill([[-0.07, 0.32], [0.07, 0.32], [0, 0.41]]);
+    });
+    p.a(0.9).mirror(() => p.fill([[0.265, -0.07], [0.3, 0.02], [0.265, 0.13], [0.23, 0.02]]));
+    p.a(0.7).mirror(() => {
+      p.line([[0.4, 0.34], [0.92, 0.24]], 0.022);
+      p.line([[0.4, 0.42], [0.9, 0.48]], 0.022);
+    });
+  },
 } satisfies Record<string, (p: Pen) => void>;
 export type EmblemId = keyof typeof EMBLEM;
 
 export const emblemTex = (id: EmblemId) => paint(`emblem-${id}`, 256, 0.8, EMBLEM[id]);
+
+/** Римские цифры из отрезков: рисуем сами, чтобы не зависеть от шрифта. Клетка 1 × 1, основание внизу. */
+const ROMAN = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+function roman(p: Pen, s: string, h: number) {
+  const W = { I: 0.3, V: 0.72, X: 0.72 } as Record<string, number>;
+  let x = -[...s].reduce((a, c) => a + W[c] * h, 0) / 2;
+  for (const c of s) {
+    const w = W[c] * h, [l, r] = [x + w * 0.08, x + w * 0.92], m = x + w / 2;
+    if (c === 'I') p.line([[m, -h / 2], [m, h / 2]], h * 0.13);
+    else if (c === 'V') {
+      p.line([[l, -h / 2], [m, h / 2]], h * 0.13);
+      p.line([[m, h / 2], [r, -h / 2]], h * 0.06);
+    } else {
+      p.line([[l, -h / 2], [r, h / 2]], h * 0.13);
+      p.line([[r, -h / 2], [l, h / 2]], h * 0.06);
+    }
+    // Засечки
+    for (const y of c === 'V' ? [-h / 2] : [-h / 2, h / 2]) for (const q of c === 'I' ? [m] : [l, r]) p.line([[q - h * 0.11, y], [q + h * 0.11, y]], h * 0.055);
+    x += w;
+  }
+}
+/** Часы полуночи: цифры, минутные риски, прорези стрелок, месяц у центра. */
+export const clockTex = () =>
+  paint('clock', 1024, 0.9, (p) => {
+    p.a(0.9).ring(0.975, 0.012);
+    p.a(0.7).ring(0.93, 0.006);
+    p.a(0.75).ring(0.66, 0.007);
+    p.turn(60, (i) => (i % 5 ? p.a(0.6).fill([[-0.003, -0.965], [0.003, -0.965], [0.003, -0.935], [-0.003, -0.935]]) : p.a(1).fill([[0, -0.99], [0.014, -0.952], [0, -0.915], [-0.014, -0.952]])));
+    p.turn(12, (i) => {
+      p.g.translate(0, -0.795);
+      roman(p.a(1), ROMAN[i], 0.15);
+    });
+    p.a(0.6).turn(12, () => p.line([[0, -0.645], [0.055, -0.56], [0, -0.475], [-0.055, -0.56]], 0.007, true), TAU / 24);
+    p.a(0.45).ring(0.46, 0.005);
+    p.a(0.4).turn(24, (i) => p.line([[0, -0.46], [0, i % 2 ? -0.42 : -0.34]], 0.005));
+    p.a(0.85);
+    lune(p, 0, 0, 0.2);
+  });
+
+/** Борозды четырёх когтей: слегка изогнуты, от толстого начала к острому концу, края рваные. */
+export const clawTex = () =>
+  paint('claw', 512, 0.5, (p) => {
+    for (let i = 0; i < 4; i++) {
+      const x0 = -0.5 + i * 0.33, len = [0.72, 0.9, 0.86, 0.66][i], up = [0.1, 0, 0.02, 0.14][i];
+      const L: P[] = [], Rr: P[] = [];
+      for (let j = 0; j <= 26; j++) {
+        const u = j / 26;
+        const w = 0.062 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.85) * (1 + 0.2 * Math.sin(j * 7.3 + i * 5));
+        const x = x0 + 0.16 * Math.sin(u * 2.2 + 0.2) - 0.1 * u * u, y = -len + up + u * len * 1.9;
+        L.push([x - w, y]);
+        Rr.push([x + w * 0.9, y]);
+      }
+      p.a(1).fill([...L, ...Rr.reverse()]);
+    }
+  });
 
 /** Граница опасной области: тонкая черта и мягкий отсвет внутрь — без толстого обруча. */
 export function edgeTex(): THREE.CanvasTexture {

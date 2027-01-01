@@ -6,7 +6,7 @@ import { HERO_CLASSES, type HeroClass } from '../../shared/src/types';
 import { BUILDINGS, PLAZA, GATE_POS, WALL_C, WALL_R } from '../../shared/src/data/town';
 import { TEMPLATE_BY_ID, computeStats, makeItem } from '../../shared/src/data/items';
 
-const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
+const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks' };
 const N = +(process.env.N ?? 21);
 const FROM = +(process.env.FROM ?? 0);
 const LV = +(process.env.LV ?? 3);

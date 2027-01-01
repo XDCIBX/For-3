@@ -131,6 +131,9 @@ export const PAL = {
   /** Купец: звонкое золото монет и карамельная розовая ярмарка. */
   coin: [0xa85a04, 0xffc02a, 0xfff4b8],
   party: [0x9a1458, 0xff6aa8, 0xffe9b0],
+  /** Тень: чернила с лунным отливом и янтарный свет ночного фонаря. */
+  ink: [0x04040a, 0x191b33, 0x6a78c4],
+  lantern: [0x2a1004, 0xe8821c, 0xffdc90],
 } as const;
 export type PalId = keyof typeof PAL;
 
@@ -293,9 +296,10 @@ const FRAG = /* glsl */ `
       m = (1.0 - smoothstep(uA, 1.0, vUv.y)) * smoothstep(0.0, uB, vUv.y + 0.001);
       m *= 0.55 + 0.45 * min(1.0, vRim * 1.6);
     } else if (uShape == 2) {
-      float head = pow(vUv.x, 1.1) * smoothstep(1.0, 0.93, vUv.x);
-      m = head * (0.22 + 0.78 * pow(vUv.y, 1.5));
-      heat = head * exp(-pow((vUv.y - 0.9) / 0.075, 2.0));
+      float head = pow(max(0.0, vUv.x), 1.1) * smoothstep(1.0, 0.93, vUv.x);
+      m = head * (0.22 + 0.78 * pow(max(0.0, vUv.y), 1.5));
+      float edge = (vUv.y - 0.9) / 0.075;
+      heat = head * exp(-edge * edge);
       m = max(m, heat);
     } else if (uShape == 3) {
       m = mix(1.0 - vRim * 0.85, 0.25 + 0.75 * vRim, uA);
@@ -309,7 +313,7 @@ const FRAG = /* glsl */ `
       // Нос закруглён
       float side = 1.0 - abs(p.x) / (sqrt(clamp(vUv.y * 9.0, 0.001, 1.0)) * (1.0 - 0.6 * vUv.y));
       float w = smoothstep(0.0, 0.25 + 0.6 * vUv.y, side);
-      m = w * pow(1.0 - vUv.y, uA);
+      m = w * pow(max(0.0, 1.0 - vUv.y), uA);
       heat = w * pow(max(0.0, 1.0 - vUv.y * 1.8), 2.0) * smoothstep(0.35, 0.9, side);
     } else if (uShape == 6) {
       if (r > 1.0) discard;
@@ -512,17 +516,19 @@ export interface Nature {
   speed: number;
   bias?: number;
 }
-export const NATURE: Record<'lava' | 'fire' | 'ice' | 'energy' | 'wind' | 'dust', Nature> = {
+export const NATURE: Record<'lava' | 'fire' | 'ice' | 'energy' | 'wind' | 'dust' | 'ink', Nature> = {
   fire: { chan: [0.55, 0.45, 0, 0], soft: 0.2, add: 0.8, speed: 1 },
   lava: { chan: [0.3, 0.35, -0.75, 0], soft: 0.16, add: 0.7, speed: 0.3, bias: 0.46 },
   ice: { chan: [0.3, 0.1, 0.6, 0], soft: 0.14, add: 0.45, speed: 0.25 },
   energy: { chan: [0.3, 0.7, 0, 0], soft: 0.22, add: 0.7, speed: 0.8 },
   wind: { chan: [0.2, 0, 0, 0.8], soft: 0.3, add: 0.35, speed: 1.4 },
   dust: { chan: [0.85, 0.15, 0, 0], soft: 0.4, add: 0, speed: 0.35 },
+  // Чернила в воде: густые клубы, прожилки отсвечивают луной
+  ink: { chan: [0.62, 0.38, 0, 0], soft: 0.3, add: 0.3, speed: 0.55 },
 };
 const PAL_NATURE: Record<PalId, keyof typeof NATURE> = {
   fire: 'fire', lava: 'lava', rage: 'fire', amber: 'fire', arcane: 'energy', ice: 'ice', frost: 'ice', raven: 'fire', shadow: 'fire', spirit: 'energy',
-  wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy', dusk: 'fire', coin: 'energy', party: 'energy',
+  wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy', dusk: 'fire', coin: 'energy', party: 'energy', ink: 'ink', lantern: 'fire',
 };
 const hslTmp = { h: 0, s: 0, l: 0 };
 /** Стихия по набору или по цвету (жёлто-красное горит, бледное и серое пылит, голубое — лёд). */

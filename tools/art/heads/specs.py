@@ -96,6 +96,16 @@ add('trader',2,neck=1.04,wide=1.24,age=.72,muscle=.45,weight=.95,skin='#d99676',
     eye=dict(iris='#35302a',iris2='#7f8a72'),lip='#b9685c',t={**TT,NH+'volume-incr':1.7,NH+'scale-vert-incr':.4,NH+'scale-depth-incr':1.2,NH+'scale-horiz-incr':.8,HD+'fat-incr':.8,EY+'bag-incr':.45,EY+'height2-incr':.8})
 add('trader',3,neck=1.04,wide=1.20,age=.60,muscle=.5,weight=.80,skin='#cf9270',lines=.3,blush=.8,hair=TH,brow=dict(col='#3d2113',th=.56,len=1.2,long=1.25,ang=.08,arch=.5,y=1.2,lift=.22,wide=1.15),stubble=.2,stubcol='#5a3a28',
     eye=dict(iris='#30405a',iris2='#7d9cc0'),lip='#b0665a',t={**TT,NH+'scale-vert-incr':.5,NH+'curve-convex':.5,NH+'volume-incr':1.5,CK+'bones-incr':.3,EY+'height2-incr':.7})
+# ---------------- Тень: ребёнок лет десяти с ночных крыш — большие глаза, вздёрнутый нос, сажа на щеке
+UH=dict(col='#33231a',low=-.12,front=.30,edge=420)
+US=[(-.185,-.125,.085,.034,.35,.80),(-.15,-.155,.05,.020,.5,.55),(.055,-.02,.045,.018,-.35,.55),(.215,-.20,.055,.024,-.7,.62),(.10,.20,.07,.022,.15,.45)]
+UT={NH+'point-up':.25,NH+'scale-horiz-decr':.2,EY+'height2-incr':.45,EY+'scale-incr':.20,CH+'triangle':.35,CK+'volume-decr':.25}
+add('umbra',1,male=.75,age=.29,wide=1.06,muscle=.5,weight=.36,open=.08,skin='#d2a184',tan=.84,lines=0,blush=.34,dark=.16,freckles=.5,hair=UH,brow=dict(col='#33231a',th=.34,ang=.26,arch=.24,len=.85,y=1.10),lashlen=1.08,pores=.3,relief=.6,moles=2,soot=US,
+    eye=dict(iris='#6f7f8c',iris2='#d6e0e6',glow=1.08),lip='#b46f64',t={**UT,EY+'corner2-up':.2})
+add('umbra',2,male=.7,race=mix(caucasian=.7,asian=.3),age=.27,wide=1.07,muscle=.5,weight=.34,open=.08,skin='#cd9c7c',tan=.84,lines=0,blush=.3,dark=.18,freckles=.6,hair=dict(UH,col='#241a18'),brow=dict(col='#241914',th=.36,ang=.30,arch=.20,len=.85,y=1.08),lashlen=1.1,pores=.3,relief=.6,moles=1,
+    eye=dict(iris='#7a4a18',iris2='#d99a44',glow=1.04),lip='#ae695d',t={**UT,EY+'corner2-up':.45,HD+'invertedtriangular':.25})
+add('umbra',3,male=.6,age=.25,wide=1.08,muscle=.45,weight=.40,open=.07,skin='#bf8766',tan=.84,lines=0,blush=.34,dark=.14,freckles=.7,hair=dict(UH,col='#3d2415'),brow=dict(col='#3c2417',th=.34,ang=.18,arch=.30,len=.85,y=1.12),lashlen=1.1,pores=.3,relief=.6,moles=1,soot=US,
+    eye=dict(iris='#4c6a3c',iris2='#b6cc86',glow=1.06),lip='#a86156',t={**UT,NH+'point-width-incr':.2})
 # ---------------- оборотень: полулюди (4, 5); волчьи головы 1–3 — в wolf.py
 WT={ER+'shape-pointed':1.5,ER+'scale-vert-incr':1.8,ER+'scale-incr':.7,ER+'wing-incr':.9,ER+'rot-backward':.4,ER+'trans-up':.8,NH+'width3-incr':.6,NH+'flaring-incr':.4,NH+'width1-incr':.6,NH+'width2-incr':.8,CK+'bones-incr':1.,CH+'width-incr':.5}
 add('werewolf',4,wide=1.16,muzzle=.11,open=.22,age=.60,muscle=1.,weight=.40,tan=1,skin='#6e5c52',lines=.2,blush=.03,dark=.45,grey=.35,nosecol='#141010',under='#35312e',coat=['#26272b','#5e5c5a','#b9b1a2','#75604c'],

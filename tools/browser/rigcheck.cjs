@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
     const mob = { moving: false, windup: false, stun: false, frozen: false, burn: false, slow: false, spawning: false, throwWind: false, hammerOut: false, skill: '', act: '' };
     const list = [];
     const step = (m, fn) => (i) => { m.root.position.z += 4 * DT; fn(i); };
-    for (const c of ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'])
+    for (const c of ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'])
       for (const form of c === 'hunter' ? ['', 'demon'] : c === 'werewolf' ? ['', 'beast'] : [''])
         list.push([`герой ${c}${form && ' ' + form}`, () => { const m = new H.HeroModel(c); return [m, step(m, (i) => { if (i % 40 === 10) m.playAttack?.(); m.update(DT, { ...hero, speed: 1, ...(form ? { [form]: true } : {}) }); })]; }]);
     for (const k of ['slime', 'goblin', 'skeleton', 'orc', 'troll', 'ember', 'drake', 'spitter', 'dragon', 'direwolf', 'bandit', 'boar', 'ogre', 'treant', 'spider', 'spiderling', 'egg', 'necro', 'dawn', 'dusk'])

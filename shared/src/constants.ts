@@ -50,10 +50,10 @@ export const PLAYER_RADIUS = 0.55;
 /** Возврат золота при замене предмета (доля цены). */
 export const SELL_BACK = 0.4;
 
-/**
- * Купец в игре. false — героя нет нигде: ни в лобби, ни у ботов, ни в лавке, ни в сохранениях; остальное не меняется.
- */
-export const TRADER: boolean = true;
+/** Уклонение, что складывается из героя и вещей, не бывает ниже и выше; с прибавкой от дыма и умений — не выше DODGE_TOP. */
+export const DODGE_MIN = 0.01;
+export const DODGE_MAX = 0.45;
+export const DODGE_TOP = 0.6;
 /** Деловая хватка купца: во сколько раз больше золота он берёт с мобов и какую долю цены выручает за старую вещь. */
 export const TRADER_GOLD = 1.15;
 export const TRADER_SELL = 0.55;

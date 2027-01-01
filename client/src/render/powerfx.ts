@@ -6,6 +6,7 @@ import { axeHead, runeLine, tube } from './forge';
 import { shadeGeo } from './spectral';
 import { skySword } from './powers';
 import { traderFx } from './traderfx';
+import { umbraFx } from './umbrafx';
 import { eruption, grip, lash, type Prey } from './grove';
 import type { PShape } from './particles';
 import { SHAPE, flow, type FlowMesh, type PalId } from './flow';
@@ -605,7 +606,7 @@ export function powerFx(E: Effects, e: PowerEvent, ctx: PowerCtx): boolean {
   const rot = e.rot ?? 0;
   const y0 = ctx.y ?? 1.2;
   const from = new THREE.Vector3(e.fx ?? x, y0, e.fz ?? z);
-  if (traderFx(E, e, ctx.follow)) return true;
+  if (traderFx(E, e, ctx.follow) || umbraFx(E, e)) return true;
   switch (e.k) {
     // ------------------------------------------------ карточки
     case 'zap':

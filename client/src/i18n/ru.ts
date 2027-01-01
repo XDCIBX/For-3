@@ -339,6 +339,7 @@ export const ru = {
   'unit.perSec': '/с',
 
   // HUD
+  'hud.dodge': 'dodge',
   'hud.spectate': '👀 Вы зритель — смотрите дуэль',
   'hud.wave': 'Волна {n}/{max}',
   'hud.pvp': ' · ПвП',

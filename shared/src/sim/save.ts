@@ -15,7 +15,7 @@ import type { Game, Player } from './game';
  */
 export const SAVE_V = 1;
 /** Версия точного места. Изменились поля героя, моба, снаряда, зоны, помощника — поднять (тест напомнит). */
-export const LIVE_V = 2;
+export const LIVE_V = 3;
 
 export interface SaveItem {
   t: string;
@@ -113,8 +113,9 @@ export function cleanSave(raw: unknown): Save | null {
       const best = makeItem(tpl, r, MAX_ROUNDS + 1);
       const st: Partial<Stats> = {};
       for (const [k, top] of Object.entries(best.stats) as [keyof Stats, number][]) {
-        const v = num(own(obj(i.s), k), 0, top * 1.13 + 0.01);
-        if (v > 0) st[k] = v;
+        // Тяжёлые латы убавляют уклонение: такое число — отрицательное
+        const v = top < 0 ? num(own(obj(i.s), k), top, 0) : num(own(obj(i.s), k), 0, top * 1.13 + 0.01);
+        if (v) st[k] = v;
       }
       eq.push({ t: tpl.id, r, s: st, p: Math.round(num(i.p, 0, best.price * 1.2)) });
     }
@@ -183,7 +184,7 @@ const LIVE_KEYS = [
 /** Чего в снимке нет намеренно: пересчитывается каждый тик, строится заново или живёт один миг. */
 export const LIVE_SKIP = [
   'seed', 'world', 'rng', 'perkRng', 'gameId', 'saved', 'point', 'paused', 'events', 'result', 'queue', 'dirty', 'minionStrike', 'basicAttack', 'tag', 'inCombo',
-  'unitTgtCount', 'siegeFront', 'plazaFoes', 'testPath',
+  'stealthy', 'unitTgtCount', 'siegeFront', 'plazaFoes', 'testPath',
 ];
 export const liveKeys = (): readonly string[] => LIVE_KEYS;
 

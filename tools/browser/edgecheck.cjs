@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const W = { warrior: ['sword', 'axe', 'hammer', 'spear'], mage: ['spellblade'], hunter: ['glaives', 'daggers', 'warblades', 'chakrams', 'katars'], werewolf: ['claws', 'knuckles', 'gauntlets', 'sickles'] };
+  const W = { warrior: ['sword', 'axe', 'hammer', 'spear'], mage: ['spellblade'], hunter: ['glaives', 'daggers', 'warblades', 'chakrams', 'katars'], werewolf: ['claws', 'knuckles', 'gauntlets', 'sickles'], umbra: ['dirks', 'kukris', 'parriers', 'knitpins', 'shards'] };
   for (const cls of Object.keys(W)) {
     const p = await b.newPage({ viewport: { width: 200, height: 200 } });
     p.on('pageerror', (e) => console.log('ОШИБКА', e.message));
@@ -19,7 +19,7 @@ const { chromium } = require('playwright');
       const st = { speed: 0, dead: false, stun: false, frozen: false, whirl: false, dash: false, invuln: false, buff: false };
       const out = [];
       for (const w of list) {
-        const both = ['sword', 'hammer', 'spear', 'daggers', 'spellblade', 'chakrams', 'katars'].includes(w) || (w === 'axe' && r !== 'common' && r !== 'rare');
+        const both = ['sword', 'hammer', 'spear', 'daggers', 'spellblade', 'chakrams', 'katars', 'dirks', 'parriers', 'knitpins'].includes(w) || (w === 'axe' && r !== 'common' && r !== 'rare');
         const palm = ['claws', 'knuckles', 'gauntlets'].includes(w);
         const e = S.emptyEquip();
         e.weapon = S.makeItem(S.TEMPLATE_BY_ID[w], r, 7);

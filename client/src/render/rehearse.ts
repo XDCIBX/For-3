@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { HeroClass, MinionKind, PathId, ProjKind, ZoneKind } from '@game/shared';
 import { Effects, ProjView, ZoneView } from './effects';
 import { FLOW_TIME, releaseFlow } from './flow';
-import { inSteps, releaseBaked } from './bake';
+import { crafted, inSteps, releaseBaked } from './bake';
+import { CatBody } from './cat';
 import { powerFx } from './powerfx';
 import { MinionModel } from './minions';
 import { sculptAhead } from './sculpt';
@@ -36,6 +37,7 @@ const CLASS: Record<HeroClass, Part> = {
   werewolf: { fx: [(E) => E.rend(0, 0, 0), (E) => E.pounce(0, 0), (E) => E.pounceLand(0, 0, 2.6), (E) => E.howl(0, 0, 6), (E) => E.beast(0, 0)] },
   dwarf: { fx: [(E) => E.muzzle(0, 0, 0), (E) => E.explosion(0, 0, 3), (E) => E.turretUp(0, 0), (E) => E.quake(0, 0, 5), (E) => E.hit(0, 0, 'pellet')], proj: ['pellet'], zone: ['bomb'], minion: ['turret'] },
   trader: { fx: [f('purse', 1), f('belly'), f('pie'), f('chestpop'), f('weight', 3.4), f('weightlet', 1.5), f('gild', 1)], proj: ['coin', 'barrel'], zone: ['weight', 'weightlet'], minion: ['chest'] },
+  umbra: { fx: [f('stab'), f('slip'), f('slipout', 1), f('smoke', 3.6), f('threads', 7), f('giftpop', 2.7)], proj: ['knife'], zone: ['smoke', 'gift', 'threads'] },
 };
 
 const PATH: Record<PathId, Part> = {
@@ -55,6 +57,8 @@ const PATH: Record<PathId, Part> = {
   mountain: { fx: [f('volcano', 6), f('lavalob'), f('lavapop', 2)], zone: ['volcano', 'lavaball'] },
   magnate: { fx: [f('goldrush'), f('goldcrash', 2.6)], proj: ['goldwave'] },
   fairmaster: { fx: [f('fair', 5.5), ...[0, 1, 2, 3, 4].map((r) => f('firework', r))], zone: ['fair'] },
+  midnight: { fx: [f('hourblade', 12), f('midnight', 5.5)], zone: ['midnight'] },
+  puppeteer: { fx: [f('catleap', 1), f('catland', 3.2, { rot: 3 })], zone: ['nightcat'], minion: ['double'] },
 };
 
 /** Эффекты карточек: срабатывают у любого класса. */
@@ -110,6 +114,7 @@ export function* rehearse(who: { cls: HeroClass; path: PathId | null }[], fx: Pa
       yield;
     }
     for (const k of p.zone ?? []) {
+      if (k === 'nightcat') yield* crafted(() => new CatBody(undefined, true));
       const v = new ZoneView({ id: 0, k, ...S, r: 3.5, t: 0, dur: 3, delay: 0.5 });
       views.push(v.obj);
       group.add(v.obj);

@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
   await p.waitForTimeout(1500);
   await p.evaluate(() => document.querySelector('#solo')?.click()); await p.waitForTimeout(800);
   // Класс занят ботом — бот берёт прежний класс игрока
-  await p.evaluate((c) => { const a = window.__app; const ps = [...a.conn.room.game.players.values()]; const me = ps.find((q) => !q.bot), o = ps.find((q) => q.bot && q.cls === c); if (o) { o.cls = HERO_FREE(ps); } a.conn.send({ t: 'pick', cls: c }); function HERO_FREE(l) { return ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'].find((k) => !l.some((q) => q.cls === k)); } }, CLS);
+  await p.evaluate((c) => { const a = window.__app; const ps = [...a.conn.room.game.players.values()]; const me = ps.find((q) => !q.bot), o = ps.find((q) => q.bot && q.cls === c); if (o) { o.cls = HERO_FREE(ps); } a.conn.send({ t: 'pick', cls: c }); function HERO_FREE(l) { return ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'].find((k) => !l.some((q) => q.cls === k)); } }, CLS);
   await p.waitForTimeout(300);
   await p.evaluate(() => document.querySelector('#ready')?.click()); await p.waitForFunction(() => { const b = document.querySelector('#start'); return b && !b.disabled; }); await p.evaluate(() => document.querySelector('#start')?.click());
   // В волнах герои не ранятся (иначе без снаряжения не дойти), поселение и открытый мир короче

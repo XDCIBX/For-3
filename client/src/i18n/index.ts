@@ -164,6 +164,8 @@ export function playerName(raw: string): string {
 export function formatStatL(key: keyof Stats, v: number, signed = true): string {
   const sign = signed && v > 0 ? '+' : '';
   if (key === 'attackSpeed' || key === 'crit' || key === 'cdr' || key === 'lifesteal') return `${sign}${Math.round(v * 100)}%`;
+  // Уклонение меряют долями процента: +1,2 % и +0,5 % — разные вещи
+  if (key === 'dodge') return `${sign}${+(v * 100).toFixed(1)}%`;
   if (key === 'speed') return `${sign}${v.toFixed(1)}`;
   if (key === 'regen') return `${sign}${v.toFixed(1)}${t('unit.perSec')}`;
   return `${sign}${Math.round(v)}`;

@@ -14,7 +14,7 @@ const CLS = {
   lair: ['dwarf', 'warrior', 'mage'],
   dragon: ['archer', 'warrior', 'summoner'],
   dragon2: ['mage', 'werewolf', 'hunter'],
-  lobby: ['mage', 'warrior', 'archer'],
+  lobby: ['umbra', 'warrior', 'trader'],
   menu: ['warrior', 'mage', 'archer'],
   spider: ['hunter', 'archer', 'dwarf'],
   knights: ['archer', 'hunter', 'warrior'],
@@ -54,7 +54,7 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     const A = window.__app;
     const g = A.conn.room.game;
     // Сначала освобождаем нужные классы: себе — временный, ботам — их, затем себе нужный
-    const spare = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'].filter((c) => !cls.includes(c));
+    const spare = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'].filter((c) => !cls.includes(c));
     A.conn.send({ t: 'pick', cls: spare[0] });
     const bots = [...g.players.values()].filter((q) => q.bot);
     bots.forEach((b, i) => A.conn.send({ t: 'botcls', id: b.id, cls: spare[i + 1] }));
@@ -66,7 +66,7 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
   }, [CLS, NAMES]);
   await wait(800);
   if (scene === 'lobby') {
-    await p.evaluate(() => [...document.querySelectorAll('.cls-card')][1].click());
+    await p.evaluate(() => document.querySelector('.cls-card.sel').click()); // описание — о выбранном герое
     await wait(2500);
     await shot('lobby');
     return browser.close();
@@ -79,8 +79,8 @@ const NAMES = ['Lyra', 'Bram', 'Kestrel'];
     const A = window.__app;
     const S = window.__shared;
     const g = A.conn.room.game;
-    const weapon = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'warblades', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss' };
-    const armor = { warrior: 'plate', mage: 'robe', archer: 'leather', hunter: 'leather', summoner: 'robe', werewolf: 'leather', dwarf: 'plate' };
+    const weapon = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'warblades', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'steelyard', umbra: 'dirks' };
+    const armor = { warrior: 'plate', mage: 'robe', archer: 'leather', hunter: 'leather', summoner: 'robe', werewolf: 'leather', dwarf: 'plate', trader: 'coat', umbra: 'leather' };
     const rar = round >= 20 ? ['legendary', 'relic', 'epic'] : round >= 12 ? ['epic', 'legendary', 'rare'] : round >= 6 ? ['rare', 'epic', 'rare'] : ['common', 'rare', 'common'];
     let i = 0;
     for (const q of g.players.values()) {

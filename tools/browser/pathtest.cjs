@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
   await p.waitForSelector('#test-path', { timeout: 60000 }); await p.waitForTimeout(1500);
   await tap('#test-path');
   await p.waitForSelector('.cls-card', { timeout: 30000 });
-  await p.evaluate((c) => { const a = window.__app; const taken = [...a.st.players.values()].find((x) => x.c === c && x.id !== a.st.myId); if (taken) { const free = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader'].find((k) => ![...a.st.players.values()].some((x) => x.c === k)); a.conn.send({ t: 'botcls', id: taken.id, cls: free }); } }, cls);
+  await p.evaluate((c) => { const a = window.__app; const taken = [...a.st.players.values()].find((x) => x.c === c && x.id !== a.st.myId); if (taken) { const free = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'].find((k) => ![...a.st.players.values()].some((x) => x.c === k)); a.conn.send({ t: 'botcls', id: taken.id, cls: free }); } }, cls);
   await p.waitForTimeout(600);
   await p.evaluate((c) => window.__app.conn.send({ t: 'pick', cls: c }), cls);
   await p.waitForTimeout(2500);

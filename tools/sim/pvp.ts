@@ -76,7 +76,7 @@ if (mode === 'eq' || mode === 'both') {
   const REPS = +(process.env.REPS ?? 12);
   const t = blank();
   // Одинаковый комплект брони у всех (оружие — своего класса): видно силу класса, а не выбор вещей
-  const weapon: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
+  const weapon: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks' };
   // Три типичных комплекта (у обоих в дуэли — один и тот же): танк, боец, заклинатель
   const BUILDS = [
     ['helm', 'plate', 'greaves', 'talisman', 'band'],

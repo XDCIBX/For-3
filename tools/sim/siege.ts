@@ -6,7 +6,7 @@ import { HERO_CLASSES } from '../../shared/src/types';
 import { BUILDINGS } from '../../shared/src/data/town';
 import { TEMPLATE_BY_ID, computeStats, makeItem } from '../../shared/src/data/items';
 import type { HeroClass } from '../../shared/src/types';
-const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse' };
+const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks' };
 
 const N = +(process.env.N ?? 6);
 let att = 0, total = 0, capT = 0;

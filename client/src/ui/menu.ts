@@ -434,6 +434,7 @@ export class LobbyScreen {
         this.update(st);
       });
       classes.appendChild(card);
+      fitText(card.querySelector<HTMLElement>('.cn')!);
     }
 
     const ci = this.viewCls ?? me.c;
@@ -451,7 +452,7 @@ export class LobbyScreen {
           .join('')}
       </div>
       <div class="passive">✨ <b>${passiveName(ci)}:</b> ${passiveDesc(ci)}
-        <div style="margin-top:4px;color:var(--muted)">❤ ${c.base.maxHp} · ⚔ ${c.base.damage} · 🛡 ${c.base.armor} · 👟 ${c.base.speed}</div>
+        <div style="margin-top:4px;color:var(--muted)">❤ ${c.base.maxHp} · ⚔ ${c.base.damage} · 🛡 ${c.base.armor} · 👟 ${c.base.speed} · 💨 ${Math.round(c.base.dodge * 100)}%</div>
       </div>`;
 
     const readyBtn = this.el.querySelector<HTMLButtonElement>('#ready')!;

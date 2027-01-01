@@ -56,7 +56,8 @@ function growing<T extends THREE.MeshStandardMaterial>(m: T, u: Growth, key: str
           float gk = smoothstep(gv.w, gv.w + 0.2, uGrow * 1.2);
           // Молодая ветка толще, чем станет: налилась соком и подобралась
           gk *= 1.0 + 0.22 * sin(gk * 3.1416);
-          float sap = exp(-pow((gv.w - uPulse) * 9.0, 2.0));
+          float sapD = (gv.w - uPulse) * 9.0;
+          float sap = exp(-sapD * sapD);
           transformed = mix(gv.xyz, transformed, gk * (1.0 + 0.2 * sap * step(gs.x, 0.02)));
           float ph = time * 1.5 + gv.x * 0.9 + gv.z * 0.7;
           vec2 wind = vec2(sin(ph) + 0.45 * sin(ph * 2.7 + position.y), cos(ph * 0.83) + 0.4 * sin(ph * 2.3)) * 0.055;

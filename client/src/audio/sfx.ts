@@ -33,6 +33,8 @@ const RITE_SOUND: Record<PathId, [Fx, number, number, number][]> = {
   mountain: [['quake', 0.9, 0.9, 0], ['rubble', 0.6, 1, 0.1], ['ignite', 0.5, 0.75, 0.05]],
   magnate: [['purse', 1, 0.9, 0], ['holy', 0.6, 1.1, 0], ['coin', 0.7, 0.9, 0.12], ['coin', 0.6, 1.1, 0.24]],
   fairmaster: [['cheer', 0.8, 1, 0], ['boom', 0.45, 1.3, 0], ['purse', 0.5, 1.2, 0.12], ['boom', 0.35, 1.5, 0.3]],
+  midnight: [['dark', 0.7, 1.25, 0], ['holy', 0.5, 0.8, 0], ['steel', 0.5, 1.2, 0.1], ['steel', 0.35, 1.4, 0.22]],
+  puppeteer: [['ghost', 0.8, 0.8, 0], ['growl', 0.6, 1.1, 0.08], ['ignite', 0.45, 1.1, 0]],
 };
 
 /** Где звучит: громкость 0..1 по расстоянию и сторона −1..1. */
@@ -73,6 +75,7 @@ const TONE: Record<HeroClass, { i: Inst; lo: number; v: number; len: number }> =
   werewolf: { i: 'spic', lo: 38, v: 0.3, len: 0.4 },
   dwarf: { i: 'lute', lo: 50, v: 0.24, len: 0.5 },
   trader: { i: 'pizz', lo: 57, v: 0.3, len: 0.45 },
+  umbra: { i: 'kalimba', lo: 74, v: 0.13, len: 0.5 },
 };
 
 const LIVE = 26;
@@ -449,6 +452,10 @@ export class Sfx {
         name = 'pursehit';
         steel = hit === 'pierce' ? 0.6 : 0;
         break;
+      case 'umbra':
+        name = 'shadowhit';
+        steel = hit === 'pierce' ? 0.35 : 0.15;
+        break;
       default:
         name = 'dwarfhit';
         steel = hit === 'pierce' ? 0.9 : 0;
@@ -468,6 +475,12 @@ export class Sfx {
       if (basic || crit) this.ping(n.i, this.degree(k, n.lo), n.v * d * (crit ? 1.5 : 1), 0.012, n.len, p);
     }
     if (crit) this.play('crit', { v: d * (mine ? 0.75 : 0.3), p, gap: 130, s: 0.25 });
+  }
+
+  /** Увернулся: лёгкий шорох воздуха мимо уха. */
+  dodge(mine: boolean, at: At) {
+    const { v, p } = spot(at);
+    this.play('swinglight', { v: v * (mine ? 0.6 : 0.2), p, r: 1.45, gap: 160, s: 0.1 });
   }
 
   /** Удар без героя: мобы, башни, войска. */
@@ -531,6 +544,12 @@ export class Sfx {
         // Костяшки счётов, чаши безмена
         if (weapon === 'abacus') for (let k = 0; k < 3; k++) this.play('click', { v: v * (0.75 - k * 0.15), p, r: 0.85 + k * 0.1, t: 0.05 + k * 0.045, gap: 0, s: 0.05 });
         if (weapon === 'steelyard') go('steel', 1.35, 0.3, 0.03);
+        break;
+      case 'umbra':
+        // Парные клинки: два лёгких росчерка подряд
+        go('swinglight', weapon === 'kukris' ? 0.95 : 1.15, 0.8);
+        this.play('swinglight', { v: v * 0.6, p: p + 0.15, r: weapon === 'kukris' ? 1.1 : 1.35, t: 0.06, gap: 0, s: 0.1 });
+        if (weapon === 'shards') this.ping('glock', this.degree(5, 81), 0.035 * v);
         break;
       default:
         if (weapon === 'harpoon') go('crossbow', 0.75, 1.1);
@@ -641,6 +660,22 @@ export class Sfx {
         go('fall', 0.6, 0.85);
         go('swingbig', 0.6, 0.7, 0.1);
         break;
+      case 'blink':
+        // Нырнул в тень: вдох темноты, вынырнет — клинок
+        go('dark', 0.45, 1.6);
+        go('dash', 0.5, 1.5, 0.02);
+        break;
+      case 'smoke':
+        go('poof', 1.5, 0.6);
+        go('gust', 0.8, 0.8, 0.04);
+        this.motif('kalimba', [7, 4, 2], 62, 0.12 * v, 0.11, 1);
+        break;
+      case 'threads':
+        for (let k = 0; k < 4; k++) this.play('swinglight', { v: v * (0.75 - k * 0.1), p: p + (k % 2 ? 0.45 : -0.45), r: 0.95 + k * 0.07, t: k * 0.04, gap: 0 });
+        go('steel', 0.45, 1.3, 0.03);
+        // Нити натянулись и щёлкнули: ножи летят обратно
+        go('strings', 1, 1, 0.5, 0.3);
+        break;
       default:
         go('swing');
     }
@@ -729,6 +764,18 @@ export class Sfx {
         // Наигрыш балаганной шарманки
         this.motif('recorder', [0, 4, 7, 4, 9, 7, 11], 69, 0.13 * v, 0.11, 0.5);
         this.motif('pizz', [0, 7, 4, 7], 50, 0.2 * v, 0.2, 0.5);
+        break;
+      case 'midnight':
+        // Ночь спускается, часы пошли
+        go('dark', 0.9, 0.8);
+        go('bell', 1, 0.7, 0.12, 0.5);
+        this.motif('kalimba', [0, 4, 7, 11, 9, 7, 4, 2], 62, 0.13 * v, 0.2, 1);
+        break;
+      case 'puppeteer':
+        go('strings', 0.9, 0.75);
+        go('ghost', 0.7, 0.75, 0.05);
+        go('catcry', 1, 1, 0.16, 0.35);
+        this.motif('pizz', [0, 3, 7, 6], 50, 0.2 * v, 0.14, 0.5);
         break;
     }
   }
@@ -994,6 +1041,38 @@ export class Sfx {
         break;
       case 'gild':
         if (this.free('gild', 180)) go('coin', 0.9, 1.1);
+        break;
+      case 'slipout':
+        go('swinglight', 0.7, 1.2);
+        go('steel', 0.4, 1.35, 0.03);
+        break;
+      case 'smoke':
+        go('poof', 1, 0.5);
+        break;
+      case 'giftpop':
+        go('firework', 0.9, 0.8);
+        go('poof', 1, 0.7, 0.03);
+        break;
+      case 'hourblade':
+        // Бой часов: ход — и нож сверху
+        go('tick', 0.9);
+        go('steel', 0.35, 1.3, 0.05);
+        break;
+      case 'midnight':
+        // Полночь: двенадцатый удар
+        go('bell', 1.2, 0.5, 0, 0.5);
+        go('boom', 0.8, 0.7);
+        go('dark', 0.8, 0.9, 0.05);
+        this.duck(0.35 * v, 0.7);
+        break;
+      case 'catleap':
+        go('growl', 0.6, 1.5);
+        go('gust', 0.6, 1.2, 0.04);
+        break;
+      case 'catland':
+        go('quake', 0.65, 1.25);
+        for (let c = 0; c < 3; c++) this.play('swingbig', { v: v * (0.7 - c * 0.14), p: p + (c - 1) * 0.25, r: 1.15 + c * 0.1, t: 0.02 + c * 0.05, gap: 0 });
+        this.duck(0.2 * v, 0.4);
         break;
       case 'goldcrash':
         go('boom', 0.9, 0.9);

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, type Player } from '../src/sim/game';
-import { DT, MAX_ROUNDS, PVP_EVERY, TRADER, TRADER_GOLD, TRADER_SELL, isPvpRound } from '../src/constants';
+import { DT, MAX_ROUNDS, PVP_EVERY, TRADER_GOLD, TRADER_SELL, isPvpRound } from '../src/constants';
 import { Rng } from '../src/rng';
-import { COMPANION_OF, ITEM_TEMPLATES, TEMPLATE_BY_ID, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../src/data/items';
-import { HERO_CLASSES, type HeroClass } from '../src/types';
+import { COMPANION_OF, TEMPLATE_BY_ID, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../src/data/items';
+import { HERO_CLASSES, type HeroClass, type Rarity } from '../src/types';
+import { CLASSES } from '../src/data/classes';
 import { mobScale, roundComposition } from '../src/data/mobs';
 import { PATHS, PATH_IDS, PERKS, PERK_BY_ID, pathsOf } from '../src/data/perks';
 import { DUEL_POWER, WAVE_POWER, duelEven, duelPower } from '../src/data/balance';
@@ -1594,15 +1595,8 @@ test('карточки, у которых описание раньше расх
   assert.ok(dealt('hunter', { h_soul: 3 }, (p) => (p.demonT = 5)) > dealt('hunter', {}, (p) => (p.demonT = 5)) * 1.1);
 });
 
-// ------------------------------------------------------------------ Купец (выключатель — TRADER в constants.ts)
-test('купец: выключатель прячет его отовсюду', () => {
-  assert.equal(HERO_CLASSES.includes('trader'), TRADER);
-  assert.equal(PATH_IDS.includes('magnate') && PATH_IDS.includes('fairmaster'), TRADER);
-  assert.equal(PERKS.some((p) => p.cls === 'trader'), TRADER);
-  assert.equal(ITEM_TEMPLATES.some((t) => t.cls === 'trader'), TRADER);
-});
-
-test('купец: с мобов больше золота, за старую вещь — больше, чем у других', { skip: !TRADER }, () => {
+// ------------------------------------------------------------------ Купец
+test('купец: с мобов больше золота, за старую вещь — больше, чем у других', () => {
   const gold = (cls: HeroClass) => {
     const [g, p] = cardHero(cls, {});
     const had = p.gold;
@@ -1620,7 +1614,7 @@ test('купец: с мобов больше золота, за старую в�
   assert.ok(sellValue(it, 'trader') > sellValue(it) && sellValue(it, 'trader') < it.price * 0.7);
 });
 
-test('купец: каждый третий удар рассыпает монеты, пузо расталкивает, сундук приманивает и лопается, гиря оглушает', { skip: !TRADER }, () => {
+test('купец: каждый третий удар рассыпает монеты, пузо расталкивает, сундук приманивает и лопается, гиря оглушает', () => {
   const cast = (g: Game, p: Player, s: number, d = 3) => (p.cds.fill(0), g.handle(p.id, { t: 'cast', s, dx: 0, dz: 1, d } as never));
   {
     const [g, p] = cardHero('trader', { t_mint: 1 });
@@ -1668,7 +1662,7 @@ test('купец: каждый третий удар рассыпает моне
   }
 });
 
-test('купец: вал несёт врагов вперёд, ярмарка лечит и бьёт фейерверками', { skip: !TRADER }, () => {
+test('купец: вал несёт врагов вперёд, ярмарка лечит и бьёт фейерверками', () => {
   {
     const [g, p] = cardHero('trader', {}, 12);
     p.path = 'magnate';
@@ -1712,4 +1706,199 @@ test('феникс оставляет одну сплошную дорогу о�
   assert.deepEqual(late, [false, true], 'начало уже догорело, конец ещё горит');
   run(g, 2);
   assert.ok(![...g.zones.values()].some((z) => z.kind === 'firepath'), 'дорога погасла');
+});
+
+// ------------------------------------------------------------------ Уклонение
+/** Дуэль двух героев: оба на месте, боты не мешают. */
+function pair(a: HeroClass, b: HeroClass): [Game, Player, Player] {
+  const g = new Game(4242);
+  const p = g.addPlayer('А') as Player;
+  const q = g.addPlayer('Б') as Player;
+  p.cls = a;
+  q.cls = b;
+  g.startRound = 5;
+  p.ready = q.ready = true;
+  g.startGame();
+  run(g, 20, () => g.phase === 'duel');
+  assert.equal(g.phase, 'duel');
+  p.x = 0;
+  p.z = 0;
+  q.x = 0;
+  q.z = 2;
+  p.rot = 0;
+  q.rot = Math.PI;
+  q.hp = q.stats.maxHp = 1e6;
+  q.shield = 0;
+  p.cds.fill(0);
+  return [g, p, q];
+}
+
+test('уклонение: у каждого героя есть своё с начала игры, у Тени — самое высокое', () => {
+  for (const c of HERO_CLASSES) {
+    const d = CLASSES[c].base.dodge;
+    assert.ok(d >= 0.03 && d <= 0.2, `${c}: ${d}`);
+    if (c !== 'umbra') assert.ok(d < CLASSES.umbra.base.dodge - 0.05, `${c} не ловчее Тени`);
+  }
+  assert.ok(CLASSES.warrior.base.dodge < CLASSES.archer.base.dodge, 'воин в латах неповоротливее лучника');
+});
+
+test('уклонение: кожа прибавляет, мантия — чуть-чуть, латы отнимают; меньше 1 % не бывает', () => {
+  const wear = (cls: HeroClass, ids: string[], rarity: Rarity = 'legendary', round = 20) => {
+    const e = emptyEquip();
+    for (const id of ids) {
+      const it = makeItem(TEMPLATE_BY_ID[id], rarity, round);
+      e[it.slot] = it;
+    }
+    return computeStats(cls, e).dodge;
+  };
+  const bare = CLASSES.archer.base.dodge;
+  const [leather, robe, plate] = ['leather', 'robe', 'plate'].map((id) => wear('archer', [id]) - bare);
+  assert.ok(leather > 0.05 && leather > robe * 1.8, `кожа ${leather}`);
+  assert.ok(robe > 0.01 && robe < 0.05, `мантия ${robe}`);
+  assert.ok(plate < -0.02, `латы ${plate}`);
+  // Тяжесть не растёт с редкостью
+  assert.equal(wear('archer', ['plate'], 'common', 1), wear('archer', ['plate'], 'relic', 24));
+  assert.equal(wear('warrior', ['plate', 'greathelm', 'greaves']), 0.01);
+  assert.ok(wear('umbra', ['parriers', 'hood', 'leather', 'spurs', 'serpent', 'roofcat'], 'relic', 25) <= 0.45);
+});
+
+test('уклонение: увернулся от заморозки — не замёрз и не ранен, вместо урона — «dodge»', () => {
+  const [g, p, q] = pair('mage', 'archer');
+  const cast = (dodge: number) => {
+    q.stats.dodge = dodge;
+    q.frozenT = q.steadyT = q.slowT = q.slowAmt = q.stunT = 0;
+    q.hp = 1e6;
+    p.cds.fill(0);
+    p.x = 0;
+    p.z = 0;
+    q.x = 0;
+    q.z = 2;
+    g.events.length = 0;
+    g.handle(p.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 2 } as never);
+    return [...g.events];
+  };
+  const dodged = cast(1);
+  // Предел уклонения — 60 %: берём бросок, который вышел
+  let ev = dodged;
+  for (let i = 0; i < 40 && !ev.some((e) => e.e === 'dodge'); i++) {
+    g.tick++;
+    ev = cast(1);
+  }
+  assert.ok(ev.some((e) => e.e === 'dodge' && e.id === q.id && e.by === p.id));
+  assert.ok(!ev.some((e) => e.e === 'dmg' && e.id === q.id), 'урона нет');
+  assert.equal(q.hp, 1e6);
+  assert.equal(q.frozenT, 0);
+  assert.equal(q.slowT, 0);
+  for (let i = 0; i < 40 && !ev.some((e) => e.e === 'dmg'); i++) {
+    g.tick++;
+    ev = cast(0);
+  }
+  assert.ok(q.frozenT > 0 && q.hp < 1e6, 'попало — замёрз');
+  // Скованный не увернётся
+  q.stats.dodge = 1;
+  for (let i = 0; i < 30; i++) {
+    g.tick++;
+    assert.equal(g.evades(q, p.id), false);
+  }
+});
+
+test('уклонение: мобы промахиваются примерно с обещанной частотой, оглушение промаха не цепляет', () => {
+  const [g, p] = cardHero('umbra', {});
+  p.stats.maxHp = p.hp = 1e9;
+  p.stats.dodge = 0.3;
+  let miss = 0;
+  for (let i = 0; i < 3000; i++) if (!g.damagePlayer(p, 10, false, null)) miss++;
+  assert.ok(miss > 800 && miss < 1000, `мимо ${miss} из 3000`);
+});
+
+// ------------------------------------------------------------------ Тень
+test('Тень: удар в спину сильнее, а после уворота — критический', () => {
+  const [g, p] = cardHero('umbra', {});
+  p.stats.crit = 0;
+  const m = mark(g, 0, 1.6);
+  const deal = (rot: number) => {
+    m.rot = rot;
+    let v = 0;
+    for (let i = 0; i < 40; i++) {
+      p.cds.fill(0);
+      p.x = p.z = 0;
+      g.events.length = 0;
+      g.handle(p.id, { t: 'cast', s: 0, dx: 0, dz: 1, d: 1.6 } as never);
+      for (const e of g.events) if (e.e === 'dmg') v += e.v;
+    }
+    return v;
+  };
+  const back = deal(0);
+  const face = deal(Math.PI);
+  assert.ok(back > face * 1.25 && back < face * 1.45, `в спину ${back}, в лицо ${face}`);
+  p.riposteT = 4;
+  p.cds.fill(0);
+  g.events.length = 0;
+  g.handle(p.id, { t: 'cast', s: 0, dx: 0, dz: 1, d: 1.6 } as never);
+  assert.ok(g.events.some((e) => e.e === 'dmg' && e.c));
+  assert.equal(p.riposteT, 0);
+});
+
+test('Тень: шаг выводит за спину врага, карточка ведёт к следующему', () => {
+  const [g, p] = cardHero('umbra', { u_cross: 2, u_gift: 1 });
+  const a = mark(g, 0, 6);
+  const b = mark(g, 4, 8);
+  a.rot = b.rot = Math.PI;
+  g.handle(p.id, { t: 'cast', s: 1, dx: 0, dz: 1, d: 6 } as never);
+  run(g, 0.25);
+  assert.ok(a.hp < 1e6, 'первый ранен');
+  run(g, 0.3);
+  assert.ok(b.hp < 1e6, 'и второй');
+  assert.ok(Math.hypot(p.x - b.x, p.z - b.z) < 2.5 && p.z > b.z, 'Тень за спиной второго');
+  assert.equal(p.dash, null);
+});
+
+test('Тень: в дыму невидима — мобы её теряют; удар из дыма сильнее и выдаёт её', () => {
+  const [g, p] = cardHero('umbra', { u_cloak: 1 });
+  p.stats.crit = 0;
+  p.hp = p.stats.maxHp * 0.5;
+  const m = g.spawnMob('goblin', 0, 4);
+  m.spawnT = 0;
+  m.hp = m.maxHp = 1e6;
+  run(g, 0.3);
+  assert.equal(m.target, p.id);
+  g.handle(p.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 0 } as never);
+  run(g, 1);
+  assert.ok(p.veilT > 0);
+  assert.equal(m.target, null, 'моб потерял её');
+  assert.ok(p.mistT > 0 && g.dodgeOf(p) > p.stats.dodge + 0.15, 'в дыму уворачиваются чаще');
+  m.x = p.x;
+  m.z = p.z + 1.5;
+  const hp = p.hp;
+  p.cds.fill(0);
+  g.handle(p.id, { t: 'cast', s: 0, dx: 0, dz: 1, d: 1.5 } as never);
+  assert.equal(p.veilT, 0);
+  assert.ok(p.ambushT > 0 && p.hp > hp, 'лечит карточка');
+});
+
+test('Тень: ножи на нитках бьют дважды и тянут к себе; часы и зверь бьют врагов', () => {
+  const [g, p] = cardHero('umbra', {});
+  const m = mark(g, 0, 5);
+  let hits = 0;
+  g.handle(p.id, { t: 'cast', s: 3, dx: 0, dz: 1, d: 0 } as never);
+  for (let i = 0; i < 30; i++) {
+    g.events.length = 0;
+    g.update(DT);
+    hits += g.events.filter((e) => e.e === 'dmg' && e.id === m.id).length;
+  }
+  assert.equal(hits, 2);
+  assert.ok(m.z < 4, `подтянуло: ${m.z}`);
+  for (const path of ['midnight', 'puppeteer'] as const) {
+    const [g2, p2] = cardHero('umbra', {});
+    p2.path = path;
+    const t = mark(g2, 0, 6);
+    g2.handle(p2.id, { t: 'cast', s: 4, dx: 0, dz: 1, d: 6 } as never);
+    run(g2, 5);
+    assert.ok(t.hp < 1e6 - 60, `${path}: ${1e6 - t.hp}`);
+    assert.ok(![...g2.zones.values()].some((z) => z.kind === path || z.kind === 'nightcat'));
+    if (path === 'puppeteer') {
+      g2.handle(p2.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 0 } as never);
+      assert.ok([...g2.minions.values()].some((n) => n.kind === 'double'), 'остался двойник');
+    }
+  }
 });

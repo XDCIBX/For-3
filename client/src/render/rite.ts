@@ -6,6 +6,7 @@ import type { PalId } from './flow';
 import { Tails, tickLooks } from './lookkit';
 import type { PShape } from './particles';
 import { powerFx } from './powerfx';
+import { clockTex } from './sigils';
 import { coinRain, confetti, firework } from './traderfx';
 
 /**
@@ -135,6 +136,26 @@ const LOOK: Record<PathId, Look> = {
     burst: (E, x, z) => {
       confetti(E, x, 2.2, z, 50, 4);
       for (const [i, a] of [0.5, 2.6, 4.7].entries()) E.later(0.05 + i * 0.16, () => firework(E, x + Math.sin(a) * 1.7, 2.5, z + Math.cos(a) * 1.7, i, 0.75));
+    },
+  },
+  midnight: {
+    pal: 'moon', col: [0x1a1c3a, 0x8a9ae0, 0xffffff], shape: 'star',
+    burst: (E, x, z) => {
+      E.decal(clockTex(), x, z, 2.9, 0xdfe6ff, 1.9, { additive: true, opacity: 1, spin: 0.5 });
+      E.stain(x, z, 2.9, 'ink', 1.9, 0.85);
+      crown(E, x, z, 'ink');
+      // Двенадцать лунных лезвий расходятся от часов
+      for (let i = 0; i < 12; i++) E.later(0.03 * i, () => E.jet(x + Math.sin((i / 12) * TAU) * 0.8, 0.6, z - Math.cos((i / 12) * TAU) * 0.8, Math.PI - (i / 12) * TAU, 1.9, 0.3, 'moon', 0.3, 0.9));
+    },
+  },
+  puppeteer: {
+    pal: 'lantern', col: [0x4a1c04, 0xffa23c, 0xfff0c4], shape: 'flame',
+    burst: (E, x, z, follow) => {
+      E.vortex(x, z, 3, 'ink', 1.5, { spin: 6, op: 0.95 });
+      crown(E, x, z, 'ink');
+      // Лучи фонаря веером по земле: сцена театра теней зажглась
+      for (let i = 0; i < 9; i++) E.later(0.025 * i, () => E.jet(x + Math.sin((i / 9) * TAU) * 0.7, 0.35, z - Math.cos((i / 9) * TAU) * 0.7, Math.PI - (i / 9) * TAU, 2.3, 0.42, 'lantern', 0.5, 0.8));
+      for (const a of [0.5, 2.6, 4.7]) fx(E, 'catleap', x + Math.sin(a) * 1.9, z + Math.cos(a) * 1.9, 1, follow);
     },
   },
 };

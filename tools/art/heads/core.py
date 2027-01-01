@@ -12,8 +12,9 @@ def add(V,name,w):
     if abs(w)<1e-6: return
     i,x=T(name); V[i]+=x*w
 def macro(V,race,male,age,muscle=.5,weight=.5):
-    """age: 0.5 — молодой, 1 — старый; race: {'caucasian':1,...}"""
-    ages={'young':1-max(0,(age-.5)*2),'old':max(0,(age-.5)*2)}
+    """age: .1875 — ребёнок лет десяти, 0.5 — молодой, 1 — старый; race: {'caucasian':1,...}"""
+    kid=min(1,max(0,(.5-age)/.3125))
+    ages={'child':kid,'young':1-kid-max(0,(age-.5)*2),'old':max(0,(age-.5)*2)}
     mus={'minmuscle':max(0,1-2*muscle),'averagemuscle':1-abs(muscle-.5)*2,'maxmuscle':max(0,2*muscle-1)}
     wei={'minweight':max(0,1-2*weight),'averageweight':1-abs(weight-.5)*2,'maxweight':max(0,2*weight-1)}
     for g,gw in (('male',male),('female',1-male)):

@@ -21,6 +21,7 @@ export const CLASS_BG: Record<string, string> = {
   werewolf: 'linear-gradient(180deg,#d8945a,#7a4a24)',
   dwarf: 'linear-gradient(180deg,#f0b860,#a8662a)',
   trader: 'linear-gradient(180deg,#ec6a98,#9c2f58)',
+  umbra: 'linear-gradient(180deg,#8c98d0,#39437c)',
 };
 
 export const RARITY_CSS: Record<string, string> = {
@@ -69,7 +70,9 @@ export function fitText(node: HTMLElement, min = 0.6) {
   const over = () => {
     const cs = getComputedStyle(node);
     range.selectNodeContents(node);
-    return range.getBoundingClientRect().width - (node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) > 0.5;
+    // Увеличенная карточка (transform) растягивает и надпись: сравниваем в размерах без увеличения
+    const scale = node.getBoundingClientRect().width / (node.offsetWidth || 1) || 1;
+    return range.getBoundingClientRect().width / scale - (node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) > 0.5;
   };
   const fit = () => {
     if (!node.isConnected || !node.clientWidth || (node.clientWidth === w && node.textContent === text)) return;

@@ -661,6 +661,8 @@ const AUBURN = [pair('#451c0b', '#86401c'), pair('#642a11', '#b45e2b')] as const
 const CHESTNUT = [pair('#45240f', '#7c4822'), pair('#563017', '#94592a')] as const;
 const COAL = [pair('#0b0807', '#1e1612'), pair('#120d0b', '#33261f')] as const;
 
+const SOOT = [pair('#1a100d', '#3d2a22'), pair('#2a1b15', '#5f4232')] as const;
+
 const curveY = (keys: [number, number][]) => (t: number) => {
   for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], sm(keys[i - 1][0], keys[i][0], t));
   return keys[keys.length - 1][1];
@@ -824,6 +826,37 @@ const HAIR: Record<HeroClass, (G: Groom, s: HairStyle) => void> = {
       swept(G, { low: -0.12, c, c2, end: -0.56, n: 92, vol: 1.15, wave: 0.026, mix: 0.4, flyaway: 1.4 });
     } else falling(G, { phi0: 1.4, y0: s === 'hat' ? 0.24 : 0.13, end: -0.6, c, c2, n: 40, h: s === 'hat' ? 0.026 : 0.018, wave: 0.03 });
     for (const sd of [-1, 1]) braid(G, [[sd * 0.33, -0.16, -0.12], [sd * 0.37, -0.34, -0.15], [sd * 0.4, -0.52, -0.14], [sd * 0.4, -0.7, -0.1]], 0.078, 4, { c, c2, taper: 0.62 });
+  },
+  // Взъерошенные тёмные вихры: стрижены кое-как, торчат во все стороны
+  umbra(G, s) {
+    const [c, c2] = SOOT;
+    const tuft = (r: THREE.Vector3, len: number, drop: number, side: number, h: number, i: number) => {
+      const n = G.skull.normal(r);
+      const st = 0.35 * G.g();
+      G.card(G.grow(r, v3(side * 0.5 + 0.35 * G.g(), 0.55, 0.3 * G.g()).addScaledVector(n, 1.0), len * (0.75 + 0.5 * G.r()), (p, t, nn, out) => out.set(side * 0.35 + st + p.x * 0.5, lerp(0.35, -1, t * drop), p.z * 0.6).addScaledVector(nn, 0.35 * (1 - t)), (t) => h + 0.03 * Math.sin(Math.PI * Math.min(1, t * 1.1)), { hug: 0.5 }), { w: 0.07, tile: i % 3 ? 'lock' : 'wisp', c: blend(c, c2, G.r() * 0.8), ao: 0.42, root: 0.5, tip: 0.4, hang: hangs(0.02, 0.5) });
+    };
+    if (s === 'bare') {
+      swept(G, { low: -0.1, c, c2, end: -0.2, n: 60, vol: 0.9, flyaway: 2.4 });
+      // Вихры на макушке и затылке; надо лбом — только чёлка
+      for (let i = 0; i < G.n(90); i++) {
+        const a = 1.15 + G.r() * (Math.PI * 2 - 2.3);
+        tuft(G.skull.at(a, lerp(0.16, 0.38, G.r())), 0.15, 1.1, Math.sin(a) * 0.8, 0.014, i);
+      }
+    } else if (s === 'under') falling(G, { phi0: 1.25, y0: 0.1, end: -0.1, c, c2, n: 26, h: 0.012, flip: 0.04 });
+    if (s === 'bare' || s === 'fringe') {
+      // Чёлка клочьями: одни пряди падают на брови, другие торчат вбок
+      for (const [L, k, tile, w, ao] of [[0, 1, 'lock', 0.095, 0.5], [1, 0.9, 'lock', 0.075, 0.35], [2, 0.9, 'wisp', 0.055, 0.2]] as [number, number, Tile, number, number][]) {
+        const cnt = G.n(26 * k);
+        for (let i = 0; i < cnt; i++) {
+          const phi = lerp(-1.02, 1.02, (i + 0.5 + G.g() * 0.5) / cnt);
+          const side = sm(0.6, 1.1, Math.abs(phi));
+          const r = G.skull.at(phi, lineAt(phi, -0.1) + 0.045 + 0.04 * G.r() - 0.02 * side);
+          const len = lerp(0.21 + 0.08 * Math.abs(Math.sin(phi * 4.3 + 1)), 0.28, side) * (0.7 + 0.6 * G.r());
+          const st = G.g() * 0.75 * (1 - 0.7 * side) - 0.15;
+          G.card(G.grow(r, v3(st * 0.6, 0.35, 1), len, (_p, t, _n, out) => out.set(st * (1 - side) + Math.sign(phi) * 0.16 * (0.4 + t) * (1 - side), -1, 0.14 + 0.22 * t), (t) => 0.006 + (0.014 + L * 0.012) * sm(0, 0.2, t) + 0.018 * Math.sin(Math.PI * t), { guard: false, hug: 0.55 }), { w, tile, c: blend(c, c2, G.r() * 0.9), ao, root: 0.5, tip: 0.35, hang: hangs(0.02, 0.6) });
+        }
+      }
+    }
   },
   // Каштановые волны за ушами, концы завиваются наружу; виски зачёсаны назад, пышные бакенбарды
   trader(G, s) {
@@ -1016,11 +1049,11 @@ export function furTrim(key: string, lines: () => FurLine[], col?: [[string, str
 /** Что видно из волос героя под этим головным убором (вид вещи и ранг редкости; null — свой убор). */
 export function hairStyle(cls: HeroClass, helm: string | null, rank: number): [HairStyle, BeardStyle] {
   const face: BeardStyle = helm === 'greathelm' ? (cls === 'mage' || cls === 'dwarf' ? 'low' : 'none') : 'full';
-  const own: Record<HeroClass, HairStyle> = { warrior: 'none', mage: 'hat', archer: 'fringe', hunter: 'bare', summoner: 'fringe', werewolf: 'bare', dwarf: 'hat', trader: 'hat' };
+  const own: Record<HeroClass, HairStyle> = { warrior: 'none', mage: 'hat', archer: 'fringe', hunter: 'bare', summoner: 'fringe', werewolf: 'bare', dwarf: 'hat', trader: 'hat', umbra: 'fringe' };
   if (!helm) return [own[cls], face];
   if (helm === 'circlet') return ['bare', face];
   if (helm === 'hornhelm' || (helm === 'helm' && (rank >= 3 || rank === 0))) return ['under', face];
-  if (helm === 'hood') return [cls === 'archer' ? 'fringe' : 'none', face];
+  if (helm === 'hood') return [cls === 'archer' || cls === 'umbra' ? 'fringe' : 'none', face];
   if (helm === 'skullhelm') return [cls === 'mage' ? 'hat' : 'none', face];
   return ['none', face];
 }

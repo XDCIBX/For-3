@@ -9,6 +9,8 @@ import { bladesOn, bowlAt, bowlGeo, bowlN, bowlRim, crestGeo, fanGeo, lameGeo, p
 import { furRing } from './garments';
 import { armhole, bodyOf, bump, leafEdge, mix, mul, ringLine, scallop, sheet, type AY, type Body, type V3 } from './bodywork';
 import { coin, neckFur } from './trader';
+import { bell, crescent } from './umbra';
+import { pouch } from './attire';
 import { add, gem, LEATHER, RANK, type ArmorLook, type Built, type GearPal, type Rig } from './equipment';
 
 /**
@@ -21,9 +23,9 @@ import { add, gem, LEATHER, RANK, type ArmorLook, type Built, type GearPal, type
  */
 
 type R5 = Record<Rarity, number>;
-type Pauldron = 'lames' | 'star' | 'leaf' | 'spike' | 'gilded' | 'fur' | 'round' | 'coins';
-type Emblem = 'crest' | 'star' | 'leaf' | 'raven' | 'sun' | 'claw' | 'rune' | 'scales';
-type Skirt = 'tabard' | 'robe' | 'leaf' | 'rags' | 'sash' | 'loin' | 'kilt' | 'kaftan';
+type Pauldron = 'lames' | 'star' | 'leaf' | 'spike' | 'gilded' | 'fur' | 'round' | 'coins' | 'moon';
+type Emblem = 'crest' | 'star' | 'leaf' | 'raven' | 'sun' | 'claw' | 'rune' | 'scales' | 'moon';
+type Skirt = 'tabard' | 'robe' | 'leaf' | 'rags' | 'sash' | 'loin' | 'kilt' | 'kaftan' | 'dags';
 
 interface Style {
   steel: R5;
@@ -120,6 +122,17 @@ export const STYLE: Record<HeroClass, Style> = {
     emblem: 'scales',
     skirt: 'kaftan',
     glow: 0xffc84a,
+  },
+  // Тень: чернёная сталь с лунным кантом, сукно цвета ночных крыш и горчичные шнуры, мягкие зубцы вместо рюшей
+  umbra: {
+    steel: r5(0x7c818a, 0x6d7588, 0x4b4f68, 0x8f9cc4, 0x2e2026),
+    trim: r5(0x9a8a62, 0xb9bfd6, 0xb9c4ff, 0xeef1ff, 0xff7a4a),
+    cloth: r5(0x4a4660, 0x3a4668, 0x4a2f5c, 0x273056, 0x3a0d18),
+    leather: r5(0x5f4630, 0x3f3a44, 0x2f2b42, 0x39406a, 0x2c1216),
+    pauldron: 'moon',
+    emblem: 'moon',
+    skirt: 'dags',
+    glow: 0xb9c4ff,
   },
 };
 
@@ -326,6 +339,35 @@ export function pauldron(kind: Pauldron, rig: Rig, arm: THREE.Group, s: number, 
       }
       break;
     }
+    case 'moon': {
+      // Тень: низкая чаша под детское плечо, на ней серп рогами вверх, из-под края — мягкие зубцы сукна
+      const b: Bowl = { r: 0.128, sx: 1.08, sy: 0.8, sz: 1.1, out: 1.48, side: 1.4, neck: 1.0, flare: 0.008, point: 0.06 };
+      const row = (n: number, spread: number, t: number, l: number, w: number, lift: number): Blade[] =>
+        Array.from({ length: n }, (_, i) => { const q = (i - (n - 1) / 2) / ((n - 1) / 2); return { a: (q * spread) / 2, t, roll: 0, l: l * (1 - 0.14 * Math.abs(q)), w, up: 0.014, lift }; });
+      const CMt: Mat = { map: rank >= 2 ? brocadeTex() : clothTex(), rough: 0.88, metal: 0 };
+      for (const [nm, list, c] of [['m0', row(7, 3.5, 0.78, 0.155, 0.092, 0.001), mul(cl, 0.72)], ['m1', row(6, 3.1, 0.62, 0.13, 0.092, 0.006), cl]] as const) {
+        put(bladesOn(nm, b, 'leaf', list, 'body'), c, CMt, true);
+        put(bladesOn(nm, b, 'leaf', list, 'rim'), rank >= 1 ? tr : mix(cl, 0xffffff, 0.25), rank >= 1 ? GT : { rough: 0.8 });
+      }
+      put(bowlGeo('mn', b, { rep: [3, 1.2], nu: 52, nv: 11 }), col, M, true);
+      put(bowlRim('mn', b, 0.0072), tr, GT);
+      if (rank >= 1) put(bowlGeo('mnbd', b, { t0: 0.8, t1: 0.94, lift: 0.0025, a0: -1.9, a1: 1.9, nu: 40, nv: 2, rep: [14, 1] }), tr, BR);
+      for (const a of [-1.3, -0.65, 0.65, 1.3]) on(b, stud(0.0085), a, 0.72);
+      // Серп стоит на чаше: рога вверх и наружу
+      const moon = new THREE.Group();
+      moon.add(part(crescent(0.074 + rank * 0.006, 0.014, 0.005), rank >= 1 ? tr : mix(col, 0xffffff, 0.3), { ...FRONT, ...GT }));
+      moon.rotation.z = Math.PI / 2;
+      on(b, moon, 0, 0.44, 0.008, 'z');
+      if (rank >= 2) on(b, gem(glowCol, 0.016, [0, 0, 0], out), 0, 0.4, 0.016, 'z');
+      if (rank >= 3) for (const a of [-0.85, 0.85]) {
+        const h = new THREE.Group();
+        const c = bell(0.017, tr);
+        c.position.y = -0.024;
+        h.add(c);
+        on(b, h, a, 1.0, 0.01, 'z');
+      }
+      break;
+    }
     case 'gilded': {
       // Призыватель: травлёная чаша с отогнутым венцом, из-под неё — перья в два ряда, на макушке — камень духа
       const b: Bowl = { r: 0.148, sx: 1.13, sy: 0.86, sz: 1.13, out: 1.42, side: 1.38, neck: 1.0, flare: 0.018 };
@@ -457,6 +499,16 @@ export function emblem(kind: Emblem, B: Body, T: THREE.Group, out: Built, y: num
       P(plate('embrune', [[-0.008, 0.03], [0.008, 0.03], [0.008, 0.0], [0.026, -0.025], [0.014, -0.032], [0, -0.012], [-0.014, -0.032], [-0.026, -0.025], [-0.008, 0.0]], 0.008, 0.002), col, [0, 0, 0.013]);
       for (const x of [-0.05, 0.05]) for (const yy of [-0.05, 0.05]) P(G.sphere(0.008, 6, 5), col, [x, yy, 0.008]);
       break;
+  }
+  if (kind === 'moon') {
+    // Серп с подвешенной звёздочкой: рога обнимают её
+    const m = part(crescent(0.082, 0.014, 0.005), col, { ...FRONT, ...GT });
+    m.rotation.z = 0.5;
+    g.add(m);
+    P(crescent(0.094, 0.006, 0.002), accent, [-0.002, 0, -0.006], { rough: 0.5 });
+    g.children[g.children.length - 1].rotation.z = 0.5;
+    const st: [number, number][] = Array.from({ length: 8 }, (_, i) => { const q = (i / 8) * Math.PI * 2; const rr = i % 2 ? 0.01 : 0.028; return [Math.sin(q) * rr, Math.cos(q) * rr]; });
+    P(plate('embmoonst', st, 0.01, 0.004), col, [0.024, 0.014, 0.004]);
   }
   if (kind === 'scales') {
     // Весы торгового дома: медаль с канатным ободом
@@ -613,6 +665,22 @@ export function skirt(kind: Skirt, B: Body, rig: Rig, out: Built, col: number, t
           g.add(c);
         }
       }
+      break;
+    case 'dags':
+      // Полы ночного пальто: зубцами, спереди распахнуты, задние длиннее; по краю — строчка или лунный кант
+      for (const [a, half, h] of [[0.92, 0.5, 0.34], [-0.92, 0.5, 0.34], [1.85, 0.46, 0.42], [-1.85, 0.46, 0.42], [Math.PI, 0.62, 0.5]] as const) {
+        if (caped && a === Math.PI) continue;
+        const g = panel(B, out, T, `dag${a.toFixed(1)}${up}`, a, half, 0.07, 0.07 - h, 0.11, 0.034 + up + (Math.abs(a) > 1.5 && a !== Math.PI ? 0.008 : 0), Math.abs(a) > 1.5 && a !== Math.PI ? mul(cl, 0.82) : cl, cm, rank >= 1 ? tr : mix(cl, 0xffffff, 0.22), rank >= 1 ? braid : { rough: 0.8 }, { point: 0.1, folds: 3, hemH: 0.03 });
+        g.userData.hang = a === Math.PI ? 'back' : 'skirt';
+        if (rank >= 2 && a !== Math.PI) {
+          const m = part(crescent(0.022, 0.006, 0.002), tr, { ...FRONT, ...GT });
+          m.position.set(...B.P(a, 0.07, 0.04 + up + 0.08));
+          m.position.y = 0.07 - h * 0.72;
+          m.rotation.set(-0.2, a, 0.5, 'YXZ');
+          g.add(m);
+        }
+      }
+      if (metalish) for (const a of [-1.15, 1.15]) tasset(a, 0.13, 0.17);
       break;
     case 'loin':
       for (const back of caped ? [0] : [0, 1]) {
@@ -839,6 +907,28 @@ function buildPlate(B: Body, rig: Rig, r: Rarity, cls: HeroClass, out: Built): n
       for (let i = 0; i < 4; i++) A(seat(part(plate('sternum', [[0, 0.055], [0.034, 0], [0, -0.055], [-0.034, 0]], 0.03, 0.012), st, { ...FRONT, ...M }), B, 0, 0.44 - i * 0.083, 0.04));
       break;
     }
+    case 'umbra': {
+      // Черепица ночных крыш: ряды закруглённых пластин внахлёст, сверху — гладкий воротник-оплечье с косым краем
+      A(part(B.skin('under', { top: 0.755, low: 0.03, off: 0.012, rep: [6, 2.4] }), mul(cl, 0.62), { ...FRONT, map: clothTex(), rough: 0.9 }));
+      const n = fine() ? 15 : 11;
+      const rows = 7;
+      for (let i = 0; i < rows; i++) {
+        const y0 = 0.62 - i * 0.082;
+        const off = 0.021 + (i % 2) * 0.0015;
+        const sc = (a: number) => y0 - 0.062 - 0.036 * Math.pow(Math.abs(Math.cos((a * n) / 2 + (i % 2) * (Math.PI / 2))), 0.6);
+        A(part(B.skin(`tile${i}`, { top: y0 + 0.012, low: sc, off: (_a, _y, v) => off + 0.013 * v, nu: n * (fine() ? 8 : 5), nv: 3, rep: [n / 2, 0.5] }), mul(i % 2 ? mix(st, cl, 0.22) : st, 1.06 - i * 0.045), { ...FRONT, ...M }));
+        if (rank >= 1) pipe(`tiler${i}`, ringLine(sc, n * 8), 0.0032, off + 0.0135, n * 8, i % 2 ? mul(tr, 0.8) : tr);
+      }
+      // Оплечье: косой запах слева направо, по краю кант, застёжка-серп
+      const yoke = (a: number) => 0.555 - 0.075 * bump(a - 0.35, 0.4) - 0.03 * bump(Math.abs(a) - Math.PI, 0.6);
+      A(part(B.skin('uyoke', { top: 0.755, low: yoke, off: (_a, y) => 0.038 + topOff(y) * 0.004, nu: 72, nv: 8, rep: [4, 1] }), st, { ...FRONT, ...M, ...(rank >= 2 ? { map: engraveTex() } : {}) }));
+      pipe('uyoker', ringLine(yoke, 64), 0.0078, 0.043, 64);
+      pipe('uyokel', [[-0.34, 0.75], [-0.12, 0.68], [0.12, 0.6], [0.33, 0.49]], 0.0065, 0.044, 28);
+      for (const [a, y] of [[-0.2, 0.705], [0.02, 0.632], [0.22, 0.55]] as const) A(part(B.studs(`uystud${y}`, [[a, y]], 0.0125, 0.046), tr, { ...FRONT, ...GT }));
+      // Боковые шнуры горчичного цвета
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) A(part(B.pipe(`ulace${s}${i}`, [[s * 1.42, 0.44 - i * 0.1], [s * 1.56, 0.4 - i * 0.1], [s * 1.7, 0.44 - i * 0.1], [s * 1.56, 0.48 - i * 0.1], [s * 1.42, 0.44 - i * 0.1]], 0.0052, 0.045, 20), [0xb5761f, 0xe0a72e, 0xc9a24a, 0xe0a72e, 0xa02a1a][rank], { ...FRONT, map: braidTex(), rough: 0.85 }));
+      break;
+    }
     case 'summoner': {
       // Золочёная кираса с лучами и широкое оплечье-усех: пояса эмали между золотыми кантами
       const ray = (a: number, y: number) => {
@@ -1035,7 +1125,7 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
     const bodyOff = buildPlate(B, rig, r, cls, out);
     belt(B, T, out, 0.085, 0.085, wolf ? 0.022 : 0.042, LEATHER, tr, GT);
     skirt(S.skirt, B, rig, out, st, tr, cl, M, GT, rank, true, rank >= 3 && cls !== 'dwarf');
-    const y = cls === 'dwarf' ? (amulet ? 0.24 : 0.34) : cls === 'summoner' ? (amulet ? 0.27 : 0.36) : cls === 'werewolf' ? 0.52 : cls === 'mage' ? embY : cls === 'hunter' ? (amulet ? 0.3 : 0.6) : cls === 'trader' ? 0.27 : embY;
+    const y = cls === 'dwarf' ? (amulet ? 0.24 : 0.34) : cls === 'summoner' ? (amulet ? 0.27 : 0.36) : cls === 'werewolf' ? 0.52 : cls === 'mage' ? embY : cls === 'hunter' ? (amulet ? 0.3 : 0.6) : cls === 'trader' ? 0.27 : cls === 'umbra' ? (amulet ? 0.2 : 0.36) : embY;
     if (!wolf && !(cls === 'mage' && amulet)) emblem(S.emblem, B, T, out, y, cls === 'trader' ? 0.86 + rank * 0.05 : embK * (0.95 + rank * 0.1), tr, cl, S.glow, GT, rank, bodyOff + 0.012);
     for (const [arm, fore, s] of arms) {
       pauldron(S.pauldron, rig, arm, s, out, st, tr, cl, M, GT, rank, S.glow);
@@ -1360,6 +1450,33 @@ export function buildClassArmor(rig: Rig, tpl: string, r: Rarity, cls: HeroClass
           A(part(B.studs(`bead${k}`, Array.from({ length: m }, (_, i): AY => { const a = ((i / (m - 1)) * 2 - 1) * (0.55 + k * 0.09); return [a, 0.6 - k * 0.055 + Math.abs(a) * 0.17 - 0.03]; }), 0.0155, 0.036), [tr, 0xf0e6d0, S.glow][k], { ...FRONT, rough: 0.35 }));
         }
         skirt('sash', B, rig, out, lc, tr, cl, LM, GT, rank, false, false, 0.058);
+        break;
+      }
+      case 'umbra': {
+        // Куртка ночного лазутчика: косой запах на деревянных пуговицах-палочках, перевязь метательных ножей, вторая — через спину
+        stitch('uwrap', [[-0.5, 0.72], [-0.18, 0.6], [0.16, 0.44], [0.4, 0.28], [0.5, 0.14]], 0.033);
+        A(part(B.pipe('uwrape', [[-0.5, 0.72], [-0.18, 0.6], [0.16, 0.44], [0.4, 0.28], [0.5, 0.14]], 0.0085, 0.034, 32), rank >= 1 ? tr : dk, { ...FRONT, ...(rank >= 1 ? GT : {}) }));
+        for (const [a, y] of [[-0.28, 0.645], [0.02, 0.52], [0.24, 0.39], [0.4, 0.25]] as const) {
+          const t = new THREE.Group();
+          t.add(part(G.cyl(0.0085, 0.0085, 0.05, 8), rank >= 2 ? tr : 0xd8cfb4, { ...FRONT, rot: [0, 0, 0.5], ...(rank >= 2 ? GT : { rough: 0.5 }) }));
+          for (const s of [-1, 1]) t.add(part(tube(`utog${s}`, [[0, 0, 0], [s * 0.03, 0.008, 0], [s * 0.052, 0.0, 0], [s * 0.03, -0.008, 0], [0, 0, 0]], 0.0038, 0.0038, 5, 16), 0xc9a24a, { ...FRONT, rough: 0.9 }));
+          A(seat(t, B, a, y, 0.043, -0.5));
+        }
+        const band: AY[] = [[1.0, 0.7], [0.72, 0.58], [0.4, 0.5], [-0.1, 0.36], [-0.72, 0.24], [-1.5, 0.19], [-2.3, 0.27], [-3.14, 0.44], [-4.1, 0.6], [-5.28, 0.7]];
+        strapLoop(B, T, out, 'ubd', band, 0.062, 0.04, LEATHER, tr, GT, 0);
+        const cv = new THREE.CatmullRomCurve3(band.map(([a, y]) => new THREE.Vector3(a, y, 0)), false, 'centripetal');
+        for (let i = 0; i < 4; i++) {
+          const p = cv.getPoint(0.14 + i * 0.062);
+          const kn = new THREE.Group();
+          kn.add(part(plate('ubdk', [[0, -0.085], [0.014, -0.045], [0.011, 0.005], [-0.011, 0.005], [-0.014, -0.045]], 0.008, 0.003), st, { ...FRONT, ...M, rough: 0.24 }));
+          kn.add(part(G.cyl(0.0075, 0.009, 0.045, 7), 0x3a2a1e, { pos: [0, 0.027, 0], ...FRONT, rough: 0.8 }));
+          kn.add(part(G.torus(0.0105, 0.0034, Math.PI * 2, 5, 12), tr, { pos: [0, 0.059, 0], ...FRONT, ...GT }));
+          kn.add(part(G.box(0.03, 0.03, 0.014), LEATHER, { pos: [0, -0.018, 0.002], ...FRONT, map: lt }));
+          A(seat(kn, B, p.x, p.y, 0.054, 0.55));
+        }
+        // Мешочек с хлопушками и моток нити на поясе
+        A(seat(pouch(0.1, 0.11, 0.06, mul(lc, 0.85), tr), B, 1.35, 0.05, 0.07));
+        skirt('dags', B, rig, out, lc, tr, rank >= 1 ? cl : mul(lc, 0.9), LM, GT, rank, false, false, 0.03);
         break;
       }
       case 'trader': {

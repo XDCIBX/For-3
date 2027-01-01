@@ -146,8 +146,11 @@ export function releaseBaked(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     // Контур делит геометрию со своим мешем — считаем её один раз
-    if (m.isMesh && m.userData.baked && m.name !== 'outline' && refs.has(m.geometry)) release(m.geometry);
-    else if (m.geometry?.userData.own) m.geometry.dispose();
+    if (m.isMesh && m.userData.baked && m.name !== 'outline' && refs.has(m.geometry)) {
+      // Одна деталь отпускает форму один раз: повторный вызов отнял бы её у чужой модели с той же склейкой
+      if (!m.userData.freed) release(m.geometry);
+      m.userData.freed = true;
+    } else if (m.geometry?.userData.own) m.geometry.dispose();
     const sk = m.userData?.skeleton as THREE.Skeleton | undefined;
     if (sk) skeletons.add(sk);
   });
@@ -178,6 +181,8 @@ const tmp = new THREE.Matrix4();
 const tmpColor = new THREE.Color();
 
 interface Part {
+  /** Материал на миг сбора: склейка идёт порциями, а вспышка удара или невидимость тем временем подменяют материал. */
+  mat: THREE.MeshStandardMaterial;
   mesh: THREE.Mesh;
   matrix: THREE.Matrix4;
   outline: number;
@@ -308,7 +313,7 @@ function collect(group: THREE.Object3D, out: Part[], groups: THREE.Object3D[]) {
       const m = c as THREE.Mesh;
       if (m.isMesh) {
         // Сама движется (пульсирует камень) — здесь костей нет, остаётся отдельной
-        if (!m.userData.anim && canBake(m) && safeToHide(m)) out.push({ mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: outlineOf(m) });
+        if (!m.userData.anim && canBake(m) && safeToHide(m)) out.push({ mesh: m, mat: m.material as THREE.MeshStandardMaterial, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: outlineOf(m) });
         walk(m);
       } else if (!(c as THREE.Sprite).isSprite && !(c as THREE.Points).isPoints) {
         // Анимируемые группы запекаются отдельно, неподвижные — вклеиваются в текущую
@@ -433,7 +438,7 @@ function softWeights({ bones, c, r }: NonNullable<Part['soft']>, pos: Float32Arr
 function buildGeometry(parts: Part[], withUv: boolean, char = false, worn = false): THREE.BufferGeometry {
   const key = parts
     .map((p) => {
-      const mt = p.mesh.material as THREE.MeshStandardMaterial;
+      const mt = p.mat;
       return `${p.mesh.geometry.uuid}:${mt.color.getHexString()}:${mt.roughness}:${mt.metalness}:${mt.side}:${mt.map ? `${mt.map.source.uuid},${mt.map.repeat.x},${mt.map.repeat.y}` : ''}:${shines(mt) ? `${mt.emissive.getHexString()}*${mt.emissiveIntensity}` : ''}:${p.bone ?? ''}:${p.chain ? `${p.chain.bones.join(',')}/${p.chain.p.map((v) => v.map((c) => c.toFixed(3)).join(' ')).join(',')}` : ''}:${p.rig?.join(',') ?? ''}:${p.cling ? `${p.cling.bones.join(',')}/${p.cling.p.map((c) => c.toFixed(3)).join(',')}` : ''}:${p.soft ? `s${[...p.soft.bones, ...p.soft.c, ...p.soft.r].map((c) => c.toFixed(3)).join(',')}` : ''}:${p.matrix.elements.map((e) => e.toFixed(3)).join(',')}`;
     })
     .join('|') + (withUv ? 'uv' : '') + (char ? (worn ? 'worn' : 'char') : '') + (parts[0]?.bone !== undefined ? 'skin' : '') + (atlasSolo() ? 'solo' : '');
@@ -473,7 +478,7 @@ interface Pages {
 /** Одна деталь — на своё место в общих массивах. Отдельная функция, а не тело генератора: её браузер ускоряет в разы лучше. */
 function writePart({ pos, nrm, uvs, col, pbr, layer, glow, si, sw, index }: Pages, p: Part, n: number, ni: number, twice: number, v0: number, i0: number, char: boolean) {
   const src = p.mesh.geometry;
-  const mt = p.mesh.material as THREE.MeshStandardMaterial;
+  const mt = p.mat;
   const pmap = mt.map;
   const e = p.matrix.elements;
   const ne = nm.getNormalMatrix(p.matrix).elements;
@@ -589,7 +594,7 @@ function* fillGeometry(g: THREE.BufferGeometry, parts: Part[], withUv: boolean, 
   // Надевание вещи пересобирает героя целиком прямо в кадре, и раньше это было заметным рывком.
   const sizes = parts.map((p) => {
     const src = p.mesh.geometry;
-    const twice = (p.mesh.material as THREE.Material).side === THREE.DoubleSide ? 2 : 1;
+    const twice = p.mat.side === THREE.DoubleSide ? 2 : 1;
     const v = src.attributes.position.count;
     return { v, i: src.index ? src.index.count : v, twice };
   });
@@ -610,13 +615,13 @@ function* fillGeometry(g: THREE.BufferGeometry, parts: Part[], withUv: boolean, 
   if (big) yield;
   const pbr = new Float32Array(V * 2);
   const layer = char ? new Float32Array(V) : null;
-  const glow = char && parts.some((p) => shines(p.mesh.material as THREE.MeshStandardMaterial)) ? new Uint8Array(V * 4) : null;
+  const glow = char && parts.some((p) => shines(p.mat)) ? new Uint8Array(V * 4) : null;
   const si = skin ? new Uint16Array(V * 4) : null;
   const sw = skin ? new Float32Array(V * 4) : null;
   const index = new (V > 65535 ? Uint32Array : Uint16Array)(I);
   if (big) yield;
   // Новая фактура в общем массиве — это перерисовка и рельеф: по одной за шаг
-  if (char) for (const p of parts) if (freshLayer((p.mesh.material as THREE.MeshStandardMaterial).map)) yield;
+  if (char) for (const p of parts) if (freshLayer(p.mat.map)) yield;
   const put: Pages = { pos, nrm, uvs, col, pbr, layer, glow, si, sw, index };
   let v0 = 0;
   let i0 = 0;
@@ -856,11 +861,11 @@ export function bake(root: THREE.Object3D, worn = false) {
         const ok = canBake(m) && safeToHide(m);
         let b = bone;
         if (ok && m.userData.anim) b = bones.push(m) - 1;
-        if (ok) parts.push({ mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone: b });
+        if (ok) parts.push({ mesh: m, mat: m.material as THREE.MeshStandardMaterial, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone: b });
         else if (isLive(m)) {
           const mt = m.material as THREE.Material;
           if (m.userData.anim) b = bones.push(m) - 1;
-          const p = { mesh: m, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone: b };
+          const p = { mesh: m, mat: m.material as THREE.MeshStandardMaterial, matrix: tmp.multiplyMatrices(inv, m.matrixWorld).clone(), outline: 0, bone: b };
           live.get(mt)?.push(p) ?? live.set(mt, [p]);
         }
         walk(m, b);
@@ -1000,12 +1005,12 @@ export function* bakeStaticSteps(root: THREE.Object3D, chunk = 12, atlas = false
     const key = `${cx},${cz}|${atlas ? 'atlas' : (map?.uuid ?? '-')}|${ol > 0}|${m.castShadow}|${m.receiveShadow}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = []));
-    g.push({ mesh: m, matrix: inv.clone().multiply(m.matrixWorld), outline: ol });
+    g.push({ mesh: m, mat: m.material as THREE.MeshStandardMaterial, matrix: inv.clone().multiply(m.matrixWorld), outline: ol });
     victims.push(m);
   });
   for (const parts of groups.values()) {
     if (parts.length < 2) continue;
-    const map = (parts[0].mesh.material as THREE.MeshStandardMaterial).map ?? undefined;
+    const map = parts[0].mat.map ?? undefined;
     // Форма участка — тоже порциями: большой участок поселения занимал бы кадр целиком. Внутри сборки «в рассрочку» (begin)
     // она просто встаёт в общую очередь
     const fill = () => (atlas ? buildGeometry(parts, true, true) : buildGeometry(parts, !!map));

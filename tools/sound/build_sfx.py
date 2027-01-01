@@ -35,7 +35,7 @@ def rec(mask, rate=1.0, sec=1.0, k=0, thr=-30):
     if key not in _memo:
         fs = find(BASE, mask)
         if not fs:
-            raise SystemExit('нет записи: ' + mask)
+            raise FileNotFoundError('нет записи: ' + mask)
         x = load(fs[k % len(fs)])
         _memo[key] = x[onset(x, thr=thr):]
     x = _memo[key][: int((sec * rate + 0.05) * SR)]
@@ -263,6 +263,39 @@ def belly_bump(i):
     f = 92 + 10 * i + 46 * np.exp(-t / 0.05) + 9 * np.sin(2 * np.pi * 13 * t) * np.exp(-t / 0.12)
     y = np.sin(2 * np.pi * np.cumsum(f) / SR) * dec(0.34, 0.1, 0.006)
     return mix((np.tanh(y * 1.8), 0.55), (lp(rec(DID + 'Didgeridoo1_Tap1*', 0.72 + 0.06 * i, 0.24), 800), 0.5), (lp(rec(IS + 'Cajon/Cajon_hit1_mp*', 0.68 + 0.05 * i, 0.26, i), 900), 0.7))
+
+
+def shadow_hit(i):
+    # Тень: два быстрых укола — шёлк, сухое «тк-тк» и щипок тонкой струны
+    y = []
+    for k, (t, a) in enumerate([(0.0, 0.8), (0.055, 1.0)]):
+        y += [(air(0.045, [(0, 2100), (0.5, 3400 + 160 * i), (1, 1900)], 0.4, i * 3 + k) * bell(0.045, 0.4), 0.4 * a, t),
+              (lp(rec(MS + 'Bongos/BongoH_HitMuted1_v1*', 0.8 + 0.05 * i + 0.06 * k, 0.14, i), 1500), 0.62 * a, t + 0.008)]
+    f = [740, 831, 880, 988][i % 4]
+    y.append((lp(ring([f, f * 2.01, f * 3.02], [0.09, 0.045, 0.02], [1, 0.35, 0.12], 0.26, i), 4200), 0.3, 0.066))
+    return mix(*y)
+
+
+def strings(i):
+    # Рывок нитей: дюжина тонких струн щёлкает волной, воздух уходит к рукам
+    y = [(air(0.34, [(0, 700), (0.7, 2600), (1, 3200)], 0.5, i) * bell(0.34, 0.75, 1.6), 0.5)]
+    for k in range(9):
+        f = (494 + 30 * i) * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19][k] / 12)
+        y.append((lp(ring([f, f * 2.0, f * 3.01], [0.13, 0.06, 0.03], [1, 0.4, 0.15], 0.34, 30 * i + k), 4800), 0.34 - 0.018 * k, 0.03 * k))
+    return mix(*y)
+
+
+def tick(i):
+    # Ночные часы: сухой деревянный ход с латунным отзвуком
+    return mix((lp(rec(IS + 'Woodblock/wood_click_pp*', 0.72 - 0.14 * i, 0.12), 2600), 0.8), (ring([1480 - 260 * i, 2310 - 380 * i], [0.05, 0.03], [1, 0.4], 0.16, i), 0.3, 0.002), (drop(240, 150, 0.1, 0.03), 0.35))
+
+
+def cat_cry(i):
+    # Ночной зверь: низкое мурчащее «р-рау»
+    k = 1 - 0.14 * i
+    cry = voice(0.62, [(0, 200 * k), (0.3, 430 * k), (0.55, 390 * k), (1, 210 * k)], [(620, 150, 1), (1180, 190, 0.6), (2500, 300, 0.16)], rough=0.5, breath=0.14, env=bell(0.62, 0.36, 1.3), seed=240 + i, tilt=1.2)
+    purr = voice(0.7, [(0, 78 * k), (1, 62 * k)], [(280, 90, 1), (560, 120, 0.5)], rough=0.9, breath=0.2, env=bell(0.7, 0.3, 1.1), seed=250 + i, tilt=1.1)
+    return mix((lp(cry, 3000), 0.6, 0.05), (lp(purr, 1500), 0.55))
 
 
 def soft_steel(i):
@@ -698,7 +731,7 @@ def cheer(_):
 SOUNDS = {
     'warblade': (war_blade, 4, -15), 'warblunt': (war_blunt, 3, -15), 'warpierce': (war_pierce, 3, -15),
     'magehit': (mage_hit, 4, -16), 'archerhit': (archer_hit, 4, -15), 'ravenhit': (raven_hit, 4, -16), 'spirithit': (summon_hit, 4, -16),
-    'wolfclaw': (wolf_claw, 4, -15), 'wolffist': (wolf_fist, 3, -15), 'dwarfhit': (dwarf_hit, 4, -15), 'pursehit': (purse_hit, 4, -15), 'belly': (belly_bump, 2, -16), 'steel': (soft_steel, 3, -21),
+    'wolfclaw': (wolf_claw, 4, -15), 'wolffist': (wolf_fist, 3, -15), 'dwarfhit': (dwarf_hit, 4, -15), 'pursehit': (purse_hit, 4, -15), 'belly': (belly_bump, 2, -16), 'shadowhit': (shadow_hit, 4, -15), 'strings': (strings, 2, -18), 'tick': (tick, 2, -20), 'catcry': (cat_cry, 2, -17), 'steel': (soft_steel, 3, -21),
     'swing': (swing, 3, -22), 'swingbig': (swing_big, 3, -21), 'swinglight': (swing_light, 3, -23),
     'bow': (bow, 3, -20), 'crossbow': (crossbow, 3, -20), 'gun': (gun, 3, -18), 'gunbig': (gun_big, 2, -17), 'bolt': (bolt, 3, -21), 'spirit': (spirit, 3, -21),
     'flesh': (on_flesh, 2, -20), 'bone': (on_bone, 2, -21), 'slime': (on_slime, 2, -20), 'metal': (on_metal, 3, -22), 'wood': (on_wood, 2, -20), 'fire': (on_fire, 2, -22),

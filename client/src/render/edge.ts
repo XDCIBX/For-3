@@ -13,6 +13,7 @@ export const EDGE_TURN = -Math.PI / 2;
 export const EDGED: Record<string, { both: boolean; keep?: boolean }> = {
   sword: { both: true }, axe: { both: false }, hammer: { both: true }, spear: { both: true }, spellblade: { both: true, keep: true },
   glaives: { both: false }, daggers: { both: true }, warblades: { both: false }, chakrams: { both: true }, sickles: { both: false },
+  dirks: { both: true }, kukris: { both: false }, parriers: { both: true }, knitpins: { both: true }, shards: { both: true },
 };
 /** Надетое на кисть: доворачивается вся кисть вокруг предплечья (когти ведёт ладонь, у катара — любая кромка). */
 export const WORN_EDGE: Record<string, { both: boolean }> = { claws: { both: false }, knuckles: { both: false }, gauntlets: { both: false }, katars: { both: true } };

@@ -5,14 +5,15 @@ import { DUEL_CARD, DUEL_PATH } from '../data/balance';
 import type { HeroClass } from '../types';
 import { resolveCollision } from '../world';
 import type { Game, Mob, Player, Proj, Target, Zone } from './game';
+import { leaveDouble, umbraPath, updateUmbraZone } from './umbra';
 
 /**
  * Карточки усилений, пути героев и связки: всё, что меняет умения сверх базовых (сами умения — Game.doCast).
  * Числа карточек — в data/perks.ts, здесь — что именно они делают.
  */
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+export const r2 = (v: number) => Math.round(v * 100) / 100;
+export const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Характер умений: им замыкаются связки (см. combo). */
 export const SKILL_TAGS: Record<HeroClass, HitTag[]> = {
@@ -24,6 +25,7 @@ export const SKILL_TAGS: Record<HeroClass, HitTag[]> = {
   werewolf: ['feral', 'heavy', null, null, 'feral'],
   dwarf: ['spark', 'heavy', 'spark', 'heavy', 'heavy'],
   trader: ['heavy', 'wind', 'spark', 'heavy', 'wind'],
+  umbra: ['feral', 'feral', null, 'spark', null],
 };
 
 /** Число карточки героя (0 — не взята). */
@@ -44,7 +46,7 @@ export function alliesOf(g: Game, p: Player): Player[] {
   return g.active().filter((q) => q.alive && !q.spectator);
 }
 
-function heal(g: Game, q: Player, part: number) {
+export function heal(g: Game, q: Player, part: number) {
   const v = q.stats.maxHp * part * (g.phase === 'duel' ? 0.4 : 1);
   if (q.hp >= q.stats.maxHp - 0.5) return;
   q.hp = Math.min(q.stats.maxHp, q.hp + v);
@@ -64,7 +66,7 @@ export function pull(g: Game, t: Target, x: number, z: number, step: number) {
   const dx = x - t.x;
   const dz = z - t.z;
   const d = Math.hypot(dx, dz);
-  if (d < 0.4) return;
+  if (d < 0.4 || (t.kind === 'p' && t.p.evOk && t.p.evAt === g.tick)) return;
   const o = t.kind === 'm' ? t.m : t.kind === 'p' ? t.p : t.n;
   if (t.kind === 'n' && (t.n.u || t.n.speed === 0)) return;
   if (t.kind === 'm' && MOBS[t.m.kind].still) return;
@@ -86,7 +88,7 @@ function stands(g: Game, t: Target): boolean {
   t.z = q.z;
   return t.kind === 'm' ? g.mobs.get(t.m.id) === t.m && t.m.hp > 0 : t.kind === 'p' ? t.p.alive : g.minions.get(t.n.id) === t.n;
 }
-const around = (g: Game, p: Player, x: number, z: number, r: number): Target[] => g.targetsFor(p).filter((t) => Math.hypot(t.x - x, t.z - z) - t.rad < r);
+export const around = (g: Game, p: Player, x: number, z: number, r: number): Target[] => g.targetsFor(p).filter((t) => Math.hypot(t.x - x, t.z - z) - t.rad < r);
 
 /** Ближайшая к точке горящая точка дороги огня; null — дорога уже выгорела. */
 export function onRoad(zn: { kind: string; x: number; z: number; a?: number; arc?: number; t: number }, x: number, z: number): { x: number; z: number } | null {
@@ -143,7 +145,7 @@ export function chain(g: Game, p: Player, from: { x: number; z: number }, first:
  * «ещё 50 % урона» превращались бы в 10 %).
  */
 export function dot(g: Game, p: Player, t: Target, kind: 'burn' | 'bleed' | 'poison', dur: number, total: number, stack = false) {
-  if (total <= 0) return;
+  if (total <= 0 || g.missed(t, p.id)) return;
   if (kind === 'burn' && p.path === 'pyro') total *= 1.5;
   const id = g.targetId(t);
   const key = `${id}|${kind}|${p.id}`;
@@ -177,7 +179,7 @@ export function updateDots(g: Game, dt: number) {
     }
     if (d.tick <= 0) {
       d.tick += 1;
-      g.hit(p, t, 0, undefined, { v: d.dmg, crit: false });
+      g.hit(p, t, 0, undefined, { v: d.dmg, crit: false }, true);
     }
     if (d.t <= 0) g.dots.delete(key);
   }
@@ -246,6 +248,7 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
     }
   }
   const rot = Math.atan2(dx, dz);
+  if (p.path === 'puppeteer' && s > 0) leaveDouble(g, p);
   switch (`${p.cls}:${s}`) {
     case 'warrior:0':
       if (has(p, 'w_wave') && p.nth % 3 === 0) {
@@ -366,6 +369,15 @@ export function afterCast(g: Game, p: Player, s: number, dx: number, dz: number,
       }
       break;
     }
+    case 'umbra:0':
+      if (has(p, 'u_sleeve') && p.nth % 3 === 0) {
+        const n = pv(p, 'u_sleeve');
+        for (let i = 0; i < n; i++) {
+          const a = rot + (i - (n - 1) / 2) * 0.24;
+          g.fireProj(p, 'knife', Math.sin(a), Math.cos(a), 23, 9, 0.6 * duelCard(g, 'u_sleeve'), 0.35, 0);
+        }
+      }
+      break;
     case 'trader:3':
       for (let i = 0; i < pv(p, 't_bunch'); i++) {
         const a = g.rng.range(0, Math.PI * 2);
@@ -537,6 +549,10 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
   const sk = PATHS[p.path!].skill;
   const R = sk.radius ?? 0;
   switch (p.path) {
+    case 'midnight':
+    case 'puppeteer':
+      umbraPath(g, p, tx, tz);
+      break;
     case 'paladin':
       g.addZone('judge', p.id, tx, tz, R, 0, 0.8, 3.0 * pw);
       break;
@@ -636,6 +652,7 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
 
 /** Зоны путей и карточек. true — вид зоны наш и уже обработан. */
 export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
+  if (updateUmbraZone(g, zn, dt)) return true;
   const p = zn.owner ? g.players.get(zn.owner) : undefined;
   const inside = () => (p ? around(g, p, zn.x, zn.z, zn.r) : []);
   const once = (f: () => void) => {

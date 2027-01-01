@@ -16,6 +16,7 @@ import {
   TAVERN_TIME,
   TRADER_GOLD,
   isPvpRound,
+  DODGE_TOP,
 } from '../constants';
 import { CLASSES } from '../data/classes';
 import { ITEM_TEMPLATES, computeStats, emptyEquip, generateShop, makeItem, sellValue } from '../data/items';
@@ -35,7 +36,8 @@ import { canSave, checkpoint, packLive, savedEquip, unpackLive, type Save } from
 import { DUEL_DMG, DUEL_STEADY, duelEven, duelGap, duelPower, wavePower } from '../data/balance';
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
 import { nextSiege, siegeOut, siegePlaces, siegeWinner, type SiegePair, type SiegeResult } from './siegeCup';
-import { SKILL_TAGS, WEIGHT_HIT, afterCast, castPath, chestPop, comboOf, dashEnd, dot, duelCard, fairShare, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, purseFill, pv, updateDots, updatePerkZone } from './perks';
+import { SKILL_TAGS, WEIGHT_HIT, afterCast, castPath, chestPop, comboOf, dashEnd, dot, duelCard, fairShare, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, heal, purseFill, pv, updateDots, updatePerkZone } from './perks';
+import { SMOKE_DODGE, ambush, behind, slipLand, umbraHit, umbraSkill, unveil } from './umbra';
 
 export interface Player {
   id: string;
@@ -93,7 +95,20 @@ export interface Player {
   beastT: number;
   faceT: number;
   lastHurt: number;
-  dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce' | 'belly'; /** Дорога огня за рывком: номер зоны. */ trail?: number } | null;
+  /** Уклонение: бросок этого тика против этого врага — один на весь удар, с холодом, ядом и оглушением. */
+  evBy: string | null;
+  evAt: number;
+  evOk: boolean;
+  /** После уворота: «Лёгкий шаг» — быстрее бежит, Тень — следующий удар критический. В дыму Тени (mistT) уворот чаще. */
+  nimT: number;
+  riposteT: number;
+  mistT: number;
+  /** Тень: невидима; только что показалась (дым не прячет); удар из невидимости сильнее (ambushT), а с карточкой и лечит (cloak). */
+  veilT: number;
+  bareT: number;
+  ambushT: number;
+  cloak: boolean;
+  dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce' | 'belly' | 'slip'; /** Дорога огня за рывком: номер зоны. */ trail?: number; /** Шаг сквозь тень: к кому, сколько ещё врагов навестить и сила удара. */ to?: number | string; left?: number; mult?: number } | null;
   /** Карточки по ступеням, путь, предложенные после волны и взятое. */
   perks: Record<string, number>;
   path: PathId | null;
@@ -115,7 +130,7 @@ export interface Player {
   /** Подъём павшего товарищами: 0…1. */
   rv: number;
   /** Внутреннее состояние ИИ ботов. */
-  ai: { think: number; tavernT: number; strafe: number; aimErr: number; /** Меньшая доля здоровья за волну (0 — погибал). */ low?: number; nav?: Nav; goal?: { x: number; z: number } | null };
+  ai: { think: number; tavernT: number; strafe: number; aimErr: number; /** Меньшая доля здоровья за волну (0 — погибал). */ low?: number; nav?: Nav; goal?: { x: number; z: number } | null; /** Где соперник был, пока не исчез в дыму. */ seen?: { x: number; z: number } };
 }
 
 export interface Mob {
@@ -304,6 +319,8 @@ export interface Zone {
   /** Корни древа: на кого замахнулись и сколько до удара. */
   aim?: Target[];
   hitT?: number;
+  /** Ножи на нитках: кого уже задели на разлёте (на возврате счёт заново). */
+  seen?: Set<number | string>;
 }
 
 /** Кровь, яд, огонь на цели: урон раз в секунду. */
@@ -455,6 +472,8 @@ export class Game {
   private plazaFoes = new Set<string>();
   /** Идёт обычная атака (умение 0) — её урон от силы атаки, а не от силы умений. */
   basicAttack = false;
+  /** Тень бьёт клинком в упор не обычной атакой (шаг сквозь тень). */
+  private stealthy = false;
   /** Характер текущего удара и «идёт связка» (связки друг друга не замыкают). */
   private tag: HitTag = null;
   inCombo = false;
@@ -541,6 +560,16 @@ export class Game {
       beastT: 0,
       faceT: 0,
       lastHurt: 99,
+      evBy: null,
+      evAt: -1,
+      evOk: false,
+      nimT: 0,
+      riposteT: 0,
+      mistT: 0,
+      veilT: 0,
+      bareT: 0,
+      ambushT: 0,
+      cloak: false,
       dash: null,
       perks: {},
       path: null,
@@ -884,6 +913,8 @@ export class Game {
     p.stunT = p.frozenT = p.steadyT = p.markT = p.vulnT = p.vulnAmt = p.slowT = p.invulnT = p.warcryT = p.rageT = p.hasteT = p.echoT = p.whirlT = p.demonT = p.beastT = 0;
     p.slowAmt = 0;
     p.guard = p.guardMax = p.guardT = p.stormT = p.beamT = p.drawT = p.rv = 0;
+    p.nimT = p.riposteT = p.mistT = p.veilT = p.bareT = p.ambushT = 0;
+    p.cloak = false;
     p.massacre = null;
     p.dash = null;
     p.input = { mx: 0, mz: 0 };
@@ -1959,6 +1990,8 @@ export class Game {
     let best: Target | null = null;
     let bd = maxDist;
     for (const t of this.targetsFor(p)) {
+      // Невидимого не найти
+      if (t.kind === 'p' && t.p.veilT > 0) continue;
       // В дуэли автоприцел предпочитает героя, а не его помощников
       const d = Math.hypot(t.x - p.x, t.z - p.z) - t.rad - (t.kind === 'p' ? 2.5 : 0);
       if (d < bd) {
@@ -1984,7 +2017,13 @@ export class Game {
     // Магнат бьёт тем больнее, чем полнее кошель
     if (p.path === 'magnate') v *= 1 + 0.15 * purseFill(this, p);
     if (this.minionStrike && p.path === 'wildcaller') v *= 1.15;
-    const crit = canCrit && this.rng.next() < p.stats.crit;
+    if (p.ambushT > 0 && !this.minionStrike) v *= ambush(this, p);
+    let crit = canCrit && this.rng.next() < p.stats.crit;
+    // Тень отвечает на промах врага критическим ударом
+    if (canCrit && p.riposteT > 0 && !this.minionStrike) {
+      crit = true;
+      p.riposteT = 0;
+    }
     if (crit) v *= p.cls === 'archer' ? 2.2 : 2;
     return { v, crit };
   }
@@ -1996,11 +2035,56 @@ export class Game {
     return even * gap * (this.phase === 'duel' ? DUEL_DMG : 0.75) * duelPower(p.path ?? p.cls, p.cls, p.stats, o ? (o.path ?? o.cls) : null);
   }
 
-  hit(p: Player, t: Target, mult: number, fx?: { stun?: number; freeze?: number; slow?: number; slowT?: number }, pre?: { v: number; crit: boolean }) {
+  /** Вероятность увернуться сейчас: герой и вещи, карточка «Лёгкий шаг», дым Тени. */
+  dodgeOf(p: Player): number {
+    return Math.min(DODGE_TOP, p.stats.dodge + kv(this, p, 'g_nimble') / 100 + (p.mistT > 0 ? SMOKE_DODGE : 0));
+  }
+
+  /**
+   * Увернулся ли герой от удара. Бросок один на весь удар: тот же враг в тот же тик второй раз не бросает — всё, что он
+   * принёс (урон, холод, оглушение, яд), либо попадает, либо проходит мимо целиком. Скованный увернуться не может.
+   */
+  evades(o: Player, by: string | null): boolean {
+    if (by && o.evBy === by && o.evAt === this.tick) return o.evOk;
+    const ok = o.alive && o.stunT <= 0 && o.frozenT <= 0 && this.rng.next() < this.dodgeOf(o);
+    if (by) {
+      o.evBy = by;
+      o.evAt = this.tick;
+      o.evOk = ok;
+    }
+    if (ok) {
+      this.events.push({ e: 'dodge', id: o.id, x: r2(o.x), z: r2(o.z), ...(by ? { by } : {}) });
+      if (has(o, 'g_nimble')) o.nimT = 2;
+      if (o.cls === 'umbra') o.riposteT = 4;
+    }
+    return ok;
+  }
+
+  /** Герой только что увернулся от удара этого врага: замедление, яд и прочее при ударе тоже проходят мимо. */
+  missed(t: Target, by: string): boolean {
+    return t.kind === 'p' && t.p.evOk && t.p.evBy === by && t.p.evAt === this.tick;
+  }
+
+  /** Удар Тени клинком в упор: за спиной врага он сильнее. */
+  sneak(f: () => void) {
+    this.stealthy = true;
+    try {
+      this.tagged('feral', f);
+    } finally {
+      this.stealthy = false;
+    }
+  }
+
+  /** false — соперник увернулся или неуязвим: ни урона, ни замедления, ни оглушения. sure — рана уже нанесена (кровь, яд, огонь на теле). */
+  hit(p: Player, t: Target, mult: number, fx?: { stun?: number; freeze?: number; slow?: number; slowT?: number }, pre?: { v: number; crit: boolean }, sure = false): boolean {
+    if (t.kind === 'p' && !sure && (t.p.invulnT > 0 || this.evades(t.p, p.id))) return false;
     const roll = pre ?? this.rollDamage(p, mult);
     const crit = roll.crit;
     let v = roll.v;
     let dealt: number;
+    const direct = p.cls === 'umbra' && (this.basicAttack || this.stealthy) && !this.minionStrike;
+    if (p.cls === 'umbra') v *= umbraHit(p, t, direct);
+    const nerve = direct && has(p, 'u_nerve') && t.kind !== 'n' && behind(p, t);
     if (t.kind === 'm') {
       const m = t.m;
       const combo = comboOf(this, p, m, this.tag, !!fx?.freeze);
@@ -2055,7 +2139,7 @@ export class Game {
         o.slowT = Math.max(o.slowT, fx.slowT ?? 1);
         o.slowAmt = Math.max(o.slowAmt, fx.slow);
       }
-      dealt = this.damagePlayer(o, v * this.versus(p, o), crit, p.id);
+      dealt = this.damagePlayer(o, v * this.versus(p, o), crit, p.id, true);
     }
     p.dmgDealt += dealt;
     const ls = (p.stats.lifesteal + (p.demonT > 0 ? 0.15 : 0) + (p.stormT > 0 ? 0.12 : 0) + (p.path === 'avenger' ? 0.05 : p.path === 'bloodfang' ? 0.06 : 0)) * (this.phase === 'duel' ? 0.5 : 1);
@@ -2063,12 +2147,18 @@ export class Game {
       const h = dealt * ls;
       p.hp = Math.min(p.stats.maxHp, p.hp + h);
     }
+    if (nerve) this.expose(t.kind === 'm' ? t.m : (t as { p: Player }).p, 3, kv(this, p, 'u_nerve') / 100);
+    if (p.cloak && dealt > 0 && p.ambushT > 0 && !this.minionStrike) {
+      p.cloak = false;
+      heal(this, p, pv(p, 'u_cloak', 1) / 100);
+    }
+    return true;
   }
 
   /** Замедлить: сильнее прежнего — запоминаем, кто (для связок). */
   slow(p: Player, t: Target, amt: number, dur: number) {
     const o = t.kind === 'm' ? t.m : t.kind === 'p' ? t.p : null;
-    if (!o) return;
+    if (!o || this.missed(t, p.id)) return;
     if (t.kind === 'm' && amt >= o.slowAmt) t.m.slowBy = p.id;
     o.slowT = Math.max(o.slowT, dur);
     o.slowAmt = Math.max(o.slowAmt, amt);
@@ -2147,8 +2237,10 @@ export class Game {
     }
   }
 
-  damagePlayer(t: Player, v: number, crit: boolean, src: string | null): number {
+  /** Урон герою. 0 — не задело: неуязвим или увернулся (тогда не цепляют и оглушение с замедлением). sure — бросок уже был. */
+  damagePlayer(t: Player, v: number, crit: boolean, src: string | null, sure = false): number {
     if (!t.alive || t.invulnT > 0 || t.spectator || !canMovePhase(this.phase)) return 0;
+    if (!sure && this.evades(t, src)) return 0;
     if (t.warcryT > 0) v *= this.phase === 'duel' ? 0.85 : 0.6;
     if (t.demonT > 0) v *= 0.9;
     if (t.beastT > 0) v *= this.phase === 'duel' ? 0.87 : 0.85;
@@ -2241,6 +2333,7 @@ export class Game {
     p.whirlT = 0;
     p.demonT = 0;
     p.beastT = 0;
+    p.veilT = p.ambushT = p.mistT = p.riposteT = p.nimT = 0;
     p.stormT = p.beamT = p.drawT = p.guard = p.guardMax = p.guardT = p.rv = 0;
     p.massacre = null;
     p.input = { mx: 0, mz: 0 };
@@ -2318,6 +2411,7 @@ export class Game {
     if (s === 4) p.cdMax[s] *= 1 - Math.min(0.6, kv(this, p, 'p_haste') / 100);
     p.cds[s] = p.cdMax[s];
     this.events.push({ e: 'cast', pid: p.id, s, r: r2(p.rot), x: r2(tx), z: r2(tz) });
+    if (p.veilT > 0 && s !== 2) unveil(p);
 
     this.useSkill(p, s, dx, dz, tx, tz, def, duel);
     if (s === 4) castPath(this, p, dx, dz, tx, tz);
@@ -2569,6 +2663,24 @@ export class Game {
       case 'trader:3':
         this.addZone('weight', p.id, tx, tz, 3.4, 0, duel ? 0.75 : 0.95, WEIGHT_HIT);
         break;
+      // ---------------- Тень (umbra.ts)
+      case 'umbra:0': {
+        for (const t of this.targetsFor(p)) {
+          const ox = t.x - p.x;
+          const oz = t.z - p.z;
+          const d = Math.hypot(ox, oz);
+          if (d - t.rad > def.range) continue;
+          if (d > 0.8 && (ox * dx + oz * dz) / d < Math.cos((52 * Math.PI) / 180)) continue;
+          this.hit(p, t, 0.9);
+        }
+        this.events.push({ e: 'fx', k: 'stab', x: r2(p.x), z: r2(p.z), rot: r2(p.rot), pid: p.id });
+        break;
+      }
+      case 'umbra:1':
+      case 'umbra:2':
+      case 'umbra:3':
+        umbraSkill(this, p, s, tx, tz);
+        break;
     }
   }
 
@@ -2605,7 +2717,7 @@ export class Game {
   }
 
   /** Характеристики помощников растут вместе со снаряжением призывателя. */
-  summon(p: Player, kind: 'wolf' | 'golem' | 'totem' | 'turret' | 'chest', x: number, z: number, life?: number): Minion {
+  summon(p: Player, kind: 'wolf' | 'golem' | 'totem' | 'turret' | 'chest' | 'double', x: number, z: number, life?: number): Minion {
     const st = p.stats;
     // В дуэли помощники хрупче, чтобы бой шёл между героями
     const hpm = this.phase === 'duel' ? 0.75 : 1;
@@ -2617,6 +2729,7 @@ export class Game {
       totem: { hp: 9999, armor: 999, speed: 0, radius: 0.5, life: 8 },
       turret: { hp: mhp * 0.55 * hpm, armor: st.armor + 6, speed: 0, radius: 0.6, life: 12 },
       chest: { hp: mhp * 0.6 * hpm, armor: st.armor + 6, speed: 0, radius: 0.6, life: 4.5 },
+      double: { hp: mhp * 0.25 * hpm, armor: st.armor, speed: 7, radius: 0.4, life: 4 },
     }[kind];
     const pos = { x, z };
     resolveCollision(pos, spec.radius, this.obstacles, this.bound);
@@ -2820,7 +2933,11 @@ export class Game {
         else if (n.atkCd <= 0) {
           this.events.push({ e: 'natk', id: n.id });
           this.minionStrike = true;
-          if (n.kind === 'wolf') {
+          if (n.kind === 'double') {
+            n.atkCd = 0.5;
+            const v = tgt;
+            this.tagged('feral', () => this.hit(owner, v, 0.5));
+          } else if (n.kind === 'wolf') {
             n.atkCd = 0.75;
             const v = tgt;
             // Большая стая кусает числом; призрачные волки оборотня — своя карточка
@@ -2928,6 +3045,8 @@ export class Game {
     if (p.slowT > 0) s *= 1 - p.slowAmt;
     if (p.whirlT > 0) s *= 0.75;
     if (p.demonT > 0) s *= 1.25;
+    if (p.nimT > 0) s *= 1.25;
+    if (p.veilT > 0) s *= 1.15;
     if (p.beamT > 0) s *= 0.4;
     if (p.drawT > 0) s *= 0.15;
     return s;
@@ -2958,6 +3077,12 @@ export class Game {
       p.beamT = Math.max(0, p.beamT - dt);
       p.drawT = Math.max(0, p.drawT - dt);
       p.faceT = Math.max(0, p.faceT - dt);
+      p.nimT = Math.max(0, p.nimT - dt);
+      p.riposteT = Math.max(0, p.riposteT - dt);
+      p.mistT = Math.max(0, p.mistT - dt);
+      p.veilT = Math.max(0, p.veilT - dt);
+      p.bareT = Math.max(0, p.bareT - dt);
+      p.ambushT = Math.max(0, p.ambushT - dt);
       p.lastHurt += dt;
 
       if (!p.alive) {
@@ -3010,6 +3135,16 @@ export class Game {
         pos.x += dash.vx * dt;
         pos.z += dash.vz * dt;
         dash.t -= dt;
+        if (dash.kind === 'slip') {
+          // Шаг сквозь тень: стены не помеха, место и удар — в slipLand
+          p.x = pos.x;
+          p.z = pos.z;
+          if (dash.t <= 0) {
+            p.dash = null;
+            slipLand(this, p, dash, pos);
+          }
+          continue;
+        }
         if (dash.kind === 'charge' || dash.kind === 'shadow' || dash.kind === 'belly') {
           const shadow = dash.kind === 'shadow';
           const belly = dash.kind === 'belly';
@@ -3185,7 +3320,7 @@ export class Game {
       return n && n.kind !== 'totem' ? { id, x: n.x, z: n.z, n } : null;
     }
     const p = this.players.get(id);
-    return p && p.alive && !p.spectator && (p.connected || p.bot) ? { id, x: p.x, z: p.z, p } : null;
+    return p && p.alive && !p.spectator && p.veilT <= 0 && (p.connected || p.bot) ? { id, x: p.x, z: p.z, p } : null;
   }
 
   private updateMobs(dt: number) {
@@ -3486,11 +3621,11 @@ export class Game {
       this.mobProj(m, m.kind === 'spitter' ? 'flame' : m.kind === 'necro' ? 'gbolt' : 'earrow', dx / dist, dz / dist, sp, (def.range + 3) / sp, m.dmg, 0.3);
     } else {
       const reach = def.range + m.radius + (tgt.n ? tgt.n.radius : PLAYER_RADIUS) + 0.6;
-      this.events.push({ e: 'hit', x: r2(m.x + (dx / dist) * m.radius), z: r2(m.z + (dz / dist) * m.radius), k: m.kind });
-      if (dist > reach) return;
       const v = m.dmg * this.rng.range(0.9, 1.1);
-      if (tgt.p) this.damagePlayer(tgt.p, v, false, null);
-      else if (tgt.n) this.damageMinion(tgt.n, v, false);
+      if (dist <= reach && tgt.p && !this.damagePlayer(tgt.p, v, false, null)) return;
+      this.events.push({ e: 'hit', x: r2(m.x + (dx / dist) * m.radius), z: r2(m.z + (dz / dist) * m.radius), k: m.kind });
+      if (dist > reach || tgt.p) return;
+      if (tgt.n) this.damageMinion(tgt.n, v, false);
     }
   }
 
@@ -3577,7 +3712,7 @@ export class Game {
       if (!p.alive || p.spectator || pr.hit.has(p.id)) continue;
       if (Math.hypot(p.x - pr.x, p.z - pr.z) < PLAYER_RADIUS + pr.r) {
         pr.hit.add(p.id);
-        this.damagePlayer(p, pr.dmg * this.rng.range(0.9, 1.1), false, null);
+        if (!this.damagePlayer(p, pr.dmg * this.rng.range(0.9, 1.1), false, null)) continue;
         p.stunT = Math.max(p.stunT, 0.35);
         this.events.push({ e: 'hit', x: r2(p.x), z: r2(p.z), k: 'hammer' });
       }
@@ -3641,14 +3776,17 @@ export class Game {
             pr.hit.add(tid);
             if (pr.explodeR > 0) this.explode(pr, owner);
             else {
+              // Увернулся — снаряд летит дальше
+              if (t.kind === 'p' && !pr.unit && t.p.invulnT <= 0 && this.evades(t.p, owner.id)) continue;
               if (pr.unit) this.unitStrike(t, pr.dmg);
               else {
                 this.minionStrike = !!pr.fromMinion;
                 // Соколиный глаз: издалека больнее
                 const far = owner.path === 'hawkeye' && pr.kind !== 'dawnarrow' && !pr.fromMinion && Math.hypot(t.x - owner.x, t.z - owner.z) > 7 ? 1.2 : 1;
-                this.tagged(pr.tag ?? null, () => this.hit(owner, t, 0, undefined, { v: pr.dmg * far, crit: pr.crit }));
+                let landed = false;
+                this.tagged(pr.tag ?? null, () => (landed = this.hit(owner, t, 0, undefined, { v: pr.dmg * far, crit: pr.crit })));
                 this.minionStrike = false;
-                projHit(this, owner, pr, t);
+                if (landed) projHit(this, owner, pr, t);
               }
               this.events.push({ e: 'hit', x: r2(pr.x), z: r2(pr.z), k: pr.kind });
             }
@@ -3725,9 +3863,14 @@ export class Game {
         for (const p of this.players.values()) {
           if (!p.alive || p.spectator) continue;
           // Серп рыцаря проходит насквозь — каждого ранит один раз
-          if (pr.kind === 'crescent' && pr.hit.has(p.id)) continue;
+          if (pr.hit.has(p.id)) continue;
           if (Math.hypot(p.x - pr.x, p.z - pr.z) < PLAYER_RADIUS + pr.r) {
-            this.damagePlayer(p, pr.dmg * this.rng.range(0.9, 1.1), false, null);
+            // Увернулся — снаряд летит дальше
+            const inv = p.invulnT > 0;
+            if (!this.damagePlayer(p, pr.dmg * this.rng.range(0.9, 1.1), false, null) && !inv) {
+              pr.hit.add(p.id);
+              continue;
+            }
             this.events.push({ e: 'hit', x: r2(pr.x), z: r2(pr.z), k: pr.kind });
             if (pr.kind === 'crescent') {
               pr.hit.add(p.id);
@@ -3832,8 +3975,7 @@ export class Game {
             zn.fired = true;
             for (const p of this.players.values()) {
               if (p.alive && !p.spectator && Math.hypot(p.x - zn.x, p.z - zn.z) < zn.r + PLAYER_RADIUS) {
-                this.damagePlayer(p, zn.dmg, false, null);
-                p.stunT = Math.max(p.stunT, 0.6);
+                if (this.damagePlayer(p, zn.dmg, false, null)) p.stunT = Math.max(p.stunT, 0.6);
               }
             }
             for (const n of [...this.minions.values()]) {
@@ -3939,8 +4081,7 @@ export class Game {
   private burstAt(x: number, z: number, r: number, dmg: number, stun: number) {
     for (const p of this.players.values()) {
       if (p.alive && !p.spectator && Math.hypot(p.x - x, p.z - z) < r + PLAYER_RADIUS) {
-        this.damagePlayer(p, dmg * this.rng.range(0.9, 1.1), false, null);
-        if (stun > 0) p.stunT = Math.max(p.stunT, stun);
+        if (this.damagePlayer(p, dmg * this.rng.range(0.9, 1.1), false, null) && stun > 0) p.stunT = Math.max(p.stunT, stun);
       }
     }
     for (const n of [...this.minions.values()]) {
@@ -4105,6 +4246,7 @@ export class Game {
       if (p.beamT > 0) st += 'b';
       if (p.drawT > 0) st += 'a';
       if (p.vulnT > 0) st += 'u';
+      if (p.veilT > 0) st += 'n';
       const ps: PlayerSnap = {
         id: p.id,
         n: p.name,

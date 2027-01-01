@@ -23,18 +23,19 @@ const HITS: Record<HeroClass, readonly [b: number, s: number]> = {
   werewolf: [1.9, 4.5],
   dwarf: [1.6, 5.4],
   trader: [2.4, 4.4],
+  umbra: [3, 4.4],
 };
 /** Насколько классу важна живучесть (урон — 1): бойцы ближнего боя получают в 5–8 раз больше ударов, чем стрелки. Подобрано прогонами игр. */
-const TOUGH: Record<HeroClass, number> = { warrior: 1.35, hunter: 1.35, werewolf: 1.35, dwarf: 0.75, summoner: 0.65, mage: 0.65, archer: 0.65, trader: 1.35 };
+const TOUGH: Record<HeroClass, number> = { warrior: 1.35, hunter: 1.35, werewolf: 1.35, dwarf: 0.75, summoner: 0.65, mage: 0.65, archer: 0.65, trader: 1.35, umbra: 1.2 };
 /** За сколько секунд боя засчитывать восстановление и вампиризм: бойца бьют всё время, стрелка — изредка и сразу сильно. */
-const HEAL_TIME: Record<HeroClass, number> = { warrior: 8, hunter: 8, werewolf: 8, dwarf: 4, summoner: 3, mage: 3, archer: 3, trader: 8 };
+const HEAL_TIME: Record<HeroClass, number> = { warrior: 8, hunter: 8, werewolf: 8, dwarf: 4, summoner: 3, mage: 3, archer: 3, trader: 8, umbra: 7 };
 
 /** Сила героя с такими характеристиками (логарифм: прибавка 0,05 — на 5 % сильнее); tough — вес живучести. */
 export function heroPower(cls: HeroClass, st: Stats, tough = TOUGH[cls]): number {
   const [b, s] = HITS[cls];
   const crit = 1 + st.crit * (cls === 'archer' ? 1.2 : 1);
   const dps = (b * st.damage * st.attackSpeed + (s * st.skillPower) / (1 - st.cdr)) * crit;
-  const hp = (st.maxHp + HEAL_TIME[cls] * (st.regen + st.lifesteal * dps)) * (1 + st.armor / 50);
+  const hp = (st.maxHp + HEAL_TIME[cls] * (st.regen + st.lifesteal * dps)) * (1 + st.armor / 50) / (1 - st.dodge);
   return Math.log(dps) + tough * Math.log(hp) + 0.25 * Math.log(st.speed);
 }
 

@@ -1,9 +1,9 @@
 import type { Equip, HeroClass, Item, Rarity, Slot, Stats } from '../types';
 import { applyTown, type Town } from './town';
-import { HERO_CLASSES, RARITIES, SLOTS } from '../types';
+import { RARITIES, SLOTS } from '../types';
 import { CLASSES, PERCENT_STATS } from './classes';
 import type { Rng } from '../rng';
-import { COMPANION_CHANCE, COMPANION_ROUND, MAX_ROUNDS, SELL_BACK, SHOP_SIZE, TRADER_SELL } from '../constants';
+import { COMPANION_CHANCE, COMPANION_ROUND, DODGE_MAX, DODGE_MIN, MAX_ROUNDS, SELL_BACK, SHOP_SIZE, TRADER_SELL } from '../constants';
 
 export interface RarityDef {
   name: string;
@@ -49,7 +49,7 @@ export const SLOT_NAMES: Record<Slot, string> = {
   companion: 'Спутник',
 };
 
-const ALL_TEMPLATES: ItemTemplate[] = [
+export const ITEM_TEMPLATES: ItemTemplate[] = [
   // --- Оружие воина ---
   { id: 'sword', slot: 'weapon', cls: 'warrior', names: ['Тренировочный меч', 'Стальной меч', 'Рунный клинок', 'Клинок Рассвета', 'Меч Пылающего Утра'], stats: { damage: 11, crit: 0.03 } },
   { id: 'axe', slot: 'weapon', cls: 'warrior', names: ['Топор дровосека', 'Боевой топор', 'Секира Берсерка', 'Погибель Титанов', 'Секира Кровавой Луны'], stats: { damage: 14, lifesteal: 0.03 } },
@@ -80,7 +80,7 @@ const ALL_TEMPLATES: ItemTemplate[] = [
   { id: 'bell', slot: 'weapon', cls: 'summoner', names: ['Медный колокольчик', 'Колокол зова', 'Колокол Предков', 'Глас Небес', 'Колокол Конца Времён'], stats: { damage: 9, attackSpeed: 0.08 } },
   { id: 'lantern', slot: 'weapon', cls: 'summoner', names: ['Закопчённый фонарь', 'Фонарь заблудших', 'Фонарь Душ', 'Маяк Предков', 'Фонарь Последней Искры'], stats: { damage: 10, crit: 0.03, maxHp: 10 } },
   { id: 'drum', slot: 'weapon', cls: 'summoner', names: ['Берестяной бубен', 'Шаманский бубен', 'Бубен Грозы', 'Сердце Земли', 'Бубен Кровавых Духов'], stats: { damage: 9, attackSpeed: 0.06, maxHp: 16 } },
-  // --- Голова ---
+  // --- Оружие оборотня, гнома, купца ---
   { id: 'claws', slot: 'weapon', cls: 'werewolf', names: ['Костяные когти', 'Стальные когти', 'Когти Полнолуния', 'Когти Вожака Стаи', 'Когти Кровавой Луны'], stats: { damage: 11, crit: 0.03 } },
   { id: 'knuckles', slot: 'weapon', cls: 'werewolf', names: ['Клыкастые кастеты', 'Кастеты охотника', 'Пасть Зверя', 'Клыки Фенрира', 'Челюсти Пожирателя Лун'], stats: { damage: 9, lifesteal: 0.03 } },
   { id: 'sickles', slot: 'weapon', cls: 'werewolf', names: ['Ржавые серпы', 'Лунные серпы', 'Серпы Затмения', 'Серпы Серебряной Луны', 'Серпы Алой Луны'], stats: { damage: 9, attackSpeed: 0.06 } },
@@ -98,25 +98,32 @@ const ALL_TEMPLATES: ItemTemplate[] = [
   { id: 'cane', slot: 'weapon', cls: 'trader', names: ['Дорожная палка', 'Трость с набалдашником', 'Трость Старшины', 'Жезл Торгового Дома', 'Трость Алого Рубина'], stats: { damage: 9, attackSpeed: 0.07 } },
   { id: 'abacus', slot: 'weapon', cls: 'trader', names: ['Рассохшиеся счёты', 'Медные счёты', 'Счёты Хитреца', 'Счёты Казначея', 'Счёты Кровавой Пошлины'], stats: { damage: 10, cdr: 0.04 } },
   { id: 'stamp', slot: 'weapon', cls: 'trader', names: ['Деревянный штемпель', 'Чугунное клеймо', 'Клеймо Гильдии', 'Королевское Клеймо', 'Клеймо Огненного Сургуча'], stats: { damage: 13, armor: 2 } },
+  // --- Оружие Тени (парное) ---
+  { id: 'dirks', slot: 'weapon', cls: 'umbra', names: ['Кухонные ножи', 'Парные кинжалы', 'Кинжалы Полуночи', 'Кинжалы Тихой Луны', 'Кинжалы Багровой Тени'], stats: { damage: 10, crit: 0.03 } },
+  { id: 'kukris', slot: 'weapon', cls: 'umbra', names: ['Кривые ножи', 'Загнутые клинки', 'Клинки Рыси', 'Когти Лунной Рыси', 'Когти Огненной Рыси'], stats: { damage: 11, lifesteal: 0.025 } },
+  { id: 'parriers', slot: 'weapon', cls: 'umbra', names: ['Трёхзубые вилки', 'Кинжалы-ловушки', 'Кинжалы Обмана', 'Трезубцы Лунного Танца', 'Трезубцы Алого Танца'], stats: { damage: 10, dodge: 0.006 } },
+  { id: 'knitpins', slot: 'weapon', cls: 'umbra', names: ['Вязальные спицы', 'Стальные спицы', 'Спицы Ночной Пряжи', 'Спицы Звёздного Кружева', 'Спицы Кровавой Нити'], stats: { damage: 9, attackSpeed: 0.07 } },
+  { id: 'shards', slot: 'weapon', cls: 'umbra', names: ['Бутылочные осколки', 'Зеркальные осколки', 'Осколки Ночного Зеркала', 'Осколки Лунного Зеркала', 'Осколки Багрового Зеркала'], stats: { damage: 10, cdr: 0.03 } },
 
-  { id: 'helm', slot: 'helmet', cls: null, names: ['Кожаная шапка', 'Железный шлем', 'Шлем Стража', 'Корона Королей', 'Корона Пепельного Владыки'], stats: { maxHp: 25, armor: 3 } },
-  { id: 'hood', slot: 'helmet', cls: null, names: ['Тряпичный капюшон', 'Капюшон следопыта', 'Капюшон Тени', 'Венец Мудрости', 'Капюшон Алой Тени'], stats: { crit: 0.03, cdr: 0.03 } },
-  { id: 'greathelm', slot: 'helmet', cls: null, names: ['Ржавое ведро', 'Глухой шлем', 'Шлем Молчания', 'Лик Непобедимого', 'Шлем Багровой Крепости'], stats: { armor: 5, crit: 0.02 } },
+  // --- Голова ---
+  { id: 'helm', slot: 'helmet', cls: null, names: ['Кожаная шапка', 'Железный шлем', 'Шлем Стража', 'Корона Королей', 'Корона Пепельного Владыки'], stats: { maxHp: 25, armor: 3, dodge: -0.01 } },
+  { id: 'hood', slot: 'helmet', cls: null, names: ['Тряпичный капюшон', 'Капюшон следопыта', 'Капюшон Тени', 'Венец Мудрости', 'Капюшон Алой Тени'], stats: { crit: 0.03, cdr: 0.03, dodge: 0.006 } },
+  { id: 'greathelm', slot: 'helmet', cls: null, names: ['Ржавое ведро', 'Глухой шлем', 'Шлем Молчания', 'Лик Непобедимого', 'Шлем Багровой Крепости'], stats: { armor: 5, crit: 0.02, dodge: -0.02 } },
   { id: 'hornhelm', slot: 'helmet', cls: null, names: ['Рогатая шапка', 'Рогатый шлем', 'Шлем Горного Барана', 'Рога Победителя', 'Рога Огненного Дракона'], stats: { damage: 5, maxHp: 15 } },
   { id: 'skullhelm', slot: 'helmet', cls: null, names: ['Череп дикого пса', 'Череп вожака', 'Череп Ночного Зверя', 'Череп Солнечного Зверя', 'Череп Звёздного Зверя'], stats: { maxHp: 18, lifesteal: 0.02 } },
-  { id: 'circlet', slot: 'helmet', cls: null, names: ['Медный обруч', 'Лунный ободок', 'Крылатая диадема', 'Солнечный венец', 'Терновый Венец'], stats: { damage: 5, cdr: 0.04 } },
+  { id: 'circlet', slot: 'helmet', cls: null, names: ['Медный обруч', 'Лунный ободок', 'Крылатая диадема', 'Солнечный венец', 'Терновый Венец'], stats: { damage: 5, cdr: 0.04, dodge: 0.004 } },
   // --- Доспех ---
-  { id: 'plate', slot: 'armor', cls: null, names: ['Стёганка', 'Кольчуга', 'Латы Паладина', 'Доспех Дракона', 'Латы Огненного Титана'], stats: { maxHp: 40, armor: 6 } },
-  { id: 'robe', slot: 'armor', cls: null, names: ['Холщовая рубаха', 'Мантия ученика', 'Мантия Чародея', 'Одеяние Звездочёта', 'Мантия Кровавой Луны'], stats: { maxHp: 20, damage: 5, cdr: 0.03 } },
-  { id: 'leather', slot: 'armor', cls: null, names: ['Кожанка', 'Куртка рейнджера', 'Доспех Ночи', 'Шкура Феникса', 'Шкура Багрового Дракона'], stats: { maxHp: 25, armor: 3, attackSpeed: 0.05 } },
-  { id: 'scale', slot: 'armor', cls: null, names: ['Костяная чешуя', 'Чешуйчатый панцирь', 'Панцирь Виверны', 'Чешуя Золотого Змея', 'Чешуя Лавового Змея'], stats: { maxHp: 28, armor: 4, lifesteal: 0.02 } },
-  { id: 'coat', slot: 'armor', cls: null, names: ['Дорожный камзол', 'Дуэльный камзол', 'Камзол Полуночи', 'Камзол Повелителя', 'Камзол Алого Герцога'], stats: { damage: 5, armor: 2, crit: 0.03, maxHp: 12 } },
-  { id: 'harness', slot: 'armor', cls: null, names: ['Ремни борца', 'Упряжь берсерка', 'Упряжь Вождя', 'Упряжь Полубога', 'Упряжь Кровавого Гнева'], stats: { damage: 8, maxHp: 22, regen: 0.5 } },
+  { id: 'plate', slot: 'armor', cls: null, names: ['Стёганка', 'Кольчуга', 'Латы Паладина', 'Доспех Дракона', 'Латы Огненного Титана'], stats: { maxHp: 40, armor: 6, dodge: -0.04 } },
+  { id: 'robe', slot: 'armor', cls: null, names: ['Холщовая рубаха', 'Мантия ученика', 'Мантия Чародея', 'Одеяние Звездочёта', 'Мантия Кровавой Луны'], stats: { maxHp: 20, damage: 5, cdr: 0.03, dodge: 0.005 } },
+  { id: 'leather', slot: 'armor', cls: null, names: ['Кожанка', 'Куртка рейнджера', 'Доспех Ночи', 'Шкура Феникса', 'Шкура Багрового Дракона'], stats: { maxHp: 25, armor: 3, attackSpeed: 0.05, dodge: 0.012 } },
+  { id: 'scale', slot: 'armor', cls: null, names: ['Костяная чешуя', 'Чешуйчатый панцирь', 'Панцирь Виверны', 'Чешуя Золотого Змея', 'Чешуя Лавового Змея'], stats: { maxHp: 28, armor: 4, lifesteal: 0.02, dodge: -0.02 } },
+  { id: 'coat', slot: 'armor', cls: null, names: ['Дорожный камзол', 'Дуэльный камзол', 'Камзол Полуночи', 'Камзол Повелителя', 'Камзол Алого Герцога'], stats: { damage: 5, armor: 2, crit: 0.03, maxHp: 12, dodge: 0.008 } },
+  { id: 'harness', slot: 'armor', cls: null, names: ['Ремни борца', 'Упряжь берсерка', 'Упряжь Вождя', 'Упряжь Полубога', 'Упряжь Кровавого Гнева'], stats: { damage: 8, maxHp: 22, regen: 0.5, dodge: 0.008 } },
   // --- Обувь ---
-  { id: 'boots', slot: 'boots', cls: null, names: ['Лапти', 'Кожаные сапоги', 'Сапоги-скороходы', 'Крылатые сандалии', 'Поступь Пламени'], stats: { speed: 0.35, armor: 2 } },
-  { id: 'greaves', slot: 'boots', cls: null, names: ['Деревянные башмаки', 'Железные поножи', 'Сабатоны Стража', 'Поступь Титана', 'Сабатоны Вулкана'], stats: { armor: 4, maxHp: 20, speed: 0.12 } },
+  { id: 'boots', slot: 'boots', cls: null, names: ['Лапти', 'Кожаные сапоги', 'Сапоги-скороходы', 'Крылатые сандалии', 'Поступь Пламени'], stats: { speed: 0.35, armor: 2, dodge: 0.006 } },
+  { id: 'greaves', slot: 'boots', cls: null, names: ['Деревянные башмаки', 'Железные поножи', 'Сабатоны Стража', 'Поступь Титана', 'Сабатоны Вулкана'], stats: { armor: 4, maxHp: 20, speed: 0.12, dodge: -0.02 } },
   { id: 'furboots', slot: 'boots', cls: null, names: ['Валенки', 'Меховые сапоги', 'Сапоги Снежного Барса', 'Сапоги Северного Короля', 'Сапоги Огненной Гривы'], stats: { maxHp: 18, regen: 0.5, speed: 0.15 } },
-  { id: 'spurs', slot: 'boots', cls: null, names: ['Стоптанные ботфорты', 'Ботфорты со шпорами', 'Ботфорты Дуэлянта', 'Ботфорты Молнии', 'Ботфорты Алой Бури'], stats: { speed: 0.25, attackSpeed: 0.04 } },
+  { id: 'spurs', slot: 'boots', cls: null, names: ['Стоптанные ботфорты', 'Ботфорты со шпорами', 'Ботфорты Дуэлянта', 'Ботфорты Молнии', 'Ботфорты Алой Бури'], stats: { speed: 0.25, attackSpeed: 0.04, dodge: 0.006 } },
   // --- Амулет ---
   { id: 'amulet', slot: 'amulet', cls: null, names: ['Медный амулет', 'Серебряный кулон', 'Амулет Ярости', 'Капля Рассвета', 'Око Древних'], stats: { damage: 7, regen: 0.6 } },
   { id: 'talisman', slot: 'amulet', cls: null, names: ['Клык волка', 'Оберег', 'Талисман Жизни', 'Сердце Феникса', 'Кровь Феникса'], stats: { maxHp: 30, regen: 1.0 } },
@@ -126,7 +133,7 @@ const ALL_TEMPLATES: ItemTemplate[] = [
   { id: 'ring', slot: 'ring', cls: null, names: ['Медное кольцо', 'Серебряное кольцо', 'Кольцо Отваги', 'Кольцо Сияния', 'Кольцо Горящего Сердца'], stats: { damage: 5, crit: 0.03 } },
   { id: 'band', slot: 'ring', cls: null, names: ['Простое колечко', 'Кольцо вампира', 'Перстень Крови', 'Перстень Вечной Ночи', 'Перстень Вечной Крови'], stats: { lifesteal: 0.03, attackSpeed: 0.05 } },
   { id: 'signet', slot: 'ring', cls: null, names: ['Оловянная печатка', 'Печатка рода', 'Печатка Лорда', 'Императорская Печать', 'Печать Огненного Венца'], stats: { maxHp: 18, armor: 3 } },
-  { id: 'serpent', slot: 'ring', cls: null, names: ['Кольцо-ужик', 'Змеиное кольцо', 'Кольцо Гадюки', 'Кольцо Золотого Полоза', 'Кольцо Адской Змеи'], stats: { damage: 5, cdr: 0.03 } },
+  { id: 'serpent', slot: 'ring', cls: null, names: ['Кольцо-ужик', 'Змеиное кольцо', 'Кольцо Гадюки', 'Кольцо Золотого Полоза', 'Кольцо Адской Змеи'], stats: { damage: 5, cdr: 0.03, dodge: 0.005 } },
   // --- Спутники: по одному на класс, только реликвия. Летают и бегают рядом с хозяином — в бою не участвуют ---
   { id: 'hound', slot: 'companion', cls: 'warrior', only: 'relic', priceK: 1.3, names: ['Верный Пёс Стража'], stats: { maxHp: 13, armor: 1.4, regen: 0.4 } },
   { id: 'livingbook', slot: 'companion', cls: 'mage', only: 'relic', priceK: 1.3, names: ['Ожившая Книга Заклинаний'], stats: { damage: 5, cdr: 0.02, crit: 0.015 } },
@@ -136,9 +143,8 @@ const ALL_TEMPLATES: ItemTemplate[] = [
   { id: 'bloodmoon', slot: 'companion', cls: 'werewolf', only: 'relic', priceK: 1.3, names: ['Малая Кровавая Луна'], stats: { damage: 4, attackSpeed: 0.035, lifesteal: 0.02 } },
   { id: 'copperbot', slot: 'companion', cls: 'dwarf', only: 'relic', priceK: 1.3, names: ['Медный Помощник Кузнеца'], stats: { damage: 3.8, armor: 2.4, attackSpeed: 0.03 } },
   { id: 'goldpig', slot: 'companion', cls: 'trader', only: 'relic', priceK: 1.3, names: ['Золотая Свинка-Копилка'], stats: { damage: 3.6, maxHp: 11, regen: 0.35 } },
+  { id: 'roofcat', slot: 'companion', cls: 'umbra', only: 'relic', priceK: 1.3, names: ['Кошка Ночных Крыш'], stats: { damage: 3.6, crit: 0.018, dodge: 0.005 } },
 ];
-/** Вещи тех героев, что есть в игре. */
-export const ITEM_TEMPLATES = ALL_TEMPLATES.filter((t) => !t.cls || HERO_CLASSES.includes(t.cls));
 
 /** Спутник каждого класса. */
 export const COMPANION_OF = Object.fromEntries(ITEM_TEMPLATES.filter((t) => t.slot === 'companion').map((t) => [t.cls, t])) as Record<HeroClass, ItemTemplate>;
@@ -180,6 +186,11 @@ export function makeItem(tpl: ItemTemplate, rarity: Rarity, round: number, rng?:
   for (const [k, base] of Object.entries(tpl.stats) as [keyof Stats, number][]) {
     const jitter = rng ? rng.range(0.9, 1.12) : 1;
     let v: number;
+    // Тяжесть лат мешает уворачиваться одинаково у любой редкости: растут только прибавки
+    if (base < 0) {
+      stats[k] = base;
+      continue;
+    }
     if (PERCENT_STATS.includes(k)) {
       v = base * rd.mult * (1 + 0.04 * (round - 1)) * jitter;
       v = Math.round(v * 100) / 100;
@@ -255,6 +266,7 @@ export function computeStats(cls: HeroClass, equip: Equip, town?: Town): Stats {
   s.lifesteal = Math.min(0.35, s.lifesteal);
   s.attackSpeed = Math.min(3, s.attackSpeed);
   s.speed = Math.min(9, s.speed);
+  s.dodge = Math.max(DODGE_MIN, Math.min(DODGE_MAX, s.dodge));
   return s;
 }
 

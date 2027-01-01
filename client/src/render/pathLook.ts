@@ -15,6 +15,7 @@ import { spectralAhead, wolfFrame } from './spectral';
 import { leafCardTex } from './textures';
 import { pennants, pinwheel } from './traderfx';
 import { G, leafy, part } from './toon';
+import { crescent } from './umbra';
 
 /**
  * Вид пути (с 10-й волны): то, что видно на герое издалека и поверх любого доспеха из лавки. За спиной — большой знак пути, он
@@ -283,9 +284,11 @@ export class PathLook {
   private eyes(color: number) {
     if (this.cls === 'werewolf') return;
     const e = FACE[this.cls].eye;
+    // У ребёнка лицо маленькое: свет глаз — лишь искорка
+    const q = this.cls === 'umbra' ? 0.5 : 1;
     for (const s of [-1, 1]) {
-      const o = this.float(this.rig.head, this.spark(color, 0.24, 0.8), [s * e.x, e.y, 0.43]);
-      this.steps.push(({ t, blaze, flash, g }) => o.scale.setScalar(Math.max(0.001, g(0, 0.3) * (0.22 + Math.sin(t * 5) * 0.02 + blaze * 0.3 + flash * 0.3))));
+      const o = this.float(this.rig.head, this.spark(color, 0.24 * q, 0.8 * (q + 1) * 0.5), [s * e.x, e.y, 0.43]);
+      this.steps.push(({ t, blaze, flash, g }) => o.scale.setScalar(Math.max(0.001, g(0, 0.3) * q * (0.22 + Math.sin(t * 5) * 0.02 + blaze * 0.3 + flash * 0.3))));
     }
   }
 
@@ -1151,6 +1154,160 @@ export class PathLook {
       halo.material.opacity = (0.22 + blaze * 0.35 + flash * 0.5) * k;
     });
     this.motes = { rate: 9, colors: [0xff5a8c, 0xffd23a, 0x3ad0c0, 0x9a7aff], size: 0.14, vy: -0.35, r: 0.85, y: [1.5, 2.6], shape: 'chip', spin: 7 };
+  }
+
+  // -------------------------------------------------------------- тень
+
+  /** Полуночник: за спиной — серебряные часы ночи. Вместо цифр — ножи, стрелки-клинки идут к двенадцати, внизу лежит месяц. */
+  private midnight() {
+    // Герой маленький: часы висят над головой, а не за спиной, иначе с игровой камеры они его закрывают
+    const dial = this.float(this.back, new THREE.Group(), [0, 0.62, -0.02]);
+    dial.scale.setScalar(0.66);
+    const silver = this.lit(0xffffff, 0x4a58a8, 0.5, { metal: 0.8, rough: 0.22, vc: true });
+    const ring = this.mesh(form('mnDial', () => {
+      const l: Daub[] = [[G.torus(0.6, 0.016, TAU, 8, 72), 0xc9d4ff], [G.torus(0.44, 0.008, TAU, 6, 56), 0x8a98d8], [G.torus(0.635, 0.006, TAU, 6, 72), 0x6a78b8]];
+      for (let i = 0; i < 60; i++) {
+        const a = (i / 60) * TAU;
+        if (i % 5) l.push([G.box(0.006, 0.03, 0.01), 0xaebcff, [Math.sin(a) * 0.572, Math.cos(a) * 0.572, 0], [0, 0, -a]]);
+      }
+      return painted(l);
+    }), silver);
+    // Двенадцать ножей остриём наружу; двенадцатый длиннее всех
+    const knife = plate('mnKnife', [[0, 0.2], [0.028, 0.1], [0.02, 0.02], [0.045, 0.012], [0.045, -0.006], [0.012, -0.012], [0.011, -0.08], [-0.011, -0.08], [-0.012, -0.012], [-0.045, -0.006], [-0.045, 0.012], [-0.02, 0.02], [-0.028, 0.1]], 0.02, 0.006);
+    const marks = this.mesh(form('mnMarks', () => pieces(Array.from({ length: 12 }, (_, i): Piece => {
+      const a = (i / 12) * TAU, k = i ? (i % 3 ? 0.85 : 1.15) : 1.6;
+      return [knife, [Math.sin(a) * 0.7, Math.cos(a) * 0.7, 0], [0, 0, -a], k, i / 12];
+    }))), this.stuff('gem', 0x2a3478, 0xaebcff, 0xffffff, { on: [0.15, 0.85], blaze: 1.1 }));
+    const hand = (len: number, w: number) => {
+      const g = new THREE.Group();
+      const m = this.mesh(form(`mnHand${len}`, () => painted([[plate(`mnHandP${len}`, [[0, len], [w, len * 0.72], [w * 0.5, len * 0.3], [w * 0.5, -0.07], [-w * 0.5, -0.07], [-w * 0.5, len * 0.3], [-w, len * 0.72]], 0.016, 0.005), 0xf0f4ff], [G.torus(w * 0.9, 0.007, TAU, 6, 18), 0xe0a72e, [0, len * 0.18, 0]]])), silver);
+      g.add(m);
+      return g;
+    };
+    const [hour, min] = [hand(0.3, 0.042), hand(0.46, 0.03)];
+    hour.position.z = 0.02;
+    min.position.z = 0.036;
+    const pin = this.mesh(form('mnPin', () => painted([[G.sphere(0.035, 14, 10), 0xe0a72e]])), silver);
+    pin.position.z = 0.04;
+    // Месяц под циферблатом
+    const moon = this.mesh(form('mnMoon', () => painted([[crescent(0.17, 0.026, 0.006), 0xf4f0ff]])), silver);
+    moon.position.set(0, -0.22, 0.01);
+    moon.rotation.z = -0.5;
+    const night = this.spark(0x0a0b1c, 1.9, 0.5, false);
+    night.position.z = -0.08;
+    night.renderOrder = -1;
+    const halo = this.spark(0x9fb2ff, 1.9, 0.3);
+    halo.position.z = -0.06;
+    dial.add(night, halo, ring, marks, hour, min, pin, moon);
+    // Вокруг — брошенные когда-то ножи, которые помнят хозяина
+    const fly = form('mnFly', () => pieces([[knife, [0, 0, -0.06], [Q90, 0, 0], 1.25]]));
+    this.circle(fly, this.stuff('gem', 0x2a3478, 0xc4d0ff, 0xffffff, { on: [0, 0.01], blaze: 1 }), 5, { r: 0.92, y: 0.5, speed: 2.1, wob: 0.1, tilt: 0.4, nose: 'move', burst: 0.5 }, this.trail(5, 0.055, 0x0c0e28, 0x6a78d8, 0xe6ecff, { torn: 0.5, add: 0.55, op: 0.85 }));
+    this.cloak(0x07070f, 0x2b2d4c, 0xaebcff);
+    this.eyes(0xc4d0ff);
+    this.steps.push(({ t, blaze, flash, g }) => {
+      const k = g(0, 0.55);
+      ring.scale.setScalar(Math.max(0.001, k));
+      ring.rotation.z = (1 - k) * 3;
+      // Отбивает секунды рывками; умение гонит стрелки к полуночи
+      const s = Math.floor(t) + Math.min(1, (t % 1) * 5);
+      min.rotation.z = -(s / 12) * TAU * (1 - blaze) - blaze * t * 9;
+      hour.rotation.z = -(t / 90) * TAU * (1 - blaze) - blaze * t * 2;
+      for (const o of [hour, min, pin, moon]) o.scale.setScalar(Math.max(0.001, g(0.35, 0.8)));
+      marks.rotation.z = Math.sin(t * 0.4) * 0.03;
+      dial.rotation.y = Math.sin(t * 0.55) * 0.12;
+      halo.material.opacity = (0.24 + Math.sin(t * 1.8) * 0.05 + blaze * 0.45 + flash * 0.5) * k;
+      night.material.opacity = 0.42 * k;
+    });
+    this.motes = { rate: 7, colors: [0xc4d0ff, 0xffffff, 0x6a78d8], size: 0.13, vy: 0.45, r: 0.8, y: [0.2, 1.9], shape: 'star', spin: 2 };
+  }
+
+  /** Кукловод теней: за спиной парит кукольная крестовина, на светящихся нитках под ней пляшут бумажные тени; вокруг летят фигурки театра. */
+  private puppeteer() {
+    const stage = this.float(this.back, new THREE.Group(), [0, 0.66, -0.06]);
+    stage.scale.setScalar(0.8);
+    const wood = this.lit(0xffffff, 0x5a2a08, 0.55, { rough: 0.5, vc: true });
+    const bar = this.mesh(form('ppBar', () => {
+      const l: Daub[] = [[tube('ppB1', [[-0.56, 0, 0], [-0.3, 0.035, 0], [0, 0.05, 0], [0.3, 0.035, 0], [0.56, 0, 0]], 0.03, 0.03, 8, 24), 0x8a4a1c], [tube('ppB2', [[0, 0.06, -0.2], [0, 0.085, 0], [0, 0.06, 0.2]], 0.026, 0.026, 8, 14), 0x8a4a1c]];
+      for (const s of [-1, 1]) {
+        l.push([G.sphere(0.045, 12, 9), 0xe0a72e, [s * 0.57, -0.002, 0]], [G.torus(0.034, 0.012, TAU, 6, 16), 0xe0a72e, [s * 0.3, 0.034, 0], [0, Q90, 0]], [G.sphere(0.036, 12, 9), 0xe0a72e, [0, 0.055, s * 0.21]]);
+      }
+      l.push([G.torus(0.052, 0.014, TAU, 6, 18), 0xe0a72e, [0, 0.15, 0]], [G.ico(0.05, 1), 0xffc860, [0, 0.085, 0]]);
+      return painted(l);
+    }), wood);
+    stage.add(bar);
+    // Фонарь театра: тёплый круг, на котором видны тени
+    const glow = this.spark(0xff9a30, 1.75, 0.36);
+    glow.position.set(0, -0.3, -0.06);
+    const dark = this.stuff('rock', 0x0a070c, 0x2a1a22, 0xffa23c, { on: [0.2, 0.7], blaze: 0.9 });
+    const silk = this.own(new THREE.MeshBasicMaterial({ color: 0xffc870, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const cat = plate('ppCat', [[-0.2, 0.02], [-0.16, 0.1], [-0.06, 0.1], [0.06, 0.12], [0.1, 0.18], [0.09, 0.26], [0.13, 0.22], [0.17, 0.22], [0.21, 0.26], [0.21, 0.16], [0.17, 0.1], [0.15, 0.0], [0.16, -0.12], [0.11, -0.12], [0.09, -0.02], [-0.06, -0.02], [-0.08, -0.12], [-0.14, -0.12], [-0.14, 0.0], [-0.22, 0.1], [-0.27, 0.22], [-0.3, 0.2], [-0.27, 0.08]], 0.016, 0.004);
+    const kid = plate('ppKid', [[0, 0.28], [0.08, 0.34], [0.085, 0.2], [0.05, 0.12], [0.18, 0.15], [0.19, 0.1], [0.07, 0.03], [0.14, -0.15], [0.05, -0.12], [0.0, -0.17], [-0.05, -0.12], [-0.14, -0.15], [-0.07, 0.03], [-0.19, 0.1], [-0.18, 0.15], [-0.05, 0.12], [-0.085, 0.2], [-0.08, 0.34]], 0.016, 0.004);
+    const rim = this.own(new THREE.MeshBasicMaterial({ color: 0xffa23c, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+    const dolls = ([[-0.42, cat, 1, 0.38], [0.42, kid, 0.9, 0.35]] as const).map(([x, geo, k, drop], i) => {
+      const d = new THREE.Group();
+      const m = this.mesh(form(`ppDoll${i}`, () => pieces([[geo, [0, 0, 0], [0, 0, 0], k * 1.2]])), dark);
+      // Свет фонаря обводит тёмную бумагу
+      const edge = this.mesh(form(`ppDollE${i}`, () => pieces([[geo, [0, 0, 0], [0, 0, 0], [k * 1.38, k * 1.34, 0.4]]])), rim);
+      edge.position.set(0, -0.012, 0);
+      d.add(m, edge);
+      const lines = [-1, 1].map((s) => {
+        const o = this.mesh(G.cyl(0.004, 0.004, 1, 5), silk);
+        stage.add(o);
+        return { o, s };
+      });
+      stage.add(d);
+      return { d, lines, x, drop };
+    });
+    // Звёзды, рыбки и мотыльки из тёмной бумаги
+    const bits = form('ppBits', () => pieces([[plate('ppStar', Array.from({ length: 10 }, (_, i): Pt => { const a = (i / 10) * TAU, q = i % 2 ? 0.035 : 0.09; return [Math.sin(a) * q, Math.cos(a) * q]; }), 0.014, 0.004)]]));
+    this.circle(bits, this.stuff('light', 0x5a1c04, 0xffa23c, 0xfff0c4, { on: [0, 0.01], blaze: 1 }), 6, { r: 0.95, y: 0.56, speed: 1.35, wob: 0.14, tilt: 0.36, nose: 'tumble', burst: 0.45 }, this.trail(6, 0.04, 0x3a1204, 0xff8a1c, 0xffe3a0, { torn: 0.35, add: 0.7, op: 0.85 }));
+    this.cloak(0x0a060a, 0x2e1c1c, 0xffa23c);
+    this.eyes(0xffb84a);
+    stage.add(glow);
+    this.steps.push(({ t, blaze, flash, run, g }) => {
+      const k = g(0, 0.5), out = g(0.3, 0.8);
+      bar.scale.setScalar(Math.max(0.001, k));
+      const roll = Math.sin(t * 1.3) * 0.13 + blaze * Math.sin(t * 11) * 0.16;
+      const nod = Math.sin(t * 0.9) * 0.1;
+      bar.rotation.set(nod, Math.sin(t * 0.5) * 0.14, roll + (1 - k) * 2);
+      dolls.forEach(({ d, lines, x, drop }, i) => {
+        // Кукла подпрыгивает, когда дёргают свою сторону
+        const up = Math.sin(t * 1.3 + (i ? 0 : Math.PI)) * 0.05 + Math.max(0, Math.sin(t * 2.6 + i * 2)) * 0.05 + blaze * Math.abs(Math.sin(t * 9 + i)) * 0.12;
+        d.position.set(x + Math.sin(t * 1.7 + i) * 0.03 - run * 0.03, -drop * out + up, 0.03 - run * 0.1);
+        d.rotation.set(0, Math.sin(t * 1.1 + i * 2) * 0.5, Math.sin(t * 2.1 + i * 1.4) * 0.17);
+        d.scale.setScalar(Math.max(0.001, out));
+        for (const { o, s } of lines) {
+          V.set(x + s * 0.09, x * Math.sin(roll) + 0.02, 0);
+          V2.set(d.position.x + s * 0.1, d.position.y + 0.14, d.position.z);
+          D.copy(V2).sub(V);
+          const len = D.length();
+          o.position.copy(V).addScaledVector(D, 0.5);
+          o.quaternion.setFromUnitVectors(UP, D.normalize());
+          o.scale.set(1, Math.max(0.001, len * k), 1);
+        }
+      });
+      rim.opacity = (0.75 + 0.2 * Math.sin(t * 3.1)) * out;
+      silk.opacity = (0.6 + 0.2 * Math.sin(t * 4) + blaze * 0.4) * out;
+      glow.material.opacity = (0.3 + Math.sin(t * 3.1) * 0.05 + Math.sin(t * 7.7) * 0.025 + blaze * 0.4 + flash * 0.5) * k;
+    });
+    this.motes = { rate: 7, colors: [0xffa23c, 0xffe3a0, 0xff7a1c], size: 0.12, vy: 0.6, r: 0.8, y: [0.2, 1.8], shape: 'spark' };
+  }
+
+  /** Дым тени за спиной: три ленты вьются восьмёркой от плеч к поясу и отстают от героя. */
+  private cloak(deep: number, mid: number, hot: number) {
+    const n = 3;
+    const { heads } = this.trail(n, 0.13, deep, mid, hot, { torn: 0.9, add: 0.2, op: 0.9, on: [0.1, 0.6] });
+    this.steps.push(({ t, blaze }) => {
+      const ry = this.rig.root.rotation.y;
+      const [s, c] = [Math.sin(ry), Math.cos(ry)];
+      for (let i = 0; i < n; i++) {
+        const a = t * (2.3 + blaze * 2.4) + (i / n) * TAU;
+        const w = 1 + blaze * 0.5;
+        const x = Math.cos(a) * 0.44 * w;
+        const back = -0.3 - Math.sin(a) * 0.1 * w;
+        heads[i].set(this.c.x + c * x + s * back, this.c.y + this.headY * (0.6 + 0.24 * Math.sin(a * 2 + i) * w), this.c.z - s * x + c * back);
+      }
+    });
   }
 
   // -------------------------------------------------------------- кадр

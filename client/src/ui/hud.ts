@@ -144,8 +144,26 @@ export class Hud {
     e.textContent = text;
     e.style.opacity = '1';
     this.flBox.appendChild(e);
+    // Место найдёт ближайший кадр; до него — за краем, а не в углу экрана
+    e.style.transform = 'translate(-999px, 0)';
     this.floaters.push({ el: e, x, y, z, t: 0, dur, vx: (Math.random() - 0.5) * 30 });
   }
+
+  /** Увернулся: маленькое слово сбоку от героя. Под числами урона и не чаще двух раз в секунду на героя — чтобы ничего не закрывать. */
+  dodge(id: string, text: string, x: number, z: number, mine: boolean) {
+    const now = performance.now();
+    if (now - (this.dodgeAt.get(id) ?? -1e9) < 450) return;
+    this.dodgeAt.set(id, now);
+    const n = this.floaters.length;
+    this.float(text, mine ? 'dodge' : 'dodge far', x, 1.5, z, 0.65);
+    const f = this.floaters[n];
+    if (!f) return;
+    this.dodgeSide = -this.dodgeSide;
+    f.vx = this.dodgeSide * 46;
+    this.flBox.prepend(f.el);
+  }
+  private dodgeAt = new Map<string, number>();
+  private dodgeSide = 1;
 
   /** Связка двух героев: маленькая строка «значок + название» над местом удара. */
   combo(k: ComboId, x: number, z: number) {

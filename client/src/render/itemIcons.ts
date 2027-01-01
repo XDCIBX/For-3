@@ -75,6 +75,20 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
       g.rotation.z = -0.55;
     }
     else if (tpl === 'tome' || tpl === 'claws' || tpl === 'knuckles' || tpl === 'gauntlets' || tpl === 'chakrams' || tpl === 'drum' || tpl === 'astrolabe') w.rotation.set(0.2, 0.5, 0);
+    else if (TEMPLATE_BY_ID[tpl].cls === 'umbra') {
+      // Оружие Тени парное: два клинка накрест
+      const w2 = buildWeapon(tpl, rarity, built);
+      const k = tpl === 'knitpins' ? 2 : 1;
+      for (const [o, s] of [[w, -1], [w2, 1]] as const) {
+        const tilt = new THREE.Group();
+        o.rotation.y = s * 0.5;
+        tilt.add(o);
+        tilt.scale.set(k, 1, k);
+        tilt.rotation.z = s * 0.62;
+        tilt.position.set(-s * 0.1, 0, s * 0.05);
+        g.add(tilt);
+      }
+    }
     else w.rotation.set(0, 0.55, -Math.PI / 4);
     // Воину с оружием достаётся и щит — он виден за клинком
     const sh = new THREE.Group();
@@ -283,10 +297,10 @@ function* portrait(path: PathId, cls: HeroClass, eq: Equip | null): Job {
   scene.add(h.root);
   h.root.updateMatrixWorld(true);
   const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.05, 60);
-  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : cls === 'trader' ? 1.25 : 1.22;
+  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : cls === 'trader' ? 1.25 : cls === 'umbra' ? 1.0 : 1.22;
   // Дыра, туча и дух волка висят над головой: им нужен запас сверху
   const over = path === 'voidlord' || path === 'tempest' ? 0.14 : path === 'wildcaller' ? 0.08 : 0;
-  cam.position.set(0, tall * 0.95 + over, 5.1 * (cls === 'dwarf' ? 0.94 : 1) + over * 2.6);
+  cam.position.set(0, tall * 0.95 + over, 5.1 * (cls === 'dwarf' ? 0.94 : cls === 'umbra' ? 0.9 : 1) + over * 2.6);
   cam.lookAt(0, tall + over, 0);
   yield* compiled(cam);
   // Холст, отрисовка, чтение картинки и уборка — каждое в своём кадре: вместе это заметная заминка

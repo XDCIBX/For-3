@@ -1092,6 +1092,15 @@ export class Effects {
   }
 
   /** Исчезновение помощника. */
+  /** Двойник Тени: чернила вытекают из-под ног хозяина и встают фигуркой. */
+  doubleUp(x: number, z: number) {
+    this.vortex(x, z, 1.5, 'ink', 0.7, { spin: 7, op: 0.9 });
+    this.ring(x, z, 1.5, 'lantern', 0.4, 0.1, 0.3, 0.8);
+    this.blast(x, 0.5, z, 0.7, 'ink', { n: 4, dur: 0.45, smoke: null, rise: 1.1 });
+    this.light(x, 1, z, 0xffa040, 7, 4, 0.3);
+    this.fx.burst(x, 0.3, z, { n: 9, speed: 2, up: 3, life: 0.5, size: 0.15, colors: [0xffb86b, 0xffe0a0, 0x6a78c8], gravity: 3, shape: 'spark' });
+  }
+
   unsummon(x: number, z: number) {
     this.blast(x, 0.7, z, 0.7, 'spirit', { n: 3, dur: 0.5, smoke: null });
     this.star(x, 0.8, z, 0xc8ffff, 1.6, 0.25);
@@ -1124,7 +1133,7 @@ export class Effects {
     const r = Math.random;
     if (st.includes('d')) {
       if (r() < dt * 40) this.dust(x, z, 2);
-      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : cls === 'trader' ? 0xffd040 : 0xffe8b0;
+      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : cls === 'trader' ? 0xffd040 : cls === 'umbra' ? 0xaebcff : 0xffe8b0;
       if (r() < dt * 50) this.fx.glow({ x: x + (r() - 0.5) * 0.8, y: 0.3 + r() * 1.4, z: z + (r() - 0.5) * 0.8, vy: 0.5, life: 0.4, size: 0.14, color: col, drag: 2 });
     }
     if (st.includes('m') && r() < dt * 26) {
@@ -1303,6 +1312,9 @@ export class Effects {
       this.fx.burst(fx, 1.3, fz, { n: 8, speed: 2.5, up: 2, life: 0.4, size: 0.14, colors: [0xffd060, 0xff8a30], gravity: 7, shape: 'spark' });
     } else if (cls === 'werewolf' && s === 1) {
       this.star(x, 1.0, z, 0xffd0a0, 1.8, 0.15);
+    } else if (cls === 'umbra' && s === 2) {
+      // Перед хлопком дым стягивается к ладоням
+      this.swirl(x, z, { r: 1.4, h: 1.2, dur: 0.25, rate: 70, colors: [0x2b2d4c, 0x12121f, 0xaebcff], size: 0.2, spin: 9, inward: true });
     } else if (cls === 'trader' && s === 3) {
       // Гиря: знак весов под ногами, луч вверх — оттуда она и прилетит
       this.sigil('trader', x, z, 1.9, 0xd89010, 0.9, { spin: 1.6, op: 0.85 });
@@ -1965,6 +1977,11 @@ export class ZoneView {
       }
     }
   }
+  /** Убрать насовсем: пачки ножей и тела из тени держат свою видеопамять. */
+  dispose() {
+    this.power?.dispose?.();
+  }
+
   /** Зона закончилась. true — ещё тает, не убирать. */
   leave(dt: number, fx: Particles): boolean {
     if (!this.power?.fade) return false;

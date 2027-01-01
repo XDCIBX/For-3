@@ -428,7 +428,7 @@ function faceMat(map: TexImageSource, relief: TexImageSource, meta: Meta): () =>
           hairId = 0.5;
           if ( isEye ) diffuseColor.rgb = eyeColor( vColor, vMapUv.x, vMapUv.y );
           else if ( ! isHair ) diffuseColor.rgb *= skinC.rgb * vColor;
-          else diffuseColor.rgb *= vColor;`,
+          else diffuseColor.rgb *= max( vColor, vec3( 0.0 ) );`,
         )
         .replace('#include <color_fragment>', '')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = isEye ? eyeRough : isHair ? 0.8 : mix( 1.0, 0.72 - 0.42 * skinN.z, openK );')

@@ -12,6 +12,7 @@ import { braidTex, brocadeTex, chainTex, clothTex, engraveTex, furTex, hairTex, 
 import { both, fbm3, horn, sculpt, type Clay } from './sculpt';
 import { G, RARITY_HEX, part, toon } from './toon';
 import { coin } from './trader';
+import { bell, crescent } from './umbra';
 
 /**
  * Головные уборы и причёски. Форму задаёт вид вещи (шлем, капюшон, топфхельм, рогатый шлем, череп зверя, венец),
@@ -429,6 +430,22 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
         for (const s of [-1, 1]) specs.push({ pts: [[s * 0.03, yy, z], [s * 0.09, yy + Math.cos(th) * 0.09, z - Math.sin(th) * 0.09 - 0.06], [s * 0.12, yy + Math.cos(th) * 0.05 - 0.04, z - Math.sin(th) * 0.12 - 0.2]], facing: [s * 0.5, 1, -0.2], w: 0.06, thick: 0.8 });
       }
       A(part(lockBundle(`crestmane|${y}`, specs), rank >= 3 ? 0xe8e0d0 : 0x5a5e64, { outline: false, map: furTex() }));
+      break;
+    }
+    case 'umbra': {
+      // Лежащий на боку месяц над макушкой, под рогом — бубенец без язычка; за затылком — горчичная лента с узлом
+      const R = (0.15 + rank * 0.014) * k;
+      A(part(lathe(`crestu|${y}`, [[0.1, y - 0.06], [0.062, y - 0.012], [0.04, y + 0.02], [0.022, y + 0.055 * k], [0.016, y + 0.09 * k]], 14), steel, { outline: false, ...M }));
+      const moon = part(crescent(+R.toFixed(3), 0.03, 0.01), trim, { pos: [0, y + 0.085 * k + R * 0.98, 0], rot: [0, 0, Math.PI / 2], outline: false, ...GT });
+      A(moon);
+      if (rank >= 2) A(part(crescent(+(R * 0.72).toFixed(3), 0.034, 0.004), rank >= 4 ? 0xff5a2a : 0x6f78b8, { pos: [0, y + 0.085 * k + R * 0.94, 0], rot: [0, 0, Math.PI / 2], outline: false, metal: 0.5, rough: 0.3 }));
+      const bl = bell(0.034 * k, rank >= 1 ? trim : 0x9aa0a8);
+      bl.position.set(0, y + 0.085 * k + R * 0.98, 0);
+      A(bl);
+      A(part(tube(`crestub|${R.toFixed(3)}`, [[-R * 0.5, y + 0.085 * k + R * 1.72, 0], [0, y + 0.085 * k + R * 1.5, 0], [0, y + 0.085 * k + R * 1.16, 0]], 0.005, 0.005, 5, 10), 0xe0a72e, { outline: false, rough: 0.9 }));
+      // Лента вокруг основания и два конца назад
+      A(part(G.torus(0.07, 0.013, Math.PI * 2, 6, 18), 0xe0a72e, { pos: [0, y - 0.012, 0], rot: [Math.PI / 2, 0, 0], outline: false, map: clothTex(), rough: 0.9 }));
+      for (const s of [-1, 1]) A(part(sheet(`crestur${s}|${y}|${k}`, 16, 3, (u, v) => [s * (0.02 + 0.1 * u) + (v - 0.5) * 0.055, y - 0.012 - 0.06 * Math.sin(u * 2.4) - 0.2 * u * u, -0.07 - 0.42 * u * k + 0.02 * Math.sin(u * 7 + s)], [1, 3]), s > 0 ? 0xe0a72e : 0xb5761f, { outline: false, side: THREE.DoubleSide, map: clothTex(), rough: 0.9 }));
       break;
     }
     case 'trader': {

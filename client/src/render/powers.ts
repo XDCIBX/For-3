@@ -14,6 +14,7 @@ import { edgeTex } from './sigils';
 import { GROVE_REACH, groveTree } from './grove';
 import { GhostWolf, buildPhoenix } from './spectral';
 import { traderProj, traderZone } from './traderfx';
+import { umbraProj, umbraZone } from './umbrafx';
 
 /**
  * Снаряды и зоны умений путей, карточек усилений и боссов. Разовые вспышки (удары, взрывы) — в powerfx.ts.
@@ -33,9 +34,10 @@ export interface PowerZone {
   fade?: number;
   /** life — 1, пока зона идёт; после конца падает до 0. */
   update(dt: number, t: number, z: ZoneSnap, fx: Particles, life: number): void;
+  dispose?(): void;
 }
 
-export const POWER_ZONES = new Set<ZoneKind>(['judge', 'holy', 'blizzard', 'storm', 'rift', 'beam', 'grove', 'moon', 'volcano', 'lavaball', 'rocketfall', 'trap', 'minimeteor', 'lava', 'duskfire', 'firepath', 'webfall', 'web', 'grave', 'bones', 'lane', 'leapfall', 'rime', 'weight', 'weightlet', 'fair']);
+export const POWER_ZONES = new Set<ZoneKind>(['judge', 'holy', 'blizzard', 'storm', 'rift', 'beam', 'grove', 'moon', 'volcano', 'lavaball', 'rocketfall', 'trap', 'minimeteor', 'lava', 'duskfire', 'firepath', 'webfall', 'web', 'grave', 'bones', 'lane', 'leapfall', 'rime', 'weight', 'weightlet', 'fair', 'smoke', 'gift', 'threads', 'midnight', 'nightcat']);
 
 /** Граница области: тонкая и неяркая — взгляд должен цепляться за само умение. */
 const border = (color: number, r: number) => layer(edgeTex(), color, r, 0.08, false, 0);
@@ -111,7 +113,7 @@ export function rocketModel(k = 1): THREE.Group {
 
 // ------------------------------------------------------------------ снаряды
 
-export const POWER_PROJ = new Set<ProjKind>(['steel', 'dark', 'phoenix', 'dawnarrow', 'hunt', 'rocket', 'blastarrow', 'firelet', 'gbolt', 'skull', 'crescent', 'coin', 'barrel', 'goldwave']);
+export const POWER_PROJ = new Set<ProjKind>(['steel', 'dark', 'phoenix', 'dawnarrow', 'hunt', 'rocket', 'blastarrow', 'firelet', 'gbolt', 'skull', 'crescent', 'coin', 'barrel', 'goldwave', 'knife']);
 
 export interface PowerProj {
   y?: number;
@@ -157,6 +159,8 @@ export function buildPowerProj(kind: ProjKind, o: THREE.Group): PowerProj {
     case 'barrel':
     case 'goldwave':
       return traderProj(kind, o);
+    case 'knife':
+      return umbraProj(o);
     case 'steel':
     case 'dark':
     case 'crescent': {
@@ -477,6 +481,12 @@ export function buildPowerZone(z0: ZoneSnap, o: THREE.Group): PowerZone {
     case 'weightlet':
     case 'fair':
       return traderZone(z0, o);
+    case 'smoke':
+    case 'gift':
+    case 'threads':
+    case 'midnight':
+    case 'nightcat':
+      return umbraZone(z0, o);
     case 'judge': {
       const a = layer(sigilTex(), 0xffb820, r0, 0.08, false, 0);
       const b = layer(softTex(), 0xffe08a, r0 * 1.2, 0.06, true, 0);

@@ -10,6 +10,7 @@ const S: Build[] = [['totemstaff', 'circlet', 'robe', 'greaves', 'talisman', 'se
 const B: Build[] = [['claws', 'skullhelm', 'harness', 'spurs', 'amulet', 'band'], ['boneclubs', 'helm', 'scale', 'greaves', 'talisman', 'ring']];
 const D: Build[] = [['blunderbuss', 'hornhelm', 'harness', 'greaves', 'amulet', 'ring'], ['handcannon', 'helm', 'plate', 'boots', 'talisman', 'signet']];
 const T: Build[] = [['steelyard', 'hornhelm', 'harness', 'greaves', 'amulet', 'band'], ['purse', 'helm', 'plate', 'boots', 'talisman', 'ring']];
+const U: Build[] = [['dirks', 'hood', 'leather', 'boots', 'amulet', 'ring'], ['kukris', 'circlet', 'harness', 'spurs', 'talisman', 'band']];
 
 export const BUILDS: Record<Spec, Build[]> = {
   warrior: W, paladin: W, berserker: W,
@@ -20,4 +21,5 @@ export const BUILDS: Record<Spec, Build[]> = {
   werewolf: B, alpha: B, bloodfang: B,
   dwarf: D, gunner: D, mountain: D,
   trader: T, magnate: T, fairmaster: T,
+  umbra: U, midnight: U, puppeteer: U,
 };
