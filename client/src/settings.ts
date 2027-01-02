@@ -40,7 +40,9 @@ export function loadSettings(): Settings {
   // ПК (в том числе десктопная сборка для Steam) — ультра; слабый телефон — низкая
   const cores = navigator.hardwareConcurrency ?? 8;
   const touch = window.matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
-  const quality: Settings['quality'] = window.location.protocol === 'app:' || (!touch && cores >= 4) ? 'ultra' : touch && cores <= 4 ? 'low' : 'high';
+  // Айфоны и айпады называют 4 ядра, сколько бы их ни было: судим по экрану — с 812 точек (с 2017 года) они сильные
+  const apple = touch && /iPhone|iPad|Macintosh/i.test(navigator.userAgent) && Math.max(screen.width, screen.height) >= 812;
+  const quality: Settings['quality'] = window.location.protocol === 'app:' || (!touch && cores >= 4) ? 'ultra' : touch && cores <= 4 && !apple ? 'low' : 'high';
   const lang = systemLang();
   const def: Settings = { name: tIn(lang, 'defaultName'), server: defaultServer(), sound: 1, music: 1, quality, haptics: true, eco: false, lang };
   try {

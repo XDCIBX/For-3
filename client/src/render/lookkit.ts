@@ -64,7 +64,8 @@ const VOL_HEAD = /* glsl */ `
     h = sqrt(h);
     return vec2(max(0.0, -b - h), -b + h);
   }
-  float grain() { return fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); }`;
+  // Ровный узор вместо случайного шума: сглаживается соседними точками, зерна не видно
+  float grain() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }`;
 const VOL_TAIL = /* glsl */ `
     if (al * uOp < 0.004) discard;
     gl_FragColor = vec4(col / max(al, 0.001), 1.0);

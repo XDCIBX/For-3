@@ -220,13 +220,15 @@ export const TIME = { value: 0 };
 export const FOCUS = { value: new THREE.Vector3(0, 1, 0) };
 export const FADE_R = { value: 0 };
 
+/** see — непрозрачность: крона на линии взгляда тает плавно. */
 const FADE_GLSL = /* glsl */ `
+  float see = 1.0;
   if (fadeR > 0.0) {
     vec3 toP = focus - cameraPosition;
     vec3 toF = vWPos - cameraPosition;
     float t = clamp(dot(toF, toP) / dot(toP, toP), 0.0, 1.0);
     float d = length(vWPos - (cameraPosition + toP * t));
-    if (t < 0.96 && d < fadeR && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;
+    see = mix(0.4, 1.0, max(smoothstep(0.78, 1.16, d / fadeR), smoothstep(0.88, 0.97, t)));
   }`;
 
 /** Контур по нормалям в пространстве камеры — одинаковая толщина при любом масштабе. Поддерживает инстансинг и ветер. */
@@ -264,6 +266,7 @@ function makeOutlineMaterial(thickness: number, sway = 0, fade = false) {
       void main() {
         #ifdef FADE
         ${FADE_GLSL}
+        if (see < 0.9) discard;
         #endif
         gl_FragColor = vec4(color, 1.0);
       }`,
@@ -289,7 +292,8 @@ export function swayToon(color: THREE.ColorRepresentation, amount: number, opts:
   m.userData.noAO = true;
   // Листва и трава: нормаль общая у обеих сторон листа (иначе изнанка чернеет), край — сглаженный, вдали не редеет
   const leafy = opts.side === THREE.DoubleSide, cut = !!opts.alphaTest && !!opts.map;
-  if (cut) m.alphaToCoverage = true;
+  // Просвет — той же долей сглаживания: гладкий, без сортировки и без клетки из выброшенных точек (она на экране телефона читалась зерном)
+  if (cut || fade) m.alphaToCoverage = true;
   if (opts.map && !opts.normalMap) {
     m.normalMap = normalFor(opts.map);
     m.normalScale.set(0.5, 0.5);
@@ -340,7 +344,7 @@ export function swayToon(color: THREE.ColorRepresentation, amount: number, opts:
     if (fade) {
       sh.fragmentShader =
         'uniform vec3 focus;\nuniform float fadeR;\nvarying vec3 vWPos;\n' +
-        sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${FADE_GLSL}`);
+        sh.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${FADE_GLSL}\n  diffuseColor.a *= see;`);
     }
   };
   m.customProgramCacheKey = () => `sway${amount}|${fade}|${leafy}|${cut}`;

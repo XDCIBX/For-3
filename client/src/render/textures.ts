@@ -160,16 +160,16 @@ function blotches(g: CanvasRenderingContext2D, s: number, r: Rng, n: number, lo:
 // ------------------------------------------------------------------ поверхности
 
 export function grassTex() {
-  // Контрастная трава: тёмные просветы земли между травинками и светлые кончики — земля не «мылится» вдали
+  // Мягкая трава: травинки читаются по светлым кончикам, просветы между ними лишь чуть темнее. Тёмные крапинки на чётком экране телефона — зерно
   return make('grass', 512, (g, s, r) => {
     g.fillStyle = grey(0.8);
     g.fillRect(0, 0, s, s);
     blotches(g, s, r, 46, 0.6, 1.0, [0.04, 0.16]);
     // просветы земли
     for (let i = 0; i < 900; i++) {
-      g.fillStyle = grey(r.range(0.38, 0.55), r.range(0.35, 0.6));
+      g.fillStyle = grey(r.range(0.56, 0.68), r.range(0.3, 0.5));
       g.beginPath();
-      g.arc(r.range(0, s), r.range(0, s), r.range(0.8, 2.2), 0, Math.PI * 2);
+      g.arc(r.range(0, s), r.range(0, s), r.range(1.2, 2.8), 0, Math.PI * 2);
       g.fill();
     }
     // травинки (с переносом через край — текстура бесшовна)
@@ -180,15 +180,15 @@ export function grassTex() {
       const len = r.range(5, 15);
       const a = -Math.PI / 2 + r.range(-0.55, 0.55);
       const bend = r.range(-2.5, 2.5);
-      const v = r.range(0.5, 1.0);
-      g.lineWidth = r.range(1.1, 2.6);
+      const v = r.range(0.66, 0.98);
+      g.lineWidth = r.range(1.3, 2.8);
       for (const dx of x < 16 ? [0, s] : x > s - 16 ? [0, -s] : [0])
         for (const dy of y < 16 ? [0, s] : y > s - 16 ? [0, -s] : [0]) {
           const x0 = x + dx;
           const y0 = y + dy;
           const grd = g.createLinearGradient(x0, y0, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
-          grd.addColorStop(0, grey(v * 0.72, 0.9));
-          grd.addColorStop(1, grey(Math.min(1, v + 0.12), 0.9));
+          grd.addColorStop(0, grey(v * 0.84, 0.8));
+          grd.addColorStop(1, grey(Math.min(1, v + 0.1), 0.9));
           g.strokeStyle = grd;
           g.beginPath();
           g.moveTo(x0, y0);

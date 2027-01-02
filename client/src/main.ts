@@ -198,7 +198,7 @@ class App {
       (window as unknown as { __THREE: typeof THREE }).__THREE = THREE;
       // ?shots=1 — съёмка: постоянное разрешение, без служебных значков
       if (new URLSearchParams(location.search).has('shots')) {
-        this.engine.lockRes = true;
+        this.engine.res.lock = true;
         document.body.classList.add('shots');
       }
     }
@@ -1500,7 +1500,7 @@ class App {
     requestAnimationFrame((tt) => this.loop(tt));
     try {
       const calm = this.screen !== 'game' || ['perk', 'tavern', 'town', 'siege_prep', 'siege_shop', 'gameover'].includes(this.st.phase);
-      if (!this.engine.due(t, calm || this.settings.eco)) return;
+      if (!this.engine.res.due(t, calm || this.settings.eco)) return;
       this.frame(t);
     } catch (e) {
       reportOnce('кадр', e);
@@ -1509,7 +1509,7 @@ class App {
 
   private frame(t: number) {
     // При съёмке на медленном рендере кадр длинный — эффекты должны успевать за симуляцией
-    const realDt = Math.min(this.engine.lockRes ? 0.5 : 0.05, (t - this.last) / 1000);
+    const realDt = Math.min(this.engine.res.lock ? 0.5 : 0.05, (t - this.last) / 1000);
     const sinceLast = Math.min(1, (t - this.last) / 1000);
     this.last = t;
     // На паузе замирает всё: анимации, эффекты, предсказание движения, перезарядки
@@ -1547,7 +1547,7 @@ class App {
     // На паузе картинка не меняется: последний кадр остаётся на экране, перерисовываем изредка — на случай покупок,
     // смены настроек и размера окна. Экран и так держит кадр, а видеокарта отдыхает.
     this.still = paused && this.screen === 'game' ? this.still + realDt : 0;
-    if (this.still > 0.3 && !this.engine.stale && !this.engine.lockRes) {
+    if (this.still > 0.3 && !this.engine.stale && !this.engine.res.lock) {
       if (t - this.drawn < 400) return;
     }
     this.drawn = t;

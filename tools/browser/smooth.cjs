@@ -25,7 +25,7 @@ const { chromium } = require('playwright');
   await p.waitForFunction((w) => window.__app.st.phase === w, want);
   await p.evaluate(() => {
     const A = window.__app, E = A.engine;
-    E.renderer.render = () => {}; E.composer && (E.composer.render = () => {}); E.lockRes = true;
+    E.renderer.render = () => {}; E.composer && (E.composer.render = () => {}); E.res.lock = true;
     window.__rec = [];
     const f = E.frame.bind(E);
     E.frame = (dt, t) => {

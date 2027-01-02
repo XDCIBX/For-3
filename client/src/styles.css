@@ -472,6 +472,14 @@ input.field:focus {
   font-weight: 800;
   font-size: 17px;
 }
+/* Имя и подпись — по строке: длинные обрезаются, а не вылезают из рамки */
+.slot .nm,
+.slot .sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slot .tag { flex: none; }
 .slot .sub {
   font-size: 12px;
   color: var(--muted);
@@ -1662,7 +1670,7 @@ input.field:focus {
   }
 }
 
-/* Компактный режим для низких экранов телефонов */
+/* Компактный режим для низких экранов телефонов. Самые большие телефоны — 440 точек в высоту: кнопкам боя там места хватает, а окнам — нет */
 @media (max-height: 430px) {
   .sk { width: 62px; height: 62px; }
   .sk.main { width: 94px; height: 94px; }
@@ -1673,6 +1681,8 @@ input.field:focus {
   .portrait { width: 46px; height: 46px; }
   .minimap { width: 84px; height: 84px; }
   .mate { min-width: 140px; }
+}
+@media (max-height: 460px) {
   .items { gap: 6px; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
   .item .ii { width: 58px; height: 58px; }
   .item .rar { top: 52px; font-size: 8px; }
@@ -1680,7 +1690,6 @@ input.field:focus {
   .item .st { font-size: 10px; }
   .shop-title { font-size: 18px; }
   .logo { width: min(240px, 50vh, 82vw); margin-top: 2px; }
-  .cls-info .desc { display: none; }
   .code { font-size: 24px; letter-spacing: 4px; }
   .code-box { padding: 6px 12px; }
   .slot { height: 44px; padding: 0 8px; gap: 6px; }
@@ -1688,7 +1697,7 @@ input.field:focus {
   .slot.bot-pick { gap: 3px; padding: 0 4px; }
   .slot .bp { min-width: 22px; padding: 2px; border-radius: 7px; }
   .slot .avatar { width: 30px; height: 30px; border-radius: 9px; padding: 2px; }
-  .slot .nm { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .nm { font-size: 14px; }
   .slot .sub { font-size: 11px; }
   .slot .btn.small { padding: 3px 8px; }
   .slots { gap: 5px; }
@@ -1704,9 +1713,12 @@ input.field:focus {
   .cls-card .owner { display: none; }
   .cls-info { padding: 6px 10px; }
   .cls-info h3 { font-size: 16px; }
-  .skill-row .d { display: none; }
-  .skill-row .si { width: 30px; height: 30px; }
-  .skill-row b { font-size: 12px; }
+  .cls-info .desc { font-size: 12px; line-height: 1.25; margin-bottom: 6px; }
+  /* Умения — одним столбцом во всю ширину: в двух столбцах описание рвалось по слову на строку */
+  .skill-list { grid-template-columns: 1fr; }
+  .skill-row { font-size: 11.5px; }
+  .skill-row .si { width: 32px; height: 32px; }
+  .skill-row b { font-size: 12.5px; }
   .passive { margin-top: 5px; padding: 4px 6px; font-size: 11px; }
   .menu-box { gap: 6px; }
   .menu-box .panel { padding: 9px !important; gap: 7px !important; }
@@ -1737,7 +1749,7 @@ input.field:focus {
   .stats { font-size: 10px; }
   .side .label { font-size: 11px; }
 }
-@media (max-height: 430px) {
+@media (max-height: 460px) {
   /* Настройки в два столбца: всё видно без прокрутки */
   .modal .panel.settings { width: min(640px, 94vw); padding: 10px 16px 12px; gap: 8px; }
   .panel.settings h2 { font-size: 20px; line-height: 1.1; }
@@ -1752,7 +1764,7 @@ input.field:focus {
   .corner-btns { gap: 5px; }
   .corner-btns .btn { font-size: 12px; padding: 5px 8px; }
 }
-@media (max-height: 430px) {
+@media (max-height: 460px) {
   .over-box { padding: 8px 14px 10px; }
   .over-box .over-title { font-size: 32px; }
   .over-box .score td, .over-box .score th { padding-top: 3px; padding-bottom: 3px; }

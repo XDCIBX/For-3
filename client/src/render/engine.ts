@@ -4,11 +4,11 @@ import { installGrade } from './grade';
 import { begin, crafted, inSteps, inUse, freezeScene, releaseBaked, sleep } from './bake';
 import { DETAIL, setDetail } from './detail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { SceneAO, tiltShiftPass } from './postfx';
+import { SceneAO } from './postfx';
+import { Resolution, density } from './resolution';
 import { setTextureAnisotropy } from './textures';
 import { setCharAnisotropy } from './charAtlas';
 import { getLang, playerName } from '../i18n';
@@ -232,7 +232,6 @@ export class Engine {
   private renderPass: RenderPass | null = null;
   private bloom: UnrealBloomPass | null = null;
   private ao: SceneAO | null = null;
-  private tilt: ShaderPass[] = [];
   /** Исходные параметры солнца сцены: в ультра его тени ездят за камерой. */
   private sunHome = new WeakMap<THREE.DirectionalLight, { pos: THREE.Vector3; target: THREE.Vector3; extent: number; size: number; intensity: number }>();
   private casterT = 0;
@@ -312,6 +311,7 @@ export class Engine {
     if (prev === 'ultra' && q !== 'ultra') this.restoreSun(this.stage.sun);
     this.casterT = 0;
     this.applyCasters(q === 'ultra');
+    if (prev !== q) this.res.reset();
     this.resize();
     this.stage.shadowsDirty = true;
     // Материалам нужно перекомпилироваться после смены теней
@@ -326,11 +326,10 @@ export class Engine {
     this.stale = true;
     const w = this.viewW;
     const h = this.viewH;
-    // Таверна и поселение — почти неподвижная картинка, которую разглядывают: она всегда рисуется чётко (своё
-    // разрешение), даже если в бою его пришлось снизить ради плавности
-    const show = (this.wasShow = this.showcase);
-    const cap = this.quality === 'low' ? (show ? 1.75 : 1.25) : show && this.quality === 'high' ? 2.5 : 2;
-    const dpr = Math.max(0.6, Math.min(window.devicePixelRatio, cap) * (show ? this.showScale : this.resScale));
+    // Меню, лобби, таверна и поселение — почти неподвижная картинка, которую разглядывают: у неё разрешение своё
+    const { base, limits } = density(this.quality, this.showcase, window.devicePixelRatio);
+    this.res.limits = limits;
+    const dpr = Math.max(0.55, base * this.res.scale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
@@ -341,7 +340,6 @@ export class Engine {
     this.camera.updateProjectionMatrix();
     this.fx.setScale((h * dpr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     MOTE_PX.value = (h * dpr) / 2;
-    for (const t of this.tilt) t.uniforms.texel.value.set(1 / (w * dpr), 1 / (h * dpr));
   }
 
   private island(seed: number, lazy = false): IslandStage {
@@ -676,7 +674,7 @@ export class Engine {
 
   /** Ещё раз спуститься с высоты к героям у костра (после загрузки и облёта). */
   swoop() {
-    if (!this.lockRes) this.introT = 0;
+    if (!this.res.lock) this.introT = 0;
   }
 
   stopFlight() {
@@ -1956,131 +1954,22 @@ export class Engine {
 
   // ----------------------------------------------------------------- кадр
 
-  /**
-   * Динамическое разрешение под частоту экрана. Цель — частота дисплея (60/90/120/144/240 Гц, определяется
-   * по самым коротким интервалам кадров). Не успеваем за дисплеем — понемногу снижаем разрешение (не ниже 0,8:
-   * чёткость важнее лишних кадров), а ниже ~55 FPS — решительно, до 0,5. Если снижение не ускорило кадр
-   * (упор в процессор, а не в видеокарту), разрешение возвращается и попытки на время прекращаются.
-   */
-  resScale = 1;
-  private perf = { last: 0, ema: 16, t: 0, vs: 0, vt: 0, win: [Infinity, Infinity], mins: [] as number[], refresh: 16.7, every: 1, good: 0, tryT: 0, tryEma: 0, lockUntil: 0, raised: -1e9, hold: 0, wait: 5000 };
+  /** Разрешение под частоту экрана и то, рисовать ли очередной кадр (resolution.ts). */
+  readonly res = new Resolution();
 
-  /** Не менять разрешение под FPS (съёмка скриншотов). */
-  lockRes = false;
-
-  /** Оценка частоты экрана, Гц (для отладки и проверки). */
-  get displayHz() {
-    return Math.round(1000 / this.perf.refresh);
-  }
-
-  /** Обновление экрана (каждый requestAnimationFrame, даже если кадр не рисуем) — по ним узнаём частоту дисплея. */
-  private vsync(now: number) {
-    const p = this.perf;
-    const real = p.vs ? now - p.vs : 16;
-    p.vs = now;
-    if (real > 250 || real < 1) return; // вкладка была в фоне
-    // Два самых коротких интервала за секунду (второй — защита от одиночного выброса)
-    if (real < p.win[0]) p.win = [real, p.win[0]];
-    else if (real < p.win[1]) p.win[1] = real;
-    p.vt += real;
-    if (p.vt < 1000) return;
-    p.vt = 0;
-    // Частота экрана — по самым быстрым кадрам за последние 30 с: когда игра не успевает за экраном
-    // 120 Гц, кадр длится ровно два периода, и настоящий период виден только в лёгкие моменты (меню, лобби)
-    p.mins.push(Math.min(33.4, Math.max(1000 / 360, p.win[1])));
-    if (p.mins.length > 30) p.mins.shift();
-    p.win = [Infinity, Infinity];
-    p.refresh = Math.min(16.7, ...p.mins);
-  }
-
-  /**
-   * Рисовать ли этот кадр. В бою — каждый кадр экрана. В спокойных экранах (меню, лобби, таверна, поселение), где
-   * герои почти стоят, и при включённой экономии заряда экран 120–240 Гц обновляем через раз и реже, но не реже
-   * 60 раз в секунду: глазу разницы нет, а телефон греется вдвое меньше.
-   */
-  due(now: number, calm: boolean): boolean {
-    const p = this.perf;
-    this.vsync(now);
-    p.every = calm ? Math.max(1, Math.floor(1000 / p.refresh / 60 + 0.15)) : 1;
-    return p.every === 1 || !p.last || now - p.last >= (p.every - 0.5) * p.refresh;
-  }
-
-  /** Сцена-витрина: таверна или поселение. */
+  /** Сцена, которую разглядывают: меню, лобби, таверна, поселение. */
   private get showcase(): boolean {
-    return this.mode === 'game' && (this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep' || this.phase === 'siege_shop');
+    return this.mode === 'menu' || this.phase === 'tavern' || this.phase === 'town' || this.phase === 'siege_prep' || this.phase === 'siege_shop';
   }
-  private wasShow = false;
-  /** Разрешение витрины: снижается только при настоящих тормозах (меньше ~28 кадров в секунду) и не ниже ×0,7. */
-  private showScale = 1;
-  private showSlow = 0;
+  private wasShow = true;
 
-  adaptResolution(now: number) {
-    const p = this.perf;
+  private adaptResolution(now: number) {
     if (this.showcase !== this.wasShow) {
-      // Вошли или вышли: у боя и витрины разрешение своё, прежние замеры не годятся
-      p.ema = 16;
-      p.t = p.good = p.tryT = this.showSlow = 0;
+      this.wasShow = this.showcase;
+      this.res.enter(this.wasShow);
       this.resize();
     }
-    if (this.lockRes) {
-      p.last = now;
-      return;
-    }
-    const real = p.last ? now - p.last : 16;
-    p.last = now;
-    if (real > 250) return; // вкладка была в фоне
-    p.ema = p.ema * 0.9 + real * 0.1;
-    p.t += real;
-    if (p.t < 1000) return;
-    p.t = 0;
-    if (this.wasShow) {
-      // Пока сцена входит в кадр, кадры длинные из-за сборки — ждём три медленные секунды подряд
-      this.showSlow = p.ema > 36 ? this.showSlow + 1 : 0;
-      if (this.showSlow >= 3 && this.showScale > 0.7) {
-        this.showSlow = 0;
-        this.showScale = Math.max(0.7, this.showScale - 0.15);
-        this.resize();
-      }
-      return;
-    }
-    const target = p.refresh * p.every;
-    const prev = this.resScale;
-    // Подняли разрешение и сразу перестали успевать — значит, прежнее и было верным: следующую попытку откладываем, каждый раз
-    // дольше. Иначе картинка раз в несколько секунд перестраивалась бы туда-обратно, и бег подёргивался
-    if (p.ema > Math.min(18.5, target * 1.2) && now - p.raised < 6000) {
-      p.wait = Math.min(300000, p.wait * 3);
-      p.hold = now + p.wait;
-      p.raised = -1e9;
-    }
-    if (p.ema > 18.5) {
-      // Меньше ~55 FPS — снижаем решительно
-      this.resScale = Math.max(0.5, this.resScale - 0.15);
-      p.good = 0;
-    } else if (p.ema > target * 1.2 && this.resScale > 0.8 && now > p.lockUntil) {
-      // Не успеваем за частотой экрана — снижаем понемногу и проверяем, помогло ли
-      this.resScale = Math.max(0.8, this.resScale - 0.08);
-      if (!p.tryT) {
-        p.tryT = now;
-        p.tryEma = p.ema;
-      }
-      p.good = 0;
-    } else if (p.ema < target * 1.06 && this.resScale < 1 && now > p.hold) {
-      // Есть запас: повышаем после трёх спокойных секунд подряд
-      if (++p.good >= 3) {
-        this.resScale = Math.min(1, this.resScale + 0.05);
-        p.raised = now;
-        p.good = 0;
-      }
-    } else p.good = 0;
-    if (p.tryT && now - p.tryT > 2500) {
-      if (p.ema > p.tryEma * 0.93 && p.ema <= 18.5) {
-        // Разрешение не влияет на скорость — упор в процессор: возвращаем чёткость, не пытаемся 20 с
-        this.resScale = 1;
-        p.lockUntil = now + 20000;
-      }
-      p.tryT = 0;
-    }
-    if (prev !== this.resScale) this.resize();
+    if (this.res.drawn(now)) this.resize();
   }
 
   /** Поставить своего героя: при смене источника (предсказание ↔ снимки) он не прыгает, а плавно сходится. */
@@ -2368,8 +2257,6 @@ export class Engine {
       this.ao = new SceneAO(this.stage.scene, this.camera, size.x, size.y);
       this.composer.addPass(this.ao);
       this.composer.addPass(this.bloom);
-      this.tilt = [tiltShiftPass('h'), tiltShiftPass('v')];
-      for (const t of this.tilt) this.composer.addPass(t);
       this.composer.addPass(new OutputPass());
       this.resize();
     }
@@ -2381,11 +2268,6 @@ export class Engine {
     this.renderPass!.camera = this.camera;
     this.ao!.scene = this.stage.scene;
     this.ao!.camera = this.camera;
-    // В меню камера близко к героям — размытие краёв слабее; таверну и поселение разглядывают — там его нет
-    for (const t of this.tilt) {
-      t.uniforms.amount.value = this.mode === 'menu' ? 0.5 : 1.1;
-      t.enabled = !this.showcase;
-    }
     this.composer!.render();
   }
 

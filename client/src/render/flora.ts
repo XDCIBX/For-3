@@ -210,7 +210,7 @@ export const grassMat = () => swayToon(0xffffff, 0.25, { vertexColors: true, sid
 export function groundMat(): THREE.MeshStandardMaterial {
   // Трава и песок смешиваются по атрибуту detail; песок рисуем сразу, а не при сборке шейдера
   sandTex();
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: grassTex(), roughness: 0.95, metalness: 0, envMapIntensity: 0.6, normalMap: normalFor(grassTex(), 3), normalScale: new THREE.Vector2(0.7, 0.7) });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: grassTex(), roughness: 0.95, metalness: 0, envMapIntensity: 0.6, normalMap: normalFor(grassTex(), 2.2), normalScale: new THREE.Vector2(0.6, 0.6) });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.sandMap = { value: sandTex() };
     sh.vertexShader = 'attribute float detail;\nvarying float vDetail;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDetail = detail;');
