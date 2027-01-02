@@ -35,6 +35,8 @@ const RITE_SOUND: Record<PathId, [Fx, number, number, number][]> = {
   fairmaster: [['cheer', 0.8, 1, 0], ['boom', 0.45, 1.3, 0], ['purse', 0.5, 1.2, 0.12], ['boom', 0.35, 1.5, 0.3]],
   midnight: [['dark', 0.7, 1.25, 0], ['holy', 0.5, 0.8, 0], ['steel', 0.5, 1.2, 0.1], ['steel', 0.35, 1.4, 0.22]],
   puppeteer: [['ghost', 0.8, 0.8, 0], ['growl', 0.6, 1.1, 0.08], ['ignite', 0.45, 1.1, 0]],
+  lifespring: [['healwave', 1, 0.9, 0], ['splash', 1, 0.75, 0], ['holy', 0.45, 1.15, 0.06]],
+  catalyst: [['flask', 0.9, 0.9, 0], ['boom', 0.5, 1.2, 0], ['boil', 0.9, 1, 0.08], ['flask', 0.6, 1.15, 0.16]],
 };
 
 /** Где звучит: громкость 0..1 по расстоянию и сторона −1..1. */
@@ -76,6 +78,7 @@ const TONE: Record<HeroClass, { i: Inst; lo: number; v: number; len: number }> =
   dwarf: { i: 'lute', lo: 50, v: 0.24, len: 0.5 },
   trader: { i: 'pizz', lo: 57, v: 0.3, len: 0.45 },
   umbra: { i: 'kalimba', lo: 74, v: 0.13, len: 0.5 },
+  alchemist: { i: 'vibes', lo: 69, v: 0.12, len: 0.9 },
 };
 
 const LIVE = 26;
@@ -413,7 +416,7 @@ export class Sfx {
 
   /**
    * Удар героя. У каждого свой голос: воин — кожа щита и тёплая сталь, маг — хлопок воздуха и стеклянная пыль, лучник — «тук» стрелы,
-   * вороний клинок — два взмаха пера, призыватель — выдох духа, оборотень — росчерк когтей, гном — круглое «пум».
+   * вороний клинок — два взмаха пера, призыватель — выдох духа, оборотень — росчерк когтей, гном — круглое «пум», алхимик — «блюм» густого зелья.
    * Серия ударов поднимается по ладу музыки ступень за ступенью.
    */
   strike(cls: HeroClass, hit: HitKind, body: BodyMat, crit: boolean, mine: boolean, basic: boolean, at: At, heavy = false) {
@@ -455,6 +458,9 @@ export class Sfx {
       case 'umbra':
         name = 'shadowhit';
         steel = hit === 'pierce' ? 0.35 : 0.15;
+        break;
+      case 'alchemist':
+        name = 'potionhit';
         break;
       default:
         name = 'dwarfhit';
@@ -550,6 +556,14 @@ export class Sfx {
         go('swinglight', weapon === 'kukris' ? 0.95 : 1.15, 0.8);
         this.play('swinglight', { v: v * 0.6, p: p + 0.15, r: weapon === 'kukris' ? 1.1 : 1.35, t: 0.06, gap: 0, s: 0.1 });
         if (weapon === 'shards') this.ping('glock', this.degree(5, 81), 0.035 * v);
+        break;
+      case 'alchemist':
+        // Взмах посудиной, внутри плеснуло; у распылителя — «пшш», у ступки — пестик
+        if (weapon === 'atomizer') go('gust', 1.5, 0.7);
+        else go('swinglight', weapon === 'mortar' ? 0.75 : 0.95, 0.75);
+        go('bubble', 1.25, 1, 0.03);
+        if (weapon === 'mortar') go('wood', 1.3, 0.4);
+        if (weapon === 'retort') this.ping('glock', this.degree(4, 76), 0.035 * v);
         break;
       default:
         if (weapon === 'harpoon') go('crossbow', 0.75, 1.1);
@@ -676,6 +690,21 @@ export class Sfx {
         // Нити натянулись и щёлкнули: ножи летят обратно
         go('strings', 1, 1, 0.5, 0.3);
         break;
+      case 'phial':
+        // Склянка ушла в полёт: лопнет и запоёт она сама, когда долетит
+        go('swinglight', 0.9, 0.9);
+        go('bubble', 1, 1.1, 0.06);
+        this.motif('vibes', [0, 2, 4], 65, 0.11 * v, 0.08, 1);
+        break;
+      case 'vitriol':
+        go('swinglight', 0.75, 1);
+        go('bubble', 0.7, 1.2, 0.05);
+        break;
+      case 'panacea':
+        // Взболтала, пробка вылетела — и пошёл пар
+        for (let k = 0; k < 3; k++) this.play('bubble', { v: v * (0.7 + k * 0.1), p, r: 0.85 + k * 0.12, t: k * 0.07, gap: 0 });
+        go('boil', 1, 0.8, 0.05);
+        break;
       default:
         go('swing');
     }
@@ -776,6 +805,19 @@ export class Sfx {
         go('ghost', 0.7, 0.75, 0.05);
         go('catcry', 1, 1, 0.16, 0.35);
         this.motif('pizz', [0, 3, 7, 6], 50, 0.2 * v, 0.14, 0.5);
+        break;
+      case 'lifespring':
+        // Посудина бьёт о землю — и из-под неё поднимается вода
+        go('quake', 0.5, 1.3);
+        go('rise', 0.9, 0.85, 0.08);
+        go('splash', 1.2, 0.7, 0.45);
+        go('healwave', 1, 0.9, 0.45);
+        this.motif('harp', [0, 2, 4, 7, 9, 11, 14], 57, 0.17 * v, 0.07, 1.4, 0.3);
+        break;
+      case 'catalyst':
+        go('boil', 1);
+        for (let k = 0; k < 5; k++) this.play('swinglight', { v: v * 0.6, p: p + (k - 2) * 0.18, r: 0.9 + k * 0.07, t: 0.04 + k * 0.045, gap: 0 });
+        this.motif('kalimba', [0, 1, 2, 3, 4], 62, 0.14 * v, 0.05, 0.5);
         break;
     }
   }
@@ -1092,6 +1134,50 @@ export class Sfx {
       case 'firework':
         // Ракета долетает за 0,3 с
         go('firework', 0.55, 1, 0.3);
+        break;
+      case 'globpop':
+        if (this.free('globpop', 110)) go('splash', 0.55, 1.15);
+        break;
+      case 'vitapop':
+        go('splash', 0.7, 1);
+        go('healwave', 0.45, 1.3, 0.02);
+        break;
+      case 'phial':
+        go('flask', 0.9, 1.05);
+        go('splash', 0.8, 0.95, 0.02);
+        go('healwave', 1, 1, 0.03);
+        this.motif('vibes', [0, 2, 4, 7], 65, 0.14 * v, 0.07, 1.3, 0.05);
+        break;
+      case 'vitriol':
+        go('flask', 1, 0.85);
+        go('boom', 0.5, 1.2);
+        go('boil', 1, 0.85, 0.04);
+        break;
+      case 'panacea':
+        go('splash', 0.7, 0.8);
+        go('healwave', 1.2, 0.85);
+        go('holy', 0.45, 1.1, 0.05);
+        go('gust', 0.9, 0.8);
+        this.motif('harp', [0, 2, 4, 7, 9, 11], 57, 0.18 * v, 0.06, 1.4);
+        break;
+      case 'springwave':
+        go('splash', 0.7, 0.75);
+        this.motif('vibes', [0, 4], 62, 0.08 * v, 0.1, 1);
+        break;
+      case 'reaction': {
+        // Пять склянок: огонь, лёд, молния, кислота — и большой взрыв
+        go('flask', 0.8, 0.9 + n * 0.05);
+        const [k1, a, r] = ([['ignite', 0.9, 1.1], ['frost', 0.9, 1.1], ['zap', 0.9, 1], ['boil', 1.1, 1], ['boombig', 0.9, 1.1]] as const)[n] ?? (['boom', 0.8, 1] as const);
+        go(k1, a, r, 0.01);
+        this.ping('glock', this.degree(n * 2, 74), 0.09 * v);
+        if (n >= 4) {
+          go('healwave', 0.9, 1, 0.06);
+          this.duck(0.35 * v, 0.7);
+        } else go('boom', 0.35, 1.3);
+        break;
+      }
+      case 'lifedrop':
+        if (this.free('lifedrop', 200)) go('bubble', 1, 1.4);
         break;
     }
   }

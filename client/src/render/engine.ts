@@ -547,10 +547,11 @@ export class Engine {
       const off = i - (list.length - 1) / 2;
       const meIdx = list.findIndex((x) => x.me);
       if (meIdx < 0 && list.length > 3) {
-        // Главное меню: все классы у костра в два ряда, задний — в просветах переднего; каждый ряд стоит по центру
-        const front = i < 4;
-        const j = front ? i - 1.5 : i - 4 - (list.length - 5) / 2;
-        model.root.position.set(j * 2.05, 0, front ? 3.0 : 1.2);
+        // Главное меню: все классы у костра в два ряда, задний — в просветах переднего (ряды сдвинуты на полшага)
+        const n = list.length >> 1;
+        const front = i < n;
+        const j = front ? i - (n - 1) / 2 - 0.25 : i - n - (list.length - n - 1) / 2 + 0.25;
+        model.root.position.set(j * 1.85 + 0.3, 0, front ? 3.0 : 1.2);
       } else if (meIdx >= 0) {
         // В лобби свой герой — в центре, союзники чуть позади
         const others = list.map((_, j) => j).filter((j) => j !== meIdx);

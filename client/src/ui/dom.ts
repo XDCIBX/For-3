@@ -22,6 +22,7 @@ export const CLASS_BG: Record<string, string> = {
   dwarf: 'linear-gradient(180deg,#f0b860,#a8662a)',
   trader: 'linear-gradient(180deg,#ec6a98,#9c2f58)',
   umbra: 'linear-gradient(180deg,#8c98d0,#39437c)',
+  alchemist: 'linear-gradient(180deg,#6fdcae,#1f7a5c)',
 };
 
 export const RARITY_CSS: Record<string, string> = {

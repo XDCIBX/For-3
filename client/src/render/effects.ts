@@ -1133,7 +1133,7 @@ export class Effects {
     const r = Math.random;
     if (st.includes('d')) {
       if (r() < dt * 40) this.dust(x, z, 2);
-      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : cls === 'trader' ? 0xffd040 : cls === 'umbra' ? 0xaebcff : 0xffe8b0;
+      const col = cls === 'hunter' ? (r() < 0.6 ? 0x5a92ff : 0xb070ff) : cls === 'archer' ? 0x9aff7a : cls === 'werewolf' ? 0xffa050 : cls === 'trader' ? 0xffd040 : cls === 'umbra' ? 0xaebcff : cls === 'alchemist' ? 0x8af4c8 : 0xffe8b0;
       if (r() < dt * 50) this.fx.glow({ x: x + (r() - 0.5) * 0.8, y: 0.3 + r() * 1.4, z: z + (r() - 0.5) * 0.8, vy: 0.5, life: 0.4, size: 0.14, color: col, drag: 2 });
     }
     if (st.includes('m') && r() < dt * 26) {
@@ -1315,6 +1315,14 @@ export class Effects {
     } else if (cls === 'umbra' && s === 2) {
       // Перед хлопком дым стягивается к ладоням
       this.swirl(x, z, { r: 1.4, h: 1.2, dur: 0.25, rate: 70, colors: [0x2b2d4c, 0x12121f, 0xaebcff], size: 0.2, spin: 9, inward: true });
+    } else if (cls === 'alchemist') {
+      // Плеснула или метнула — блик на стекле; панацея поднимается из круга под ногами
+      this.star(fx, 1.35, fz, s === 2 ? 0xd8ff6a : 0xa8ffe0, s ? 1.7 : 1.1, 0.14);
+      if (s !== 3) return;
+      this.sigil('alchemist', x, z, 2.1, 0x3ad8a0, 1.1, { spin: 1.4, op: 0.85 });
+      this.swirl(x, z, { r: 1.2, h: 2.4, dur: 0.55, rate: 46, colors: [0x8affd8, 0xfff2b8, 0xffffff], size: 0.16, spin: 7 });
+      this.light(x, 1.4, z, 0x6af0c0, 12, 6, 0.45);
+      motes(0x9affd8, 10, 1.3, 'ring');
     } else if (cls === 'trader' && s === 3) {
       // Гиря: знак весов под ногами, луч вверх — оттуда она и прилетит
       this.sigil('trader', x, z, 1.9, 0xd89010, 0.9, { spin: 1.6, op: 0.85 });

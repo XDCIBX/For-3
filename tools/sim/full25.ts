@@ -12,7 +12,7 @@ let dragonT = 0, dragonN = 0, dragonHpLeft = 0;
 for (let s = 0; s < N; s++) {
   const g = new Game(9100 + s * 13);
   g.addBot(); g.addBot(); g.addBot();
-  const CL = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'] as const;
+  const CL = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra', 'alchemist'] as const;
   [...g.players.values()].forEach((p, i) => { p.cls = CL[(s * 3 + i * (s % 2 ? 2 : 1)) % CL.length]; });
   const seen = new Set<string>();
   for (const p of g.players.values()) { while (seen.has(p.cls)) p.cls = CL[(CL.indexOf(p.cls) + 1) % CL.length]; seen.add(p.cls); }

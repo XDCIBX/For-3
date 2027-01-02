@@ -46,7 +46,7 @@ const { execFileSync } = require('child_process');
     const a = window.__app;
     const ps = [...a.conn.room.game.players.values()];
     const o = ps.find((q) => q.bot && q.cls === c);
-    if (o) o.cls = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'].find((k) => !ps.some((q) => q.cls === k));
+    if (o) o.cls = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra', 'alchemist'].find((k) => !ps.some((q) => q.cls === k));
     a.conn.send({ t: 'pick', cls: c });
   }, cls);
   await p.waitForTimeout(300);

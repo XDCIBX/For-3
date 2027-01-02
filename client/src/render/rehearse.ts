@@ -39,6 +39,7 @@ const CLASS: Record<HeroClass, Part> = {
   dwarf: { fx: [(E) => E.muzzle(0, 0, 0), (E) => E.explosion(0, 0, 3), (E) => E.turretUp(0, 0), (E) => E.quake(0, 0, 5), (E) => E.hit(0, 0, 'pellet')], proj: ['pellet'], zone: ['bomb'], minion: ['turret'] },
   trader: { fx: [f('purse', 1), f('belly'), f('pie'), f('chestpop'), f('weight', 3.4), f('weightlet', 1.5), f('gild', 1)], proj: ['coin', 'barrel'], zone: ['weight', 'weightlet'], minion: ['chest'] },
   umbra: { fx: [f('stab'), f('slip'), f('slipout', 1), f('smoke', 3.6), f('threads', 7), f('giftpop', 2.7)], proj: ['knife'], zone: ['smoke', 'gift', 'threads'] },
+  alchemist: { fx: [f('flask', 1), f('flask', 3), f('globpop', 1.7), f('vitapop', 1.7), f('phial', 3.6), f('vitriol', 3.2), f('panacea', 9), f('lifedrop')], proj: ['glob', 'vitaglob', 'drop'], zone: ['phial', 'vitriol', 'acid'] },
 };
 
 const PATH: Record<PathId, Part> = {
@@ -60,6 +61,8 @@ const PATH: Record<PathId, Part> = {
   fairmaster: { fx: [f('fair', 5.5), ...[0, 1, 2, 3, 4].map((r) => f('firework', r))], zone: ['fair'] },
   midnight: { fx: [f('hourblade', 12), f('midnight', 5.5)], zone: ['midnight'] },
   puppeteer: { fx: [f('catleap', 1), f('catland', 3.2, { rot: 3 })], zone: ['nightcat'], minion: ['double'] },
+  lifespring: { fx: [f('springwave', 5)], zone: ['spring'] },
+  catalyst: { fx: [f('flask', 11), ...[0, 1, 2, 3, 4].map((rot) => f('reaction', 3, { rot }))], zone: ['reaction'] },
 };
 
 /** Эффекты карточек: срабатывают у любого класса. */

@@ -5,6 +5,7 @@ import { DUEL_CARD, DUEL_PATH } from '../data/balance';
 import type { HeroClass } from '../types';
 import { resolveCollision } from '../world';
 import type { Game, Mob, Player, Proj, Target, Zone } from './game';
+import { alchPath, splashEnd, updateAlchZone } from './alchemist';
 import { leaveDouble, umbraPath, updateUmbraZone } from './umbra';
 
 /**
@@ -26,6 +27,7 @@ export const SKILL_TAGS: Record<HeroClass, HitTag[]> = {
   dwarf: ['spark', 'heavy', 'spark', 'heavy', 'heavy'],
   trader: ['heavy', 'wind', 'spark', 'heavy', 'wind'],
   umbra: ['feral', 'feral', null, 'spark', null],
+  alchemist: [null, null, 'heavy', null, null],
 };
 
 /** Число карточки героя (0 — не взята). */
@@ -553,6 +555,10 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
     case 'puppeteer':
       umbraPath(g, p, tx, tz);
       break;
+    case 'lifespring':
+    case 'catalyst':
+      alchPath(g, p, tx, tz, R);
+      break;
     case 'paladin':
       g.addZone('judge', p.id, tx, tz, R, 0, 0.8, 3.0 * pw);
       break;
@@ -652,7 +658,7 @@ export function castPath(g: Game, p: Player, dx: number, dz: number, tx: number,
 
 /** Зоны путей и карточек. true — вид зоны наш и уже обработан. */
 export function updatePerkZone(g: Game, zn: Zone, dt: number): boolean {
-  if (updateUmbraZone(g, zn, dt)) return true;
+  if (updateUmbraZone(g, zn, dt) || updateAlchZone(g, zn, dt)) return true;
   const p = zn.owner ? g.players.get(zn.owner) : undefined;
   const inside = () => (p ? around(g, p, zn.x, zn.z, zn.r) : []);
   const once = (f: () => void) => {
@@ -940,6 +946,7 @@ export function projEnd(g: Game, p: Player, pr: Proj) {
   if (pr.end) {
     g.basicAttack = !!pr.basic;
     g.tagged(pr.tag ?? null, () => blast(g, p, pr.x, pr.z, pr.end!.r, pr.end!.mult, pr.end!.k));
+    if (pr.kind === 'glob' || pr.kind === 'vitaglob') splashEnd(g, p, pr);
     g.basicAttack = false;
   }
 }

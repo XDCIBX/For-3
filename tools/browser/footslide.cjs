@@ -19,7 +19,7 @@ const { chromium } = require('playwright');
     const list = [['помощник wolf', () => new N.MinionModel('wolf'), 6.2, (m, v) => m.update(DT, true, v)], ['помощник golem', () => new N.MinionModel('golem'), 3.6, (m, v) => m.update(DT, true, v)]];
     for (const k of ['goblin', 'skeleton', 'orc', 'troll', 'dragon', 'direwolf', 'bandit', 'boar', 'ogre', 'treant', 'spider', 'spiderling', 'necro', 'dawn', 'dusk']) list.push([`моб ${k}`, () => new M.MobModel(k), MOBS[k].speed, (m) => m.update(DT, mob)]);
     for (const [k, v] of [['spearman', 3.4], ['bowman', 3.4], ['knight', 5.2]]) list.push([`войско ${k}`, () => new U.UnitModel(k, 0xe0533d, 3), v, (m, v) => m.update(DT, true, v)]);
-    for (const c of ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra']) list.push([`герой ${c}`, () => new H.HeroModel(c), 5.5, (m) => m.update(DT, hero)]);
+    for (const c of ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra', 'alchemist']) list.push([`герой ${c}`, () => new H.HeroModel(c), 5.5, (m) => m.update(DT, hero)]);
     const out = [];
     for (const [name, make, v, step] of list) {
       if (only && !new RegExp(only).test(name)) continue;

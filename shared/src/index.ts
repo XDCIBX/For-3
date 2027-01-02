@@ -16,3 +16,4 @@ export * from './sim/save';
 export * from './sim/siegeCup';
 export * from './sim/delta';
 export { WIRE, WireDecoder, WireEncoder } from './sim/wire';
+export { FLASK_AIR, REACTION_N, REACTION_STEP, reactionSpot } from './sim/alchemist';

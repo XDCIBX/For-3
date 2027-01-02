@@ -27,7 +27,7 @@ const sun = new THREE.DirectionalLight(0xfff1d6, 3);
 scene.add(sun, sun.target);
 const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: q.has('sand') ? 0xd8c088 : 0x5e8a44, roughness: 0.95 }));
 scene.add(ground);
-const ids = (q.get('ids') ?? 'hound,livingbook,falcon,abyssaura,ancestors,bloodmoon,copperbot,goldpig,roofcat').split(',');
+const ids = (q.get('ids') ?? 'hound,livingbook,falcon,abyssaura,ancestors,bloodmoon,copperbot,goldpig,roofcat,axolotl').split(',');
 const views = (q.get('views') ?? 'idle:0.6,run:1.6,cast:0.6,dead:0.6').split(',').map((v) => v.split(':'));
 const el = Number(q.get('el') ?? 18) * (Math.PI / 180);
 const W = innerWidth / views.length;

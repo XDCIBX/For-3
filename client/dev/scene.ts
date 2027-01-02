@@ -47,7 +47,7 @@ s.add(fx.group);
 const upd: ((dt: number) => void)[] = [];
 for (const p of (q.get('put') ?? '').split(',').filter(Boolean)) {
   const [id, x, z, rot] = p.split(':');
-  const hero = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'].includes(id);
+  const hero = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra', 'alchemist'].includes(id);
   const m = hero ? new HeroModel(id as HeroClass) : new MobModel(id as MobKind);
   m.root.position.set(+x, 0, +z);
   m.root.rotation.y = +(rot ?? 0);

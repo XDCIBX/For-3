@@ -9,7 +9,7 @@ import { COIN, MUG, classIcon, itemIcon } from './icons';
 import { itemIcon3d } from '../render/itemIcons';
 
 const EMPTY_ICON: Record<string, string> = { weapon: 'weapon', helmet: 'helm', armor: 'plate', boots: 'boots', amulet: 'amulet', ring: 'ring', companion: 'companion' };
-const DEFAULT_WEAPON: Record<string, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks' };
+const DEFAULT_WEAPON: Record<string, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'totemstaff', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks', alchemist: 'retort' };
 
 const MAIN_STATS: StatKey[] = ['maxHp', 'damage', 'skillPower', 'armor', 'speed', 'attackSpeed', 'crit', 'cdr', 'dodge', 'regen', 'lifesteal'];
 

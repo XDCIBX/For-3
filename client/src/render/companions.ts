@@ -10,6 +10,7 @@ import { abyssTex, furTex, glyphTex, leatherTex, metalTex, moonTex, softTex, spe
 import { memo } from './pace';
 import { GoldPig } from './goldpig';
 import { RoofCat } from './roofcat';
+import { Axolotl } from './axolotl';
 
 /**
  * Спутники героев (слот companion, только реликвии): питомцы, духи и ауры. Чисто визуальные — в игре никого не
@@ -139,7 +140,7 @@ export const disposeSprites = (o: THREE.Object3D) =>
   });
 
 /** Положение спутника в координатах сцены и его перевод в координаты героя. */
-class Follower {
+export class Follower {
   readonly pos = new THREE.Vector3();
   readonly vel = new THREE.Vector3();
   yaw = 0;
@@ -1678,6 +1679,7 @@ const MAKE: Record<string, (icon: boolean) => Companion> = {
   copperbot: () => new CopperBot(),
   goldpig: () => new GoldPig(),
   roofcat: () => new RoofCat(),
+  axolotl: () => new Axolotl(),
 };
 
 /** Спутник героя по шаблону предмета; icon — облегчённая постановка для иконки лавки. */

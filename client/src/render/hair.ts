@@ -668,7 +668,7 @@ const curveY = (keys: [number, number][]) => (t: number) => {
   return keys[keys.length - 1][1];
 };
 
-const HAIR: Record<HeroClass, (G: Groom, s: HairStyle) => void> = {
+const HAIR: Partial<Record<HeroClass, (G: Groom, s: HairStyle) => void>> = {
   // Короткие тугие завитки
   warrior(G, s) {
     if (s !== 'bare') return;
@@ -892,6 +892,20 @@ const HAIR: Record<HeroClass, (G: Groom, s: HairStyle) => void> = {
   },
 };
 
+/** Алхимик: волосы цвета меди, у висков — выбившиеся прядки, толстая коса через левое плечо на грудь. */
+HAIR.alchemist = (G, s) => {
+  if (s === 'none') return;
+  const c = pair('#4f1c0c', '#a8481e'), c2 = pair('#7a3012', '#d07a3a');
+  if (s === 'hat' || s === 'bare') {
+    swept(G, { low: -0.12, c, c2, end: -0.24, n: 92, vol: 1.1, tie: v3(-0.16, -0.16, -0.4), mix: 0.45, flyaway: 1.6 });
+    for (const sd of [-1, 1]) for (let i = 0; i < G.n(9); i++) {
+      const r = G.skull.at(sd * lerp(0.82, 1.12, G.r()), lineAt(0.95, -0.12) + 0.02 + 0.03 * G.r());
+      const path = G.grow(r, v3(sd * 0.6, 0.1, 0.6), 0.3 + 0.16 * G.r(), (p, t, n, out) => out.set(sd * (0.25 - 0.4 * t), -1, 0.12), (t) => 0.008 + 0.03 * Math.sin(Math.PI * Math.min(1, t * 1.1)), { guard: false, hug: 0.4 });
+      G.card(wave(path, 0.014, 1.4, i), { w: 0.045, tile: i % 2 ? 'lock' : 'wisp', c: blend(c, c2, G.r()), ao: 0.3, root: 0.8, tip: 0.6, hang: hangs(-0.05), bow: 0.3 });
+    }
+  } else falling(G, { phi0: 1.3, y0: 0.1, end: -0.4, c, c2, n: 34, h: 0.016, wave: 0.025 });
+  braid(G, [[-0.13, -0.18, -0.43], [-0.3, -0.34, -0.38], [-0.5, -0.5, -0.16], [-0.53, -0.62, 0.12], [-0.46, -0.84, 0.34], [-0.42, -1.1, 0.42], [-0.41, -1.34, 0.42]], 0.105, 6.5, { c, c2, taper: 0.55, fuzz: 1.4 });
+};
 const BEARD: Partial<Record<HeroClass, (G: Groom, s: BeardStyle) => void>> = {
   mage(G, s) {
     const [c, c2] = WHITE;
@@ -944,7 +958,7 @@ export function hairGeo(cls: HeroClass, hair: HairStyle, face: BeardStyle): THRE
     const skull = memo(skulls, head.id, () => new Skull(head));
     const G = new Groom(skull, 7 + cls.length * 131, key);
     G.shade = { mage: 0.55, summoner: 0.75 }[cls as string] ?? 1;
-    HAIR[cls](G, hair);
+    HAIR[cls]?.(G, hair);
     if (face !== 'none') {
       const from = G.pos.length;
       BEARD[cls]?.(G, face);
@@ -1049,7 +1063,7 @@ export function furTrim(key: string, lines: () => FurLine[], col?: [[string, str
 /** Что видно из волос героя под этим головным убором (вид вещи и ранг редкости; null — свой убор). */
 export function hairStyle(cls: HeroClass, helm: string | null, rank: number): [HairStyle, BeardStyle] {
   const face: BeardStyle = helm === 'greathelm' ? (cls === 'mage' || cls === 'dwarf' ? 'low' : 'none') : 'full';
-  const own: Record<HeroClass, HairStyle> = { warrior: 'none', mage: 'hat', archer: 'fringe', hunter: 'bare', summoner: 'fringe', werewolf: 'bare', dwarf: 'hat', trader: 'hat', umbra: 'fringe' };
+  const own: Record<HeroClass, HairStyle> = { warrior: 'none', mage: 'hat', archer: 'fringe', hunter: 'bare', summoner: 'fringe', werewolf: 'bare', dwarf: 'hat', trader: 'hat', umbra: 'fringe', alchemist: 'hat' };
   if (!helm) return [own[cls], face];
   if (helm === 'circlet') return ['bare', face];
   if (helm === 'hornhelm' || (helm === 'helm' && (rank >= 3 || rank === 0))) return ['under', face];

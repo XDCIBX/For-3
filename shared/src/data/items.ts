@@ -104,6 +104,12 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'parriers', slot: 'weapon', cls: 'umbra', names: ['Трёхзубые вилки', 'Кинжалы-ловушки', 'Кинжалы Обмана', 'Трезубцы Лунного Танца', 'Трезубцы Алого Танца'], stats: { damage: 10, dodge: 0.006 } },
   { id: 'knitpins', slot: 'weapon', cls: 'umbra', names: ['Вязальные спицы', 'Стальные спицы', 'Спицы Ночной Пряжи', 'Спицы Звёздного Кружева', 'Спицы Кровавой Нити'], stats: { damage: 9, attackSpeed: 0.07 } },
   { id: 'shards', slot: 'weapon', cls: 'umbra', names: ['Бутылочные осколки', 'Зеркальные осколки', 'Осколки Ночного Зеркала', 'Осколки Лунного Зеркала', 'Осколки Багрового Зеркала'], stats: { damage: 10, cdr: 0.03 } },
+  // --- Оружие алхимика: сосуды, из которых он плещет эликсиром ---
+  { id: 'gourd', slot: 'weapon', cls: 'alchemist', names: ['Сушёная тыква', 'Расписная тыква', 'Тыква Лесной Росы', 'Тыква Живой Воды', 'Тыква Огненной Росы'], stats: { damage: 10, maxHp: 22 } },
+  { id: 'retort', slot: 'weapon', cls: 'alchemist', names: ['Мутная реторта', 'Медная реторта', 'Реторта Перегонщика', 'Реторта Лунной Ртути', 'Реторта Кровавого Пара'], stats: { damage: 10, cdr: 0.04 } },
+  { id: 'ewer', slot: 'weapon', cls: 'alchemist', names: ['Глиняный кувшин', 'Серебряный кувшин', 'Кувшин Мудреца', 'Кувшин Семи Родников', 'Кувшин Алого Родника'], stats: { damage: 9, regen: 0.9 } },
+  { id: 'mortar', slot: 'weapon', cls: 'alchemist', names: ['Деревянная ступка', 'Каменная ступка', 'Ступка Знахаря', 'Ступка Звёздной Пыли', 'Ступка Багровой Соли'], stats: { damage: 12, armor: 2 } },
+  { id: 'atomizer', slot: 'weapon', cls: 'alchemist', names: ['Ржавый распылитель', 'Латунный распылитель', 'Распылитель Аптекаря', 'Распылитель Утреннего Тумана', 'Распылитель Багрового Тумана'], stats: { damage: 9, attackSpeed: 0.07 } },
 
   // --- Голова ---
   { id: 'helm', slot: 'helmet', cls: null, names: ['Кожаная шапка', 'Железный шлем', 'Шлем Стража', 'Корона Королей', 'Корона Пепельного Владыки'], stats: { maxHp: 25, armor: 3, dodge: -0.01 } },
@@ -144,6 +150,7 @@ export const ITEM_TEMPLATES: ItemTemplate[] = [
   { id: 'copperbot', slot: 'companion', cls: 'dwarf', only: 'relic', priceK: 1.3, names: ['Медный Помощник Кузнеца'], stats: { damage: 3.8, armor: 2.4, attackSpeed: 0.03 } },
   { id: 'goldpig', slot: 'companion', cls: 'trader', only: 'relic', priceK: 1.3, names: ['Золотая Свинка-Копилка'], stats: { damage: 3.6, maxHp: 11, regen: 0.35 } },
   { id: 'roofcat', slot: 'companion', cls: 'umbra', only: 'relic', priceK: 1.3, names: ['Кошка Ночных Крыш'], stats: { damage: 3.6, crit: 0.018, dodge: 0.005 } },
+  { id: 'axolotl', slot: 'companion', cls: 'alchemist', only: 'relic', priceK: 1.3, names: ['Аксолотль в Живом Пузыре'], stats: { maxHp: 15, regen: 0.55, cdr: 0.018 } },
 ];
 
 /** Спутник каждого класса. */

@@ -15,6 +15,7 @@ import {
   REVIVE_TIME,
   TAVERN_TIME,
   TRADER_GOLD,
+  ELIXIR_GOLD,
   isPvpRound,
   DODGE_TOP,
 } from '../constants';
@@ -37,6 +38,7 @@ import { DUEL_DMG, DUEL_STEADY, duelEven, duelGap, duelPower, wavePower } from '
 import { BOSS, BOSS_KINDS, burnWeb, isActor, ritualBroken, twinFalls, updateBoss, updateBossZone, updateDown, updateEgg } from './bosses';
 import { nextSiege, siegeOut, siegePlaces, siegeWinner, type SiegePair, type SiegeResult } from './siegeCup';
 import { SKILL_TAGS, WEIGHT_HIT, afterCast, castPath, chestPop, comboOf, dashEnd, dot, duelCard, fairShare, fireCombo, has, kv, onKill, perkTick, projEnd, projHit, pull, heal, purseFill, pv, updateDots, updatePerkZone } from './perks';
+import { BREW_MIGHT, alchSkill, drained, elixirTick, kindAim } from './alchemist';
 import { SMOKE_DODGE, ambush, behind, slipLand, umbraHit, umbraSkill, unveil } from './umbra';
 
 export interface Player {
@@ -108,6 +110,15 @@ export interface Player {
   bareT: number;
   ambushT: number;
   cloak: boolean;
+  /** Эликсир алхимика: сколько ещё восстанавливает, здоровья в секунду и чей. */
+  elixirT: number;
+  elixirK: number;
+  elixirBy: string | null;
+  /** Алхимик: бодрящая смесь (бьёт сильнее), закалка (получает меньше урона) и на какую долю, у источника не погибнуть. */
+  brewT: number;
+  temperT: number;
+  temperK: number;
+  undyingT: number;
   dash: { vx: number; vz: number; t: number; hit: Set<number | string>; kind: 'charge' | 'roll' | 'shadow' | 'pounce' | 'belly' | 'slip'; /** Дорога огня за рывком: номер зоны. */ trail?: number; /** Шаг сквозь тень: к кому, сколько ещё врагов навестить и сила удара. */ to?: number | string; left?: number; mult?: number } | null;
   /** Карточки по ступеням, путь, предложенные после волны и взятое. */
   perks: Record<string, number>;
@@ -200,6 +211,9 @@ export interface Mob {
   stunBy: string | null;
   slowBy: string | null;
   bleedBy: string | null;
+  /** Разъеден едкой склянкой алхимика: сколько ещё и чьей. */
+  acidT: number;
+  acidBy: string | null;
   comboT: number;
 }
 
@@ -570,6 +584,13 @@ export class Game {
       bareT: 0,
       ambushT: 0,
       cloak: false,
+      elixirT: 0,
+      elixirK: 0,
+      elixirBy: null,
+      brewT: 0,
+      temperT: 0,
+      temperK: 0,
+      undyingT: 0,
       dash: null,
       perks: {},
       path: null,
@@ -915,6 +936,7 @@ export class Game {
     p.guard = p.guardMax = p.guardT = p.stormT = p.beamT = p.drawT = p.rv = 0;
     p.nimT = p.riposteT = p.mistT = p.veilT = p.bareT = p.ambushT = 0;
     p.cloak = false;
+    p.elixirT = p.elixirK = p.brewT = p.temperT = p.temperK = p.undyingT = 0;
     p.massacre = null;
     p.dash = null;
     p.input = { mx: 0, mz: 0 };
@@ -1944,6 +1966,8 @@ export class Game {
       stunBy: null,
       slowBy: null,
       bleedBy: null,
+      acidT: 0,
+      acidBy: null,
       comboT: 0,
     };
     this.mobs.set(m.id, m);
@@ -2017,6 +2041,7 @@ export class Game {
     // Магнат бьёт тем больнее, чем полнее кошель
     if (p.path === 'magnate') v *= 1 + 0.15 * purseFill(this, p);
     if (this.minionStrike && p.path === 'wildcaller') v *= 1.15;
+    if (p.brewT > 0) v *= 1 + BREW_MIGHT;
     if (p.ambushT > 0 && !this.minionStrike) v *= ambush(this, p);
     let crit = canCrit && this.rng.next() < p.stats.crit;
     // Тень отвечает на промах врага критическим ударом
@@ -2234,7 +2259,15 @@ export class Game {
       killer.kills++;
       onKill(this, killer);
       this.events.push({ e: 'gold', pid: killer.id, v: g, x: r2(m.x), z: r2(m.z) });
+      // Доля лекаря: убил под действием эликсира — алхимику тоже перепадёт
+      const healer = killer.elixirT > 0 && killer.elixirBy !== killer.id && killer.elixirBy ? this.players.get(killer.elixirBy) : undefined;
+      if (healer) {
+        const h = Math.max(1, Math.round(m.gold * ELIXIR_GOLD * goldMult(healer.town)));
+        healer.gold += h;
+        this.events.push({ e: 'gold', pid: healer.id, v: h, x: r2(healer.x), z: r2(healer.z) });
+      }
     }
+    drained(this, m);
   }
 
   /** Урон герою. 0 — не задело: неуязвим или увернулся (тогда не цепляют и оглушение с замедлением). sure — бросок уже был. */
@@ -2250,6 +2283,7 @@ export class Game {
     else if (t.path === 'mountain') v *= 0.92;
     // Хозяин ярмарки бережёт и себя, и товарищей рядом
     if (fairShare(this, t)) v *= 0.93;
+    if (t.temperT > 0) v *= 1 - t.temperK;
     if (t.cls === 'summoner') {
       // Связь душ: треть урона забирает на себя ближайший помощник
       let link: Minion | null = null;
@@ -2282,6 +2316,8 @@ export class Game {
       dmg -= a;
     }
     t.hp -= dmg;
+    // У источника алхимика не погибнуть
+    if (t.hp < 1 && t.undyingT > 0) t.hp = 1;
     t.lastHurt = 0;
     this.events.push({ e: 'dmg', x: r2(t.x), z: r2(t.z), v: total, c: crit, tp: 'p', id: t.id, ...this.struck(src) });
     if (t.hp <= 0) this.playerDie(t, src);
@@ -2334,6 +2370,7 @@ export class Game {
     p.demonT = 0;
     p.beastT = 0;
     p.veilT = p.ambushT = p.mistT = p.riposteT = p.nimT = 0;
+    p.elixirT = p.elixirK = p.brewT = p.temperT = p.temperK = p.undyingT = 0;
     p.stormT = p.beamT = p.drawT = p.guard = p.guardMax = p.guardT = p.rv = 0;
     p.massacre = null;
     p.input = { mx: 0, mz: 0 };
@@ -2374,7 +2411,20 @@ export class Game {
     let dl = Math.hypot(dx, dz);
     let tx: number;
     let tz: number;
-    if (dl < 0.01) {
+    const kind = dl < 0.01 && p.cls === 'alchemist' ? kindAim(this, p, s, def.range) : null;
+    if (kind) {
+      // Лечебную склянку без прицела — раненому товарищу
+      dx = kind.x - p.x;
+      dz = kind.z - p.z;
+      dl = Math.hypot(dx, dz);
+      if (dl < 0.05) {
+        dx = Math.sin(p.rot);
+        dz = Math.cos(p.rot);
+        dl = 1;
+      }
+      tx = kind.x;
+      tz = kind.z;
+    } else if (dl < 0.01) {
       // Автоприцел по ближайшему врагу
       const t = this.nearestTarget(p, Math.max(def.range, 5) + 3);
       if (t && def.aim !== 'self') {
@@ -2680,6 +2730,13 @@ export class Game {
       case 'umbra:2':
       case 'umbra:3':
         umbraSkill(this, p, s, tx, tz);
+        break;
+      // ---------------- Алхимик (alchemist.ts)
+      case 'alchemist:0':
+      case 'alchemist:1':
+      case 'alchemist:2':
+      case 'alchemist:3':
+        alchSkill(this, p, s, dx, dz, tx, tz);
         break;
     }
   }
@@ -3083,6 +3140,7 @@ export class Game {
       p.veilT = Math.max(0, p.veilT - dt);
       p.bareT = Math.max(0, p.bareT - dt);
       p.ambushT = Math.max(0, p.ambushT - dt);
+      elixirTick(this, p, dt);
       p.lastHurt += dt;
 
       if (!p.alive) {
@@ -3252,17 +3310,22 @@ export class Game {
     }
     p.rv += (dt * rate) / REVIVE_TIME;
     if (p.rv < 1) return false;
+    this.raise(p, by, has(by, 'g_savior') ? 0.75 : 0.5);
+    if (has(by, 'g_savior')) by.hp = Math.min(by.stats.maxHp, by.hp + by.stats.maxHp * 0.2);
+    return true;
+  }
+
+  /** Павший встаёт на месте: part — с какой долей здоровья. */
+  raise(p: Player, by: Player, part: number) {
     p.alive = true;
     p.respawn = 0;
     this.clearStatus(p);
-    p.hp = p.stats.maxHp * (has(by, 'g_savior') ? 0.75 : 0.5);
+    p.hp = p.stats.maxHp * part;
     p.shield = p.cls === 'mage' ? this.shieldMax(p) : 0;
     p.invulnT = 2;
     p.lastHurt = 99;
-    if (has(by, 'g_savior')) by.hp = Math.min(by.stats.maxHp, by.hp + by.stats.maxHp * 0.2);
     this.events.push({ e: 'raise', pid: p.id, by: by.id });
     this.msg('m.raised', { name: p.name, by: by.name }, 'good');
-    return true;
   }
 
   // ------------------------------------------------------------------ карточки и пути
@@ -3346,6 +3409,7 @@ export class Game {
       if (m.poisonT > 0) m.poisonT -= dt;
       if (m.markT > 0) m.markT -= dt;
       if (m.vulnT > 0 && (m.vulnT -= dt) <= 0) m.vulnAmt = 0;
+      m.acidT = Math.max(0, m.acidT - dt);
       m.comboT -= dt;
       m.ccT -= dt;
       if (def.still) {
@@ -4247,6 +4311,9 @@ export class Game {
       if (p.drawT > 0) st += 'a';
       if (p.vulnT > 0) st += 'u';
       if (p.veilT > 0) st += 'n';
+      if (p.elixirT > 0) st += 'e';
+      if (p.temperT > 0) st += 'g';
+      if (p.brewT > 0) st += 'j';
       const ps: PlayerSnap = {
         id: p.id,
         n: p.name,

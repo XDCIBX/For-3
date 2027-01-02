@@ -134,6 +134,11 @@ export const PAL = {
   /** Тень: чернила с лунным отливом и янтарный свет ночного фонаря. */
   ink: [0x04040a, 0x191b33, 0x6a78c4],
   lantern: [0x2a1004, 0xe8821c, 0xffdc90],
+  /** Алхимик: мятный эликсир с медовым накалом, едкая кислота, живая вода источника, пар перегонного куба. */
+  elixir: [0x0a6a50, 0x52e0a8, 0xfff6c0],
+  acid: [0x3a5a04, 0xb4dc18, 0xfbffb4],
+  spring: [0x0a5f86, 0x54cdee, 0xf2fffb],
+  steam: [0x9fc4bc, 0xdff2ea, 0xffffff],
 } as const;
 export type PalId = keyof typeof PAL;
 
@@ -529,6 +534,7 @@ export const NATURE: Record<'lava' | 'fire' | 'ice' | 'energy' | 'wind' | 'dust'
 const PAL_NATURE: Record<PalId, keyof typeof NATURE> = {
   fire: 'fire', lava: 'lava', rage: 'fire', amber: 'fire', arcane: 'energy', ice: 'ice', frost: 'ice', raven: 'fire', shadow: 'fire', spirit: 'energy',
   wind: 'wind', steel: 'wind', gold: 'energy', blood: 'energy', dust: 'dust', smoke: 'dust', nature: 'energy', moon: 'energy', storm: 'energy', dusk: 'fire', coin: 'energy', party: 'energy', ink: 'ink', lantern: 'fire',
+  elixir: 'energy', acid: 'energy', spring: 'energy', steam: 'dust',
 };
 const hslTmp = { h: 0, s: 0, l: 0 };
 /** Стихия по набору или по цвету (жёлто-красное горит, бледное и серое пылит, голубое — лёд). */

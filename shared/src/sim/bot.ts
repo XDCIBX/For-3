@@ -5,6 +5,7 @@ import { isCombatPhase } from './game';
 import { PLAYER_RADIUS, REVIVE_R } from '../constants';
 import { PATHS, PERK_BY_ID } from '../data/perks';
 import { has, isRoad, onRoad } from './perks';
+import { wounded } from './alchemist';
 import { behind } from './umbra';
 import { navigate, newNav } from '../path';
 import { pickPurchase } from './botShop';
@@ -55,7 +56,8 @@ const FLIGHT: Record<string, [number, number]> = {
   'hunter:2': [20, 0], 'summoner:0': [17, 0], 'summoner:3': [0, 0.3],
   'dwarf:0': [24, 0], 'dwarf:1': [0, 0.8],
   'trader:1': [21, 0], 'trader:3': [0, 0.75],
-  paladin: [0, 0.8], frost: [0, 0.8], pyro: [14, 0], hawkeye: [62, 0.6], tempest: [0, 0.8], voidlord: [0, 0.6],
+  'alchemist:0': [17, 0], 'alchemist:1': [0, 0.45], 'alchemist:2': [0, 0.45],
+  catalyst: [0, 0.7], paladin: [0, 0.8], frost: [0, 0.8], pyro: [14, 0], hawkeye: [62, 0.6], tempest: [0, 0.8], voidlord: [0, 0.6],
   wildcaller: [15, 0.1], grove: [0, 0.5], gunner: [0, 0.9], mountain: [0, 0.5], magnate: [12, 0.1], fairmaster: [0, 0.6], midnight: [0, 0.7], puppeteer: [0, 0.8],
 };
 
@@ -63,6 +65,7 @@ const FLIGHT: Record<string, [number, number]> = {
 const DODGE: Record<string, number> = {
   meteor: 1.7, weight: 1.7, weightlet: 1.3, bomb: 1.7, judge: 1.7, rocketfall: 1.3, lavaball: 1.3, minimeteor: 1.3,
   boulder: 1.6, rain: 1.1, blizzard: 1.1, storm: 1.1, rift: 1.2, grove: 1, holy: 0.7, lava: 0.9, burn: 0.9, duskfire: 0.9, firepath: 0.9, midnight: 1.1, nightcat: 1.5, gift: 1.3, smoke: 0.5,
+  phial: 1.5, vitriol: 1.5, acid: 1, spring: 0.9, reaction: 1.3,
 };
 function dodge(g: Game, p: Player, melee: boolean): { x: number; z: number } {
   const out = { x: 0, z: 0 };
@@ -230,7 +233,7 @@ export function updateBot(g: Game, p: Player, dt: number) {
   }
 
   const melee = p.cls === 'warrior' || p.cls === 'hunter' || p.cls === 'werewolf' || p.cls === 'trader' || p.cls === 'umbra';
-  const desired = melee ? 1.4 : p.cls === 'dwarf' ? 5 : p.cls === 'mage' || p.cls === 'summoner' ? 7.5 : 9;
+  const desired = melee ? 1.4 : p.cls === 'dwarf' ? 5 : p.cls === 'mage' || p.cls === 'summoner' || p.cls === 'alchemist' ? 7.5 : 9;
   // Осада: своя тактика — цель и место в бою выбирает она
   const plan = g.phase === 'siege' ? siegePlan(g, p, melee, desired + 2) : null;
   // В открытом мире мобы в лагерях по всей карте — ищем дальше
@@ -291,6 +294,15 @@ export function updateBot(g: Game, p: Player, dt: number) {
       mx += -nz * p.ai.strafe * 0.7;
       mz += nx * p.ai.strafe * 0.7;
       if (Math.random() < 0.03) p.ai.strafe *= -1;
+    }
+    // Лекарь держится своих: дальше восьми шагов от самого раненого (или ближайшего) товарища не уходит
+    if (p.cls === 'alchemist' && (g.phase === 'battle' || g.phase === 'world')) {
+      const q = wounded(g, p, 40, 0.9) ?? wounded(g, p, 40, 2);
+      const d = q ? Math.hypot(q.x - p.x, q.z - p.z) : 0;
+      if (q && d > 8) {
+        mx += ((q.x - p.x) / d) * 1.3;
+        mz += ((q.z - p.z) / d) * 1.3;
+      }
     }
     // Не уходим к краю острова
     const dc = Math.hypot(p.x, p.z);
@@ -370,8 +382,27 @@ export function updateBot(g: Game, p: Player, dt: number) {
     g.castSkill(p, i, a.dx, a.dz, d);
   };
 
+  // Лекарь: сначала — кому плохо, потом — бой
+  if (p.cls === 'alchemist') {
+    const mine = p.hp / p.stats.maxHp;
+    const q = wounded(g, p, sk[1].range + 1, 0.999);
+    const worst = Math.min(mine, q ? q.hp / q.stats.maxHp : 1);
+    const R = sk[3].radius!;
+    if (ready(3)) {
+      const close = [...g.players.values()].filter((o) => !o.spectator && (o === p || (!foe && g.phase !== 'siege' && (o.bot || o.connected) && Math.hypot(o.x - p.x, o.z - p.z) < R)));
+      const weak = close.filter((o) => o.hp < o.stats.maxHp * 0.5).length;
+      if ((g.phase !== 'duel' && close.some((o) => !o.alive)) || weak >= 2 || close.some((o) => o.hp < o.stats.maxHp * (close.length > 1 ? 0.32 : 0.5))) return cast(3);
+    }
+    if (p.path === 'lifespring' && ready(4) && worst < 0.5) return g.castSkill(p, 4, 0, 0, 0);
+    if (ready(1)) {
+      if (foe) {
+        if (dist < sk[1].range && mine < 0.9) return cast(1, aim(0.05), dist);
+      } else if (worst < 0.78) return g.castSkill(p, 1, 0, 0, 0);
+    }
+  }
+
   // Умение пути — по толпе, боссу или сопернику
-  if (p.path && ready(4)) {
+  if (p.path && p.path !== 'lifespring' && ready(4)) {
     const ps = PATHS[p.path].skill;
     const R = ps.radius && ps.aim !== 'dir' ? ps.radius : 5;
     const big = target.kind === 'p' || (target.kind === 'm' && target.m.hp > p.stats.skillPower * 12);
@@ -430,6 +461,15 @@ export function updateBot(g: Game, p: Player, dt: number) {
       else if (ready(2) && !chest && dist < 8 && (near(8) >= 3 || (foeNear && dist < 5))) cast(2, aim(0.05), Math.min(dist, 5));
       else if (ready(1) && ((dist > 3 && dist < 7) || (press('t_barrel', 't_pie') && near(3) >= (foeNear ? 1 : 2)) || near(3) >= 4)) cast(1);
       else if (ready(0) && dist - target.rad < sk[0].range) cast(0);
+      break;
+    }
+    case 'alchemist': {
+      const crowd = all.filter((t) => Math.hypot(t.x - target.x, t.z - target.z) < sk[2].radius! + 0.5).length;
+      const big = target.kind === 'p' || (target.kind === 'm' && target.m.hp > p.stats.skillPower * 8);
+      if (ready(3) && press('e_steam') && near(6) >= 4) cast(3);
+      else if (ready(2) && dist < sk[2].range && (big || crowd >= 2)) cast(2, aim(0.04), dist);
+      else if (ready(1) && dist < sk[1].range && (target.kind === 'p' || crowd >= 4)) cast(1, aim(0.04), dist);
+      else if (ready(0) && dist < sk[0].range) cast(0);
       break;
     }
     case 'umbra': {

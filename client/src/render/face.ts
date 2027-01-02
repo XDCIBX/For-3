@@ -123,6 +123,15 @@ export const FACE: Record<Exclude<HeroClass, 'werewolf'> | 'bandit', FaceSpec> =
     brows: { col: 0x241a18, len: 0.15, thick: 0.024, arch: 0.014, angle: 0.18, lift: 0.092 },
     blush: 0.5, noseRed: 0.4, shadow: 0.26, shadowCol: 0x7a5648, age: 0,
   },
+  // Алхимик
+  alchemist: {
+    skin: 0xe2ad90, temple: 1, cheek: 1, jaw: 0.9, chin: 0.9, chinOut: 0.01, bone: 0.01, hollow: 0, brow: 0.006,
+    nose: { len: 0.18, out: 0.076, w: 0.021, ala: 0.016, hump: -0.004, up: 0.008 },
+    mouth: { w: 0.086, full: 1.12, smile: 0.018, col: 0xc46a5e, y: -0.246 },
+    eye: { x: 0.137, y: 0.004, r: 0.086, up: 25, low: 18, tilt: 0.1, iris: 0x3c7c40, iris2: 0xa6d47a, lash: 1.05 },
+    brows: { col: 0x6a3a1e, len: 0.165, thick: 0.022, arch: 0.02, angle: 0.14, lift: 0.09 },
+    blush: 0.75, noseRed: 0.4, shadow: 0.16, shadowCol: 0xba7c62, age: 0,
+  },
   // Разбойник (brutes.ts): прежнее лицо воина
   bandit: null!,
 };

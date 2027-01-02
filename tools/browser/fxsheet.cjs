@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const out = process.argv[2] ?? 'fxsheet';
-const classes = (process.argv[3] ?? 'warrior,mage,archer,hunter,summoner,werewolf,dwarf,trader,umbra').split(',');
+const classes = (process.argv[3] ?? 'warrior,mage,archer,hunter,summoner,werewolf,dwarf,trader,umbra,alchemist').split(',');
 const Q = process.argv[4] ?? 'high';
 const W = Number(process.env.W ?? 560);
 const H = Number(process.env.H ?? 360);
@@ -35,6 +35,10 @@ const TIMES = {
   'umbra:1': [0.05, 0.14, 0.4],
   'umbra:2': [0.1, 0.6, 2.2],
   'umbra:3': [0.15, 0.45, 0.8],
+  'alchemist:0': [0.1, 0.3, 0.5],
+  'alchemist:1': [0.2, 0.5, 1.2],
+  'alchemist:2': [0.2, 0.5, 1.6],
+  'alchemist:3': [0.15, 0.5, 1.1],
 };
 (async () => {
   fs.mkdirSync(out, { recursive: true });

@@ -7,7 +7,7 @@ import { fine } from './details';
 import { furRing } from './garments';
 import { FACE } from './face';
 import { DUMMY, add, gem, LEATHER, RANK, type ArmorLook, type Built, type Rig } from './equipment';
-import { buckle, buildCape, emblem, furCollar, highCollar, pauldron, seat, skirt, strapLoop, STYLE } from './classArmor';
+import { buckle, buildCape, emblem, furCollar, highCollar, pauldron, seat, skirt, stillOver, strapLoop, STYLE } from './classArmor';
 import { armhole, bodyOf, bump, cached, mix, mul, ringLine, sheet, type AY, type V3 } from './bodywork';
 
 /**
@@ -212,6 +212,7 @@ export function buildScale(rig: Rig, r: Rarity, cls: HeroClass, out: Built, amul
     if (rimC && fine()) add(fore, out, part(scales(`vamb|${s}|${k}|${L}`, vm, true), rank >= 4 ? 0xff7a3a : rimC, { ...FRONT, ...GT }));
     for (const [y, rr] of [[0.2, 0.082], [0.86, 0.065]] as const) add(fore, out, part(G.torus(rr * k, 0.008, Math.PI * 2, 5, 18), rank === 0 ? mul(LEATHER, 0.7) : tr, { pos: [0, -L * y, 0], rot: [Math.PI / 2, 0, 0], ...FRONT, ...(rank === 0 ? {} : GT) }));
   }
+  if (cls === 'alchemist' && !caped) stillOver(B, r, 0.06, A);
   if (caped) buildCape(B, T, out, rank >= 4 ? 0x5a1208 : cl, tr, { off: 0.075, name: 'scape', ...(cls === 'mage' ? { y1: -0.34, flare: 0.3 } : {}) });
   return { torso: rank >= 4 ? 0x3a1a16 : under, sleeve: cls === 'mage' ? cl : rank >= 4 ? 0x3a1a16 : mul(under, 1.4), metal: false, sleeveMap: clothTex(), keep: wolf };
 }

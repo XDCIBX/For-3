@@ -40,7 +40,7 @@ function fall(E: Effects, x: number, z: number, n: number, shape: PShape, colors
     else E.fx.puff(o);
   }
 }
-const fx = (E: Effects, k: string, x: number, z: number, r: number, follow: () => THREE.Vector3 | null) => powerFx(E, { k, x, z, r }, { follow });
+const fx = (E: Effects, k: string, x: number, z: number, r: number, follow: () => THREE.Vector3 | null, rot?: number) => powerFx(E, { k, x, z, r, rot }, { follow });
 
 /** Клубы стихии венцом у земли: герой в середине остаётся на виду. */
 function crown(E: Effects, x: number, z: number, pal: PalId) {
@@ -146,6 +146,27 @@ const LOOK: Record<PathId, Look> = {
       crown(E, x, z, 'ink');
       // Двенадцать лунных лезвий расходятся от часов
       for (let i = 0; i < 12; i++) E.later(0.03 * i, () => E.jet(x + Math.sin((i / 12) * TAU) * 0.8, 0.6, z - Math.cos((i / 12) * TAU) * 0.8, Math.PI - (i / 12) * TAU, 1.9, 0.3, 'moon', 0.3, 0.9));
+    },
+  },
+  lifespring: {
+    pal: 'spring', col: [0x0a5f86, 0x54cdee, 0xf2fffb], shape: 'drop',
+    burst: (E, x, z, follow) => {
+      // Из-под ног бьёт вода, вокруг распускаются брызги
+      fx(E, 'springwave', x, z, 3, follow);
+      fx(E, 'phial', x, z, 2.6, follow);
+      E.stain(x, z, 2.8, 'spring', 2, 0.6);
+      E.fx.burst(x, 0.5, z, { n: 30, speed: 3.4, up: 8, life: 1.2, size: 0.18, colors: [0x66d8f4, 0xe8fdff, 0xa8f0e0], gravity: 10, shape: 'drop' });
+    },
+  },
+  catalyst: {
+    pal: 'acid', col: [0x6a7a04, 0xe0e83a, 0xffffd8], shape: 'spark',
+    burst: (E, x, z, follow) => {
+      // Пять реагентов срабатывают по кругу один за другим
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU;
+        E.later(0.02 + i * 0.09, () => fx(E, 'reaction', x + Math.sin(a) * 1.9, z + Math.cos(a) * 1.9, 1.25, follow, i === 4 ? 0 : i));
+      }
+      crown(E, x, z, 'acid');
     },
   },
   puppeteer: {

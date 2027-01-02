@@ -89,6 +89,17 @@ function build(tpl: string, rarity: Rarity, cls: HeroClass): { obj: THREE.Object
         g.add(tilt);
       }
     }
+    else if (TEMPLATE_BY_ID[tpl].cls === 'alchemist') {
+      // Сосуды стоят горлом вверх, носик — в сторону; в ступку видно сверху, рядом пестик
+      w.rotation.y = tpl === 'gourd' || tpl === 'mortar' ? 0.5 : 1.15;
+      g.rotation.set(tpl === 'mortar' ? 0.62 : 0.16, 0, tpl === 'mortar' ? 0 : -0.16);
+      if (tpl === 'mortar') {
+        const p = buildWeapon('pestle', rarity, built);
+        p.rotation.set(0.25, 0, Math.PI + 0.62);
+        p.position.set(0.13, 0.36, 0.02);
+        g.add(p);
+      }
+    }
     else w.rotation.set(0, 0.55, -Math.PI / 4);
     // Воину с оружием достаётся и щит — он виден за клинком
     const sh = new THREE.Group();
@@ -297,7 +308,7 @@ function* portrait(path: PathId, cls: HeroClass, eq: Equip | null): Job {
   scene.add(h.root);
   h.root.updateMatrixWorld(true);
   const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.05, 60);
-  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : cls === 'trader' ? 1.25 : cls === 'umbra' ? 1.0 : 1.22;
+  const tall = cls === 'dwarf' ? 0.98 : cls === 'werewolf' ? 1.28 : cls === 'trader' ? 1.25 : cls === 'umbra' ? 1.0 : cls === 'alchemist' ? 1.16 : 1.22;
   // Дыра, туча и дух волка висят над головой: им нужен запас сверху
   const over = path === 'voidlord' || path === 'tempest' ? 0.14 : path === 'wildcaller' ? 0.08 : 0;
   cam.position.set(0, tall * 0.95 + over, 5.1 * (cls === 'dwarf' ? 0.94 : cls === 'umbra' ? 0.9 : 1) + over * 2.6);

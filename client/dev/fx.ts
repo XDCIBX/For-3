@@ -3,7 +3,7 @@
 import { releaseBaked } from '../src/render/bake';
 import * as THREE from 'three';
 import { installGrade } from '../src/render/grade';
-import { MOBS, PATHS } from '@game/shared';
+import { MOBS, PATHS, REACTION_N, REACTION_STEP, reactionSpot } from '@game/shared';
 import { BODY, hitKind } from '../src/render/hitmap';
 import { MobModel } from '../src/render/mobs';
 import { setDetail } from '../src/render/detail';
@@ -161,6 +161,11 @@ function setupPower(skill: string): boolean {
       case 'voidlord': at(0, () => Z('rift', X, 0, R, 0.35, 2.6)); at(2.95, () => F('riftend', X, 0, { r: R * 0.8 })); break;
       case 'avenger': stFlags = 'b'; at(0, () => Z('beam', 0, 0, 11, 0.3, 2.2, true)); at(2.4, () => (stFlags = '')); break;
       case 'wildcaller': at(0, () => { F('wildhunt', 0, 0); for (let i = -3; i <= 3; i++) { const q = proj('hunt', ROT, 15 + (i % 2 ? 1.2 : 0), -1.2 - Math.abs(i) * 0.55); const f = ticks.get(q)!; ticks.set(q, () => { f(); q.z += i * 1.25; }); } }); break;
+      case 'lifespring': at(0, () => Z('spring', X, 0, R, 0.5, 6)); for (let i = 0; i < 4; i++) at(0.5 + i * 1.5, () => F('springwave', X, 0, { r: R })); break;
+      case 'catalyst':
+        at(0, () => { F('flask', X, 0, { fx: 0, fz: 0, r: 11 }); Z('reaction', X, 0, R, 0.45, 3); });
+        for (let i = 0; i < REACTION_N; i++) at(0.45 + i * REACTION_STEP, () => { const q = reactionSpot({ x: X, z: 0, r: R }, i); F('reaction', q.x, q.z, { fx: X, fz: 0, rot: i, r: i === REACTION_N - 1 ? R : R * 0.62 }); });
+        break;
       case 'grove': {
         const foes = ([[X + 2.6, 2.4, 'orc'], [X - 1.8, 3.2, 'goblin'], [X + 0.8, 4.3, 'goblin'], [X - 3.6, 0.9, 'orc']] as const).map(([x, z, k]) => {
           const m = new MobModel(k);
@@ -396,6 +401,16 @@ function setup(skill: string) {
     case 'umbra:2': at(0.05, () => hero!.setVeil('veil')); at(0, () => { U('smoke', { r: 3.6 }); zone('smoke', 0, 0, 3.6, 0, 4); }); stFlags = 'n'; break;
     case 'umbra:3': at(0, () => { U('threads', { r: 7 }); zone('threads', 0, 0, 7, 0, 1.05); }); break;
     case 'umbra:k': at(0, () => { for (let i = -1; i <= 1; i++) proj('knife', ROT + i * 0.22, 15, 1); }); break;
+    case 'alchemist:0': at(0, () => proj('glob', ROT, 15, 0.8)); break;
+    case 'alchemist:0b': at(0, () => proj('vitaglob', ROT, 15, 0.8)); break;
+    case 'alchemist:1': case 'alchemist:2': {
+      const acid = ss === '2', r = acid ? 3.2 : 3.6;
+      const k = acid ? 'vitriol' : 'phial';
+      at(0, () => { U('flask', { fx: 0, fz: 0, x: DX * 6, z: DZ * 6, r: acid ? 3 : 1 }); zone(k, DX * 6, DZ * 6, r, 0.45, 0.45); });
+      at(0.45, () => { zones.forEach((z) => z.obj.removeFromParent()); zones = []; U(k, { x: DX * 6, z: DZ * 6, r }); if (acid) zone('acid', DX * 6, DZ * 6, r, 0.05, 4); });
+      break;
+    }
+    case 'alchemist:3': at(0, () => U('panacea', { r: 9 })); stFlags = 'e'; break;
     case 'trader:3':
       at(0, () => zone('weight', DX * 6, DZ * 6, 3.4, 0, 0.95));
       at(0.95, () => { zones.forEach((z) => z.obj.removeFromParent()); zones = []; powerFx(effects, { k: 'weight', x: DX * 6, z: DZ * 6, r: 3.4 }, { follow: () => h.root.position, y: 1.6 }); });

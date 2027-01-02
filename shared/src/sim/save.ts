@@ -15,7 +15,7 @@ import type { Game, Player } from './game';
  */
 export const SAVE_V = 1;
 /** Версия точного места. Изменились поля героя, моба, снаряда, зоны, помощника — поднять (тест напомнит). */
-export const LIVE_V = 3;
+export const LIVE_V = 4;
 
 export interface SaveItem {
   t: string;

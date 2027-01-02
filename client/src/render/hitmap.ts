@@ -11,11 +11,13 @@ const BY_WEAPON: Record<string, HitKind> = {
   spear: 'pierce', bow: 'pierce', crossbow: 'pierce', recurve: 'pierce', harpbow: 'pierce', repeater: 'pierce', harpoon: 'pierce', katars: 'pierce',
   dirks: 'blade', kukris: 'blade', shards: 'blade', parriers: 'pierce', knitpins: 'pierce',
   claws: 'claw',
+  // Посудины алхимика плещут эликсиром
+  gourd: 'magic', retort: 'magic', ewer: 'magic', mortar: 'magic', atomizer: 'magic',
   // Чародейский клинок стреляет зарядами
   spellblade: 'magic', staff: 'magic', wand: 'magic', orb: 'magic', astrolabe: 'magic', totemstaff: 'magic', tome: 'magic', bell: 'magic', lantern: 'magic', drum: 'magic',
   blunderbuss: 'bullet', handcannon: 'bullet', runerifle: 'bullet', multigun: 'bullet',
 };
-const BY_CLASS: Record<HeroClass, HitKind> = { warrior: 'blade', mage: 'magic', archer: 'pierce', hunter: 'blade', summoner: 'magic', werewolf: 'claw', dwarf: 'bullet', trader: 'blunt', umbra: 'blade' };
+const BY_CLASS: Record<HeroClass, HitKind> = { warrior: 'blade', mage: 'magic', archer: 'pierce', hunter: 'blade', summoner: 'magic', werewolf: 'claw', dwarf: 'bullet', trader: 'blunt', umbra: 'blade', alchemist: 'magic' };
 
 /** Чем бьёт герой: по оружию в руках, без него — по классу. */
 export function hitKind(cls: HeroClass | undefined, weapon: string): HitKind {
@@ -29,7 +31,7 @@ export const BODY: Record<MobKind, BodyMat> = {
 };
 
 /** Из чего герой, когда бьют его. */
-export const HERO_BODY: Record<HeroClass, BodyMat> = { warrior: 'armor', dwarf: 'armor', hunter: 'armor', archer: 'flesh', mage: 'flesh', summoner: 'flesh', werewolf: 'fur', trader: 'flesh', umbra: 'flesh' };
+export const HERO_BODY: Record<HeroClass, BodyMat> = { warrior: 'armor', dwarf: 'armor', hunter: 'armor', archer: 'flesh', mage: 'flesh', summoner: 'flesh', werewolf: 'fur', trader: 'flesh', umbra: 'flesh', alchemist: 'flesh' };
 
 /** Насколько моба сносит ударом: лёгкие отлетают, великаны едва вздрагивают. */
 export const PUSH: Record<MobKind, number> = {

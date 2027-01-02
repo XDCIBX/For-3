@@ -1902,3 +1902,125 @@ test('Тень: ножи на нитках бьют дважды и тянут �
     }
   }
 });
+
+// ------------------------------------------------------------------ Алхимик
+/** Алхимик (0, 0) и воин (0, 5) в бою без мобов; у воина часть здоровья. */
+function healerDuo(path: 'lifespring' | 'catalyst' | null = null, hp = 0.3): [Game, Player, Player] {
+  const [g, p, q] = threePlayers();
+  p.cls = 'alchemist';
+  q.cls = 'warrior';
+  for (const h of g.players.values()) {
+    if (h === p || h === q) Object.assign(h, { stats: computeStats(h.cls, h.equip) });
+    h.stats.regen = h.stats.dodge = 0;
+  }
+  g.startRound = path ? 12 : 1;
+  g.startGame();
+  run(g, 6, () => g.phase === 'battle');
+  for (const h of g.players.values()) {
+    h.stats = computeStats(h.cls, h.equip);
+    h.stats.regen = h.stats.dodge = 0;
+    h.perks = {};
+    h.x = 30;
+    h.z = 0;
+    h.hp = h.stats.maxHp;
+  }
+  p.path = path;
+  p.x = p.z = q.x = 0;
+  q.z = 5;
+  q.hp = q.stats.maxHp * hp;
+  clearMobs(g);
+  return [g, p, q];
+}
+const clearMobs = (g: Game) => {
+  g.mobs.clear();
+  (g as unknown as { spawnQueue: unknown[] }).spawnQueue = [];
+  const m = g.spawnMob('goblin', -40, -40);
+  m.spawnT = 1e9;
+};
+
+test('Алхимик: фиал без прицела летит к раненому, лечит сразу и потом', () => {
+  const [g, p, q] = healerDuo();
+  g.handle(p.id, { t: 'cast', s: 1, dx: 0, dz: 0, d: 0 } as never);
+  run(g, 0.6);
+  const now = q.hp / q.stats.maxHp;
+  assert.ok(now > 0.47 && now < 0.52, `сразу 18 %: ${now}`);
+  assert.ok(q.elixirT > 5 && q.elixirBy === p.id);
+  assert.ok(g.snapshot().P.find((s) => s.id === q.id)!.st.includes('e'));
+  run(g, 7);
+  const later = q.hp / q.stats.maxHp;
+  assert.ok(later > now + 0.1 && later < now + 0.16, `и ещё 12 % потом: ${later}`);
+  assert.equal(q.elixirT, 0);
+});
+
+test('Алхимик: панацея лечит, снимает оковы, закаляет и поднимает павшего', () => {
+  const [g, p, q] = healerDuo();
+  const c = [...g.players.values()].find((h) => h !== p && h !== q)!;
+  p.perks = { e_temper: 3 };
+  q.frozenT = q.stunT = 9;
+  c.x = 2;
+  c.z = 2;
+  (g as unknown as { playerDie(a: Player, k: null): void }).playerDie(c, null);
+  assert.equal(c.alive, false);
+  g.handle(p.id, { t: 'cast', s: 3, dx: 0, dz: 1, d: 0 } as never);
+  assert.ok(q.hp / q.stats.maxHp > 0.57 && q.frozenT === 0 && q.stunT === 0);
+  assert.ok(c.alive && c.hp > 0 && g.events.some((e) => e.e === 'raise' && e.pid === c.id));
+  const hurt = () => {
+    const was = q.hp;
+    q.invulnT = 0;
+    g.damagePlayer(q, 50, false, null, true);
+    return was - q.hp;
+  };
+  const soft = hurt();
+  q.temperT = 0;
+  const full = hurt();
+  assert.ok(soft > full * 0.7 && soft < full * 0.78, `закалка ${soft} против ${full}`);
+});
+
+test('Алхимик: склянка разъедает, с убитых капает жизнь и доля золота', () => {
+  const [g, p, q] = healerDuo();
+  p.perks = { e_drain: 1, e_pool: 1 };
+  const m = mark(g, 0, 7);
+  m.speed = 0;
+  g.handle(p.id, { t: 'cast', s: 2, dx: 0, dz: 1, d: 7 } as never);
+  run(g, 0.6);
+  assert.ok(m.hp < 1e6 && m.vulnAmt > 0.17 && m.acidT > 4 && m.acidBy === p.id);
+  assert.ok([...g.zones.values()].some((z) => z.kind === 'acid'));
+  q.elixirT = 3;
+  q.elixirBy = p.id;
+  const [hp, gold] = [q.hp, p.gold];
+  m.gold = 100;
+  m.hp = 1;
+  g.hit(q, { kind: 'm', m, x: m.x, z: m.z, rad: m.radius }, 3);
+  assert.equal(g.mobs.has(m.id), false);
+  assert.ok(q.hp > hp + q.stats.maxHp * 0.035, 'капля жизни');
+  assert.ok(p.gold >= gold + 25, `доля лекаря: ${p.gold - gold}`);
+});
+
+test('Алхимик: у источника не погибнуть, цепная реакция рвёт врагов и лечит своих', () => {
+  {
+    const [g, p, q] = healerDuo('lifespring');
+    g.handle(p.id, { t: 'cast', s: 4, dx: 0, dz: 1, d: 5 } as never);
+    run(g, 1);
+    q.invulnT = 0;
+    g.damagePlayer(q, 1e5, false, null, true);
+    assert.ok(q.alive && q.hp >= 1, 'держится');
+    run(g, 5);
+    assert.ok(q.hp > q.stats.maxHp * 0.25, `вылечен: ${q.hp}`);
+    run(g, 1.5);
+    assert.ok(![...g.zones.values()].some((z) => z.kind === 'spring'));
+  }
+  const [g, p, q] = healerDuo('catalyst');
+  const m = mark(g, 0, 7);
+  m.speed = 0;
+  let n = 0;
+  const hp = q.hp;
+  g.handle(p.id, { t: 'cast', s: 4, dx: 0, dz: 1, d: 7 } as never);
+  for (let i = 0; i < 70; i++) {
+    g.events.length = 0;
+    g.update(DT);
+    n += g.events.filter((e) => e.e === 'fx' && e.k === 'reaction').length;
+  }
+  assert.equal(n, 5);
+  assert.ok(m.hp < 1e6 - 100);
+  assert.ok(q.hp > hp && q.brewT > 0, 'последняя лечит, вылеченный бьёт сильнее');
+});

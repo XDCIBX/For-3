@@ -65,6 +65,14 @@ const catHead = (x: number, y: number, s = 1) =>
   at(x, y, s, 0, `<path d="M-19 -19 L-7 -12 H7 L19 -19 L18 2 C16 14 8 19 0 19 C-8 19 -16 14 -18 2 Z" fill="#241a22" ${ol(s)}/><path d="M-15 -13 L-9 -9 L-14 -5 Z M15 -13 L9 -9 L14 -5 Z" fill="#ff9a3a"/><path d="M-13 -1 C-10 -7 -5 -5 -3 1 C-7 3 -11 2 -13 -1 Z M13 -1 C10 -7 5 -5 3 1 C7 3 11 2 13 -1 Z" fill="#ffc93c"/><path d="M-7.5 -4 V2 M7.5 -4 V2" stroke="#241a22" stroke-width="2.2"/><path d="M-3 7 H3 L0 10 Z" fill="#ff9a3a"/><path d="M-10 9 L-23 7 M-10 12 L-22 14 M10 9 L23 7 M10 12 L22 14" stroke="#ffe3a0" stroke-width="1.8" stroke-linecap="round"/>`);
 const puffs = (x: number, y: number, s = 1, a = '#3a4064', b = '#5c668e') =>
   at(x, y, s, 0, `<path d="M-22 12 C-32 8 -28 -8 -18 -7 C-18 -20 -2 -24 4 -14 C14 -20 24 -10 20 -2 C30 2 26 14 17 13 C10 20 -2 18 -6 14 C-12 18 -20 17 -22 12 Z" fill="${a}" ${ol(s)}/><path d="M-17 2 C-16 -4 -11 -5 -8 -2 M-6 -10 C-3 -14 2 -13 4 -8 M9 -4 C13 -8 18 -5 16 0" fill="none" stroke="${b}" stroke-width="3.6" stroke-linecap="round"/>`);
+/** Круглый фиал: l — жидкость, d — её тень. */
+const phialI = (x: number, y: number, s = 1, r = 0, l = '#4fe0a0', d = '#1f9a70') =>
+  at(x, y, s, r, `<path d="M-5 -20 H5 V-8 C16 -4 18 8 13 14 C7 22 -7 22 -13 14 C-18 8 -16 -4 -5 -8 Z" fill="#e6fbf4" ${ol(s)}/><path d="M-13.5 3 C-8 0 -4 6 1 3 C6 0 10 4 13.6 3 C14.5 8 13 12 11.5 14 C6 20 -6 20 -11.5 14 C-13 12 -14.5 8 -13.5 3 Z" fill="${l}"/><path d="M-11.5 14 C-6 20 6 20 11.5 14 C6 16 -6 16 -11.5 14 Z" fill="${d}"/><path d="M-6.5 -25 H6.5 V-19 H-6.5 Z" fill="#a8743e" ${ol(s, 2.6)}/><path d="M-9 -1 C-8 -3 -7 -4 -5 -5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>`);
+/** Коническая колба с едкой смесью. */
+const coneI = (x: number, y: number, s = 1, r = 0, l = '#c0e41c', d = '#7a9a08') =>
+  at(x, y, s, r, `<path d="M-5 -20 H5 V-8 L16 14 C17 18 15 20 12 20 H-12 C-15 20 -17 18 -16 14 L-5 -8 Z" fill="#eefbe4" ${ol(s)}/><path d="M-10.5 3 C-6 0 -2 6 3 3 C6 1 8 2 10.5 3 L15 13 C16 17 14 18.4 12 18.4 H-12 C-14 18.4 -16 17 -15 13 Z" fill="${l}"/><path d="M-15 14 C-16 17 -14 18.4 -12 18.4 H12 C14 18.4 16 17 15 14 C8 16 -8 16 -15 14 Z" fill="${d}"/><path d="M-6.5 -25 H6.5 V-19 H-6.5 Z" fill="#a8743e" ${ol(s, 2.6)}/><circle cx="-4" cy="9" r="2.4" fill="#fff" opacity=".7"/><circle cx="5" cy="11" r="1.8" fill="#fff" opacity=".6"/>`);
+const bubbleI = (x: number, y: number, r: number, c = '#e6fff2') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" ${ol(1, 2.2)}/><circle cx="${x - r * 0.3}" cy="${y - r * 0.35}" r="${(r * 0.26).toFixed(1)}" fill="#fff"/>`;
+const steamI = (x: number, y: number, s = 1, r = 0) => at(x, y, s, r, `<path d="M-4 16 C-12 8 4 2 -3 -6 C-7 -11 -3 -16 2 -18" fill="none" stroke="${INK}" stroke-width="${8 / s}" stroke-linecap="round"/><path d="M-4 16 C-12 8 4 2 -3 -6 C-7 -11 -3 -16 2 -18" fill="none" stroke="#f2fbf8" stroke-width="${4.4 / s}" stroke-linecap="round"/>`);
 const coinI = (x: number, y: number, s = 1) => at(x, y, s, 0, `<circle r="17" fill="#ffd23a" ${ol(s)}/><circle r="11.5" fill="none" stroke="#c88a10" stroke-width="2.6"/><path d="M0 -6 V6 M-5 -4 H5 M-4 7 H4" stroke="#c88a10" stroke-width="3" stroke-linecap="round"/><path d="M-12 -5 A13 13 0 0 1 -5 -12" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8"/>`);
 const weightI = (x: number, y: number, s = 1) => at(x, y, s, 0, `<path d="M-6 -12 C-10 -26 10 -26 6 -12" fill="none" ${ol(s, 9)}/><path d="M-6 -12 C-10 -26 10 -26 6 -12" fill="none" stroke="#a8aebc" stroke-width="4"/><path d="M-10 -12 H10 L18 18 H-18 Z" fill="#6a707e" ${ol(s)}/><path d="M-8 -7 L-12 11" stroke="#fff" stroke-width="2.8" stroke-linecap="round" opacity=".45"/><path d="M0 -3 V11 M-6 -1 H6" stroke="#ffd23a" stroke-width="3.2" stroke-linecap="round"/>`);
 const barrelI = (x: number, y: number, s = 1, r = 0) => at(x, y, s, r, `<path d="M-13 -18 H13 C19 -6 19 6 13 18 H-13 C-19 6 -19 -6 -13 -18 Z" fill="#a8683a" ${ol(s)}/><path d="M-5 -18 C-7 -6 -7 6 -5 18 M5 -18 C7 -6 7 6 5 18" stroke="${INK}" stroke-width="1.8" fill="none" opacity=".5"/><path d="M-16 -9 H16 M-16 9 H16" ${ol(s, 6)}/><path d="M-15.5 -9 H15.5 M-15.5 9 H15.5" stroke="#aab2bc" stroke-width="3"/>`);
@@ -159,6 +167,15 @@ const PERK_ART: Record<string, string> = {
   u_cloak: moon(44, 18, 0.72) + hood(26, 34, 1.06) + dirk(46, 46, 0.86, 45),
   u_thread: arc('M6 32 C18 24 24 40 34 30 S50 26 52 20', '#ffe9a0', 3) + dirk(48, 22, 1, 45) + at(12, 36, 1, 0, `<path d="M-8 -12 H8 V-8 H5 V8 H8 V12 H-8 V8 H-5 V-8 H-8 Z" fill="#8a5a2b" ${ol(1)}/><path d="M-5 -6 H5 M-5 -1 H5 M-5 4 H5" stroke="#ffe9a0" stroke-width="3.4"/>`),
   u_encore: [0, 60, 120, 180, 240, 300].map((a) => at(32, 32, 1, a, at(0, -19, 0.62, 0, dirkShape(0.62)))).join('') + at(32, 32, 1, 0, `<circle r="7" fill="#2b3050" ${ol(1)}/><circle r="2.6" fill="#ffc93c"/>`),
+  // Алхимик
+  e_drops: drop(20, 24, 0.9, 0, '#4fe0a0') + drop(45, 20, 0.62, 0, '#8af0c8') + drop(40, 46, 0.8, 0, '#4fe0a0') + plus(20, 28, 0.5, '#fff') + plus(40, 49, 0.44, '#fff'),
+  e_spray: drop(18, 46, 0.78, 225, '#4fe0a0') + arc('M26 40 L44 14 M29 43 L54 30 M28 48 L56 50', '#b8ffdc', 3) + drop(47, 11, 0.44, 210, '#8af0c8') + drop(56, 29, 0.44, 245, '#8af0c8') + drop(56, 51, 0.44, 280, '#8af0c8'),
+  e_long: phialI(24, 36, 1.02) + hourglass(47, 32, 0.98),
+  e_second: phialI(42, 26, 0.8, 16, '#ffd060', '#d09020') + phialI(23, 39, 1, -12) + arc('M50 48 C52 54 46 58 40 56', '#b8ffdc', 3),
+  e_pool: ground(50, '#a8d010', 27) + [[16, 42, 6], [32, 32, 9], [47, 40, 7], [24, 20, 4], [42, 20, 5]].map(([x, y, r]) => bubbleI(x, y, r, '#d8f04a')).join(''),
+  e_drain: arc('M12 44 C6 22 26 8 44 14', '#4fe0a0', 4) + arc('M52 22 C58 42 40 58 20 52', '#4fe0a0', 4) + skull(20, 38, 0.72) + heart(44, 30, 0.72, '#ff6a7a') + drop(33, 15, 0.36, 90, '#4fe0a0'),
+  e_temper: shield(32, 32, 1.2, '#e8b040', '#fff4c8') + drop(32, 32, 0.72, 0, '#4fe0a0'),
+  e_steam: ground(54, '#ff8a4a', 24) + steamI(16, 34, 1.1) + steamI(33, 28, 1.35) + steamI(50, 34, 1.1, 8),
   // Общие
   g_nimble: arc('M4 20 H18 M2 32 H14 M6 44 H18', '#d8f0ff', 3.4) + at(38, 36, 1, -8, `<path d="M-12 -20 H4 V0 C10 4 20 4 20 12 V16 H-12 Z" fill="#9a6a3a" ${ol(1)}/><path d="M-12 11 H20 V16 H-12 Z" fill="#5a3a22"/><path d="M-12 -14 H4" stroke="#ffc93c" stroke-width="3.4"/><path d="M-10 -4 C-22 -8 -22 -18 -18 -24 C-15 -17 -8 -14 -4 -12 Z" fill="#eef4fa" ${ol(1, 2.4)}/><path d="M-10 -5 C-16 -9 -18 -13 -18 -17" stroke="#9ab0c8" stroke-width="2" fill="none"/>`),
   g_echo: arc('M12 40 A21 21 0 1 1 26 52', '#ffd23a', 5) + at(12, 42, 1, 0, `<path d="M-9 -4 H9 L0 9 Z" fill="#ffd23a" ${ol(1, 2.6)}/>`) + star(32, 31, 0.6, 0, '#fff2b0'),
@@ -187,6 +204,8 @@ const PATH_ART: Record<PathId, string> = {
   fairmaster: `<path d="M2 12 C18 26 46 26 62 12" fill="none" ${ol(1)}/>` + [[9, 17, '#ff5a7a', -24], [20, 22, '#ffd23a', -12], [32, 23.5, '#4ad0c0', 0], [44, 22, '#ffd23a', 12], [55, 17, '#ff5a7a', 24]].map(([x, y, c, r]) => at(x as number, y as number, 1, r as number, `<path d="M-5 0 H5 L0 12 Z" fill="${c}" ${ol(1, 2.4)}/>`)).join('') + at(32, 46, 1, 0, `<path d="M-20 -2 C-14 -14 14 -14 20 -2 Z" fill="#ff6fa8" ${ol(1)}/><path d="M-7 -2 C-5 -10 5 -10 7 -2 Z" fill="#fff6e0"/><path d="M-17 -2 H17 V15 H-17 Z" fill="#fff0d0" ${ol(1)}/><path d="M-5 15 V5 H5 V15" fill="#9a3a5a" ${ol(1, 2.4)}/>`) + star(32, 8, 0.4, 0, '#fff2b0'),
   midnight: at(32, 32, 1, 0, `<circle r="25" fill="#1c2142" ${ol(1)}/><circle r="21" fill="none" stroke="#aebcff" stroke-width="2.4"/>`) + moon(27, 33, 0.62, 0, '#dfe6ff') + Array.from({ length: 12 }, (_, i) => `<path d="M32 ${i % 3 ? 12.5 : 12} V${i % 3 ? 15.5 : 18}" stroke="${i ? '#dfe6ff' : '#ffc93c'}" stroke-width="${i % 3 ? 2 : 3.4}" stroke-linecap="round" transform="rotate(${i * 30} 32 32)"/>`).join('') + dirk(32, 24, 0.9, 0),
   puppeteer: arc('M14 10 L20 34 M32 12 V28 M50 10 L44 34', '#ffe9a0', 2.6) + at(32, 10, 1, 0, `<path d="M-24 -3 H24 V3 H-24 Z" fill="#a8622a" ${ol(1)}/><path d="M-3 -6 H3 V8 H-3 Z" fill="#a8622a" ${ol(1, 2.4)}/>`) + catHead(32, 42, 1),
+  lifespring: ground(52, '#3ab4de', 28) + arc('M32 48 C32 20 14 14 10 36 M32 48 C32 20 50 14 54 36 M32 48 C32 24 23 20 20 38 M32 48 C32 24 41 20 44 38', '#8ae4ff', 4) + drop(32, 14, 0.66, 0, '#e8fdff') + plus(32, 44, 0.66, '#fff'),
+  catalyst: arc('M32 32 L32 12 M32 32 L52 26 M32 32 L45 50 M32 32 L19 50 M32 32 L12 26', '#ffd890', 2.6) + ([[32, 11, '#ff7a1c', '#c04a08'], [53, 25, '#8adcff', '#3a8ac8'], [45, 51, '#8a9cff', '#4a58d0'], [19, 51, '#c0e41c', '#7a9a08'], [11, 25, '#ffc838', '#c88a10']] as const).map(([x, y, a, b]) => phialI(x, y, 0.5, 0, a, b)).join('') + burst(32, 33, 0.66, '#ffb02a', '#fff2b0'),
   mountain: at(32, 36, 1, 0, `<path d="M-27 22 L-9 -10 H9 L27 22 Z" fill="#6a5a58" ${ol(1)}/><path d="M-9 -10 H9 L12 0 L6 -3 L4 12 L-1 0 L-6 6 L-12 -2 Z" fill="#ff7a2a" ${ol(1, 2)}/>`) + rock(14, 16, 0.4, 20, '#ff9a4a') + rock(50, 14, 0.46, 60, '#ff9a4a') + flame(32, 14, 0.6),
 };
 
@@ -197,6 +216,15 @@ const COMBO_ART: Record<ComboId, string> = {
   arc: PERK_ART.m_chain,
   hunt: wolf(22, 36, 0.85, '#d8945a') + claws(46, 28, 0.72, 10, '#ffd0a0'),
 };
+
+/** Умения алхимика на кнопках боя — тем же набором. */
+export const alchSkillIcon = (id: 'splash' | 'phial' | 'vitriol' | 'panacea'): string =>
+  wrap(
+    id === 'splash' ? arc('M4 20 H16 M2 32 H12 M6 44 H16', '#b8ffdc', 3) + drop(38, 32, 1.1, 270, '#4fe0a0') + drop(22, 16, 0.36, 250, '#8af0c8') + drop(22, 50, 0.36, 290, '#8af0c8')
+    : id === 'phial' ? phialI(28, 36, 1.2, -10) + plus(50, 18, 0.95, '#ff6a7a')
+    : id === 'vitriol' ? coneI(32, 33, 1.22, 12) + bubbleI(12, 18, 4, '#d8f04a') + bubbleI(54, 44, 4.5, '#d8f04a')
+    : inward('#8af0c8') + steamI(14, 24, 0.7) + steamI(50, 24, 0.7) + phialI(32, 36, 0.98, 0, '#ffe27a', '#4fe0a0') + plus(32, 41, 0.6, '#fff'),
+  );
 
 const wrap = (body: string) => `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" class="ico">${body}</svg>`;
 

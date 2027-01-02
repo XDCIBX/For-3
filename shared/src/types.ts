@@ -1,6 +1,6 @@
-export type HeroClass = 'warrior' | 'mage' | 'archer' | 'hunter' | 'summoner' | 'werewolf' | 'dwarf' | 'trader' | 'umbra';
+export type HeroClass = 'warrior' | 'mage' | 'archer' | 'hunter' | 'summoner' | 'werewolf' | 'dwarf' | 'trader' | 'umbra' | 'alchemist';
 /** Герои, которых можно выбрать. */
-export const HERO_CLASSES: HeroClass[] = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'];
+export const HERO_CLASSES: HeroClass[] = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra', 'alchemist'];
 
 /** companion — спутник класса (питомец, духи, аура): только реликвия, прибавляет характеристики, сам в бою не участвует. */
 export type Slot = 'weapon' | 'helmet' | 'armor' | 'boots' | 'amulet' | 'ring' | 'companion';
@@ -74,6 +74,8 @@ export type ProjKind = 'arrow' | 'bolt' | 'fireball' | 'earrow' | 'rock' | 'glai
   | 'coin' | 'barrel' | 'goldwave'
   /** Тень: нож из рукава. */
   | 'knife'
+  /** Алхимик: сгусток эликсира, живая вода (каждый третий бросок), капля «Веера брызг». */
+  | 'glob' | 'vitaglob' | 'drop'
   /** Боссы: сгусток и череп некроманта, серпы рыцаря Сумрака. */
   | 'gbolt' | 'skull' | 'crescent';
 
@@ -86,5 +88,7 @@ export type ZoneKind = 'rain' | 'meteor' | 'burn' | 'slam' | 'bomb' | 'dball' | 
   | 'judge' | 'holy' | 'blizzard' | 'storm' | 'rift' | 'beam' | 'grove' | 'moon' | 'volcano' | 'lavaball' | 'rocketfall' | 'trap' | 'minimeteor' | 'lava' | 'duskfire' | 'firepath' | 'weight' | 'weightlet' | 'fair'
   /** Тень: дым, хлопушка с сажей, ножи на нитках, часы полуночи, ночной зверь. */
   | 'smoke' | 'gift' | 'threads' | 'midnight' | 'nightcat'
+  /** Алхимик: склянка в полёте — фиал жизни и едкая, кипящая кислота, источник, цепная реакция. */
+  | 'phial' | 'vitriol' | 'acid' | 'spring' | 'reaction'
   /** Боссы: летящий комок паутины и сама паутина, могила, костяные шипы, полоса рывка, прыжок, изморозь. */
   | 'webfall' | 'web' | 'grave' | 'bones' | 'lane' | 'leapfall' | 'rime';

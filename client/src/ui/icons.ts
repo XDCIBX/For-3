@@ -1,5 +1,5 @@
 import type { HeroClass, Rarity } from '@game/shared';
-import { perkIcon } from './perkIcons';
+import { alchSkillIcon, perkIcon } from './perkIcons';
 
 const O = 'stroke="#2a1b14" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"';
 
@@ -25,6 +25,7 @@ const LIKE: Record<string, string> = {
   spear: 'glaives', flail: 'hammer', spellblade: 'sword', astrolabe: 'orb', harpbow: 'bow', repeater: 'crossbow', chakrams: 'warblades', katars: 'daggers', lantern: 'bell', drum: 'bell',
   gauntlets: 'knuckles', boneclubs: 'hammer', multigun: 'handcannon', harpoon: 'blunderbuss', greathelm: 'helm', hornhelm: 'helm', skullhelm: 'helm', circlet: 'helm', scale: 'plate', coat: 'leather',
   harness: 'leather', furboots: 'boots', spurs: 'boots', torc: 'amulet', vial: 'talisman', signet: 'ring', serpent: 'band', kukris: 'dirks', parriers: 'dirks', knitpins: 'dirks', shards: 'dirks',
+  gourd: 'potion', retort: 'potion', ewer: 'potion', mortar: 'potion', atomizer: 'potion',
 };
 
 export function itemIcon(id: string, rarity: Rarity): string {
@@ -178,6 +179,10 @@ export function itemIcon(id: string, rarity: Rarity): string {
       return svg(`<path d="M20 6 H40 V38 L54 44 C58 48 56 56 50 56 H14 C12 48 16 42 20 38 Z" fill="${M}" ${O}/><path d="M20 18 H40 M20 28 H40" stroke="#2a1b14" stroke-width="2.5"/><circle cx="30" cy="46" r="4" fill="${gold}" ${O}/>`, defs);
     case 'amulet':
       return svg(`<path d="M14 8 C14 26 22 32 32 34 C42 32 50 26 50 8" fill="none" stroke="${gold}" stroke-width="4"/><path d="M32 30 L44 42 L32 58 L20 42 Z" fill="${M}" ${O}/><path d="M32 34 L38 42 L32 50" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2"/>`, defs);
+    case 'potion':
+      return svg(`<path d="M25 6 H39 V12 H36 V23 C48 27 54 36 54 44 C54 54 45 59 32 59 C19 59 10 54 10 44 C10 36 16 27 28 23 V12 H25 Z" fill="#e6fbf6" ${O}/><path d="M14 41 C20 37 26 44 33 41 C40 38 45 42 50 40 C52 51 44 55 32 55 C20 55 12 51 14 41 Z" fill="${M}"/><circle cx="26" cy="48" r="2.6" fill="#fff" opacity=".85"/><circle cx="37" cy="46" r="1.9" fill="#fff" opacity=".85"/><path d="M26 15 H38" stroke="${gold}" stroke-width="4"/>`, defs);
+    case 'axolotl':
+      return svg(`<circle cx="32" cy="32" r="27" fill="#a8ece0" ${O}/><path d="M12 24 L4 16 M11 31 L2 30 M13 38 L5 44 M52 24 L60 16 M53 31 L62 30 M51 38 L59 44" stroke="#e8506a" stroke-width="5" stroke-linecap="round"/><path d="M12 32 C12 20 22 17 32 17 C42 17 52 20 52 32 C52 43 42 46 32 46 C22 46 12 43 12 32 Z" fill="#f8c8cc" ${O}/><circle cx="21" cy="30" r="3" fill="#1a1420"/><circle cx="43" cy="30" r="3" fill="#1a1420"/><path d="M22 37 C27 42 37 42 42 37" fill="none" stroke="#a8455a" stroke-width="2.6" stroke-linecap="round"/><path d="M15 15 C19 10 25 8 30 8" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" opacity=".9"/>`);
     case 'talisman':
       return svg(`<path d="M14 8 C16 22 24 28 32 30" fill="none" stroke="#7a4a26" stroke-width="4"/><path d="M50 8 C48 22 40 28 32 30" fill="none" stroke="#7a4a26" stroke-width="4"/><path d="M26 28 C26 44 30 54 34 60 C40 50 40 40 38 28 Z" fill="#fff6e0" ${O}/><circle cx="32" cy="30" r="5" fill="${M}" ${O}/>`, defs);
     case 'ring':
@@ -261,6 +266,14 @@ export function skillIcon(id: string): string {
       return svg(`<path d="M10 52 C-2 48 2 30 14 31 C12 14 32 8 39 20 C50 12 64 24 58 35 C66 40 62 54 51 53 C43 62 28 60 24 55 C18 59 11 57 10 52 Z" fill="url(#${g})" ${O}/><path d="M14 42 C15 35 21 34 25 38 M25 27 C28 21 35 22 37 28 M43 39 C47 33 54 36 52 42" fill="none" stroke="#a8b4ec" stroke-width="3.6" stroke-linecap="round" opacity=".8"/><path d="M23 44 C27 38 31 40 32 46 C28 48 25 47 23 44 Z M45 44 C41 38 37 40 36 46 C40 48 43 47 45 44 Z" fill="#ffc93c" ${O} stroke-width="2.2"/><path d="M52 4 A9 9 0 1 0 60 15 A7.4 7.4 0 0 1 52 4 Z" fill="#eef2ff" ${O} stroke-width="2.4"/>`, grad(g, '#59648f', '#262b48'));
     case 'threads':
       return svg(`<g stroke="#ffe9a0" stroke-width="2.4">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<path d="M32 32 V14" transform="rotate(${a} 32 32)"/>`).join('')}</g>${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<g transform="rotate(${a} 32 32)"><path d="M32 0.5 L36 9 L34.8 15 H29.2 L28 9 Z" fill="url(#${g})" ${O} stroke-width="2.4"/><path d="M28 15 H36 V18 H28 Z" fill="#ffc93c" ${O} stroke-width="1.8"/></g>`).join('')}<circle cx="32" cy="32" r="8.5" fill="#3a4478" ${O}/><circle cx="32" cy="32" r="3.4" fill="#ffc93c"/>`, grad(g, '#ffffff', '#b4c2ee'));
+    case 'splash':
+    case 'phial':
+    case 'vitriol':
+    case 'panacea':
+      return alchSkillIcon(id);
+    case 'spring':
+    case 'reaction':
+      return perkIcon(id === 'spring' ? 'lifespring' : 'catalyst');
     case 'goldrush':
     case 'fair':
       return perkIcon(id === 'fair' ? 'fairmaster' : 'magnate');
@@ -286,6 +299,8 @@ export function classIcon(cls: HeroClass): string {
       return svg(`<path d="M14 52 C14 30 50 30 50 52 Z" fill="#2a8f9a" ${O}/><path d="M16 26 L12 6 L22 22 M26 22 L26 2 L32 20 M38 20 L42 2 L42 22 M48 22 L54 6 L50 26" fill="#fff" ${O}/><rect x="14" y="22" width="36" height="7" rx="3" fill="#c9343a" ${O}/><circle cx="32" cy="42" r="6" fill="#6ff0ff" ${O}/>`);
     case 'umbra':
       return svg(`<path d="M8 58 C6 40 6 26 13 18 L11 3 L24 10 C29 8 35 8 40 10 L53 3 L51 18 C58 26 58 40 56 58 Z" fill="#3a4478" ${O}/><path d="M17 32 C17 14 47 14 47 32 C47 50 17 50 17 32 Z" fill="#f2c6a4" ${O}/><path d="M17 31 C18 17 29 16 33 17 C31 22 25 27 17 31 Z M47 31 C46 20 40 17 33 17 C37 23 41 28 47 31 Z" fill="#aeb8dc" ${O} stroke-width="2.4"/><path d="M14 38 C24 45 40 45 50 38 L53 52 C40 60 24 60 11 52 Z" fill="#e0a83a" ${O}/><circle cx="25.5" cy="33" r="3.3" fill="#2a2f58"/><circle cx="38.5" cy="33" r="3.3" fill="#2a2f58"/><circle cx="24.6" cy="31.8" r="1.1" fill="#fff"/><circle cx="37.6" cy="31.8" r="1.1" fill="#fff"/>`);
+    case 'alchemist':
+      return svg(`<path d="M12 50 C6 24 18 10 32 10 C46 10 58 24 52 50 C50 58 44 60 42 54 L22 54 C20 60 14 58 12 50 Z" fill="#a8502a" ${O}/><path d="M17 34 C17 16 47 16 47 34 C47 52 17 52 17 34 Z" fill="#f4c8a4" ${O}/><path d="M16 34 C18 22 27 20 31 19 C29 26 23 32 16 34 Z M48 34 C47 24 39 20 31 19 C36 26 42 31 48 34 Z" fill="#c4683a" ${O} stroke-width="2.4"/><path d="M10 17 H54 V23 H10 Z" fill="#6a4024" ${O}/><circle cx="23" cy="19" r="8" fill="#d6a848" ${O}/><circle cx="41" cy="19" r="8" fill="#d6a848" ${O}/><circle cx="23" cy="19" r="4.6" fill="#8af0c8" ${O} stroke-width="2"/><circle cx="41" cy="19" r="4.6" fill="#8af0c8" ${O} stroke-width="2"/><circle cx="25.5" cy="36" r="2.8" fill="#2a5a44"/><circle cx="38.5" cy="36" r="2.8" fill="#2a5a44"/><path d="M28 44 C31 46 33 46 36 44" ${O} stroke-width="2.4" fill="none"/>`);
     case 'trader':
       return svg(`<path d="M9 30 C4 14 20 4 32 5 C50 5 60 16 54 30 Z" fill="#c23a58" ${O}/><path d="M6 30 C6 24 58 24 58 30 C60 38 4 38 6 30 Z" fill="#8a5f3c" ${O}/><circle cx="32" cy="29" r="6" fill="#ffd23a" ${O} stroke-width="2.6"/><path d="M14 36 H50 V46 C50 62 14 62 14 46 Z" fill="#f0b48c" ${O}/><path d="M32 42 C24 38 10 40 6 52 C16 56 26 54 32 48 C38 54 48 56 58 52 C54 40 40 38 32 42 Z" fill="#8a4a20" ${O}/><circle cx="32" cy="41" r="5" fill="#f59a7a" ${O} stroke-width="2.4"/>`);
     case 'archer':

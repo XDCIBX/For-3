@@ -1,12 +1,12 @@
 // Чем заняты штурмующие в осаде (запуск из shared/: npx tsx ../tools/sim/siege-diag.ts) — без открытого мира, быстро.
-//   N=<осад> FROM=<с какой> LV=<уровень армии и укреплений обеих сторон, 0..5> V=1 — строка на осаду.
+//   N=<осад> FROM=<с какой> LV=<уровень армии и укреплений обеих сторон, 0..5> V=1 — строка на осаду; CLS=archer — штурмует только этот класс.
 import { Game, type Player } from '../../shared/src/sim/game';
 import { DT } from '../../shared/src/constants';
 import { HERO_CLASSES, type HeroClass } from '../../shared/src/types';
 import { BUILDINGS, PLAZA, GATE_POS, WALL_C, WALL_R } from '../../shared/src/data/town';
 import { TEMPLATE_BY_ID, computeStats, makeItem } from '../../shared/src/data/items';
 
-const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks' };
+const WEAPON: Record<HeroClass, string> = { warrior: 'sword', mage: 'staff', archer: 'bow', hunter: 'glaives', summoner: 'tome', werewolf: 'claws', dwarf: 'blunderbuss', trader: 'purse', umbra: 'dirks', alchemist: 'retort' };
 const N = +(process.env.N ?? 21);
 const FROM = +(process.env.FROM ?? 0);
 const LV = +(process.env.LV ?? 3);
@@ -19,6 +19,7 @@ for (let i = FROM; i < FROM + N; i++) {
   const ps = [0, 1].map((k) => {
     const p = g.addBot() as Player;
     p.cls = HERO_CLASSES[(k ? i + 1 + Math.floor(i / HERO_CLASSES.length) : i) % HERO_CLASSES.length];
+    if (!k && process.env.CLS) p.cls = process.env.CLS as HeroClass;
     return p;
   });
   g.startRound = 25;

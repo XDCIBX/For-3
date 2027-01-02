@@ -10,6 +10,7 @@ import { DETAIL } from './detail';
 import { gemGeo, GOLD, LUX, METAL, RANK, WOOD, gem, halo, type Built } from './equipment';
 import { TRADER_ARMS, traderWeapon } from './traderArms';
 import { UMBRA_ARMS, umbraWeapon } from './umbraArms';
+import { ALCH_ARMS, alchemistWeapon } from './alchemistArms';
 import { axeHead, block, edgeWire, forged, lathe, loft, plate, runeLine, tube, wrap, type BladeSpec, type Pt } from './forge';
 
 type V3 = [number, number, number];
@@ -169,6 +170,7 @@ export function buildWeapon(tpl: string, r: Rarity, out: Built): THREE.Group {
 
   if (TRADER_ARMS.includes(tpl)) traderWeapon(tpl, r, w, out, glowCol);
   else if (UMBRA_ARMS.includes(tpl)) umbraWeapon(tpl, r, w, out);
+  else if (ALCH_ARMS.includes(tpl)) alchemistWeapon(tpl, r, w, out);
   else switch (tpl) {
     case 'sword': {
       const len = 0.9 + rank * 0.07;

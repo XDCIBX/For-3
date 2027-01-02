@@ -16,7 +16,7 @@ await loadFaces();
 
 const q = new URLSearchParams(location.search);
 DETAIL.level = Number(q.get('detail') ?? 3) as 1 | 2 | 3;
-const HEROES = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra'];
+const HEROES = ['warrior', 'mage', 'archer', 'hunter', 'summoner', 'werewolf', 'dwarf', 'trader', 'umbra', 'alchemist'];
 const names = (q.get('m') ?? 'warrior,mage,archer,hunter,summoner,dwarf,trader').split(',');
 const rots = (q.get('rots') ?? '0,0.6,1.5').split(',').map(Number);
 const view = q.get('view') ?? 'face';

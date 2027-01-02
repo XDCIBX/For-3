@@ -448,6 +448,36 @@ function crest(cls: HeroClass | undefined, g: THREE.Group, out: Built, r: Rarity
       for (const s of [-1, 1]) A(part(sheet(`crestur${s}|${y}|${k}`, 16, 3, (u, v) => [s * (0.02 + 0.1 * u) + (v - 0.5) * 0.055, y - 0.012 - 0.06 * Math.sin(u * 2.4) - 0.2 * u * u, -0.07 - 0.42 * u * k + 0.02 * Math.sin(u * 7 + s)], [1, 3]), s > 0 ? 0xe0a72e : 0xb5761f, { outline: false, side: THREE.DoubleSide, map: clothTex(), rough: 0.9 }));
       break;
     }
+    case 'alchemist': {
+      // Шлем перегонного куба: медная луковица, лебединая шея назад и вниз в стеклянную колбу; по бокам — латунные вентили
+      const CU = rank >= 4 ? 0x5a3038 : rank === 3 ? 0xf0e2c8 : rank === 2 ? 0x7a969a : 0xc07444;
+      const CM: Mat = { metal: 0.82, rough: 0.3, map: metalTex() };
+      A(part(lathe(`cresta|${y}|${k}`, [[0.14, y - 0.09], [0.112, y - 0.015], [0.09, y + 0.02 * k], [0.12, y + 0.07 * k], [0.128, y + 0.12 * k], [0.104, y + 0.175 * k], [0.058, y + 0.215 * k], [0.036, y + 0.24 * k]], 24), CU, { outline: false, ...CM }));
+      for (const [ry, rr] of [[-0.012, 0.116], [0.024 * k, 0.096]] as const) A(part(G.torus(+rr.toFixed(3), 0.011, Math.PI * 2, 6, 26), trim, { pos: [0, y + ry, 0], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
+      const neck: V3[] = [[0, y + 0.23 * k, 0], [0, y + 0.31 * k, -0.02 * k], [0, y + 0.345 * k, -0.11 * k], [0, y + 0.29 * k, -0.24 * k], [0, y + 0.16 * k, -0.36 * k], [0, y + 0.04 * k, -0.42 * k]];
+      A(part(tube(`crestan|${y}|${k}`, neck, 0.034 * k, 0.017 * k, 10, 34), CU, { outline: false, ...CM }));
+      const jar = new THREE.Group();
+      const el = [0x6ff0c0, 0x7cd4ff, 0xc98aff, 0xffd060, 0xff6a5a][rank];
+      jar.add(part(G.sphere(0.06, 18, 14), shade(el, 0.6), { pos: [0, -0.062, 0], outline: false, emissive: el, emissiveIntensity: 0.5, rough: 0.1 }));
+      jar.add(part(lathe('crestjar', [[0.03, -0.014], [0.021, 0.0], [0.021, 0.026], [0.031, 0.034]], 16), 0xe8fff8, { outline: false, side: THREE.DoubleSide, rough: 0.12, metal: 0.15 }));
+      jar.add(part(G.torus(0.024, 0.0055, Math.PI * 2, 6, 18), trim, { pos: [0, 0.002, 0], rot: [Math.PI / 2, 0, 0], outline: false, ...GT }));
+      jar.position.set(0, y + 0.03 * k, -0.425 * k);
+      jar.scale.setScalar(k);
+      A(jar);
+      // Хомут держит колбу за затылок шлема
+      A(part(tube(`crestah|${y}|${k}`, [[0, y - 0.2, -0.44], [0, y - 0.09, -0.5 * k], [0, y + 0.0 * k, -0.47 * k]], 0.012, 0.01, 6, 12), trim, { outline: false, ...GT }));
+      for (const s of [-1, 1]) {
+        const v = new THREE.Group();
+        v.add(part(G.cyl(0.022, 0.034, 0.05, 12), trim, { rot: [0, 0, -s * Math.PI / 2], outline: false, ...GT }));
+        v.add(part(G.torus(0.058 * k, 0.0105, Math.PI * 2, 7, 26), rank >= 1 ? cloth : 0xa83a28, { pos: [s * 0.032, 0, 0], rot: [0, Math.PI / 2, 0], outline: false, metal: 0.4, rough: 0.4 }));
+        for (const q of [0.3, 0.3 + Math.PI / 3, 0.3 + (Math.PI * 2) / 3]) v.add(part(G.cyl(0.0062, 0.0062, 0.115 * k, 6), trim, { pos: [s * 0.032, 0, 0], rot: [q, 0, 0], outline: false, ...GT }));
+        v.position.set(s * 0.475, 0.16, 0.02);
+        v.rotation.z = -s * 0.16;
+        A(v);
+      }
+      if (rank >= 2) A(gem(RARITY_HEX[r], 0.032, [0, y + 0.12 * k, 0.126], out));
+      break;
+    }
     case 'trader': {
       // Монеты ребром по хребту — крупная надо лбом, к затылку меньше — и страусовое перо за брошью на виске
       const n = fine() ? 6 : 4;
